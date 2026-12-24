@@ -212,7 +212,8 @@ class H(BaseHTTPRequestHandler):
                         cmd = f.read().replace(b"\x00", b" ").decode(errors="replace").strip()
                     with open(f"/proc/{name}/stat") as f:
                         state = f.read().rsplit(")", 1)[-1].split()[0]
-                    procs.append({"pid": int(name), "cmd": cmd, "state": state})
+                    if cmd:
+                        procs.append({"pid": int(name), "cmd": cmd, "state": state})
                 except Exception:
                     pass
             procs.sort(key=lambda x: x["pid"])
