@@ -132,3 +132,9 @@
 - Peer Transport（services/{edge,peer}/transport.py，两边同份）：RFC 3526 MODP DH 握手 + 转录哈希 + HKDF 会话密钥 + 教学 AEAD 密文帧 + 序号防重放。握手先验票再验 authd 转录证明；未知连接、假证明、未知会话一律静默（关连接、零字节）。peer 开 PEER_REQUIRE_TRANSPORT 后明文 /ask 直接 403。
 - 已声明的简化照旧标注：DH/AEAD 是教学等价（非 X25519+ML-KEM、非 AES-GCM）；撤销在各检查点实时查 authd（强于原图 2.5 分钟节奏，节奏值保留在路线图对照里）。
 - 验收：ask-bob/alice 经 transport 成功（via 字段为证）；明文 ask 403；三种静默场景均为 RemoteDisconnected；撤销 bob-link 后投递 403、恢复后正常；demo.sh 6/6、demo-vault 全过。注意：改 compose environment 后 up --build 不重建容器，要 --force-recreate。
+
+## 2026-12-24：复刻 M5（控制面）与全量联调
+
+- controlplane/server.py（宿主机，127.0.0.1:19090）：连接注册表（只有元数据）、经 authd 管理面领票/隔离/恢复。注册表只记 tickets_issued 计数，票面值不落盘；日志只记方法+路径。
+- 验收：注册 bob-link/alice-link、领票成功；隔离 alice-link 后她的发送在 authd 签名一步被拒（链断），恢复后正常；注册表与控制面日志 grep 已知消息明文 0 命中。
+- LangGraph 工具已支持 peer/to 参数；但真模型联调被 magpie 挡住：Claude Code 登录过期（magpie 502 "no longer signed in"），gemini 路由组也已下线。用户在 Mac 上重新登录 magpie 的 Claude 后即可用，后端无需改动。edge 层面的 alice 全链路已在 M3/M4 独立验过。
