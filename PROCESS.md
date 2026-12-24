@@ -66,3 +66,13 @@
 - 故障路径用本地假 edge 验证（没有停真容器）：VM 晚到后继续、502 重试、
   投递后回包丢失不重发、投递后落盘前崩溃再续跑不重发、等待超时后保留进度 ✔
   （超时用例把上限临时调成 4 秒，没有实等 180 秒）
+
+## 2026-12-24：安全盒 v2（Pi 按规格第 11 节实现，Muse 验收）
+
+- authd 条目化：每条一个 DEK、KEK 包裹，entries.json 只存密文；内置 peer-link 条目兼容原 sign/verify。
+- 使用面加 /entries（只出标签与打码账号）、/request-use（origin 精确匹配）、/redeem（一次性令牌、只认登录代理令牌）。
+- 新增 loginagent 服务：全系统唯一能接触明文的环节，填充后只回 filled 与打码提示。
+- 写入面分离：authd 管理口 8007 只映射宿主机回环 18081，宿主机 tools/vault_admin.py 模拟客户端直写。
+- 审计哈希链 + 撤销即时生效（含已发令牌作废）。
+- 验收（Muse 复跑）：demo-vault.sh 八步全过——含错误 origin 三种变体被拒、令牌二次兑换被拒、runtime 自行兑换被拒、撤销后全拒、明文 grep 零命中（带对照组）；原 demo.sh 与 agent.py 回归全过。
+- 已声明的简化不变：教学版 AEAD 替代构造、调用方身份靠令牌而非 cgroup/mTLS，均已写进代码注释与 README。
