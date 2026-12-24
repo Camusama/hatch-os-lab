@@ -153,3 +153,10 @@
 - sandbox 镜像新增 /opt/pylibs 工具层（transformers 5.27 + tokenizers，pip 装进镜像），PYTHONPATH 注入，HF_HOME 指向工作区卷（下载缓存持久）。
 - 两个示例技能（源码在 skills-examples/，已存入技能库）：hf_info.py 查 Hub 公开 API 的模型信息（stdlib 零依赖）；hf_tokenize.py 用从 Hub 下载的 gpt2 真分词器分词。实测：bert-base-uncased 元数据实时返回；"Bellevue is a city in Washington." 分出 9 个真 BPE token。
 - 边界如实标注：alpine 没有 PyTorch 的 musl 轮子，所以沙箱里跑的是分词/配置/Hub 数据这类真活，不做模型前向推理；要真推理需换 glibc 镜像或走 HF 推理 API（要 token）。沙箱出网目前通畅（Colima NAT），egress 白名单是原图有而实验未做的部分，照旧记在案。
+
+## 2026-12-24：斜杠技能 + 前端 Muse 风格化
+
+- 技能库新增 weather（wttr.in 实时）、fx（Frankfurter 实时汇率）、fetch（网页正文摘要）、uuid、sha256，源码在 skills-examples/。
+- 前端 agent-chat-ui：输入框打 / 弹技能菜单（方向键+回车选），回车执行：/api/skills 持主 agent 口令经 edge→sentinel→sandbox 跑技能，结果以 human+ai 消息写回线程状态（新线程创建时须带 metadata.graph_id，否则 updateState 被拒——实测踩过）。全程不经大模型，magpie 没恢复也能用。
+- 主题对照 Muse 本体：默认深色、炭灰面板、Meta 蓝主色、圆角 1rem、浅色为暖纸色；标题改「Muse · 复刻版」。
+- 网上技能生态的实情：anthropics/skills 那 19 个是 SKILL.md 指令型（给模型读的提示词文件夹），不是可执行脚本；本复刻的斜杠技能是沙箱可执行版，机制不同，已在菜单脚注与文档里如实标注。
