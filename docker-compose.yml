@@ -8,17 +8,32 @@
 # 对照原图：
 #   runtime-cell = Runtime cell    peer-bob = Peer cell（一个 conversation 一个）
 #   authd = Secure Credential Storage    edge = Edge + Peer Transport
+#   loginagent = 浏览器登录代理（安全盒规格 6.2），唯一能兑换到明文的组件
 #   sentinel = Sentinel            hostsvc = host services（推理/安全检查的桩）
 #   agent/agent.py 不在本文件里：编排层在“VM”之外，跑在宿主机上
 
 services:
   authd:
     build: ./services/authd
-    image: hatchos/authd:1.0
+    image: hatchos/authd:2.0
     container_name: hatch-authd
     networks: [trusted]
+    environment:
+      # 教学占位值。真系统走安全注入（secret manager / 平台身份），不写进 compose
+      LOGIN_AGENT_TOKEN: teaching-only-login-agent-token   # 与 loginagent 同值，只给这两个服务
+      VAULT_ADMIN_TOKEN: teaching-only-vault-admin-token   # 写入面口令，只给 authd
+    ports:
+      - "127.0.0.1:18081:8007"   # 写入面，只在宿主机回环；使用面 8001 不映射
     volumes:
       - authd_secrets:/secrets
+
+  loginagent:
+    build: ./services/loginagent
+    image: hatchos/loginagent:1.0
+    container_name: hatch-loginagent
+    networks: [trusted]
+    environment:
+      LOGIN_AGENT_TOKEN: teaching-only-login-agent-token   # 教学占位值，真系统走安全注入
 
   sentinel:
     build: ./services/sentinel
@@ -59,10 +74,10 @@ services:
     container_name: hatch-edge
     networks: [trusted, peerzone]
     ports:
-      - "18080:8006"   # 全系统唯一发布到宿主机的端口，对照原图的唯一海关
+      - "18080:8006"   # 唯一对外的端口，对照原图的唯一海关（authd 的 18081 只在回环上）
 
 networks:
-  trusted: {}    # runtime / authd / sentinel / edge：可信区内部网
+  trusted: {}    # runtime / authd / loginagent / sentinel / edge：可信区内部网
   peerzone: {}   # peer / sentinel / edge：peer 只能碰到这两个“狱警”
   hostzone: {}   # hostsvc / sentinel：host services 只对 sentinel 开门
 

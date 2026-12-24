@@ -1,33 +1,156 @@
 #!/usr/bin/env python3
-"""hatch-authd 的教学版实现（仅用 Python 标准库）。
+"""hatch-authd v2 的教学版实现（仅用 Python 标准库）：条目化的安全盒。
 
-职责对照原图 Secure Credential Storage：
-- 独占保存每个连接的 secret（只存在于本服务自己的卷 /secrets 里）
-- 只提供两个操作：/sign（用密钥算证明）和 /verify（验证明）
-- 故意不提供任何“读出密钥”的接口 —— 这正是“用，而不是读”
+对照 docs/secure-vault-spec.md，两个面、两套凭据，互不通用：
+- 使用面 :8001  /entries /request-use /redeem，以及 v1 的 /sign /verify /info /health
+- 写入面 :8007  /admin/*，只给用户本人的客户端用（compose 只映射到宿主机回环）
+
+“用，而不是读”：全系统只有 /redeem 会返回明文，而且只给登录代理。
+
+已声明的简化：
+- 加密是教学版 AEAD 替代构造（见 crypto.py），真系统用 AES-256-GCM / XChaCha20-Poly1305
+- KEK 是卷里的一个文件，真系统放 HSM / KMS
+- 登录代理的身份靠共享令牌，真系统靠进程身份（cgroup / pidfd）或 mTLS
 """
 import hashlib
 import hmac
 import json
 import os
+import secrets
+import threading
+import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-SECRET_PATH = "/secrets/peer.key"
-os.makedirs("/secrets", exist_ok=True)
-if not os.path.exists(SECRET_PATH):
-    with open(SECRET_PATH, "wb") as f:
-        f.write(os.urandom(32))
-with open(SECRET_PATH, "rb") as f:
-    SECRET = f.read()
+from store import AuditLog, Vault
 
-FINGERPRINT = hashlib.sha256(SECRET).hexdigest()[:12]
+TOKEN_TTL = 120  # 秒，规格上限
+ALLOWED_OPS = {"fill_login"}  # 默认拒绝：没列出来的用途一律不批
+
+# 真系统靠进程身份/mTLS 认登录代理，这里用共享令牌是已声明的简化。
+LOGIN_AGENT_TOKEN = os.environ.get("LOGIN_AGENT_TOKEN", "")
+VAULT_ADMIN_TOKEN = os.environ.get("VAULT_ADMIN_TOKEN", "")
+
+LOCK = threading.RLock()  # 判断、改状态、记审计必须是一个整体，否则撤销和兑换会赛跑
+AUDIT = AuditLog("/secrets/audit.log")
+VAULT = Vault("/secrets")
+TOKENS = {}  # use_token -> {entry_id, origin, session, expires, spent}，只在内存
 
 
-def sign(payload: str) -> str:
-    return hmac.new(SECRET, payload.encode(), hashlib.sha256).hexdigest()
+class Denied(Exception):
+    """拒绝时只给类别，不给可供试探的细节。"""
+
+    def __init__(self, category, code=403):
+        super().__init__(category)
+        self.category = category
+        self.code = code
 
 
-class H(BaseHTTPRequestHandler):
+def token_matches(given, expected):
+    # expected 为空说明没配置：失败即关闭，而不是“空口令也算对”
+    return bool(expected) and hmac.compare_digest((given or "").encode(), expected.encode())
+
+
+def text(data, key):
+    value = data.get(key)
+    if not isinstance(value, str) or not value:
+        raise Denied(f"bad_request: {key} required", 400)
+    return value
+
+
+def sign(payload):
+    key = VAULT.open_secret(VAULT.peer_link())
+    return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()
+
+
+def request_use(data):
+    entry_id, origin, op = text(data, "entry_id"), text(data, "origin"), text(data, "op")
+    with LOCK:
+        entry = VAULT.get(entry_id)
+        if entry is None:
+            denied = "denied_policy"
+        elif entry["status"] != "active":
+            denied = "denied_revoked"
+        elif origin != entry["bound_origin"]:  # 精确一致：子域、相似域名、大小写变体都不认
+            denied = "denied_origin_mismatch"
+        elif entry["kind"] != "password" or op not in ALLOWED_OPS:
+            denied = "denied_policy"
+        else:
+            denied = None
+        if denied:
+            # 请求里自称的 id / origin 是外来文本，不写进审计
+            AUDIT.append("use_denied", entry, denied)
+            raise Denied(denied)
+
+        now = time.monotonic()
+        for old in [t for t, r in TOKENS.items() if now > r["expires"] + TOKEN_TTL]:
+            del TOKENS[old]  # 用过/过期的多留一个 TTL，好让重放尝试能对上是哪条
+        AUDIT.append("use_requested", entry)
+        token = secrets.token_hex(16)  # 128 位
+        session = secrets.token_hex(16)  # 本次填充会话的标识，由盒子发，兑换时必须原样带回
+        TOKENS[token] = {"entry_id": entry_id, "origin": origin, "session": session,
+                         "expires": now + TOKEN_TTL, "spent": False}
+        return {"use_token": token, "session": session, "expires_in": TOKEN_TTL}
+
+
+def redeem(data, agent_token):
+    use_token, session = text(data, "use_token"), text(data, "session")
+    with LOCK:
+        rec = TOKENS.get(use_token)
+        entry = VAULT.get(rec["entry_id"]) if rec else None
+        already_spent = rec is None or rec["spent"]
+        if rec:
+            rec["spent"] = True  # 先焚后验：身份、会话、时效任一不符，令牌也作废
+
+        if not token_matches(agent_token, LOGIN_AGENT_TOKEN):
+            denied = "denied_caller"
+        elif (already_spent or time.monotonic() > rec["expires"]
+              or not hmac.compare_digest(session.encode(), rec["session"].encode())):
+            denied = "denied_token"
+        elif entry["status"] != "active":  # 发令牌之后才撤销的，也要立即生效
+            denied = "denied_revoked"
+        elif rec["origin"] != entry["bound_origin"]:
+            denied = "denied_origin_mismatch"
+        else:
+            denied = None
+        if denied:
+            AUDIT.append("use_denied", entry, denied)
+            raise Denied(denied)
+
+        login = json.loads(VAULT.open_secret(entry))
+        AUDIT.append("use_redeemed", entry)  # 先记账再交付：审计写不进去就不给
+        return {"username": login["username"], "password": login["password"],
+                "username_hint": entry["username_hint"]}
+
+
+def create_entry(data):
+    label, username = text(data, "label"), text(data, "username")
+    password, origin = text(data, "password"), text(data, "bound_origin")
+    with LOCK:
+        try:
+            entry = VAULT.add_password(label, username, password, origin)
+        except ValueError as e:
+            raise Denied(f"bad_request: {e}", 400)
+        AUDIT.append("entry_created", entry)
+    return {"entry_id": entry["id"]}
+
+
+def revoke(data):
+    entry_id = text(data, "entry_id")
+    with LOCK:
+        entry = VAULT.get(entry_id)
+        if entry is None:
+            raise Denied("not_found", 404)
+        if entry["kind"] != "password":
+            # 内置的 peer-link 没有轮换接口，撤掉它整套投递就永久断了，所以明确拒绝
+            raise Denied("bad_request: builtin entry cannot be revoked", 400)
+        if entry["status"] != "revoked":
+            VAULT.set_status(entry, "revoked")
+            AUDIT.append("revoked", entry)
+    return {"entry_id": entry_id, "status": "revoked"}
+
+
+class Base(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
@@ -40,29 +163,92 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _body(self):
-        n = int(self.headers.get("Content-Length", 0))
-        return json.loads(self.rfile.read(n) or b"{}")
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise Denied("bad_request: JSON object required", 400)
+        return data
+
+    def _run(self, handler):
+        try:
+            self._json(200, handler())
+        except Denied as d:
+            self._json(d.code, {"error": d.category})
+        except Exception as e:
+            # 异常文本可能带着数据，所以日志只记类型和位置，响应什么都不说
+            where = traceback.extract_tb(e.__traceback__)[-1]
+            print(f"internal error: {type(e).__name__} at {where.name}:{where.lineno}", flush=True)
+            self._json(500, {"error": "internal_error"})
 
     def do_GET(self):
-        if self.path == "/health":
-            self._json(200, {"service": "authd", "ok": True})
-        elif self.path == "/info":
-            # 只给指纹（用来核对“还是同一把钥匙”），永不给出密钥本身
-            self._json(200, {"service": "authd", "secret_fingerprint": FINGERPRINT})
-        else:
-            self._json(404, {"error": "no such operation; authd only signs and verifies"})
+        self._run(self.get)
 
     def do_POST(self):
+        self._run(self.post)
+
+
+class UseFace(Base):
+    """使用面 :8001。这里没有任何写入接口。"""
+
+    def get(self):
+        if self.path == "/health":
+            return {"service": "authd", "ok": True}
+        if self.path == "/info":
+            # 只给指纹（用来核对“还是同一把钥匙”），永不给出密钥本身
+            return {"service": "authd", "secret_fingerprint": FINGERPRINT}
+        if self.path == "/entries":
+            with LOCK:
+                return {"entries": VAULT.public_list()}
+        raise Denied("no such operation", 404)
+
+    def post(self):
         data = self._body()
         if self.path == "/sign":
-            self._json(200, {"proof": sign(data.get("payload", ""))})
-        elif self.path == "/verify":
-            ok = hmac.compare_digest(sign(data.get("payload", "")), data.get("proof", ""))
-            self._json(200, {"valid": ok})
-        else:
-            self._json(404, {"error": "no such operation"})
+            return {"proof": sign(data.get("payload", ""))}
+        if self.path == "/verify":
+            good = sign(data.get("payload", ""))
+            return {"valid": hmac.compare_digest(good.encode(), data.get("proof", "").encode())}
+        if self.path == "/request-use":
+            return request_use(data)
+        if self.path == "/redeem":
+            return redeem(data, self.headers.get("X-Login-Agent-Token"))
+        raise Denied("no such operation", 404)
 
+
+class AdminFace(Base):
+    """写入面 :8007。模拟“用户本人在客户端直写”，每个请求都要管理口令。"""
+
+    def _auth(self):
+        if not token_matches(self.headers.get("X-Admin-Token"), VAULT_ADMIN_TOKEN):
+            raise Denied("denied_admin")
+
+    def get(self):
+        self._auth()
+        with LOCK:
+            if self.path == "/admin/entries":
+                return {"entries": VAULT.public_list()}
+            if self.path == "/admin/audit":
+                return AUDIT.read()
+        raise Denied("no such operation", 404)
+
+    def post(self):
+        data = self._body()
+        self._auth()
+        if self.path == "/admin/entries":
+            return create_entry(data)
+        if self.path == "/admin/revoke":
+            return revoke(data)
+        raise Denied("no such operation", 404)
+
+
+if VAULT.created_peer_link:
+    AUDIT.append("entry_created", VAULT.peer_link())
+FINGERPRINT = hashlib.sha256(VAULT.open_secret(VAULT.peer_link())).hexdigest()[:12]
 
 if __name__ == "__main__":
-    print(f"authd up, secret fingerprint={FINGERPRINT}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", 8001), H).serve_forever()
+    print(f"authd v2 up, secret fingerprint={FINGERPRINT}", flush=True)
+    threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", 8007), AdminFace).serve_forever,
+                     daemon=True).start()
+    ThreadingHTTPServer(("0.0.0.0", 8001), UseFace).serve_forever()

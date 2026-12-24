@@ -62,3 +62,10 @@ hatch-os-lab/
 - 策略网关顶替 Sentinel：[agentgateway](https://github.com/agentgateway/agentgateway)（+ OPA）
 
 原图最定制的三件在开源界没有对应物，只能自研：按连接的密钥证明与撤销、靠 cgroup/内核打戳的调用方身份、两台用户 VM 间的准入票据 + 混合 Noise 对等传输。
+
+## 安全盒 v2（2026-12-24）
+
+authd 已按 docs/secure-vault-spec.md 第 11 节升级：条目化保险库（一條一钥、KEK 包裹）、
+使用面只出标签、一次性令牌 + 登录代理（services/loginagent）填充、写入面只走宿主机
+回环管理口（tools/vault_admin.py 模拟客户端直写）、哈希链审计、撤销即时生效。
+验收脚本：bash demo-vault.sh（八步，含明文零命中对照实验）。
