@@ -20,22 +20,34 @@
 
 ## 二、里程碑（按依赖顺序，不跳级）
 
-- **M1 主 agent 上岗**：LangGraph 后端成为主 agent：工具 ask_peer /
+- **M1 主 agent 上岗**（✅ 2026-12-24）：LangGraph 后端成为主 agent：工具 ask_peer /
   message_peer 经 edge→peer→sentinel 全链路发消息；reviewer 扣下时
   用 interrupt 把审批卡弹到前端，用户批/拒后经 sentinel 的人工决定
   通道执行。验收：正常消息直达、敏感消息停在审批、批准后投递且
   收件箱可查、拒绝则永不投递，四条全过。
-- **M2 VM 换代演练**：任务进行中 docker compose down 重建整套“VM”，
+- **M2 VM 换代演练**（✅ 2026-12-24）：任务进行中 docker compose down 重建整套“VM”，
   主 agent 靠 SQLite 账本 + 家目录卷恢复，任务续完且不重复投递。
-- **M3 多 peer cell**：第二个 peer（alice）上线，独立 scope 与密钥；
-  两个 peer 经 runtime 中转互发消息，互不能直连（负面对照实验扩版）。
-- **M4 传输与凭证对齐原图**：edge↔peer 上 Noise 风格握手
-  （X25519+ML-KEM 的教学等价或直接用 Noise 协议框架）、
-  authd 按连接发钥 + 准入票（5 分钟）、撤销名单 2.5 分钟节奏核对、
-  对未知 key ID 静默丢弃。
-- **M5 控制面**：control-plane 服务：连接注册表、唤醒/隔离开关、
-  票据签发；它只见元数据，永不见消息内容（用实验验证：
-  grep 其日志与存储，消息明文零命中）。
+  决定性版：先拆 VM 再启任务，等待日志与零重复双证据（m2-drill3.sh）。
+- **M3 多 peer cell**（✅ 2026-12-24）：第二个 peer（alice）上线，独立网络/scope/连接钥匙；
+  peer 经 edge 中转互发消息（runtime 只管 user 信箱），互不能直连
+  （四路直连探针全断）；scope 分化：alice 不能给 peer 发消息。
+- **M4 传输与凭证对齐原图**（✅ 2026-12-24）：edge↔peer 握手
+  （DH + 转录哈希 + HKDF 的教学等价，非 X25519+ML-KEM）、密文帧 +
+  序号防重放、authd 按连接发钥 + 准入票（5 分钟）、撤销即刻生效
+  （各检查点实时查 authd，强于原图 2.5 分钟节奏）、
+  对未知连接/假证明/未知会话静默丢弃（零字节关连接）。
+- **M5 控制面**（✅ 2026-12-24）：controlplane/server.py（宿主机）：
+  连接注册表、领票、隔离/恢复开关；只见元数据——grep 其注册表
+  与日志，消息明文零命中（已实验验证）。
+
+## 四、当前状态（2026-12-24 晚）
+
+五站全部完成并各自实测。整套系统：8 个容器（authd、loginagent、
+sentinel、hostsvc、runtime、peer-bob、peer-alice、edge）+ 宿主机上
+LangGraph 主 agent（SQLite 持久化）+ agent-chat-ui 前端（安全盒设置）
++ 控制面。遗留：真模型联调需用户在 Mac 上重新登录 magpie 的
+Claude Code（登录过期，与本复刻无关）；LangSmith 云端轨迹 403
+待用户换 workspace 正确的 key。
 
 ## 三、规矩（不因赶进度放松）
 
