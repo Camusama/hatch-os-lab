@@ -75,33 +75,39 @@ def check_order(site: str = "bestbuy.com") -> str:
 
 
 @tool
-def ask_peer(question: str) -> str:
-    """问 Bob（peer cell 里的 agent）一个问题，返回他的回答。
-    Bob 在隔离的 peer cell 里，他用推理也要经 sentinel 放行。"""
-    r = _edge("/ask-bob", {"text": question})
-    return r.get("bob_reply") or f"问 Bob 出错：{r}"
+def ask_peer(question: str, peer: str = "bob") -> str:
+    """问某个 peer（peer cell 里的 agent，如 bob 或 alice）一个问题。
+    peer 们各在自己隔离的 cell 里，用推理也要经 sentinel 放行；
+    问答走 Peer Transport 加密通道（握手+准入票+密文帧）。"""
+    r = _edge(f"/ask-{peer}", {"text": question})
+    return r.get(f"{peer}_reply") or f"问 {peer} 出错：{r}"
 
 
 @tool
-def message_peer(content: str) -> str:
-    """让 Bob 对外发送一条消息。流程对照 Muse Network 的审批链：
-    Bob 先 propose，reviewer 审查，通过就凭内容哈希发送投递；
+def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
+    """让某个 peer 对外发送一条消息。peer 可选 bob / alice；
+    to 是收件方：user（主人，默认）或另一个 peer 的名字。
+    注意 scope：alice 只能发给 user，bob 可以发给 user 和 alice。
+    流程对照 Muse Network 的审批链：
+    peer 先 propose，reviewer 审查，通过就凭内容哈希发送投递；
     被扣下时本工具会中断（interrupt），把审批卡弹给用户，
     用户批准后经主 agent 通道登记批准再发送，拒绝则永不发送。
     注意：被恢复时本工具会从头重跑，propose 是幂等的（同一内容同一哈希，
     未批准的提议不会被登记），所以重跑安全。"""
-    prop = _edge("/propose-bob", {"payload": content})
+    prop = _edge(f"/propose-{peer}", {"payload": content, "to": to})
     if "error" in prop:
         return f"提议失败：{prop}"
     if prop.get("decision") == "approved":
-        sent = _edge("/send-bob", {"payload": content, "approval_hash": prop["hash"]})
+        sent = _edge(f"/send-{peer}",
+                     {"payload": content, "approval_hash": prop["hash"], "to": to})
         return f"审查通过，已发送并投递。内容哈希 {prop['hash'][:16]}…，回执：{sent}"
     from langgraph.types import interrupt
 
     decision = interrupt(
         {
             "type": "approval_request",
-            "peer": "bob",
+            "peer": peer,
+            "to": to,
             "content": content,
             "hash": prop.get("hash"),
             "reason": prop.get("reason", ""),
@@ -115,18 +121,19 @@ def message_peer(content: str) -> str:
     if not approved:
         _edge(
             "/human-decision",
-            {"hash": prop["hash"], "payload": content, "decision": "reject"},
+            {"hash": prop["hash"], "payload": content, "decision": "reject", "to": to},
             main_agent=True,
         )
         return "用户拒绝了这条消息，未发送（拒绝决定已记入 sentinel 审计）。"
     reg = _edge(
         "/human-decision",
-        {"hash": prop["hash"], "payload": content, "decision": "approve"},
+        {"hash": prop["hash"], "payload": content, "decision": "approve", "to": to},
         main_agent=True,
     )
     if not reg.get("registered"):
         return f"批准登记失败：{reg}"
-    sent = _edge("/send-bob", {"payload": content, "approval_hash": prop["hash"]})
+    sent = _edge(f"/send-{peer}",
+                 {"payload": content, "approval_hash": prop["hash"], "to": to})
     return f"用户已批准，已发送并投递。内容哈希 {prop['hash'][:16]}…，回执：{sent}"
 
 
@@ -146,8 +153,10 @@ def _build_graph():
                 "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
                 "调用 check_order 工具，site 参数用该站点的域名标签（如 bestbuy.com）。"
                 "工具返回后如实转述，尤其是回执哈希要原样给出；不要编造订单数据。"
-                "用户让你问 Bob 问题时用 ask_peer；让你以 Bob 的名义对外发消息时用 "
-                "message_peer。message_peer 若被审查扣下会弹审批卡等用户决定，"
+                "用户让你问某个 peer（bob 或 alice）问题时用 ask_peer 并指定 peer；"
+                "让你以某个 peer 的名义发消息时用 message_peer，可指定 peer 与收件方 to"
+                "（user 或另一个 peer；alice 只能发给 user）。"
+                "message_peer 若被审查扣下会弹审批卡等用户决定，"
                 "不要试图绕过审查，也不要换个说法重发同一条敏感内容。"
             ),
         )
