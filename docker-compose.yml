@@ -1,0 +1,73 @@
+# Hatch OS Lab —— 把 Muse Network 架构图翻译成 Docker Compose 的教学实现
+#
+# 一台用户 VM ≈ 这一份 compose。隔离不靠自觉，靠三样东西：
+#   1. 网络分区：谁跟谁同网，谁才连得上谁（不在同一个 network 里 = 没有路由）
+#   2. 卷分区：家目录只有 runtime 挂载；密钥卷只有 authd 挂载
+#   3. peer 的硬化：root 只读、capabilities 全 drop
+#
+# 对照原图：
+#   runtime-cell = Runtime cell    peer-bob = Peer cell（一个 conversation 一个）
+#   authd = Secure Credential Storage    edge = Edge + Peer Transport
+#   sentinel = Sentinel            hostsvc = host services（推理/安全检查的桩）
+#   agent/agent.py 不在本文件里：编排层在“VM”之外，跑在宿主机上
+
+services:
+  authd:
+    build: ./services/authd
+    image: hatchos/authd:1.0
+    container_name: hatch-authd
+    networks: [trusted]
+    volumes:
+      - authd_secrets:/secrets
+
+  sentinel:
+    build: ./services/sentinel
+    image: hatchos/sentinel:1.0
+    container_name: hatch-sentinel
+    networks: [trusted, peerzone, hostzone]
+    volumes:
+      - state_data:/state
+
+  hostsvc:
+    build: ./services/hostsvc
+    image: hatchos/hostsvc:1.0
+    container_name: hatch-hostsvc
+    networks: [hostzone]
+
+  runtime-cell:
+    build: ./services/runtime
+    image: hatchos/runtime-cell:1.0
+    container_name: hatch-runtime
+    networks: [trusted]
+    volumes:
+      - home_data:/home
+
+  peer-bob:
+    build: ./services/peer
+    image: hatchos/peer-cell:1.0
+    container_name: hatch-peer-bob
+    networks: [peerzone]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    volumes:
+      - bob_share:/share:ro
+
+  edge:
+    build: ./services/edge
+    image: hatchos/edge:1.0
+    container_name: hatch-edge
+    networks: [trusted, peerzone]
+    ports:
+      - "18080:8006"   # 全系统唯一发布到宿主机的端口，对照原图的唯一海关
+
+networks:
+  trusted: {}    # runtime / authd / sentinel / edge：可信区内部网
+  peerzone: {}   # peer / sentinel / edge：peer 只能碰到这两个“狱警”
+  hostzone: {}   # hostsvc / sentinel：host services 只对 sentinel 开门
+
+volumes:
+  home_data: {}      # 用户家目录（持久层，换容器不丢）
+  bob_share: {}      # 共享给 Bob 的那一小块，只读
+  authd_secrets: {}  # 密钥卷，只有 authd 能挂
+  state_data: {}     # sentinel 的审批登记 + 审计日志

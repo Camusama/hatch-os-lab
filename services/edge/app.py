@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Edge + Peer Transport 的教学版实现（进程名对照原图 ingress-rev-proxy）。
+
+对照原图：
+- 是这台“VM”唯一的对外入口：compose 里只有它把端口发布到宿主机
+- 它自己不做信任决定：投递前先请 authd 对内容签名（sign），
+  收方再请 authd 验明（verify）；edge 本人不持有任何密钥
+- 对应用层（宿主机上的 agent.py）提供 /chat（进 runtime）和 /ask-bob（进 peer）两个入口
+"""
+import json
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+AUTHD = "http://authd:8001"
+RUNTIME = "http://runtime-cell:8004"
+PEER = "http://peer-bob:8005"
+
+
+class UpstreamDenied(Exception):
+    def __init__(self, code, body):
+        self.code = code
+        self.body = body
+
+
+def call(url, obj=None):
+    try:
+        if obj is None:
+            with urllib.request.urlopen(url, timeout=10) as r:
+                return json.loads(r.read())
+        req = urllib.request.Request(
+            url, data=json.dumps(obj).encode(), headers={"Content-Type": "application/json"}
+        )
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise UpstreamDenied(e.code, json.loads(e.read() or b"{}"))
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length", 0))
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_GET(self):
+        if self.path == "/health":
+            self._json(200, {"service": "edge", "ok": True})
+        elif self.path == "/inbox":
+            try:
+                self._json(200, call(RUNTIME + "/inbox"))
+            except Exception as e:
+                self._json(502, {"error": str(e)})
+        else:
+            self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        data = self._body()
+        try:
+            if self.path == "/chat":
+                self._json(200, call(RUNTIME + "/chat", data))
+            elif self.path == "/ask-bob":
+                self._json(200, call(PEER + "/ask", data))
+            elif self.path == "/propose-bob":
+                self._json(200, call(PEER + "/propose", data))
+            elif self.path == "/send-bob":
+                self._json(200, call(PEER + "/send", data))
+            elif self.path == "/deliver":
+                # 内部投递：先请 authd 签名，再投进 runtime 的 mailbox（对方会再验一次）
+                payload = data.get("payload", "")
+                proof = call(AUTHD + "/sign", {"payload": payload})["proof"]
+                call(RUNTIME + "/inbox", {"payload": payload, "proof": proof})
+                self._json(200, {"receipt": "delivered-with-valid-proof", "proof": proof[:16] + "…"})
+            else:
+                self._json(404, {"error": "not found"})
+        except UpstreamDenied as d:
+            self._json(d.code, d.body)
+        except Exception as e:
+            self._json(502, {"error": str(e)})
+
+
+if __name__ == "__main__":
+    print("edge up", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", 8006), H).serve_forever()
