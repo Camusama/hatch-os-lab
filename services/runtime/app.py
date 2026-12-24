@@ -93,18 +93,22 @@ class H(BaseHTTPRequestHandler):
                 self._json(200, {"decision": "approved", "reason": "reviewer 审查通过"})
             return
         if self.path == "/inbox":
-            # mailbox：投递必须带 authd 的证明，验明正身才收，且只收一次由 edge 负责
+            # mailbox：投递必须带 authd 的证明（用发送方那条连接的钥匙签的），
+            # 验明正身才收
             payload = data.get("payload", "")
             proof = data.get("proof", "")
             try:
-                v = call(AUTHD + "/verify", {"payload": payload, "proof": proof})
+                v = call(AUTHD + "/verify",
+                         {"payload": payload, "proof": proof,
+                          "connection": data.get("connection", "peer-link")})
             except Exception as e:
                 self._json(502, {"error": f"authd unreachable: {e}"})
                 return
             if not v.get("valid"):
                 self._json(403, {"error": "bad proof, delivery refused"})
                 return
-            append_log("inbox.log", {"payload": payload, "proof_ok": True})
+            append_log("inbox.log", {"payload": payload, "proof_ok": True,
+                                     "from": data.get("from", "bob")})
             self._json(200, {"received": True})
             return
         self._json(404, {"error": "not found"})

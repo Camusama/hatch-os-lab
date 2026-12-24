@@ -39,7 +39,7 @@ services:
     build: ./services/sentinel
     image: hatchos/sentinel:1.0
     container_name: hatch-sentinel
-    networks: [trusted, peerzone, hostzone]
+    networks: [trusted, peerzone, peerzone2, hostzone]
     volumes:
       - state_data:/state
 
@@ -61,28 +61,49 @@ services:
     build: ./services/peer
     image: hatchos/peer-cell:1.0
     container_name: hatch-peer-bob
+    environment:
+      PEER_NAME: bob
     networks: [peerzone]
     read_only: true
     cap_drop: [ALL]
     tmpfs: [/tmp]
     volumes:
       - bob_share:/share:ro
+      - bob_mail:/mail
+
+  peer-alice:
+    build: ./services/peer
+    image: hatchos/peer-cell:1.0
+    container_name: hatch-peer-alice
+    environment:
+      PEER_NAME: alice
+    networks: [peerzone2]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    volumes:
+      - alice_share:/share:ro
+      - alice_mail:/mail
 
   edge:
     build: ./services/edge
     image: hatchos/edge:1.0
     container_name: hatch-edge
-    networks: [trusted, peerzone]
+    networks: [trusted, peerzone, peerzone2]
     ports:
       - "18080:8006"   # 唯一对外的端口，对照原图的唯一海关（authd 的 18081 只在回环上）
 
 networks:
   trusted: {}    # runtime / authd / loginagent / sentinel / edge：可信区内部网
-  peerzone: {}   # peer / sentinel / edge：peer 只能碰到这两个“狱警”
+  peerzone: {}   # bob / sentinel / edge：每个 peer 一张自己的网，peer 之间没有路由
+  peerzone2: {}  # alice / sentinel / edge
   hostzone: {}   # hostsvc / sentinel：host services 只对 sentinel 开门
 
 volumes:
   home_data: {}      # 用户家目录（持久层，换容器不丢）
   bob_share: {}      # 共享给 Bob 的那一小块，只读
+  alice_share: {}    # 共享给 Alice 的那一小块，只读
+  bob_mail: {}       # Bob 的信箱（收中转消息用）
+  alice_mail: {}     # Alice 的信箱
   authd_secrets: {}  # 密钥卷，只有 authd 能挂
   state_data: {}     # sentinel 的审批登记 + 审计日志

@@ -1,1 +1,1 @@
-{"bob":{"allowed_actions":["infer"]},"runtime":{"allowed_actions":["infer","safety"]}}
+{"alice":{"allowed_actions":["infer","verify_proof","verify_ticket"],"may_message":["user"]},"bob":{"allowed_actions":["infer","verify_proof","verify_ticket"],"may_message":["user","alice"]},"runtime":{"allowed_actions":["infer","safety"]}}

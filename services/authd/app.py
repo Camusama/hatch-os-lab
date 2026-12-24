@@ -58,9 +58,44 @@ def text(data, key):
     return value
 
 
-def sign(payload):
-    key = VAULT.open_secret(VAULT.peer_link())
+def connection_entry(name):
+    entry = VAULT.connection(name or "peer-link")
+    if entry is None:
+        raise Denied("denied_unknown_connection")
+    if entry["status"] != "active":
+        # 连接被撤销（隔离）后，签名与验签一律拒绝：撤销即刻生效
+        raise Denied("denied_revoked")
+    return entry
+
+
+def sign(payload, connection="peer-link"):
+    key = VAULT.open_secret(connection_entry(connection))
     return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()
+
+
+TICKET_TTL = 300  # 准入票 5 分钟，对照原图 admission ticket 的有效期
+
+
+def mint_ticket(connection):
+    entry = connection_entry(connection)
+    key = VAULT.open_secret(entry)
+    nonce = secrets.token_hex(8)
+    exp = int(time.time()) + TICKET_TTL
+    mac = hmac.new(key, f"{connection}|{exp}|{nonce}".encode(), hashlib.sha256).hexdigest()
+    return {"ticket": mac, "exp": exp, "nonce": nonce, "connection": connection}
+
+
+def verify_ticket(data):
+    connection = data.get("connection", "")
+    try:
+        entry = connection_entry(connection)
+    except Denied:
+        return {"valid": False}
+    key = VAULT.open_secret(entry)
+    mac = hmac.new(key, f"{connection}|{data.get('exp')}|{data.get('nonce')}".encode(),
+                   hashlib.sha256).hexdigest()
+    ok = hmac.compare_digest(mac.encode(), str(data.get("ticket", "")).encode())
+    return {"valid": bool(ok and int(data.get("exp", 0)) > int(time.time()))}
 
 
 def request_use(data):
@@ -206,10 +241,17 @@ class UseFace(Base):
     def post(self):
         data = self._body()
         if self.path == "/sign":
-            return {"proof": sign(data.get("payload", ""))}
+            return {"proof": sign(data.get("payload", ""), data.get("connection", "peer-link"))}
         if self.path == "/verify":
-            good = sign(data.get("payload", ""))
+            try:
+                good = sign(data.get("payload", ""), data.get("connection", "peer-link"))
+            except Denied:
+                return {"valid": False}
             return {"valid": hmac.compare_digest(good.encode(), data.get("proof", "").encode())}
+        if self.path == "/ticket":
+            return mint_ticket(data.get("connection", ""))
+        if self.path == "/verify-ticket":
+            return verify_ticket(data)
         if self.path == "/request-use":
             return request_use(data)
         if self.path == "/redeem":
@@ -240,6 +282,22 @@ class AdminFace(Base):
             return create_entry(data)
         if self.path == "/admin/revoke":
             return revoke(data)
+        if self.path == "/admin/connections/ticket":
+            # 控制面（VM 外）经这条管理通道领票，再交给 edge 用
+            return mint_ticket(text(data, "connection"))
+        if self.path in ("/admin/connections/revoke", "/admin/connections/restore"):
+            # 隔离/恢复一条连接：控制面的 quarantine 开关最终落在这里
+            entry = VAULT.connection(text(data, "connection"))
+            if entry is None:
+                raise Denied("not_found", 404)
+            target = "revoked" if self.path.endswith("revoke") else "active"
+            with LOCK:
+                if entry["status"] != target:
+                    VAULT.set_status(entry, target)
+                    AUDIT.append("connection_revoked" if target == "revoked"
+                                 else "connection_restored",
+                                 {**entry, "status": target})
+            return {"connection": data["connection"], "status": target}
         raise Denied("no such operation", 404)
 
 

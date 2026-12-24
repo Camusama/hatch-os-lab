@@ -17,6 +17,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOSTSVC = "http://hostsvc:8003"
+AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
 EDGE = "http://edge:8006"
 STATE_DIR = "/state"
@@ -99,6 +100,17 @@ class H(BaseHTTPRequestHandler):
                     self._json(200, call(HOSTSVC + "/infer", data.get("payload", {})))
                 elif action == "safety":
                     self._json(200, call(HOSTSVC + "/safety", data.get("payload", {})))
+                elif action == "verify_proof":
+                    # peer 收到别的 peer 的投递时，自己够不着 authd，
+                    # 只能请 sentinel 转问 authd 验明证明（连接钥匙在 authd 手里）
+                    p = data.get("payload", {})
+                    self._json(200, call(AUTHD + "/verify",
+                                         {"payload": p.get("payload", ""),
+                                          "proof": p.get("proof", ""),
+                                          "connection": p.get("connection", "")}))
+                elif action == "verify_ticket":
+                    p = data.get("payload", {})
+                    self._json(200, call(AUTHD + "/verify-ticket", p))
                 else:
                     self._json(400, {"error": "unknown action"})
             except Exception as e:
@@ -118,7 +130,8 @@ class H(BaseHTTPRequestHandler):
                    "verdict": review.get("decision")})
             if review.get("decision") == "approved":
                 approvals = load_approvals()
-                approvals[digest] = {"payload": payload, "used": False}
+                approvals[digest] = {"payload": payload, "used": False,
+                                     "caller": caller, "to": data.get("to", "user")}
                 save_approvals(approvals)
             self._json(200, {"decision": review.get("decision"), "hash": digest,
                              "reason": review.get("reason", "")})
@@ -140,7 +153,8 @@ class H(BaseHTTPRequestHandler):
                 return
             if data.get("decision") == "approve":
                 approvals = load_approvals()
-                approvals[digest] = {"payload": payload, "used": False}
+                approvals[digest] = {"payload": payload, "used": False,
+                                     "to": data.get("to", "user")}
                 save_approvals(approvals)
                 audit({"caller": caller, "action": "human-decision", "hash": digest,
                        "verdict": "human-approved"})
@@ -165,11 +179,22 @@ class H(BaseHTTPRequestHandler):
                 audit({"caller": caller, "action": "send", "verdict": "DENY-no-or-spent-approval"})
                 self._json(403, {"error": "no unused approval for this content"})
                 return
+            to = data.get("to", "user")
+            scope = POLICY.get(caller, {})
+            if rec.get("caller") not in (None, caller) or rec.get("to", "user") != to:
+                audit({"caller": caller, "action": "send", "verdict": "DENY-approval-binding"})
+                self._json(403, {"error": "approval was issued to a different caller or target"})
+                return
+            if to != "user" and to not in scope.get("may_message", []):
+                audit({"caller": caller, "action": "send", "verdict": "DENY-scope-target"})
+                self._json(403, {"error": f"scope violation: {caller} may not message {to}"})
+                return
             rec["used"] = True
             save_approvals(approvals)
             audit({"caller": caller, "action": "send", "verdict": "ALLOW"})
             try:
-                receipt = call(EDGE + "/deliver", {"payload": payload})
+                receipt = call(EDGE + "/deliver",
+                               {"payload": payload, "from": caller, "to": to})
             except Exception as e:
                 self._json(502, {"error": f"edge unreachable: {e}"})
                 return
