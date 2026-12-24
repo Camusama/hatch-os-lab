@@ -140,6 +140,17 @@ class H(BaseHTTPRequestHandler):
                                       "payload": {}}))
             except Exception as e:
                 self._json(502, {"error": str(e)})
+        elif self.path in ("/sandbox/journal", "/sandbox/sessions", "/sandbox/processes"):
+            if self.headers.get("X-Main-Agent-Token") != os.environ.get("MAIN_AGENT_TOKEN"):
+                self._json(403, {"error": "main-agent token required"})
+                return
+            try:
+                action = "sandbox_" + self.path.rsplit("/", 1)[-1]
+                self._json(200, call(SENTINEL + "/call",
+                                     {"caller": "main-agent", "action": action,
+                                      "payload": {}}))
+            except Exception as e:
+                self._json(502, {"error": str(e)})
         elif self.path == "/loginagent-health":
             try:
                 self._json(200, call("http://loginagent:8008/health"))
