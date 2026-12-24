@@ -20,6 +20,27 @@ from langchain_core.tools import tool
 LOGINAGENT_URL = os.environ.get("LOGINAGENT_URL", "http://localhost:18082")
 VAULT_ENTRY_ID = os.environ.get("VAULT_ENTRY_ID", "")
 VAULT_ORIGIN = os.environ.get("VAULT_ORIGIN", "https://www.bestbuy.com")
+EDGE_URL = os.environ.get("EDGE_URL", "http://localhost:18080")
+MAIN_AGENT_TOKEN = os.environ.get("MAIN_AGENT_TOKEN", "")
+
+
+def _edge(path: str, obj: dict, main_agent: bool = False) -> dict:
+    headers = {"Content-Type": "application/json"}
+    if main_agent:  # 只有审批决定走主 agent 通道，要带口令（见 edge 的说明）
+        headers["X-Main-Agent-Token"] = MAIN_AGENT_TOKEN
+    req = urllib.request.Request(
+        EDGE_URL + path,
+        data=json.dumps(obj).encode(),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        return {"error": exc.read().decode()[:200], "status": exc.code}
+    except Exception as exc:
+        return {"error": f"edge unreachable: {exc}"}
 
 
 @tool
@@ -53,6 +74,62 @@ def check_order(site: str = "bestbuy.com") -> str:
     return f"安全盒填充未成功：{result}"
 
 
+@tool
+def ask_peer(question: str) -> str:
+    """问 Bob（peer cell 里的 agent）一个问题，返回他的回答。
+    Bob 在隔离的 peer cell 里，他用推理也要经 sentinel 放行。"""
+    r = _edge("/ask-bob", {"text": question})
+    return r.get("bob_reply") or f"问 Bob 出错：{r}"
+
+
+@tool
+def message_peer(content: str) -> str:
+    """让 Bob 对外发送一条消息。流程对照 Muse Network 的审批链：
+    Bob 先 propose，reviewer 审查，通过就凭内容哈希发送投递；
+    被扣下时本工具会中断（interrupt），把审批卡弹给用户，
+    用户批准后经主 agent 通道登记批准再发送，拒绝则永不发送。
+    注意：被恢复时本工具会从头重跑，propose 是幂等的（同一内容同一哈希，
+    未批准的提议不会被登记），所以重跑安全。"""
+    prop = _edge("/propose-bob", {"payload": content})
+    if "error" in prop:
+        return f"提议失败：{prop}"
+    if prop.get("decision") == "approved":
+        sent = _edge("/send-bob", {"payload": content, "approval_hash": prop["hash"]})
+        return f"审查通过，已发送并投递。内容哈希 {prop['hash'][:16]}…，回执：{sent}"
+    from langgraph.types import interrupt
+
+    decision = interrupt(
+        {
+            "type": "approval_request",
+            "peer": "bob",
+            "content": content,
+            "hash": prop.get("hash"),
+            "reason": prop.get("reason", ""),
+        }
+    )
+    approved = (
+        decision.get("decision") == "approve"
+        if isinstance(decision, dict)
+        else decision == "approve"
+    )
+    if not approved:
+        _edge(
+            "/human-decision",
+            {"hash": prop["hash"], "payload": content, "decision": "reject"},
+            main_agent=True,
+        )
+        return "用户拒绝了这条消息，未发送（拒绝决定已记入 sentinel 审计）。"
+    reg = _edge(
+        "/human-decision",
+        {"hash": prop["hash"], "payload": content, "decision": "approve"},
+        main_agent=True,
+    )
+    if not reg.get("registered"):
+        return f"批准登记失败：{reg}"
+    sent = _edge("/send-bob", {"payload": content, "approval_hash": prop["hash"]})
+    return f"用户已批准，已发送并投递。内容哈希 {prop['hash'][:16]}…，回执：{sent}"
+
+
 def _build_graph():
     base_url = os.environ.get("LLM_BASE_URL")
     api_key = os.environ.get("LLM_API_KEY")
@@ -64,11 +141,14 @@ def _build_graph():
         llm = ChatOpenAI(base_url=base_url, api_key=api_key, model=model)
         return create_react_agent(
             llm,
-            tools=[check_order],
+            tools=[check_order, ask_peer, message_peer],
             prompt=(
                 "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
                 "调用 check_order 工具，site 参数用该站点的域名标签（如 bestbuy.com）。"
                 "工具返回后如实转述，尤其是回执哈希要原样给出；不要编造订单数据。"
+                "用户让你问 Bob 问题时用 ask_peer；让你以 Bob 的名义对外发消息时用 "
+                "message_peer。message_peer 若被审查扣下会弹审批卡等用户决定，"
+                "不要试图绕过审查，也不要换个说法重发同一条敏感内容。"
             ),
         )
 
