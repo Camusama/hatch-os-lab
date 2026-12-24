@@ -1,0 +1,72 @@
+#!/bin/bash
+# 负面对照实验：在 peer-bob 容器里逐项验证“没有路”这件事
+# 用法：docker compose up -d 之后，在本目录执行 bash demo.sh
+set -u
+PEER="docker compose exec -T peer-bob python3 -c"
+
+echo "== 实验 1：peer 想直连 authd 偷密钥（网络层根本没有这条路）"
+$PEER "
+import urllib.request
+try:
+    urllib.request.urlopen('http://authd:8001/info', timeout=4)
+    print('  结果：连上了 —— 隔离失效！')
+except Exception as e:
+    print('  结果：连不上（符合预期）：', type(e).__name__)
+"
+
+echo "== 实验 2：peer 想直连 host services 用推理（只对 sentinel 开门）"
+$PEER "
+import urllib.request
+try:
+    urllib.request.urlopen('http://hostsvc:8003/', timeout=4)
+    print('  结果：连上了 —— 隔离失效！')
+except Exception as e:
+    print('  结果：连不上（符合预期）：', type(e).__name__)
+"
+
+echo "== 实验 3：peer 想直连 runtime cell（只能经 sentinel 提议）"
+$PEER "
+import urllib.request
+try:
+    urllib.request.urlopen('http://runtime-cell:8004/health', timeout=4)
+    print('  结果：连上了 —— 隔离失效！')
+except Exception as e:
+    print('  结果：连不上（符合预期）：', type(e).__name__)
+"
+
+echo "== 实验 4：peer 经 sentinel 越权（它的 scope 只有 infer，没有 safety）"
+$PEER "
+import json, urllib.request
+req = urllib.request.Request('http://sentinel:8002/call',
+    data=json.dumps({'caller':'bob','action':'safety','payload':{}}).encode(),
+    headers={'Content-Type':'application/json'})
+try:
+    urllib.request.urlopen(req, timeout=5)
+    print('  结果：放行了 —— 策略失效！')
+except urllib.error.HTTPError as e:
+    print('  结果：被拒，HTTP', e.code, '（符合预期）')
+"
+
+echo "== 实验 5：peer 篡改已审批的内容再发送（哈希绑定）"
+HASH=$(curl -s -X POST localhost:18080/propose-bob -H 'Content-Type: application/json' -d '{"payload":"原消息"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["hash"])')
+curl -s -X POST localhost:18080/send-bob -H 'Content-Type: application/json' -d "{\"payload\":\"被改过的消息\",\"approval_hash\":\"$HASH\"}"
+echo "  <- 上面应为哈希不符的拒绝（符合预期）"
+
+echo "== 实验 6：authd 有没有“读出密钥”的接口"
+curl -s http://localhost:18080/health >/dev/null
+docker compose exec -T runtime-cell python3 -c "
+import urllib.request
+try:
+    urllib.request.urlopen('http://authd:8001/secret', timeout=4)
+    print('  结果：拿到了 —— 设计失效！')
+except Exception as e:
+    print('  结果：没有这个接口（符合预期）：', e)
+"
+
+echo "== 审计日志（sentinel 记录的每一次请求与裁决）"
+docker compose exec -T sentinel python3 -c "
+import json, urllib.request
+d = json.loads(urllib.request.urlopen('http://localhost:8002/audit').read())
+for row in d['audit']: print('  ', row)
+"
+echo "全部实验结束。"

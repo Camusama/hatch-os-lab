@@ -1,0 +1,47 @@
+# 构建过程记录
+
+## 2026-12-23 夜：从架构图到能跑的镜像
+
+### 起点
+解读《How we built Muse Network》架构图后，决定把图做成实物：
+在用户本机（MacBook Air 的 Colima/Docker 环境）里，按原图的结构
+搭一套教学实现，Agent 层用 Python 标准库随便写，隔离要做真的。
+
+### 关键设计决定
+1. **不用 K8s、不用 nspawn，用 Docker Compose 翻译**：Mac 上现成的是
+   Colima + Docker；且 compose 的 network/volume 分区正好能表达原图
+   “没有路”这一核心。nspawn 路线记在 README 的开源拼装表里（systemd + mkosi）。
+2. **所有服务零第三方依赖**（只用 Python 标准库 http.server），
+   保证镜像小、构建快、代码能当教材读。
+3. **编排层不进 compose**：`agent/agent.py` 跑在宿主机上，
+   用来证明“agent 是服务，sandbox 是它用的工具”。
+4. **简化要明说**：Sentinel 的 caller 身份在真系统里靠 cgroup/内核打戳，
+   本实现靠自报字段 + scope 策略，已在 README 的对照表里标注为最大简化点。
+
+### 实施步骤与实测结果（均在用户本机实测）
+1. 六个服务写完：edge / authd / sentinel / runtime / peer / hostsvc，
+   各自独立 Dockerfile（`python:3.12-alpine` 为基础镜像层）。
+2. `docker compose up -d --build`：6 个容器全部起来
+   （hatch-edge / hatch-authd / hatch-sentinel / hatch-runtime /
+   hatch-peer-bob / hatch-hostsvc）。
+3. 跑 `agent/agent.py` 五步全通：
+   - 主 agent 经 sentinel 调推理 ✔
+   - 问 Bob，Bob 经 sentinel 调推理 ✔
+   - Bob 提议 -> 审查通过 -> 凭哈希发送 -> authd 证明投递 -> 收件箱落盘 ✔
+   - 带“密钥”字样的提议被 reviewer 扣下（held）✔
+4. 跑 `demo.sh` 六个负面对照实验全过：
+   - peer 直连 authd / hostsvc / runtime 全部连不上（网络无路）✔
+   - peer 越权调 safety 被 sentinel 403 ✔
+   - 篡改已审批内容发送，最初被 edge 包装成 502（审计日志里其实是
+     DENY-hash-mismatch），已修复为原样透传 403 并复测通过；
+     正常内容凭原哈希发送成功 ✔
+   - authd 无 /secret 接口，404 ✔
+   - sentinel 审计日志完整记录每次裁决 ✔
+5. GitHub 仓库：Muse 的 GitHub App 无建仓权限（403 Resource not
+   accessible by integration），本机 gh 也未登录。仓库待用户在
+   github.com 手动建空仓后推送；本地已 git init 并提交，随时可推。
+
+### 后续可做（未做）
+- peer 改成“一个 conversation 一个容器”的动态创建（原图形态）
+- Sentinel 的 caller 身份改用容器身份校验，缩小最大简化点
+- 密钥层换 Vault Transit、隔离层试 microsandbox，各写一页对照笔记

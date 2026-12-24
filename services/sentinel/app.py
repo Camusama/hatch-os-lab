@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Sentinel 的教学版实现（仅用 Python 标准库）。
+
+职责对照原图 Sentinel：
+- 是 Peer cell 唯一的出口：peer 的每个请求都先到这里解码、审查
+- 每个 conversation 一份 scope（policy.json），越权动作直接拒绝
+- 审批卡与内容哈希绑定：peer 想对外发消息，必须先经 runtime 审查，
+  审查通过的内容哈希被登记在这里；发送时哈希对不上（哪怕改一个字）就拒绝；
+  哈希只能用一次（exactly once）
+- 全量审计：每个请求都记一行到 /state/audit.log
+"""
+import hashlib
+import json
+import os
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HOSTSVC = "http://hostsvc:8003"
+RUNTIME = "http://runtime-cell:8004"
+EDGE = "http://edge:8006"
+STATE_DIR = "/state"
+os.makedirs(STATE_DIR, exist_ok=True)
+APPROVALS_PATH = os.path.join(STATE_DIR, "approvals.json")
+AUDIT_PATH = os.path.join(STATE_DIR, "audit.log")
+
+with open(os.path.join(os.path.dirname(__file__), "policy.json")) as f:
+    POLICY = json.load(f)
+
+
+def audit(event):
+    with open(AUDIT_PATH, "a") as f:
+        f.write(json.dumps({"ts": time.time(), **event}, ensure_ascii=False) + "\n")
+
+
+def load_approvals():
+    if os.path.exists(APPROVALS_PATH):
+        with open(APPROVALS_PATH) as f:
+            return json.load(f)
+    return {}
+
+
+def save_approvals(d):
+    with open(APPROVALS_PATH, "w") as f:
+        json.dump(d, f)
+
+
+def call(url, obj):
+    req = urllib.request.Request(
+        url, data=json.dumps(obj).encode(), headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read())
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length", 0))
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_GET(self):
+        if self.path == "/health":
+            self._json(200, {"service": "sentinel", "ok": True})
+        elif self.path == "/audit":
+            lines = []
+            if os.path.exists(AUDIT_PATH):
+                with open(AUDIT_PATH) as f:
+                    lines = [json.loads(x) for x in f if x.strip()]
+            self._json(200, {"audit": lines})
+        else:
+            self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        data = self._body()
+        caller = data.get("caller", "?")
+
+        if self.path == "/call":
+            # 通用受控调用：查 scope -> 记审计 -> 转发给 host services
+            action = data.get("action", "")
+            scope = POLICY.get(caller, {"allowed_actions": []})
+            if action not in scope["allowed_actions"]:
+                audit({"caller": caller, "action": action, "verdict": "DENY-scope"})
+                self._json(403, {"error": f"scope violation: {caller} may not do {action}"})
+                return
+            audit({"caller": caller, "action": action, "verdict": "ALLOW"})
+            try:
+                if action == "infer":
+                    self._json(200, call(HOSTSVC + "/infer", data.get("payload", {})))
+                elif action == "safety":
+                    self._json(200, call(HOSTSVC + "/safety", data.get("payload", {})))
+                else:
+                    self._json(400, {"error": "unknown action"})
+            except Exception as e:
+                self._json(502, {"error": f"host service unreachable: {e}"})
+            return
+
+        if self.path == "/propose":
+            # peer 提议对外发一条消息：先送 runtime 审查（reviewer 在那边）
+            payload = data.get("payload", "")
+            digest = hashlib.sha256(payload.encode()).hexdigest()
+            try:
+                review = call(RUNTIME + "/review", {"payload": payload, "hash": digest})
+            except Exception as e:
+                self._json(502, {"error": f"runtime unreachable: {e}"})
+                return
+            audit({"caller": caller, "action": "propose", "hash": digest,
+                   "verdict": review.get("decision")})
+            if review.get("decision") == "approved":
+                approvals = load_approvals()
+                approvals[digest] = {"payload": payload, "used": False}
+                save_approvals(approvals)
+            self._json(200, {"decision": review.get("decision"), "hash": digest,
+                             "reason": review.get("reason", "")})
+            return
+
+        if self.path == "/send":
+            # peer 拿着审批哈希来发送：哈希必须已登记、未用过，且与内容一致
+            payload = data.get("payload", "")
+            digest = hashlib.sha256(payload.encode()).hexdigest()
+            if data.get("approval_hash") != digest:
+                audit({"caller": caller, "action": "send", "verdict": "DENY-hash-mismatch"})
+                self._json(403, {"error": "approval hash does not match payload (content changed after approval)"})
+                return
+            approvals = load_approvals()
+            rec = approvals.get(digest)
+            if not rec or rec.get("used"):
+                audit({"caller": caller, "action": "send", "verdict": "DENY-no-or-spent-approval"})
+                self._json(403, {"error": "no unused approval for this content"})
+                return
+            rec["used"] = True
+            save_approvals(approvals)
+            audit({"caller": caller, "action": "send", "verdict": "ALLOW"})
+            try:
+                receipt = call(EDGE + "/deliver", {"payload": payload})
+            except Exception as e:
+                self._json(502, {"error": f"edge unreachable: {e}"})
+                return
+            self._json(200, {"delivered": True, "receipt": receipt})
+            return
+
+        self._json(404, {"error": "not found"})
+
+
+if __name__ == "__main__":
+    print("sentinel up", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", 8002), H).serve_forever()
