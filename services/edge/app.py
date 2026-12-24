@@ -7,15 +7,83 @@
   收方再请 authd 验明（verify）；edge 本人不持有任何密钥
 - 对应用层（宿主机上的 agent.py）提供 /chat（进 runtime）和 /ask-bob（进 peer）两个入口
 """
+import hashlib
+import hmac
 import json
+import os
+import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import transport
 
 AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
 PEERS = {"bob": "http://peer-bob:8005", "alice": "http://peer-alice:8005"}
 SENTINEL = "http://sentinel:8002"
+TRANSPORT_ON = os.environ.get("EDGE_TRANSPORT") == "1"
+_sessions = {}  # peer 名 -> 已建立的 transport 会话
+_tickets = {}   # 连接名 -> 准入票缓存（到期前复用）
+
+
+def _get_ticket(connection):
+    cached = _tickets.get(connection)
+    if cached and cached["exp"] > int(time.time()) + 20:
+        return cached
+    t = call(AUTHD + "/ticket", {"connection": connection})
+    _tickets[connection] = t
+    return t
+
+
+def _handshake(name):
+    connection = f"{name}-link"
+    priv, pub = transport.new_ephemeral()
+    nonce_i = transport.new_nonce()
+    sign_input = f"{connection}|{pub}|{nonce_i}"
+    proof = call(AUTHD + "/sign", {"payload": sign_input, "connection": connection})["proof"]
+    ticket = _get_ticket(connection)
+    hello = call(PEERS[name] + "/transport/hello",
+                 {"connection": connection, "e_pub": pub, "nonce_i": nonce_i,
+                  "proof": proof, "ticket": ticket["ticket"],
+                  "exp": ticket["exp"], "tnonce": ticket["nonce"]})
+    shared = transport.shared_bytes(priv, int(hello["e_pub"]))
+    tid = transport.transcript_of(connection, pub, nonce_i,
+                                  int(hello["e_pub"]), hello["nonce_r"])
+    key = transport.hkdf(shared, tid.encode())
+    expected = hmac.new(key, ("resp|" + hello["session_id"]).encode(),
+                        hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, hello.get("mac", "")):
+        raise UpstreamDenied(502, {"error": "transport handshake MAC mismatch"})
+    _sessions[name] = {"key": key, "session_id": hello["session_id"], "seq": 0, "rseq": 0}
+
+
+def _ask_via_transport(name, text):
+    if name not in _sessions:
+        _handshake(name)
+    sess = _sessions[name]
+    frame = transport.aead_encrypt(sess["key"], sess["seq"],
+                                   json.dumps({"text": text}).encode())
+    try:
+        r = call(PEERS[name] + "/transport/msg",
+                 {"session_id": sess["session_id"], "frame": frame})
+    except UpstreamDenied as d:
+        if d.code != 403:
+            raise
+        # peer 重启过、会话没了：重新握手再试一次
+        _handshake(name)
+        sess = _sessions[name]
+        frame = transport.aead_encrypt(sess["key"], sess["seq"],
+                                       json.dumps({"text": text}).encode())
+        r = call(PEERS[name] + "/transport/msg",
+                 {"session_id": sess["session_id"], "frame": frame})
+    sess["seq"] += 1
+    plain = transport.aead_decrypt(sess["key"], r["frame"])
+    if int(r["frame"]["seq"]) != sess["rseq"]:
+        raise UpstreamDenied(502, {"error": "reply sequence mismatch"})
+    sess["rseq"] += 1
+    return {f"{name}_reply": json.loads(plain)["reply"],
+            "via": "peer-transport(encrypted) -> sentinel -> hostsvc"}
 
 
 class UpstreamDenied(Exception):
@@ -85,7 +153,11 @@ class H(BaseHTTPRequestHandler):
                 if name not in PEERS:
                     self._json(404, {"error": f"unknown peer {name}"})
                     return
-                self._json(200, call(PEERS[name] + "/" + action, data))
+                if action == "ask" and TRANSPORT_ON:
+                    # 问答走 Peer Transport：握手（票+证明）后全程密文帧
+                    self._json(200, _ask_via_transport(name, data.get("text", "")))
+                else:
+                    self._json(200, call(PEERS[name] + "/" + action, data))
             elif self.path == "/human-decision":
                 # 审批卡的决定从主 agent 通道进来，edge 在这里注入 caller。
                 # 注意：peer 与 edge 同在 peerzone，网络层它够得着这个入口，

@@ -63,6 +63,7 @@ services:
     container_name: hatch-peer-bob
     environment:
       PEER_NAME: bob
+      PEER_REQUIRE_TRANSPORT: "1"   # 只收 Peer Transport 的密文问答，明文 /ask 拒绝
     networks: [peerzone]
     read_only: true
     cap_drop: [ALL]
@@ -77,6 +78,7 @@ services:
     container_name: hatch-peer-alice
     environment:
       PEER_NAME: alice
+      PEER_REQUIRE_TRANSPORT: "1"
     networks: [peerzone2]
     read_only: true
     cap_drop: [ALL]
@@ -89,6 +91,8 @@ services:
     build: ./services/edge
     image: hatchos/edge:1.0
     container_name: hatch-edge
+    environment:
+      EDGE_TRANSPORT: "1"   # 问答走 Peer Transport（握手+密文帧），见 services/edge/transport.py
     networks: [trusted, peerzone, peerzone2]
     ports:
       - "18080:8006"   # 唯一对外的端口，对照原图的唯一海关（authd 的 18081 只在回环上）
