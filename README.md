@@ -21,7 +21,8 @@ docker compose down              # 停。注意：不带 -v 时家目录卷还�
 hatch-os-lab/
 ├─ docker-compose.yml        一台“VM”的全部定义：网络分区 + 卷分区 + 硬化
 ├─ agent/
-│  └─ agent.py               编排层（VM 之外，跑在宿主机上）
+│  ├─ agent.py               顺序执行的演示脚本（VM 之外，跑在宿主机上）
+│  └─ orchestrator.py        真正的编排层：规划、agent loop、checkpoint 续跑、等 VM 回来
 ├─ services/
 │  ├─ edge/                  Edge + Peer Transport，唯一对外入口（:18080）
 │  ├─ authd/                 Secure Credential Storage：只签名/验签，永不读出
