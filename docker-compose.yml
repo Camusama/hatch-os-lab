@@ -91,6 +91,9 @@ services:
     build: ./services/sandbox
     image: hatchos/sandbox:1.0
     container_name: hatch-sandbox
+    environment:
+      PYTHONPATH: /opt/pylibs
+      HF_HOME: /workspace/.hfcache
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

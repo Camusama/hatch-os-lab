@@ -147,3 +147,9 @@
 - 设置页修复（用户截图反馈）：Sheet 宽度被模板的 sm:max-w-sm 压住（twMerge 不跨 variant 合并），内容被挤成竖排——改成 sm:max-w-[920px]；外观设置不再在打开设置页时按系统主题自动翻黑全站，只有用户明确选了才应用。
 - 设置页数据优化：数据控制的线程列表改为后端搜索 ∪ SQLite 检查点库（重启不丢的那份）；电脑使用页加 Sandbox 卡与技能库，连接器健康加 sandbox。
 - E2B 结论：不接。E2B 的核心（隔离执行面 + 守护进程 API + 持久会话 + 文件/技能存储 + 审计）本地 sandbox 已等价实现；它多出来的是 Firecracker microVM、模板快照/pause-resume 与云端规模，属已声明的教学简化，且接入需要 API key 与外部依赖，与本地复刻目标相悖。
+
+## 2026-12-24：Sandbox 接 Hugging Face（示例技能，用户点选）
+
+- sandbox 镜像新增 /opt/pylibs 工具层（transformers 5.27 + tokenizers，pip 装进镜像），PYTHONPATH 注入，HF_HOME 指向工作区卷（下载缓存持久）。
+- 两个示例技能（源码在 skills-examples/，已存入技能库）：hf_info.py 查 Hub 公开 API 的模型信息（stdlib 零依赖）；hf_tokenize.py 用从 Hub 下载的 gpt2 真分词器分词。实测：bert-base-uncased 元数据实时返回；"Bellevue is a city in Washington." 分出 9 个真 BPE token。
+- 边界如实标注：alpine 没有 PyTorch 的 musl 轮子，所以沙箱里跑的是分词/配置/Hub 数据这类真活，不做模型前向推理；要真推理需换 glibc 镜像或走 HF 推理 API（要 token）。沙箱出网目前通畅（Colima NAT），egress 白名单是原图有而实验未做的部分，照旧记在案。
