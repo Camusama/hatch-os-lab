@@ -40,6 +40,13 @@
   连接注册表、领票、隔离/恢复开关；只见元数据——grep 其注册表
   与日志，消息明文零命中（已实验验证）。
 
+- **M6 Sandbox 执行面**（✅ 2026-12-24，用户追加）：第 9 个 cell，
+  对照 E2B / OpenAI Sandbox Agents 的形状：harness 在外、compute 在内；
+  持久 shell 会话（命令 loop）、技能库存取与运行、超时与输出上限、
+  每次执行过 sentinel 审计；沙箱发起的请求被 sentinel 按来源拒绝
+  （防伪造 caller）。E2B 本身不接：核心已等价，多出的 microVM/快照/
+  云规模属已声明简化，详见 PROCESS.md。
+
 ## 四、当前状态（2026-12-24 晚）
 
 五站全部完成并各自实测。整套系统：8 个容器（authd、loginagent、
