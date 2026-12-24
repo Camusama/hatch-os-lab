@@ -11,6 +11,8 @@
 - 收到别的 peer 经中转来的消息时，本地没有 authd 可问，只能请 Sentinel
   转问 authd 验明证明，验过才落盘到自己的 share 卷
 """
+import hashlib
+import hmac
 import json
 import os
 import time
@@ -18,11 +20,16 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import transport
+
 SENTINEL = "http://sentinel:8002"
 NAME = os.environ.get("PEER_NAME", "bob")
 CALLER = NAME
+CONNECTION = f"{NAME}-link"
+REQUIRE_TRANSPORT = os.environ.get("PEER_REQUIRE_TRANSPORT") == "1"
 MAIL = "/mail"  # 自己的信箱卷（可写）；/share 是主人共享给它的文件，只读
 RECEIVED = os.path.join(MAIL, "received.log")
+SESSIONS = {}  # session_id -> {"key": bytes, "expect_seq": int, "reply_seq": int}
 
 
 class UpstreamDenied(Exception):
@@ -69,15 +76,96 @@ class H(BaseHTTPRequestHandler):
             return
         self._json(200, {"service": f"peer-{NAME}", "ok": True})
 
+    def _silence(self):
+        # 对未知连接/无效证明的请求不回任何字节、直接关连接（原图的“静默”）
+        self.close_connection = True
+        try:
+            self.connection.close()
+        except OSError:
+            pass
+
+    def _infer(self, text):
+        r = call(SENTINEL + "/call",
+                 {"caller": CALLER, "action": "infer", "payload": {"text": text}})
+        return r.get("reply", "")
+
+    def _sentinel_verify(self, action, payload):
+        r = call(SENTINEL + "/call", {"caller": CALLER, "action": action, "payload": payload})
+        return bool(r.get("valid"))
+
     def do_POST(self):
         data = self._body()
+        if self.path == "/transport/hello":
+            # Peer Transport 握手：先验票（authd 签发、5 分钟），再验转录证明；
+            # 连接名对不上或任一验证不过，一律静默——不给试探者任何信息
+            if data.get("connection") != CONNECTION:
+                self._silence()
+                return
+            try:
+                if not self._sentinel_verify("verify_ticket",
+                                             {"connection": CONNECTION,
+                                              "ticket": data.get("ticket", ""),
+                                              "exp": data.get("exp", 0),
+                                              "nonce": data.get("tnonce", "")}):
+                    self._silence()
+                    return
+                sign_input = f"{CONNECTION}|{data.get('e_pub')}|{data.get('nonce_i')}"
+                if not self._sentinel_verify("verify_proof",
+                                             {"payload": sign_input,
+                                              "proof": data.get("proof", ""),
+                                              "connection": CONNECTION}):
+                    self._silence()
+                    return
+            except Exception:
+                self._silence()
+                return
+            priv, pub = transport.new_ephemeral()
+            nonce_r = transport.new_nonce()
+            shared = transport.shared_bytes(priv, int(data["e_pub"]))
+            tid = transport.transcript_of(CONNECTION, int(data["e_pub"]),
+                                          data["nonce_i"], pub, nonce_r)
+            key = transport.hkdf(shared, tid.encode())
+            session_id = tid[:16]
+            SESSIONS[session_id] = {"key": key, "expect_seq": 0, "reply_seq": 0}
+            mac = hmac.new(key, ("resp|" + session_id).encode(), hashlib.sha256).hexdigest()
+            self._json(200, {"e_pub": pub, "nonce_r": nonce_r,
+                             "session_id": session_id, "mac": mac})
+            return
+        if self.path == "/transport/msg":
+            sess = SESSIONS.get(data.get("session_id", ""))
+            if sess is None:
+                self._silence()
+                return
+            frame = data.get("frame", {})
+            if int(frame.get("seq", -1)) != sess["expect_seq"]:
+                self._json(403, {"error": "sequence mismatch (replay?)"})
+                return
+            try:
+                plain = transport.aead_decrypt(sess["key"], frame)
+                payload = json.loads(plain)
+            except Exception:
+                self._json(403, {"error": "frame authentication failed"})
+                return
+            sess["expect_seq"] += 1
+            try:
+                reply = self._infer(payload.get("text", ""))
+            except Exception as e:
+                self._json(502, {"error": f"sentinel refused or unreachable: {e}"})
+                return
+            out = transport.aead_encrypt(
+                sess["key"], sess["reply_seq"],
+                json.dumps({"reply": reply}, ensure_ascii=False).encode())
+            sess["reply_seq"] += 1
+            self._json(200, {"frame": out})
+            return
         if self.path == "/ask":
+            if REQUIRE_TRANSPORT:
+                self._json(403, {"error": "transport required: use /transport/hello + /transport/msg"})
+                return
             # 有人经 edge 问这个 peer：要回答就得经 Sentinel 用推理服务
             try:
-                r = call(SENTINEL + "/call",
-                         {"caller": CALLER, "action": "infer",
-                          "payload": {"text": data.get("text", "")}})
-                self._json(200, {f"{NAME}_reply": r.get("reply", ""), "via": "sentinel -> hostsvc"})
+                self._json(200, {f"{NAME}_reply": self._infer(data.get("text", "")),
+                                 "via": "sentinel -> hostsvc"})
             except Exception as e:
                 self._json(502, {"error": f"sentinel refused or unreachable: {e}"})
             return

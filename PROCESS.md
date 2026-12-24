@@ -125,3 +125,10 @@
 - sentinel scope 分化：may_message 名单制——bob 可发 user+alice，alice 只能发 user；审批记录绑定 caller 与 to，换人/换目标发送被拒。
 - 投递按发送方连接签名：edge /deliver 带 from/to，收方（runtime 或 peer）向 authd 按连接验签；peer 收中转消息落盘到自己的 mail 卷。
 - 验收：问 Alice 正常；Bob→Alice 投递成功且 Alice 信箱 proof_ok；Alice→Bob 被 scope 403；Bob 容器内直连 Alice/authd/runtime/hostsvc 全部连不上；demo.sh 6/6 回归。
+
+## 2026-12-24：复刻 M4（传输与凭证对齐原图）
+
+- authd：连接按名取钥（bob-link=peer-link 别名、alice-link 独立）；准入票 mint/verify（HMAC 绑连接+到期+nonce，TTL 300 秒）；连接撤销/恢复走管理面，撤销后 sign/verify/ticket 一律拒绝，即刻生效。
+- Peer Transport（services/{edge,peer}/transport.py，两边同份）：RFC 3526 MODP DH 握手 + 转录哈希 + HKDF 会话密钥 + 教学 AEAD 密文帧 + 序号防重放。握手先验票再验 authd 转录证明；未知连接、假证明、未知会话一律静默（关连接、零字节）。peer 开 PEER_REQUIRE_TRANSPORT 后明文 /ask 直接 403。
+- 已声明的简化照旧标注：DH/AEAD 是教学等价（非 X25519+ML-KEM、非 AES-GCM）；撤销在各检查点实时查 authd（强于原图 2.5 分钟节奏，节奏值保留在路线图对照里）。
+- 验收：ask-bob/alice 经 transport 成功（via 字段为证）；明文 ask 403；三种静默场景均为 RemoteDisconnected；撤销 bob-link 后投递 403、恢复后正常；demo.sh 6/6、demo-vault 全过。注意：改 compose environment 后 up --build 不重建容器，要 --force-recreate。
