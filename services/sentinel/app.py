@@ -79,6 +79,9 @@ class H(BaseHTTPRequestHandler):
                 with open(AUDIT_PATH) as f:
                     lines = [json.loads(x) for x in f if x.strip()]
             self._json(200, {"audit": lines})
+        elif self.path == "/policy":
+            # 给设置页「权限」看的只读视图：每个 caller 的 scope 原样公布
+            self._json(200, {"policy": POLICY})
         else:
             self._json(404, {"error": "not found"})
 
