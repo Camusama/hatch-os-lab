@@ -1,0 +1,45 @@
+# 复刻路线：以 Meta《How We Built Muse Network》为蓝本
+
+目标（用户 2026-12-24 定）：用 agent-chat-ui（前端）+ agent-backend
+（LangGraph 后端）+ hatch-os-lab（VM 内各 cell），把文章里那套架构
+和 agent 的行为完整复刻出来。不是画图对照，是能跑、能验、能拆的实物。
+
+## 一、目标架构（文章原图）与我们的对应物
+
+| 文章组件 | 我们的对应物 | 状态 |
+|---|---|---|
+| 每用户一台 VM | Colima/Docker 宿主 + compose 工程 | 有（教学等价） |
+| Runtime cell（hatch daemon、主 agent 本地执行端、reviewer、outbox/mailbox） | hatch-runtime 容器 + 宿主机上的 LangGraph 后端 | 部分：mailbox 有；主 agent 与 runtime 的分工在 M1 打通 |
+| Peer cell（每对话一个，worker+executor，独立命名空间/只读 root） | hatch-peer-bob 容器 | 有一个；M3 扩到多个并行 |
+| Edge + Peer Transport（TLS+混合 Noise、ML-KEM-768+P-521、HMAC 证明、对未知 key 静默） | hatch-edge 容器 | 只有形状：签名/验签有，Noise 握手与静默策略在 M4 |
+| hatch-authd（按连接密钥、撤销 2.5 分钟一查、无读出接口） | hatch-authd v2（安全盒） | 超出原图：条目化保险库已完成；连接密钥与撤销节奏在 M4 对齐 |
+| Sentinel（scope、哈希绑定审批卡、cgroup 钉死调用方、请求全审） | hatch-sentinel 容器 | scope/哈希绑定/审计有；人工审批决定通道在 M1；cgroup 身份是已声明的简化 |
+| Muse 后端（连接记录、唤醒 VM、撤销/隔离、5 分钟准入票、永不见消息） | 尚缺 | M5 新建 control-plane 服务 |
+| 编排层在 VM 之外（调度、上下文、任务账本、VM 换代续跑） | agent-backend（LangGraph）+ SQLite checkpointer + orchestrator.py | 账本与持久化有；VM 换代演练在 M2 |
+| 审批卡（内容哈希绑定，用户在主聊天里批） | LangGraph interrupt + 前端 | M1 打通 |
+
+## 二、里程碑（按依赖顺序，不跳级）
+
+- **M1 主 agent 上岗**：LangGraph 后端成为主 agent：工具 ask_peer /
+  message_peer 经 edge→peer→sentinel 全链路发消息；reviewer 扣下时
+  用 interrupt 把审批卡弹到前端，用户批/拒后经 sentinel 的人工决定
+  通道执行。验收：正常消息直达、敏感消息停在审批、批准后投递且
+  收件箱可查、拒绝则永不投递，四条全过。
+- **M2 VM 换代演练**：任务进行中 docker compose down 重建整套“VM”，
+  主 agent 靠 SQLite 账本 + 家目录卷恢复，任务续完且不重复投递。
+- **M3 多 peer cell**：第二个 peer（alice）上线，独立 scope 与密钥；
+  两个 peer 经 runtime 中转互发消息，互不能直连（负面对照实验扩版）。
+- **M4 传输与凭证对齐原图**：edge↔peer 上 Noise 风格握手
+  （X25519+ML-KEM 的教学等价或直接用 Noise 协议框架）、
+  authd 按连接发钥 + 准入票（5 分钟）、撤销名单 2.5 分钟节奏核对、
+  对未知 key ID 静默丢弃。
+- **M5 控制面**：control-plane 服务：连接注册表、唤醒/隔离开关、
+  票据签发；它只见元数据，永不见消息内容（用实验验证：
+  grep 其日志与存储，消息明文零命中）。
+
+## 三、规矩（不因赶进度放松）
+
+- 每步验收用真实运行证据，不用“代码看起来对”。
+- 已声明的简化（教学 AEAD、令牌代 cgroup 身份等）继续如实标注，
+  复刻的是架构与行为，不冒充生产级密码学实现。
+- 每次改完代码提交 GitHub（用户 2026-12-24 定的规矩）。
