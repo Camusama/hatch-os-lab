@@ -140,6 +140,11 @@ class H(BaseHTTPRequestHandler):
                                       "payload": {}}))
             except Exception as e:
                 self._json(502, {"error": str(e)})
+        elif self.path == "/loginagent-health":
+            try:
+                self._json(200, call("http://loginagent:8008/health"))
+            except Exception as e:
+                self._json(502, {"error": str(e)})
         elif self.path == "/policy":
             try:
                 self._json(200, call(SENTINEL + "/policy"))
