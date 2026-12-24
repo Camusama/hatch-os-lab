@@ -11,6 +11,7 @@ LLM_API_KEY 只从 .env 读，不出现在代码、日志和回复里。
 """
 import json
 import os
+import urllib.error
 import urllib.request
 
 from langchain_core.messages import AIMessage
@@ -22,26 +23,31 @@ VAULT_ORIGIN = os.environ.get("VAULT_ORIGIN", "https://www.bestbuy.com")
 
 
 @tool
-def check_order() -> str:
-    """查 Best Buy 订单。调用前工具会先通过安全盒完成登录；
-    凭证由安全盒的登录代理填充，本工具拿不到也看不到密码。"""
-    if not VAULT_ENTRY_ID:
-        return "演示条目未配置（缺 VAULT_ENTRY_ID），先用 vault_admin.py 建一条。"
+def check_order(site: str = "bestbuy.com") -> str:
+    """查某个站点的订单。site 是站点标签（如 bestbuy.com、costco.com），
+    必须与安全盒里存的条目标签一致。调用前工具会先通过安全盒完成
+    该站点的登录填充；凭证由安全盒的登录代理填充，本工具拿不到也看不到密码。
+    返回里带回执哈希，用户可拿它去安全盒审计账里定位这一条使用记录。"""
     req = urllib.request.Request(
         LOGINAGENT_URL + "/fill",
-        data=json.dumps({"entry_id": VAULT_ENTRY_ID, "origin": VAULT_ORIGIN}).encode(),
+        data=json.dumps({"label": site}).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             result = json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode()[:200]
+        return f"安全盒拒绝或没找到条目（{exc.code}）：{detail}"
     except Exception as exc:  # 登录代理不可达时如实报错，不编造结果
         return f"安全盒登录代理调不通：{exc}"
     if result.get("filled"):
         return (
             f"已通过安全盒完成 {result['site']} 的登录填充"
             f"（账号 {result['username_hint']}），凭证没有经过 agent。"
+            f"回执哈希：{result.get('receipt')}（可拿这串哈希去安全盒审计账里"
+            "定位这一条 use_redeemed 记录，验证本次使用真的发生过）。"
             "演示环境没有真实订单数据，这一步验证的是登录链路本身。"
         )
     return f"安全盒填充未成功：{result}"
@@ -56,7 +62,15 @@ def _build_graph():
         from langgraph.prebuilt import create_react_agent
 
         llm = ChatOpenAI(base_url=base_url, api_key=api_key, model=model)
-        return create_react_agent(llm, tools=[check_order])
+        return create_react_agent(
+            llm,
+            tools=[check_order],
+            prompt=(
+                "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
+                "调用 check_order 工具，site 参数用该站点的域名标签（如 bestbuy.com）。"
+                "工具返回后如实转述，尤其是回执哈希要原样给出；不要编造订单数据。"
+            ),
+        )
 
     # 阶段一的回退：规则路由演示图
     from langgraph.graph import END, START, MessagesState, StateGraph
