@@ -99,3 +99,10 @@
 - authd：AuditLog.append 返回本行哈希；/redeem 响应带 receipt（use_redeemed 的审计哈希），兑换从此可对账。
 - loginagent：/fill 支持按 label 解析条目（只读使用面公开列表），响应透传 receipt。
 - 回归：demo-vault.sh 全过。
+
+## 2026-12-24：复刻 M1（主 agent 上岗）
+
+- sentinel 新增 /human-decision：只认 edge 注入的 caller=main-agent，哈希对不上拒；批准即登记审批（与 reviewer 批准同表），拒绝记审计。
+- edge 新增 /human-decision 入口：验主 agent 口令才注入 caller（peer 与 edge 同网，网络层够得着，故必须验口令；真系统靠进程身份）。
+- agent-backend 的 LangGraph 图成为主 agent：ask_peer / message_peer 两件工具；被扣下时 interrupt 弹审批卡，resume 的决定经主 agent 通道执行。
+- 验收：正常消息直达投递（proof_ok）；敏感消息中断、收件箱不变；批准后投递 +1；拒绝后不变且模型明确不重发。demo.sh 回归全过。

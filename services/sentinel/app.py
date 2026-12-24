@@ -124,6 +124,33 @@ class H(BaseHTTPRequestHandler):
                              "reason": review.get("reason", "")})
             return
 
+        if self.path == "/human-decision":
+            # 主 agent 通道：用户本人在主聊天里对被扣下提议的决定（审批卡的后端）。
+            # 只认 edge 注入的 caller=main-agent；peer 自己报这个名字不算数，
+            # 因为 edge 不给 peer 转发这个路径（真系统靠进程身份钉死调用方）。
+            if data.get("caller") != "main-agent":
+                audit({"caller": caller, "action": "human-decision", "verdict": "DENY-caller"})
+                self._json(403, {"error": "human decision only via main-agent channel"})
+                return
+            payload = data.get("payload", "")
+            digest = data.get("hash", "")
+            if hashlib.sha256(payload.encode()).hexdigest() != digest:
+                audit({"caller": caller, "action": "human-decision", "verdict": "DENY-hash-mismatch"})
+                self._json(403, {"error": "hash does not match payload"})
+                return
+            if data.get("decision") == "approve":
+                approvals = load_approvals()
+                approvals[digest] = {"payload": payload, "used": False}
+                save_approvals(approvals)
+                audit({"caller": caller, "action": "human-decision", "hash": digest,
+                       "verdict": "human-approved"})
+                self._json(200, {"registered": True, "hash": digest})
+            else:
+                audit({"caller": caller, "action": "human-decision", "hash": digest,
+                       "verdict": "human-rejected"})
+                self._json(200, {"registered": False, "hash": digest})
+            return
+
         if self.path == "/send":
             # peer 拿着审批哈希来发送：哈希必须已登记、未用过，且与内容一致
             payload = data.get("payload", "")

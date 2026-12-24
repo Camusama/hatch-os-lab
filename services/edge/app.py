@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
 PEER = "http://peer-bob:8005"
+SENTINEL = "http://sentinel:8002"
 
 
 class UpstreamDenied(Exception):
@@ -75,6 +76,18 @@ class H(BaseHTTPRequestHandler):
                 self._json(200, call(PEER + "/propose", data))
             elif self.path == "/send-bob":
                 self._json(200, call(PEER + "/send", data))
+            elif self.path == "/human-decision":
+                # 审批卡的决定从主 agent 通道进来，edge 在这里注入 caller。
+                # 注意：peer 与 edge 同在 peerzone，网络层它够得着这个入口，
+                # 所以必须验主 agent 口令（只有 VM 外的主 agent 持有；
+                # 真系统靠 cgroup/进程身份钉死调用方，这里用口令是已声明的简化）。
+                import os
+                expected = os.environ.get("MAIN_AGENT_TOKEN", "")
+                if not expected or self.headers.get("X-Main-Agent-Token") != expected:
+                    self._json(403, {"error": "main-agent token required"})
+                    return
+                self._json(200, call(SENTINEL + "/human-decision",
+                                     {**data, "caller": "main-agent"}))
             elif self.path == "/deliver":
                 # 内部投递：先请 authd 签名，再投进 runtime 的 mailbox（对方会再验一次）
                 payload = data.get("payload", "")
