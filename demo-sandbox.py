@@ -68,4 +68,4 @@ check("超时报错", "timeout" in str(r.get("error", "")), str(r.get("error")))
 r = ex("/sandbox/exec", {"cmd": "echo back", "session": "acc2", "timeout": 5})
 check("超时后会话自动重建", r["output"].strip() == "back", r["output"].strip())
 
-print(f"共 {ok}/6 项符合预期")
+print(f"共 {ok}/7 项符合预期")
