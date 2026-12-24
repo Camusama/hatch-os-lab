@@ -138,3 +138,12 @@
 - controlplane/server.py（宿主机，127.0.0.1:19090）：连接注册表（只有元数据）、经 authd 管理面领票/隔离/恢复。注册表只记 tickets_issued 计数，票面值不落盘；日志只记方法+路径。
 - 验收：注册 bob-link/alice-link、领票成功；隔离 alice-link 后她的发送在 authd 签名一步被拒（链断），恢复后正常；注册表与控制面日志 grep 已知消息明文 0 命中。
 - LangGraph 工具已支持 peer/to 参数；但真模型联调被 magpie 挡住：Claude Code 登录过期（magpie 502 "no longer signed in"），gemini 路由组也已下线。用户在 Mac 上重新登录 magpie 的 Claude 后即可用，后端无需改动。edge 层面的 alice 全链路已在 M3/M4 独立验过。
+
+## 2026-12-24：M6 Sandbox 执行面 + 设置页修复与自查优化
+
+- 新增 sandbox cell（第 9 个容器）：独立 sandboxzone 网络，只对 sentinel 开门；只读根、cap 全丢、限 512MB/1CPU。守护进程提供持久 shell 会话（cwd/变量跨调用）、一次性执行、技能库（存/列/跑，卷持久）、超时杀会话重建、长输出截断存档。主 agent 经 edge 的 token 通道 + sentinel 的 sandbox_* scope 调用，每次执行进审计。LangGraph 新增 sandbox_exec/save_skill/run_skill/list_skills 四个工具。
+- 安全加固：sentinel 按容器 IP 拒绝 sandbox 发起的一切请求——沙箱里跑的是任意代码，伪造 caller 字段冒充别的 cell 是最真实的攻击面（验收脚本 demo-sandbox.py 7 项全过，含伪造被拒、超时重建）。
+- 顺手修的真 bug：edge 的 /human-decision 分支里有一句局部 import os，让整个 do_POST 的 os 成了局部变量，新路由一碰就 UnboundLocalError；sandbox 会话读循环改 select，sleep 类无输出命令不再绕过超时。
+- 设置页修复（用户截图反馈）：Sheet 宽度被模板的 sm:max-w-sm 压住（twMerge 不跨 variant 合并），内容被挤成竖排——改成 sm:max-w-[920px]；外观设置不再在打开设置页时按系统主题自动翻黑全站，只有用户明确选了才应用。
+- 设置页数据优化：数据控制的线程列表改为后端搜索 ∪ SQLite 检查点库（重启不丢的那份）；电脑使用页加 Sandbox 卡与技能库，连接器健康加 sandbox。
+- E2B 结论：不接。E2B 的核心（隔离执行面 + 守护进程 API + 持久会话 + 文件/技能存储 + 审计）本地 sandbox 已等价实现；它多出来的是 Firecracker microVM、模板快照/pause-resume 与云端规模，属已声明的教学简化，且接入需要 API key 与外部依赖，与本地复刻目标相悖。

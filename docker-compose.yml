@@ -39,7 +39,7 @@ services:
     build: ./services/sentinel
     image: hatchos/sentinel:1.0
     container_name: hatch-sentinel
-    networks: [trusted, peerzone, peerzone2, hostzone]
+    networks: [trusted, peerzone, peerzone2, hostzone, sandboxzone]
     volumes:
       - state_data:/state
 
@@ -87,6 +87,20 @@ services:
       - alice_share:/share:ro
       - alice_mail:/mail
 
+  sandbox:
+    build: ./services/sandbox
+    image: hatchos/sandbox:1.0
+    container_name: hatch-sandbox
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    cpus: 1.0
+    volumes:
+      - sandbox_ws:/workspace
+      - sandbox_skills:/skills
+    networks: [sandboxzone]
+
   edge:
     build: ./services/edge
     image: hatchos/edge:1.0
@@ -102,6 +116,7 @@ networks:
   peerzone: {}   # bob / sentinel / edge：每个 peer 一张自己的网，peer 之间没有路由
   peerzone2: {}  # alice / sentinel / edge
   hostzone: {}   # hostsvc / sentinel：host services 只对 sentinel 开门
+  sandboxzone: {}   # sandbox / sentinel：执行面只对 sentinel 开门
 
 volumes:
   home_data: {}      # 用户家目录（持久层，换容器不丢）
@@ -111,3 +126,5 @@ volumes:
   alice_mail: {}     # Alice 的信箱
   authd_secrets: {}  # 密钥卷，只有 authd 能挂
   state_data: {}     # sentinel 的审批登记 + 审计日志
+  sandbox_ws: {}       # sandbox 的工作区（任务产物）
+  sandbox_skills: {}   # 技能库（存好的脚本，拿出来在 sandbox 里跑）
