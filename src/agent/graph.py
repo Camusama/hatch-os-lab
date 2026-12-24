@@ -147,7 +147,8 @@ def sandbox_exec(command: str, session: str = "main") -> str:
               main_agent=True)
     if "error" in r and "output" not in r:
         return f"执行失败：{r['error']}"
-    return f"exit={r.get('exit')}\n{r.get('output', '')}"
+    return (f"$ {command}\n{r.get('output', '')}"
+            f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session}]")
 
 
 @tool
@@ -166,7 +167,8 @@ def run_skill(name: str, args: str = "") -> str:
               main_agent=True)
     if "error" in r and "output" not in r:
         return f"运行失败：{r['error']}"
-    return f"exit={r.get('exit')}\n{r.get('output', '')}"
+    return (f"$ skill {name} {args}\n{r.get('output', '')}"
+            f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms]")
 
 
 @tool
