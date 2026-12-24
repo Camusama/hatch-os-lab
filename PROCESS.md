@@ -106,3 +106,9 @@
 - edge 新增 /human-decision 入口：验主 agent 口令才注入 caller（peer 与 edge 同网，网络层够得着，故必须验口令；真系统靠进程身份）。
 - agent-backend 的 LangGraph 图成为主 agent：ask_peer / message_peer 两件工具；被扣下时 interrupt 弹审批卡，resume 的决定经主 agent 通道执行。
 - 验收：正常消息直达投递（proof_ok）；敏感消息中断、收件箱不变；批准后投递 +1；拒绝后不变且模型明确不重发。demo.sh 回归全过。
+
+## 2026-12-24：复刻 M2（VM 换代演练）
+
+- m2-drill.sh：四步任务跑到第一条投递落地时 docker compose down 拆掉整套 VM，8 秒后 up 重建；orchestrator 在步内重试等待（日志有 [等待] 记录），VM 回来后续跑。
+- 结果：账本 4/4 done；inbox.log 与接口复核三条演练消息各恰好 1 次，零重复投递。家目录卷（inbox/chat 日志）跨重建完好。
+- 已知测量瑕疵：演练脚本结尾的即时计数曾误报 0（重建刚完成时读到瞬时空表），脚本计数已加重试；结论以文件+接口复核为准。
