@@ -150,6 +150,7 @@ class AuditLog:
             f.flush()
             os.fsync(f.fileno())
         self.last_hash = record["hash"]
+        return record["hash"]  # 回执：调用方拿这串哈希能在审计账里定位这一条
 
     def read(self):
         records, chain_ok, prev = [], True, self.GENESIS
