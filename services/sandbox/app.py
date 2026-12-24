@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Sandbox cell：给主 agent 干活的隔离执行面（对照 E2B 的 envd + microVM）。
+
+原图与业界做法（E2B / OpenAI Sandbox Agents）的共同形状：
+- harness（编排、审批、审计）在沙箱外，compute（跑命令、改文件）在沙箱内
+- 沙箱里有个守护进程（E2B 叫 envd），命令、文件、技能都经它
+- 会话是持久的 shell 进程：cwd、环境变量、起的进程都跨调用活着
+- 技能（skill）是存在持久存储里的脚本，拿出来就能在沙箱里跑
+- 每次执行都被外面的 sentinel 审计（请求只能从 sentinel 进来）
+
+教学简化，如实标注：隔离用容器（独立网络、只读根、cap 全丢、限内存/CPU），
+不是 Firecracker microVM；没有模板快照与 pause/resume，持久性靠卷。
+本服务只在 sandboxzone 网络里，唯一邻居是 sentinel：谁想执行命令，
+都要先过 sentinel 的 scope 与审计（见 sentinel 的 /call 转发）。
+"""
+import json
+import os
+import re
+import select
+import subprocess
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+WORKSPACE = "/workspace"
+SKILLS_DIR = "/skills"
+OUTPUTS = os.path.join(WORKSPACE, ".outputs")
+MAX_OUT = 8000
+NAME_OK = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+_sessions = {}
+_lock = threading.Lock()
+
+
+class Shell:
+    """一个常驻 /bin/sh 进程：命令从 stdin 喂进去，用标记行收口。"""
+
+    def __init__(self, sid):
+        self.sid = sid
+        self.proc = subprocess.Popen(
+            ["/bin/sh"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, cwd=WORKSPACE, bufsize=0)
+        self.alive = True
+
+    def run(self, cmd, timeout):
+        token = uuid.uuid4().hex[:10]
+        marker = f"__SBX_DONE_{token}__"
+        script = f"{cmd}\necho {marker}:$?\n"
+        try:
+            self.proc.stdin.write(script.encode())
+            self.proc.stdin.flush()
+        except BrokenPipeError:
+            self.alive = False
+            return {"error": "session shell died", "exit": None, "output": ""}
+        deadline = time.time() + timeout
+        buf = b""
+        fd = self.proc.stdout.fileno()
+        timed_out = False
+        while time.time() < deadline:
+            # 必须用 select 等可读：直接 read 会被无输出的命令（如 sleep）
+            # 阻塞过截止时间，超时就形同虚设
+            ready, _, _ = select.select([fd], [], [], deadline - time.time())
+            if not ready:
+                timed_out = True
+                break
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                self.alive = False
+                break
+            buf += chunk
+            if marker.encode() in buf:
+                break
+        else:
+            timed_out = True
+        if timed_out:
+            # 超时：杀掉这个 shell，会话作废（下次调用会重建）
+            try:
+                self.proc.kill()
+            except Exception:
+                pass
+            self.alive = False
+            return {"error": f"timeout after {timeout}s (session reset)",
+                    "exit": None, "output": buf.decode(errors="replace")[-2000:]}
+        text = buf.decode(errors="replace")
+        m = re.search(re.escape(marker) + r":(\d+)", text)
+        exit_code = int(m.group(1)) if m else None
+        output = text.split(marker)[0]
+        return {"exit": exit_code, "output": output}
+
+
+def get_session(sid):
+    with _lock:
+        s = _sessions.get(sid)
+        if s is None or not s.alive:
+            s = Shell(sid)
+            _sessions[sid] = s
+        return s
+
+
+def run_command(cmd, session=None, timeout=15):
+    timeout = max(1, min(int(timeout), 60))
+    if session:
+        return get_session(session).run(cmd, timeout)
+    # 一次性执行：独立 shell，跑完即弃（E2B 里默认短命沙箱的对应物）
+    try:
+        p = subprocess.run(["/bin/sh", "-c", cmd], cwd=WORKSPACE,
+                           capture_output=True, timeout=timeout)
+        return {"exit": p.returncode,
+                "output": (p.stdout + p.stderr).decode(errors="replace")}
+    except subprocess.TimeoutExpired:
+        return {"error": f"timeout after {timeout}s", "exit": None, "output": ""}
+
+
+def clip(result):
+    out = result.get("output", "")
+    if len(out) > MAX_OUT:
+        os.makedirs(OUTPUTS, exist_ok=True)
+        path = os.path.join(OUTPUTS, f"{int(time.time())}.log")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(out)
+        result = dict(result)
+        result["output"] = (out[:3000] + f"\n...[输出过长，全文存 {path}]...\n" + out[-1000:])
+    return result
+
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, code, obj):
+        body = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length", 0))
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    def do_GET(self):
+        if self.path == "/health":
+            self._json(200, {"service": "sandbox", "ok": True,
+                             "sessions": [s for s, sh in _sessions.items() if sh.alive]})
+        elif self.path == "/skills":
+            items = []
+            if os.path.isdir(SKILLS_DIR):
+                for name in sorted(os.listdir(SKILLS_DIR)):
+                    p = os.path.join(SKILLS_DIR, name)
+                    if os.path.isfile(p):
+                        items.append({"name": name, "bytes": os.path.getsize(p)})
+            self._json(200, {"skills": items})
+        elif self.path.startswith("/files"):
+            rel = self.path.split("path=", 1)[-1] if "path=" in self.path else ""
+            target = os.path.normpath(os.path.join(WORKSPACE, rel))
+            if not target.startswith(WORKSPACE) or not os.path.isdir(target):
+                self._json(400, {"error": "bad path"})
+                return
+            self._json(200, {"path": rel or "/",
+                             "entries": sorted(os.listdir(target))})
+        else:
+            self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        data = self._body()
+        if self.path == "/exec":
+            r = run_command(data.get("cmd", ""), data.get("session"),
+                            data.get("timeout", 15))
+            self._json(200, clip(r))
+        elif self.path == "/skills":
+            name = data.get("name", "")
+            if not NAME_OK.match(name) or name.startswith("."):
+                self._json(400, {"error": "bad skill name"})
+                return
+            os.makedirs(SKILLS_DIR, exist_ok=True)
+            with open(os.path.join(SKILLS_DIR, name), "w", encoding="utf-8") as f:
+                f.write(data.get("content", ""))
+            self._json(200, {"saved": name})
+        elif self.path == "/skills/run":
+            name = data.get("name", "")
+            if not NAME_OK.match(name):
+                self._json(400, {"error": "bad skill name"})
+                return
+            path = os.path.join(SKILLS_DIR, name)
+            if not os.path.isfile(path):
+                self._json(404, {"error": f"no such skill: {name}"})
+                return
+            args = data.get("args", "")
+            if name.endswith(".py"):
+                cmd = f"python3 {path} {args}"
+            else:
+                cmd = f"sh {path} {args}"
+            r = run_command(cmd, data.get("session"), data.get("timeout", 15))
+            self._json(200, clip(r))
+        else:
+            self._json(404, {"error": "not found"})
+
+
+if __name__ == "__main__":
+    os.makedirs(WORKSPACE, exist_ok=True)
+    os.makedirs(SKILLS_DIR, exist_ok=True)
+    print("sandbox up", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", 8009), H).serve_forever()

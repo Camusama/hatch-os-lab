@@ -130,6 +130,16 @@ class H(BaseHTTPRequestHandler):
                 self._json(200, call(RUNTIME + "/inbox"))
             except Exception as e:
                 self._json(502, {"error": str(e)})
+        elif self.path == "/sandbox/skills":
+            if self.headers.get("X-Main-Agent-Token") != os.environ.get("MAIN_AGENT_TOKEN"):
+                self._json(403, {"error": "main-agent token required"})
+                return
+            try:
+                self._json(200, call(SENTINEL + "/call",
+                                     {"caller": "main-agent", "action": "sandbox_skills",
+                                      "payload": {}}))
+            except Exception as e:
+                self._json(502, {"error": str(e)})
         elif self.path == "/policy":
             try:
                 self._json(200, call(SENTINEL + "/policy"))
@@ -173,13 +183,27 @@ class H(BaseHTTPRequestHandler):
                 # 注意：peer 与 edge 同在 peerzone，网络层它够得着这个入口，
                 # 所以必须验主 agent 口令（只有 VM 外的主 agent 持有；
                 # 真系统靠 cgroup/进程身份钉死调用方，这里用口令是已声明的简化）。
-                import os
                 expected = os.environ.get("MAIN_AGENT_TOKEN", "")
                 if not expected or self.headers.get("X-Main-Agent-Token") != expected:
                     self._json(403, {"error": "main-agent token required"})
                     return
                 self._json(200, call(SENTINEL + "/human-decision",
                                      {**data, "caller": "main-agent"}))
+            elif self.path.startswith("/sandbox"):
+                # 主 agent 专属：token 不对连 sentinel 的门都摸不到
+                if self.headers.get("X-Main-Agent-Token") != os.environ.get("MAIN_AGENT_TOKEN"):
+                    self._json(403, {"error": "main-agent token required"})
+                    return
+                routes = {"/sandbox/exec": "sandbox_exec",
+                          "/sandbox/skills": "sandbox_skill_save",
+                          "/sandbox/skills/run": "sandbox_skill_run"}
+                action = routes.get(self.path)
+                if not action:
+                    self._json(404, {"error": "unknown sandbox route"})
+                    return
+                self._json(200, call(SENTINEL + "/call",
+                                     {"caller": "main-agent", "action": action,
+                                      "payload": data}))
             elif self.path == "/deliver":
                 # 内部投递：先请 authd 用发送方那条连接的钥匙签名；
                 # 收方（runtime 或另一个 peer）会再向 authd 验一次。

@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HOSTSVC = "http://hostsvc:8003"
 AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
+SANDBOX = "http://sandbox:8009"
 EDGE = "http://edge:8006"
 STATE_DIR = "/state"
 os.makedirs(STATE_DIR, exist_ok=True)
@@ -32,6 +33,18 @@ with open(os.path.join(os.path.dirname(__file__), "policy.json")) as f:
 def audit(event):
     with open(AUDIT_PATH, "a") as f:
         f.write(json.dumps({"ts": time.time(), **event}, ensure_ascii=False) + "\n")
+
+
+def from_sandbox(handler):
+    """sandbox 里跑的是 agent 写的任意代码，它没有资格对 sentinel 说话：
+    sentinel 只主动调用它，永不接受它发起的请求（它伪造 caller 字段
+    就能冒充别的 cell，这是本实验里最真实的一条攻击面）。
+    教学版做法：按容器 IP 排除；原图靠内核盖章的调用方身份。"""
+    try:
+        import socket
+        return handler.client_address[0] == socket.gethostbyname("sandbox")
+    except Exception:
+        return False
 
 
 def load_approvals():
@@ -71,7 +84,9 @@ class H(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n) or b"{}")
 
     def do_GET(self):
-        if self.path == "/health":
+        if from_sandbox(self):
+            self._json(403, {"error": "sandbox may not call sentinel"})
+        elif self.path == "/health":
             self._json(200, {"service": "sentinel", "ok": True})
         elif self.path == "/audit":
             lines = []
@@ -86,6 +101,11 @@ class H(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
+        if from_sandbox(self):
+            audit({"caller": "sandbox", "action": "call-sentinel",
+                   "verdict": "DENY-sandbox-initiated"})
+            self._json(403, {"error": "sandbox may not call sentinel"})
+            return
         data = self._body()
         caller = data.get("caller", "?")
 
@@ -114,6 +134,23 @@ class H(BaseHTTPRequestHandler):
                 elif action == "verify_ticket":
                     p = data.get("payload", {})
                     self._json(200, call(AUTHD + "/verify-ticket", p))
+                elif action.startswith("sandbox_"):
+                    # 主 agent 的手伸进 sandbox：每次执行都过这道审计与 scope
+                    p = data.get("payload", {})
+                    routes = {
+                        "sandbox_exec": ("/exec", True),
+                        "sandbox_skills": ("/skills", False),
+                        "sandbox_skill_save": ("/skills", True),
+                        "sandbox_skill_run": ("/skills/run", True),
+                        "sandbox_files": ("/files", False),
+                    }
+                    path, is_post = routes[action]
+                    if is_post:
+                        self._json(200, call(SANDBOX + path, p))
+                    else:
+                        import urllib.request as u
+                        with u.urlopen(SANDBOX + path, timeout=10) as r:
+                            self._json(200, json.loads(r.read()))
                 else:
                     self._json(400, {"error": "unknown action"})
             except Exception as e:
