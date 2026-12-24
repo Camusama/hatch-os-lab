@@ -118,3 +118,10 @@
 - 前两版演练的测量教训：orchestrator 每步约 9ms，优雅停机（down 的排空期）追不上它，步骤总在容器停完前做完，故没有 [等待] 日志；且重建完成同一秒的即时计数会读到瞬时空表（后复核均为各 1 次）。结论方向没错，但证据不够硬。
 - m2-drill3.sh 改为先拆 VM 再启动任务：orchestrator 第一步即撞故障，日志 6 行 [等待]（Connection refused，2 秒重试）；10 秒后重建 VM，它随即续跑，3/3 done，三条消息各恰好 1 次。证据 /tmp/m2-evidence3.log。
 - 仍未单独命中的子情形：某次 send 已发出、回执未回时 VM 恰好死掉（SendUnknown 后靠收件箱对账）。orchestrator 代码里有这条路径且 Pi 的假故障测试覆盖过，本轮未在真容器上构造出来，如实标注。
+
+## 2026-12-24：复刻 M3（多 peer cell）
+
+- peer 代码参数化（PEER_NAME），新增 peer-alice：独立网络 peerzone2、独立 share/mail 卷、独立连接钥匙 alice-link（authd 内置第二条 connection_secret；bob-link 是 peer-link 的别名）。
+- sentinel scope 分化：may_message 名单制——bob 可发 user+alice，alice 只能发 user；审批记录绑定 caller 与 to，换人/换目标发送被拒。
+- 投递按发送方连接签名：edge /deliver 带 from/to，收方（runtime 或 peer）向 authd 按连接验签；peer 收中转消息落盘到自己的 mail 卷。
+- 验收：问 Alice 正常；Bob→Alice 投递成功且 Alice 信箱 proof_ok；Alice→Bob 被 scope 403；Bob 容器内直连 Alice/authd/runtime/hostsvc 全部连不上；demo.sh 6/6 回归。

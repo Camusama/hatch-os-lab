@@ -65,6 +65,10 @@ class Vault:
         if self.created_peer_link:
             # 从 v1 升级时沿用旧密钥，指纹不变，旧证明仍验得过
             self._add("connection_secret", PEER_LINK, "", "", legacy or os.urandom(32))
+        if not any(e["label"] == "alice-link" and e["kind"] == "connection_secret"
+                   for e in self.entries):
+            # 第二条连接（alice 的 peer cell）有自己独立的一把钥匙
+            self._add("connection_secret", "alice-link", "", "", os.urandom(32))
         if legacy is not None:
             # 确认条目里解得出同一把钥匙，才删掉 v1 留下的明文文件
             if self.open_secret(self.peer_link()) == legacy:
@@ -109,6 +113,15 @@ class Vault:
     def peer_link(self):
         return next(e for e in self.entries
                     if e["label"] == PEER_LINK and e["kind"] == "connection_secret")
+
+    def connection(self, name):
+        """按连接名取 connection_secret 条目。bob-link 是 peer-link 的别名
+        （同一把钥匙：v1 只有一个 peer 时它就叫 peer-link）；
+        alice-link 是独立条目、独立钥匙。找不到返回 None。"""
+        if name in (PEER_LINK, "bob-link"):
+            return self.peer_link()
+        return next((e for e in self.entries
+                     if e["label"] == name and e["kind"] == "connection_secret"), None)
 
     def set_status(self, entry, status):
         self._save([{**e, "status": status} if e["id"] == entry["id"] else e for e in self.entries])

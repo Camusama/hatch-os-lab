@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
-PEER = "http://peer-bob:8005"
+PEERS = {"bob": "http://peer-bob:8005", "alice": "http://peer-alice:8005"}
 SENTINEL = "http://sentinel:8002"
 
 
@@ -62,6 +62,15 @@ class H(BaseHTTPRequestHandler):
                 self._json(200, call(RUNTIME + "/inbox"))
             except Exception as e:
                 self._json(502, {"error": str(e)})
+        elif self.path.startswith("/received-"):
+            name = self.path[len("/received-"):]
+            if name not in PEERS:
+                self._json(404, {"error": f"unknown peer {name}"})
+                return
+            try:
+                self._json(200, call(PEERS[name] + "/received"))
+            except Exception as e:
+                self._json(502, {"error": str(e)})
         else:
             self._json(404, {"error": "not found"})
 
@@ -70,12 +79,13 @@ class H(BaseHTTPRequestHandler):
         try:
             if self.path == "/chat":
                 self._json(200, call(RUNTIME + "/chat", data))
-            elif self.path == "/ask-bob":
-                self._json(200, call(PEER + "/ask", data))
-            elif self.path == "/propose-bob":
-                self._json(200, call(PEER + "/propose", data))
-            elif self.path == "/send-bob":
-                self._json(200, call(PEER + "/send", data))
+            elif self.path.startswith(("/ask-", "/propose-", "/send-")):
+                # /ask-bob、/propose-alice 这类：按名字路由到对应的 peer cell
+                action, name = self.path[1:].split("-", 1)
+                if name not in PEERS:
+                    self._json(404, {"error": f"unknown peer {name}"})
+                    return
+                self._json(200, call(PEERS[name] + "/" + action, data))
             elif self.path == "/human-decision":
                 # 审批卡的决定从主 agent 通道进来，edge 在这里注入 caller。
                 # 注意：peer 与 edge 同在 peerzone，网络层它够得着这个入口，
@@ -89,10 +99,26 @@ class H(BaseHTTPRequestHandler):
                 self._json(200, call(SENTINEL + "/human-decision",
                                      {**data, "caller": "main-agent"}))
             elif self.path == "/deliver":
-                # 内部投递：先请 authd 签名，再投进 runtime 的 mailbox（对方会再验一次）
+                # 内部投递：先请 authd 用发送方那条连接的钥匙签名；
+                # 收方（runtime 或另一个 peer）会再向 authd 验一次。
+                # to=user 进 runtime 的 mailbox；to=<peer> 经这里中转到那个 peer，
+                # peer 之间永远不直连。
                 payload = data.get("payload", "")
-                proof = call(AUTHD + "/sign", {"payload": payload})["proof"]
-                call(RUNTIME + "/inbox", {"payload": payload, "proof": proof})
+                sender = data.get("from", "bob")
+                to = data.get("to", "user")
+                connection = f"{sender}-link"
+                proof = call(AUTHD + "/sign",
+                             {"payload": payload, "connection": connection})["proof"]
+                if to == "user":
+                    call(RUNTIME + "/inbox",
+                         {"payload": payload, "proof": proof,
+                          "connection": connection, "from": sender})
+                elif to in PEERS:
+                    call(PEERS[to] + "/deliver",
+                         {"payload": payload, "proof": proof, "from": sender})
+                else:
+                    self._json(404, {"error": f"unknown target {to}"})
+                    return
                 self._json(200, {"receipt": "delivered-with-valid-proof", "proof": proof[:16] + "…"})
             else:
                 self._json(404, {"error": "not found"})
