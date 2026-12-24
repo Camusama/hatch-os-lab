@@ -15,6 +15,7 @@
 """
 import json
 import os
+from collections import deque
 import re
 import select
 import subprocess
@@ -31,6 +32,13 @@ NAME_OK = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 _sessions = {}
 _lock = threading.Lock()
+_journal = deque(maxlen=200)
+_jlock = threading.Lock()
+
+
+def jlog(entry):
+    with _jlock:
+        _journal.appendleft(entry)
 
 
 class Shell:
@@ -42,11 +50,23 @@ class Shell:
             ["/bin/sh"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, cwd=WORKSPACE, bufsize=0)
         self.alive = True
+        self.created = time.time()
+        self.last_used = time.time()
+        self.cwd = WORKSPACE
+        self.history = deque(maxlen=20)
+        self.buffer = ""
+
+    def note(self, cmd, result):
+        self.last_used = time.time()
+        out = result.get("output", "")
+        self.buffer = (self.buffer + f"$ {cmd}\n{out}\n")[-20000:]
+        self.history.append({"ts": time.time(), "cmd": cmd[:200],
+                             "exit": result.get("exit")})
 
     def run(self, cmd, timeout):
         token = uuid.uuid4().hex[:10]
         marker = f"__SBX_DONE_{token}__"
-        script = f"{cmd}\necho {marker}:$?\n"
+        script = f"{cmd}\necho {marker}:$?:$(pwd)\n"
         try:
             self.proc.stdin.write(script.encode())
             self.proc.stdin.flush()
@@ -83,8 +103,10 @@ class Shell:
             return {"error": f"timeout after {timeout}s (session reset)",
                     "exit": None, "output": buf.decode(errors="replace")[-2000:]}
         text = buf.decode(errors="replace")
-        m = re.search(re.escape(marker) + r":(\d+)", text)
+        m = re.search(re.escape(marker) + r":(\d+):(\S*)", text)
         exit_code = int(m.group(1)) if m else None
+        if m and m.group(2):
+            self.cwd = m.group(2)
         output = text.split(marker)[0]
         return {"exit": exit_code, "output": output}
 
@@ -98,18 +120,28 @@ def get_session(sid):
         return s
 
 
-def run_command(cmd, session=None, timeout=15):
+def run_command(cmd, session=None, timeout=15, label=None):
     timeout = max(1, min(int(timeout), 60))
+    t0 = time.time()
     if session:
-        return get_session(session).run(cmd, timeout)
-    # 一次性执行：独立 shell，跑完即弃（E2B 里默认短命沙箱的对应物）
-    try:
-        p = subprocess.run(["/bin/sh", "-c", cmd], cwd=WORKSPACE,
-                           capture_output=True, timeout=timeout)
-        return {"exit": p.returncode,
-                "output": (p.stdout + p.stderr).decode(errors="replace")}
-    except subprocess.TimeoutExpired:
-        return {"error": f"timeout after {timeout}s", "exit": None, "output": ""}
+        sh = get_session(session)
+        r = sh.run(cmd, timeout)
+        sh.note(cmd, r)
+    else:
+        try:
+            pr = subprocess.run(["/bin/sh", "-c", cmd], cwd=WORKSPACE,
+                                capture_output=True, timeout=timeout)
+            r = {"exit": pr.returncode,
+                 "output": (pr.stdout + pr.stderr).decode(errors="replace")}
+        except subprocess.TimeoutExpired:
+            r = {"error": f"timeout after {timeout}s", "exit": None, "output": ""}
+    r = dict(r)
+    r["ms"] = int((time.time() - t0) * 1000)
+    jlog({"ts": time.time(), "label": (label or cmd)[:300], "session": session,
+          "exit": r.get("exit"), "ms": r["ms"],
+          "out_len": len(r.get("output", "")),
+          "preview": r.get("output", "")[:400]})
+    return r
 
 
 def clip(result):
@@ -152,6 +184,39 @@ class H(BaseHTTPRequestHandler):
                     if os.path.isfile(p):
                         items.append({"name": name, "bytes": os.path.getsize(p)})
             self._json(200, {"skills": items})
+        elif self.path == "/journal" or self.path.startswith("/journal?"):
+            lim = 50
+            if "limit=" in self.path:
+                try:
+                    lim = max(1, min(int(self.path.split("limit=")[1].split("&")[0]), 200))
+                except Exception:
+                    pass
+            with _jlock:
+                entries = list(_journal)[:lim]
+            self._json(200, {"entries": entries})
+        elif self.path == "/sessions":
+            out = []
+            for sid, sh in _sessions.items():
+                out.append({"sid": sid, "alive": sh.alive, "created": sh.created,
+                            "last_used": sh.last_used, "cwd": sh.cwd,
+                            "history": list(sh.history),
+                            "terminal": sh.buffer[-4000:]})
+            self._json(200, {"sessions": out})
+        elif self.path == "/processes":
+            procs = []
+            for name in os.listdir("/proc"):
+                if not name.isdigit():
+                    continue
+                try:
+                    with open(f"/proc/{name}/cmdline", "rb") as f:
+                        cmd = f.read().replace(b"\x00", b" ").decode(errors="replace").strip()
+                    with open(f"/proc/{name}/stat") as f:
+                        state = f.read().rsplit(")", 1)[-1].split()[0]
+                    procs.append({"pid": int(name), "cmd": cmd, "state": state})
+                except Exception:
+                    pass
+            procs.sort(key=lambda x: x["pid"])
+            self._json(200, {"processes": procs})
         elif self.path.startswith("/files"):
             rel = self.path.split("path=", 1)[-1] if "path=" in self.path else ""
             target = os.path.normpath(os.path.join(WORKSPACE, rel))
@@ -192,7 +257,8 @@ class H(BaseHTTPRequestHandler):
                 cmd = f"python3 {path} {args}"
             else:
                 cmd = f"sh {path} {args}"
-            r = run_command(cmd, data.get("session"), data.get("timeout", 15))
+            r = run_command(cmd, data.get("session"), data.get("timeout", 15),
+                            label=f"skill:{name} {args}".strip())
             self._json(200, clip(r))
         else:
             self._json(404, {"error": "not found"})

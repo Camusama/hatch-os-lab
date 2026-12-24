@@ -143,6 +143,9 @@ class H(BaseHTTPRequestHandler):
                         "sandbox_skill_save": ("/skills", True),
                         "sandbox_skill_run": ("/skills/run", True),
                         "sandbox_files": ("/files", False),
+                        "sandbox_journal": ("/journal", False),
+                        "sandbox_sessions": ("/sessions", False),
+                        "sandbox_processes": ("/processes", False),
                     }
                     path, is_post = routes[action]
                     if is_post:
