@@ -118,9 +118,9 @@ def redeem(data, agent_token):
             raise Denied(denied)
 
         login = json.loads(VAULT.open_secret(entry))
-        AUDIT.append("use_redeemed", entry)  # 先记账再交付：审计写不进去就不给
+        receipt = AUDIT.append("use_redeemed", entry)  # 先记账再交付：审计写不进去就不给
         return {"username": login["username"], "password": login["password"],
-                "username_hint": entry["username_hint"]}
+                "username_hint": entry["username_hint"], "receipt": receipt}
 
 
 def create_entry(data):

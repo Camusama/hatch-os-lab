@@ -93,3 +93,9 @@
   指纹不变、审计链完整。
 - sentinel、runtime、peer、edge、hostsvc、agent 的代码均未改动。
 - 没有单独重跑 `agent/orchestrator.py`。
+
+## 2026-12-24：回执哈希 + 按标签兑换
+
+- authd：AuditLog.append 返回本行哈希；/redeem 响应带 receipt（use_redeemed 的审计哈希），兑换从此可对账。
+- loginagent：/fill 支持按 label 解析条目（只读使用面公开列表），响应透传 receipt。
+- 回归：demo-vault.sh 全过。

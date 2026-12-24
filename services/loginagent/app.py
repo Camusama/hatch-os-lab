@@ -24,9 +24,9 @@ class UpstreamDenied(Exception):
         self.body = body
 
 
-def call(path, obj):
+def call(path, obj=None):
     req = urllib.request.Request(
-        AUTHD + path, data=json.dumps(obj).encode(),
+        AUTHD + path, data=json.dumps(obj).encode() if obj is not None else None,
         headers={"Content-Type": "application/json", "X-Login-Agent-Token": LOGIN_AGENT_TOKEN})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
@@ -35,14 +35,32 @@ def call(path, obj):
         raise UpstreamDenied(e.code, json.loads(e.read() or b"{}"))
 
 
-def fill(entry_id, origin):
+def resolve(label, origin):
+    """按标签找条目：只读 authd 使用面的公开列表（标签、打码账号、绑定 origin），
+    不碰任何密文。返回 (entry_id, bound_origin)。"""
+    entries = call("/entries")["entries"]
+    candidates = [e for e in entries
+                  if e["label"] == label and e["status"] == "active"]
+    if origin:
+        candidates = [e for e in candidates if e["bound_origin"] == origin]
+    if not candidates:
+        raise UpstreamDenied(404, {"error": "entry_not_found", "label": label})
+    entry = candidates[0]
+    return entry["id"], entry["bound_origin"]
+
+
+def fill(entry_id, origin, label=None):
+    if not entry_id:
+        entry_id, origin = resolve(label, origin)
     grant = call("/request-use", {"entry_id": entry_id, "origin": origin, "op": "fill_login"})
     login = call("/redeem", {"use_token": grant["use_token"], "session": grant["session"]})
     # 模拟页面变量：真系统里这一步是往浏览器表单里注入值
     page = {"origin": origin, "username_field": login["username"],
             "password_field": login["password"]}
     filled = bool(page["username_field"] and page["password_field"])
-    return {"filled": filled, "site": origin, "username_hint": login["username_hint"]}
+    # receipt 是 authd 审计账里 use_redeemed 那条的哈希，调用方能拿它对账
+    return {"filled": filled, "site": origin, "username_hint": login["username_hint"],
+            "receipt": login.get("receipt")}
     # page / login 是局部变量，函数返回即释放
 
 
@@ -70,12 +88,16 @@ class H(BaseHTTPRequestHandler):
             return
         try:
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-            entry_id, origin = data["entry_id"], data["origin"]
+            entry_id, origin, label = data.get("entry_id"), data.get("origin"), data.get("label")
+            if not entry_id and not label:
+                raise KeyError("entry_id or label")
+            if entry_id and not origin:
+                raise KeyError("origin")
         except (ValueError, KeyError, TypeError):
-            self._json(400, {"error": "entry_id and origin required"})
+            self._json(400, {"error": "entry_id+origin, or label required"})
             return
         try:
-            self._json(200, fill(entry_id, origin))
+            self._json(200, fill(entry_id, origin, label))
         except UpstreamDenied as d:
             self._json(d.code, d.body)  # authd 的拒绝只含类别，可以原样透传
         except Exception as e:
