@@ -130,6 +130,16 @@ class H(BaseHTTPRequestHandler):
                 self._json(200, call(RUNTIME + "/inbox"))
             except Exception as e:
                 self._json(502, {"error": str(e)})
+        elif self.path == "/policy":
+            try:
+                self._json(200, call(SENTINEL + "/policy"))
+            except Exception as e:
+                self._json(502, {"error": str(e)})
+        elif self.path == "/audit":
+            try:
+                self._json(200, call(SENTINEL + "/audit"))
+            except Exception as e:
+                self._json(502, {"error": str(e)})
         elif self.path.startswith("/received-"):
             name = self.path[len("/received-"):]
             if name not in PEERS:
