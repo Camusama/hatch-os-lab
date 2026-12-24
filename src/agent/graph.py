@@ -137,6 +137,55 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
     return f"用户已批准，已发送并投递。内容哈希 {prop['hash'][:16]}…，回执：{sent}"
 
 
+@tool
+def sandbox_exec(command: str, session: str = "main") -> str:
+    """在 Sandbox 里执行一条 shell 命令（隔离的执行面，独立网络，
+    碰不到密钥与家目录）。session 是持久会话：同一 session 里
+    cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
+    命令有超时（默认 15 秒），输出过长会截断并存档。"""
+    r = _edge("/sandbox/exec", {"cmd": command, "session": session},
+              main_agent=True)
+    if "error" in r and "output" not in r:
+        return f"执行失败：{r['error']}"
+    return f"exit={r.get('exit')}\n{r.get('output', '')}"
+
+
+@tool
+def save_skill(name: str, content: str) -> str:
+    """把一个脚本存进技能库（持久存储），以后用 run_skill 在 Sandbox 里跑。
+    name 带扩展名：.py 用 python3 跑，其余按 shell 脚本跑。"""
+    r = _edge("/sandbox/skills", {"name": name, "content": content},
+              main_agent=True)
+    return f"技能已保存：{r}" if "saved" in r else f"保存失败：{r}"
+
+
+@tool
+def run_skill(name: str, args: str = "") -> str:
+    """在 Sandbox 里运行技能库中的一个技能，args 是命令行参数字符串。"""
+    r = _edge("/sandbox/skills/run", {"name": name, "args": args},
+              main_agent=True)
+    if "error" in r and "output" not in r:
+        return f"运行失败：{r['error']}"
+    return f"exit={r.get('exit')}\n{r.get('output', '')}"
+
+
+@tool
+def list_skills() -> str:
+    """列出技能库里已保存的技能。"""
+    import urllib.request
+    import json as _json
+    req = urllib.request.Request(
+        EDGE_URL + "/sandbox/skills", method="GET",
+        headers={"X-Main-Agent-Token": os.environ.get("MAIN_AGENT_TOKEN", "")})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            d = _json.loads(resp.read())
+        return "技能库：" + "，".join(
+            f"{s['name']}（{s['bytes']}B）" for s in d.get("skills", [])) or "技能库是空的"
+    except Exception as e:
+        return f"列技能失败：{e}"
+
+
 def _build_graph():
     base_url = os.environ.get("LLM_BASE_URL")
     api_key = os.environ.get("LLM_API_KEY")
@@ -148,7 +197,8 @@ def _build_graph():
         llm = ChatOpenAI(base_url=base_url, api_key=api_key, model=model)
         return create_react_agent(
             llm,
-            tools=[check_order, ask_peer, message_peer],
+            tools=[check_order, ask_peer, message_peer,
+                   sandbox_exec, save_skill, run_skill, list_skills],
             prompt=(
                 "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
                 "调用 check_order 工具，site 参数用该站点的域名标签（如 bestbuy.com）。"
@@ -158,6 +208,10 @@ def _build_graph():
                 "（user 或另一个 peer；alice 只能发给 user）。"
                 "message_peer 若被审查扣下会弹审批卡等用户决定，"
                 "不要试图绕过审查，也不要换个说法重发同一条敏感内容。"
+                "需要跑命令、算数据、处理文件时用 sandbox_exec 在 Sandbox 里执行"
+                "（那是隔离的执行面，放心跑，但它够不着密钥和家目录）；"
+                "可复用的流程先用 save_skill 存成技能，以后用 run_skill 直接跑，"
+                "不确定技能库里有什么时先 list_skills。"
             ),
         )
 
