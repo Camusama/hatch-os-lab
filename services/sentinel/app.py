@@ -49,14 +49,29 @@ def from_sandbox(handler):
 
 def load_approvals():
     if os.path.exists(APPROVALS_PATH):
-        with open(APPROVALS_PATH) as f:
-            return json.load(f)
+        try:
+            with open(APPROVALS_PATH) as f:
+                return json.load(f)
+        except (json.JSONDecodeError, OSError):
+            # 状态文件被硬杀（SIGKILL）截断过：留底改名，从空表恢复。
+            # 审批登记丢了只是要重新批，审计链在 audit.log 里另存，不受影响。
+            try:
+                os.replace(APPROVALS_PATH, APPROVALS_PATH + ".corrupt")
+            except OSError:
+                pass
+            return {}
     return {}
 
 
 def save_approvals(d):
-    with open(APPROVALS_PATH, "w") as f:
+    # 原子写：先写临时文件并落盘，再 rename 替换。进程在任意时刻被杀，
+    # 磁盘上留下的要么是旧文件要么是新文件，永远不会是写一半的。
+    tmp = APPROVALS_PATH + ".tmp"
+    with open(tmp, "w") as f:
         json.dump(d, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, APPROVALS_PATH)
 
 
 def call(url, obj):
