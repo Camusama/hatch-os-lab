@@ -8,3 +8,4 @@ voice/.venv/
 voice/state/
 voice/.env
 voice/__pycache__/
+voice/models/

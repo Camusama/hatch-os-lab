@@ -160,12 +160,23 @@ def voice_agent(action: str, number: str = "", goal: str = "") -> str:
     没配好时它会明确告诉你缺什么，不会假装拨出）。"""
     import urllib.request
 
+    _vtoken = ""
+    try:
+        for _line in open(os.path.expanduser("~/agent-backend/voice/.env")):
+            if _line.startswith("VOICE_API_TOKEN="):
+                _vtoken = _line.strip().split("=", 1)[1]
+    except Exception:
+        pass
+
     def http(method, url, payload=None):
         req = urllib.request.Request(
             url,
             method=method,
             data=json.dumps(payload).encode() if payload is not None else None,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "X-Voice-Token": _vtoken,
+            },
         )
         with urllib.request.urlopen(req, timeout=25) as r:
             return json.loads(r.read())
