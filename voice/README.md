@@ -3,7 +3,12 @@
 主 agent 的电话手：一个 Pipecat 1.19 管道
 `transport → Whisper STT → 上下文聚合 → LLM → Piper TTS → transport`。
 
-- 大脑：magpie 网关（配置读 `../.env` 的 `LLM_*`，本目录不存密钥副本）
+快慢脑（电话场景的核心）：
+- 快脑：低延迟模型（默认 claude/claude-haiku-5-5，env FAST_BRAIN_MODEL 可换），负责即时接话、垫场、闲聊、简单问答，不让对方对着沉默等。
+- 慢脑：主 agent 本人（LangGraph :2024，env SLOW_BRAIN_URL 可换），语音通道共用一个持久线程（state/slow-thread.json）。需要查证、精确计算、用工具、多步处理的事，快脑调 consult_slow_brain 委派出去、先垫一句话继续聊；慢脑结果以【慢脑结果】系统消息回注快脑上下文，对方没在说话时主动播报，正说话就等下一轮带出。
+- 验收：.venv/bin/python test_fast_slow.py（无音频端到端：委派→垫话→算准→播报）。
+
+- 模型网关：magpie（配置读 `../.env` 的 `LLM_*`，本目录不存密钥副本）
 - 耳朵：Whisper medium 本地跑（Apple Silicon 走 MLX），音频不出本机
 - 嘴：Piper 中文语音 `zh_CN-huayan-medium` 本地合成
 - 打断/轮次：Silero VAD + Pipecat 的 turn 策略
