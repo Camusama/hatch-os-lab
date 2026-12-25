@@ -254,6 +254,42 @@ def list_skills() -> str:
         return f"列技能失败：{e}"
 
 
+def _home_api(path_qs: str) -> str:
+    import urllib.parse
+    import urllib.request
+    base = os.environ.get("HOME_API_URL", "http://localhost:18083")
+    req = urllib.request.Request(
+        base + path_qs,
+        headers={"X-Home-Token": os.environ.get("HOME_API_TOKEN", "")})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return resp.read().decode("utf-8", "replace")
+
+
+@tool
+def load_skill(name: str) -> str:
+    """加载一个指令型技能：直接从家目录读 skills/<name>/SKILL.md 的内容，
+    读到后按里面的说明行事。这条路走文件服务的只读 API，不经过用户的 VM，
+    VM 关着也能加载。与 run_skill 的区别：那是把脚本送进 Sandbox 执行
+    （执行型技能），这个只是把说明书读进上下文（指令型技能）。"""
+    import urllib.parse
+    try:
+        return _home_api("/read?path=" + urllib.parse.quote(f"skills/{name}/SKILL.md"))
+    except Exception as e:
+        return f"加载技能失败：{e}"
+
+
+@tool
+def read_home_file(path: str) -> str:
+    """直接读家目录里的一个文件（例如 memory/notes.md）。走文件服务的
+    只读 API，不需要 VM 启动；只读，不能写。"""
+    import urllib.parse
+    try:
+        return _home_api("/read?path=" + urllib.parse.quote(path))
+    except Exception as e:
+        return f"读文件失败：{e}"
+
+
+
 def _build_graph():
     base_url = os.environ.get("LLM_BASE_URL")
     api_key = os.environ.get("LLM_API_KEY")
@@ -266,7 +302,8 @@ def _build_graph():
         return create_react_agent(
             llm,
             tools=[check_order, ask_peer, message_peer,
-                   sandbox_exec, save_skill, run_skill, list_skills, voice_agent],
+                   sandbox_exec, save_skill, run_skill, list_skills, voice_agent,
+                   load_skill, read_home_file],
             prompt=(
                 "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
                 "调用 check_order 工具，site 参数用该站点的域名标签（如 bestbuy.com）。"
@@ -280,6 +317,9 @@ def _build_graph():
                 "（那是隔离的执行面，放心跑，但它够不着密钥和家目录）；"
                 "可复用的流程先用 save_skill 存成技能，以后用 run_skill 直接跑，"
                 "不确定技能库里有什么时先 list_skills。"
+                "家目录里的指令型技能（SKILL.md 说明书）用 load_skill 加载，"
+                "家目录里的记忆/备忘类文件用 read_home_file 读——这两条都不需要 VM，"
+                "VM 关着也照常用。"
             ),
         )
 
