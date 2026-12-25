@@ -15,13 +15,20 @@ if [ "$1" = "stop" ]; then
   exit 0
 fi
 
-for i in 0 1 2 3; do
+# 必须先起第一个副本、等它把 PG 里的 checkpoint 迁移做完，其余副本再起：
+# 四个一起起会同时写 checkpoint_migrations，三个会撞唯一键当场退出
+# （2026-12-25 实测）。迁移落完之后 setup 是幂等的，谁先谁后无所谓。
+nohup .venv/bin/langgraph dev --port 2124 --host 127.0.0.1 --no-browser \
+  > /tmp/langgraph-rep0.log 2>&1 &
+echo "replica 0 on :2124 pid $!"
+for i in $(seq 1 40); do curl -s -m 3 http://localhost:2124/ok > /dev/null && break; sleep 2; done
+for i in 1 2 3; do
   port=$((2124 + i))
   nohup .venv/bin/langgraph dev --port $port --host 127.0.0.1 --no-browser \
     > /tmp/langgraph-rep$i.log 2>&1 &
   echo "replica $i on :$port pid $!"
 done
-sleep 6
+sleep 8
 nohup caddy run --config cluster/Caddyfile > /tmp/caddy-cluster.log 2>&1 &
 echo "LB (caddy) on :2024 pid $!"
 sleep 2
