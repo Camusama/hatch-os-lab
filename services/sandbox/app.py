@@ -259,7 +259,7 @@ class H(BaseHTTPRequestHandler):
                 return
             args = data.get("args", "")
             if name.endswith(".py"):
-                cmd = f"python3 {path} {args}"
+                cmd = f"python3 -P {path} {args}"  # -P: 脚本目录不进 sys.path，防 uuid.py 这类与标准库同名的技能自撞
             else:
                 cmd = f"sh {path} {args}"
             r = run_command(cmd, data.get("session"), data.get("timeout", 15),
