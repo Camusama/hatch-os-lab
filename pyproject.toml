@@ -12,6 +12,8 @@ dependencies = [
     "langchain-core>=0.3",
     "langchain-openai>=0.2",
     "langgraph-checkpoint-sqlite>=2.0",
+    "langgraph-checkpoint-postgres>=3.3.0",
+    "psycopg[binary]>=3.3.11",
 ]
 
 [tool.setuptools.packages.find]
