@@ -152,12 +152,15 @@ def sandbox_exec(command: str, session: str = "main") -> str:
 
 
 @tool
-def voice_agent(action: str, number: str = "", goal: str = "") -> str:
+def voice_agent(action: str, number: str = "", goal: str = "", brief: str = "") -> str:
     """语音子 agent（Pipecat）：一个能打电话的语音助理，和你共用同一个大脑，
     耳朵是本地 Whisper、嘴是本地 Piper，平时在浏览器里也能直接和它说话。
     action=status 查它是否在运行、电话（Twilio）是否已配置；
     action=call 让它给 number 打电话去办 goal 这件事（需要先配好 Twilio，
-    没配好时它会明确告诉你缺什么，不会假装拨出）。"""
+    没配好时它会明确告诉你缺什么，不会假装拨出）。
+    打电话前，把当前对话里与这通电话有关的背景（对方是谁、来龙去脉、
+    已谈定的点、要确认的问题）整理成 brief 一起传：电话那头的快脑会带着
+    背景开场，慢脑办事时也会带着背景，不用对方在电话里重说一遍。"""
     import urllib.request
 
     _vtoken = ""
@@ -204,7 +207,7 @@ def voice_agent(action: str, number: str = "", goal: str = "") -> str:
             r = http(
                 "POST",
                 "http://localhost:8091/call",
-                {"number": number, "goal": goal},
+                {"number": number, "goal": goal, "brief": brief},
             )
         except urllib.error.HTTPError as e:
             return f"外呼没发出去：{e.read().decode()[:300]}"

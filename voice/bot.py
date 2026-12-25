@@ -99,10 +99,12 @@ class SlowBrain:
         state_file.write_text(json.dumps({"thread_id": self._thread_id}))
         return self._thread_id
 
-    async def ask(self, task: str) -> str:
+    async def ask(self, task: str, brief: str = "") -> str:
         thread_id = self._ensure_thread()
+        brief_part = f"【通话背景】{brief}\n" if brief else ""
         prompt = (
-            f"【来自电话语音通道】对方在电话里提出：{task}\n"
+            brief_part
+            + f"【来自电话语音通道】对方在电话里提出：{task}\n"
             "请办妥后用一两句简短的口语中文给出最终结果（电话里要念出来，"
             "不要 markdown、不要列表、不要解释过程）。"
         )
@@ -137,8 +139,9 @@ class SlowBrain:
 class VoiceBrain:
     """快慢脑的接头：快脑的委派工具 + 慢脑结果的回注与播报。"""
 
-    def __init__(self, context: LLMContext):
+    def __init__(self, context: LLMContext, brief: str = ""):
         self.context = context
+        self.brief = brief
         self.slow = SlowBrain()
         self.last_user_ts = 0.0
         self.events = []  # ("delegated", task) / ("slow_result", text)，供验收
@@ -156,7 +159,7 @@ class VoiceBrain:
 
     async def _run_slow(self, task: str, params: FunctionCallParams):
         try:
-            result = await self.slow.ask(task)
+            result = await self.slow.ask(task, brief=self.brief)
         except Exception as e:
             result = (
                 f"慢脑那边处理失败了（{type(e).__name__}），"
@@ -191,8 +194,24 @@ class ActivityProbe(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-def build_brain():
-    """组装快脑（带委派工具的 LLM 服务）+ 上下文 + 快慢脑接头。"""
+def load_call_brief():
+    """读 callserver 落盘的最近一次外呼准备（目标 + 背景简报），10 分钟内有效。"""
+    try:
+        latest = json.loads((_HERE / "state" / "latest-call.json").read_text())
+        if time.time() - latest.get("ts", 0) < 600:
+            return {
+                "goal": latest.get("goal", ""),
+                "brief": latest.get("brief", ""),
+            }
+    except Exception:
+        pass
+    return {"goal": "", "brief": ""}
+
+
+def build_brain(goal: str = "", brief: str = ""):
+    """组装快脑（带委派工具的 LLM 服务）+ 上下文 + 快慢脑接头。
+    goal/brief 来自通话前的准备（3000 页面里先谈好的上下文）：goal 在开场就
+    进快脑上下文，brief 则在每次委派慢脑时随任务一起带过去。"""
     fast = OpenAILLMService(
         api_key=os.environ["LLM_API_KEY"],
         base_url=os.environ["LLM_BASE_URL"],
@@ -220,7 +239,21 @@ def build_brain():
     context = LLMContext(
         messages=[{"role": "system", "content": FAST_PROMPT}], tools=tools
     )
-    brain = VoiceBrain(context)
+    if goal:
+        context.add_message(
+            {
+                "role": "system",
+                "content": f"本次通话的目标：{goal}。围绕这个目标交谈，办完后礼貌道别并挂断。",
+            }
+        )
+    if brief:
+        context.add_message(
+            {
+                "role": "system",
+                "content": f"通话背景（对方和事情的来龙去脉，供你参考，不要主动复述）：{brief}",
+            }
+        )
+    brain = VoiceBrain(context, brief=brief)
     fast.register_function("consult_slow_brain", brain.consult)
     return fast, context, brain
 
@@ -249,23 +282,17 @@ async def bot(runner_args: RunnerArguments):
     )
 
     stt = WhisperSTTService(model="medium", language=Language.ZH)
-    llm, context, brain = build_brain()
+    # 电话会话（websocket）开场前，先把 3000 页面里准备好的目标与背景读进来；
+    # 浏览器测试会话不带，避免串话
+    call_info = (
+        load_call_brief()
+        if getattr(runner_args, "websocket", None) is not None
+        else {"goal": "", "brief": ""}
+    )
+    llm, context, brain = build_brain(
+        goal=call_info["goal"], brief=call_info["brief"]
+    )
     tts = PiperTTSService(voice_id="zh_CN-huayan-medium")
-
-    # 电话外呼时，callserver 会把本次通话目标落在 state/latest-call.json；
-    # websocket（电话）会话开场时把它注入上下文（浏览器测试会话不注入）
-    if getattr(runner_args, "websocket", None) is not None:
-        try:
-            latest = json.loads((_HERE / "state" / "latest-call.json").read_text())
-            if time.time() - latest.get("ts", 0) < 600 and latest.get("goal"):
-                context.add_message(
-                    {
-                        "role": "system",
-                        "content": f"本次通话的目标：{latest['goal']}。围绕这个目标交谈，办完后礼貌道别并挂断。",
-                    }
-                )
-        except Exception:
-            pass
 
     aggregators = LLMContextAggregatorPair(
         context,

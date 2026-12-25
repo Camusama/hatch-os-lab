@@ -161,8 +161,16 @@ async def call(req):
     data = await req.json()
     number = (data.get("number") or "").strip()
     goal = (data.get("goal") or "").strip()
+    brief = (data.get("brief") or "").strip()
     if not number:
         return web.json_response({"error": "number required"}, status=400)
+    # 目标与背景先落盘：bot 在通话建立时读它（快脑开场 + 慢脑每次委派都带）
+    (STATE / "latest-call.json").write_text(
+        json.dumps(
+            {"number": number, "goal": goal, "brief": brief, "ts": time.time()},
+            ensure_ascii=False,
+        )
+    )
     env = twilio_env()
     missing = [k for k, v in env.items() if not v]
     if missing:
@@ -174,12 +182,6 @@ async def call(req):
             },
             status=400,
         )
-    (STATE / "latest-call.json").write_text(
-        json.dumps(
-            {"number": number, "goal": goal, "ts": time.time()},
-            ensure_ascii=False,
-        )
-    )
     form = urllib.parse.urlencode(
         {
             "From": env["number"],

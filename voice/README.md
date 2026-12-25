@@ -23,6 +23,18 @@
 浏览器打开 http://localhost:7860/client/ 就能直接和它说话（麦克风在本机浏览器授权）。
 主 agent 侧有 `voice_agent` 工具：`status` 查状态，`call` 发起外呼。
 
+## 从 3000 页面发起外呼（上下文先行）
+
+1. 在 3000 的聊天里先和主 agent 把背景谈好（对方是谁、要办什么、已确认的点）。
+2. 让主 agent 打电话：它调 `voice_agent(action="call", number, goal, brief)`，
+   brief 是它从当前线程整理出的背景简报。
+3. callserver 把 goal+brief 落盘到 `state/latest-call.json`；Twilio 接通后
+   媒体流进来，bot 开场即把 goal+brief 注入快脑上下文；快脑每次委派慢脑时
+   任务里都带着 brief，慢脑不用对方在电话里重说背景。
+4. 公网入口已备好：`voice.896324.xyz`（隧道按路径分流：`/twiml`、`/call`
+   等到 :8091，`/ws` 媒体流到 :7860），`.env` 里 `VOICE_PUBLIC_BASE`
+   已填该地址。只差 Twilio 三项凭据。
+
 ## 接 Twilio（拿到账号后照这个清单接）
 
 1. 买一个 Twilio 号码（支持 Voice），在本目录建 `.env`：
