@@ -250,6 +250,10 @@ class H(BaseHTTPRequestHandler):
                 self._json(400, {"error": "bad skill name"})
                 return
             path = os.path.join(SKILLS_DIR, name)
+            if not os.path.isfile(path) and os.path.isfile(path + ".py"):
+                # 调用方（前端斜杠技能、主 agent 工具）用的是不带后缀的名字
+                path += ".py"
+                name += ".py"
             if not os.path.isfile(path):
                 self._json(404, {"error": f"no such skill: {name}"})
                 return
