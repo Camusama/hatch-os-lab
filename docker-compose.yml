@@ -123,6 +123,24 @@ services:
     ports:
       - "18080:8006"   # 唯一对外的端口，对照原图的唯一海关（authd 的 18081 只在回环上）
 
+  postgres:
+    build: services/postgres
+    image: hatch-postgres:16
+    container_name: hatch-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hatch
+      POSTGRES_PASSWORD: hatchlab-teaching
+      POSTGRES_DB: hatch
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks: [trusted]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hatch -d hatch"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
 networks:
   trusted: {}    # runtime / authd / loginagent / sentinel / edge：可信区内部网
   peerzone: {}   # bob / sentinel / edge：每个 peer 一张自己的网，peer 之间没有路由
@@ -139,4 +157,5 @@ volumes:
   authd_secrets: {}  # 密钥卷，只有 authd 能挂
   state_data: {}     # sentinel 的审批登记 + 审计日志
   sandbox_ws: {}       # sandbox 的工作区（任务产物）
-  sandbox_skills: {}   # 技能库（存好的脚本，拿出来在 sandbox 里跑）
+  sandbox_skills: {}       # 技能库（存好的脚本，拿出来在 sandbox 里跑）
+  pg_data: {}            # postgres 系统状态（连接/授权/规则/消息），独立于容器生命周期   # 技能库（存好的脚本，拿出来在 sandbox 里跑）
