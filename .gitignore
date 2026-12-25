@@ -4,3 +4,7 @@ __pycache__/
 *.egg-info/
 .langgraph_api/
 data/
+voice/.venv/
+voice/state/
+voice/.env
+voice/__pycache__/

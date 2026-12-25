@@ -152,6 +152,58 @@ def sandbox_exec(command: str, session: str = "main") -> str:
 
 
 @tool
+def voice_agent(action: str, number: str = "", goal: str = "") -> str:
+    """语音子 agent（Pipecat）：一个能打电话的语音助理，和你共用同一个大脑，
+    耳朵是本地 Whisper、嘴是本地 Piper，平时在浏览器里也能直接和它说话。
+    action=status 查它是否在运行、电话（Twilio）是否已配置；
+    action=call 让它给 number 打电话去办 goal 这件事（需要先配好 Twilio，
+    没配好时它会明确告诉你缺什么，不会假装拨出）。"""
+    import urllib.request
+
+    def http(method, url, payload=None):
+        req = urllib.request.Request(
+            url,
+            method=method,
+            data=json.dumps(payload).encode() if payload is not None else None,
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return json.loads(r.read())
+
+    if action == "status":
+        try:
+            h = http("GET", "http://localhost:8091/health")
+        except Exception as e:
+            return f"语音子 agent 的外呼服务（8091）没在运行：{e}"
+        try:
+            # 客户端页是 HTML 不是 JSON，单独探活，不走 http() 的 JSON 解析
+            urllib.request.urlopen("http://localhost:7860/client/", timeout=8)
+            bot_up = True
+        except Exception:
+            bot_up = False
+        return (
+            f"语音 agent 本体（7860）：{'运行中，浏览器打开 http://localhost:7860/client/ 就能和它说话' if bot_up else '未运行'}；"
+            f"外呼服务（8091）：运行中；"
+            f"Twilio：{'已配置' if h.get('twilio_configured') else '未配置，缺 ' + '、'.join(h.get('missing', []))}"
+        )
+    if action == "call":
+        if not number:
+            return "action=call 需要 number（对方号码，E.164 格式如 +1...）"
+        try:
+            r = http(
+                "POST",
+                "http://localhost:8091/call",
+                {"number": number, "goal": goal},
+            )
+        except urllib.error.HTTPError as e:
+            return f"外呼没发出去：{e.read().decode()[:300]}"
+        except Exception as e:
+            return f"外呼服务没响应：{e}"
+        return f"已拨出：通话 sid={r.get('sid')}，状态 {r.get('status')}，对方 {r.get('to')}"
+    return "action 只支持 status 或 call"
+
+
+@tool
 def save_skill(name: str, content: str) -> str:
     """把一个脚本存进技能库（持久存储），以后用 run_skill 在 Sandbox 里跑。
     name 带扩展名：.py 用 python3 跑，其余按 shell 脚本跑。"""
@@ -200,7 +252,7 @@ def _build_graph():
         return create_react_agent(
             llm,
             tools=[check_order, ask_peer, message_peer,
-                   sandbox_exec, save_skill, run_skill, list_skills],
+                   sandbox_exec, save_skill, run_skill, list_skills, voice_agent],
             prompt=(
                 "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
                 "调用 check_order 工具，site 参数用该站点的域名标签（如 bestbuy.com）。"
