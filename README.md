@@ -66,12 +66,12 @@
 | 11 | 5 分钟准入票（只拒不授） | authd 签发 HMAC 票据，TTL 300 秒，握手必须出示 | ● | M4 落地；票据校验失败即沉默（见 #8） |
 | 12 | Sentinel 审查（scope/哈希绑定/内核身份） | `hatch-sentinel`：policy.json 每 caller 一份 scope；`POST /human-decision` 审批绑内容哈希；全量审计链；沙箱伪造 caller 被拒 | ◐ | scope、哈希绑定、审计都是真的；**调用方身份靠网络位置 + 令牌约定，不是 cgroup 钉死 + 内核打戳——这是全工程最大的简化** |
 | 13 | 控制面只存元数据 | 宿主机 `controlplane/server.py`（:19090）：registry.json 只有连接元数据 | ● | 用测试载荷 grep 验证注册表零内容命中；注册/签票/隔离/恢复四件事可操作，隔离 alice 后其实测发信失败（M5） |
-| 14 | 存储三隔间 | 9 个 Docker 卷分工：home_data / authd_secrets / state_data / bob_share / alice_share / bob_mail / alice_mail / sandbox_ws / sandbox_skills | ● | 凭据卷只有 authd 挂载；状态卷在盒子外；家目录卷跨容器重建保留 |
+| 14 | 存储三隔间 | 10 个 Docker 卷分工：home_data / pg_data / authd_secrets / state_data / bob_share / alice_share / bob_mail / alice_mail / sandbox_ws / sandbox_skills | ● | 凭据卷只有 authd 挂载；状态卷在盒子外；家目录卷跨容器重建保留 |
 | 15 | 外置账本 + 换机续跑 | 宿主机 `agent/orchestrator.py`（账本 `agent/state.json`）+ LangGraph SQLite checkpointer | ● | M2 换代演练实测：先拆掉整套「VM」，编排层 6 次等待重试后恢复，3/3 载荷恰好送达一次；已知边界：杀掉瞬间正飞行的那一发（SendUnknown）未在真容器上构造出来，代码路径在，靠假故障测试覆盖 |
 | — | 审批卡（用户在主聊天里批） | LangGraph `interrupt` + edge `/human-decision` + 主 agent 令牌 | ● | M1 四用例实测：普通消息直达、敏感消息触发审批卡、批准才送达、拒绝不送达 |
 | — | Sandbox（agent 的执行场地） | `hatch-sandbox` 容器（M6） | ● | 唯一邻居是 sentinel；只读根 + tmpfs、cap_drop ALL、512MB/1CPU；持久 shell 会话、技能存取、文件区；每次执行过 sentinel 审计；主 agent 经 `sandbox_exec` 工具调用。结论：不需要接 E2B 云——它的核心（隔离执行+会话+技能）本地已等价实现，它多出的 Firecracker/快照/云规模正是本工程已声明的简化项 |
 | — | host services（推理/安全桩） | `hatch-hostsvc` 容器 | ◐ | 只对 sentinel 开门；推理是桩（真模型在编排层经 magpie 接入） |
-| — | postgres（系统状态） | sentinel 的 state 卷（JSON + 哈希链审计日志） | ◐ | 结构位置一致（状态外置、持久层），教学版从简未用真 postgres |
+| — | postgres（系统状态） | `hatch-postgres` 容器 + 独立卷 `pg_data`（M7 进栈）：连接/授权/规则/消息四张表 | ● | 数据真在 postgres 里、独立卷持久、换机演练中被恢复核对读回；sentinel 的实时策略仍读自己的 policy.json（迁移未做，已声明）；sentinel 审计仍在 state 卷 |
 
 ### 安全盒（Secure Vault）：原图 authd 的凭据面，我们做成了条目化保险库 v2
 
@@ -92,6 +92,7 @@
 - **M4 Peer Transport**：握手（票+证明）、序列防重放、陌生人沉默、吊销演练（吊销 bob-link 后其实测被拒、恢复后可用）
 - **M5 控制面**：元数据注册表、隔离/恢复可操作且实测生效
 - **M6 Sandbox**：隔离执行 cell 上线，验收 7/7（含伪造 caller 被拒）
+- **M7 持久化与换机恢复**：真 postgres 进栈（系统状态仓）；20 步长任务中途冻管线+拆机，编排层等待后续跑、20 条恰好一次，三块持久数据完好、overlay 临时文件消失；演练撞出并修复了 sentinel 状态文件非原子写被 SIGKILL 截断的真故障。详解 `docs/persistence-and-recovery.md`
 
 ## 四、周边组件（同一套复刻的其它仓库）
 

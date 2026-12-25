@@ -22,7 +22,7 @@
 | 块 | 内容 | 真实 Muse | 本仓库 |
 |---|---|---|---|
 | 用户数据 | 家目录 | 独立盘，只挂给那台 VM，VM 换掉盘还在 | Docker 卷 `home_data`，挂在 runtime 容器的 `/home` |
-| 系统状态 | 连接、授权、规则、消息 | postgres（VM 外的状态层） | `hatch-postgres` 容器 + 独立卷 `pg_data`，表：`connections / grants / rules / messages`（建表在 `services/postgres/init.sql`） |
+| 系统状态 | 连接、授权、规则、消息 | postgres（VM 外的状态层） | `hatch-postgres` 容器 + 独立卷 `pg_data`，表：`connections / grants / rules / messages`（建表脚本 `services/postgres/10-init.sql` 烧进 postgres 的衍生镜像里随镜像发放——这台 Colima 把宿主机文件 bind mount 进 VM 不可靠，schema 进黄金镜像反而更合原图的做法） |
 | 凭据 | 按连接密钥、安全盒条目 | authd 独占的密钥库，没有读出接口 | 卷 `authd_secrets`，只有 authd 容器挂载 |
 
 机制本质：容器的可写层是临时的（容器删掉即消失），卷是独立的存储对象——
@@ -72,11 +72,18 @@ postgres 的持久化细节：数据目录 `/var/lib/postgresql/data` 整个落�
   状态的家就是 VM 本身；Muse 路线是 VM 可以彻底消失，靠「状态外置 +
   重建 + 核对」续跑。前者恢复的是机器，后者恢复的是**工作**。
 
-`m7-drill.sh` 的实测剧本（证据：`/tmp/m7-evidence.log`）：10 步任务落地
-4 步后，先 `docker compose pause` 冻住 edge/sentinel（让第 5 步真实地进入
-在途未知），再整台拆掉；编排层在宿主机上持续等待；新 VM 构建启动后它自动
-续跑，逐条核对信箱，最终 10 条消息每条恰好出现一次；同时断言三块持久数据
-完好、容器层临时文件消失。
+`m7-drill.sh` 的实测剧本（证据：`/tmp/m7-evidence.log`）：20 步任务由一个
+看守进程盯着信箱，第 8 步落地瞬间冻住 edge/sentinel（让第 9 步真实地进入
+在途未知），随即整台拆掉；编排层在宿主机上持续等待（日志里 5 行「等待」）；
+新 VM 构建启动后它自动续跑，逐条核对信箱，最终 20 条消息每条恰好出现
+一次；同时断言三块持久数据完好、容器层临时文件消失。
+
+演练还撞出一个真故障，值得记下来：拆机的 SIGKILL 正好落在 sentinel 重写
+`approvals.json` 的中间，文件被截成 0 字节，重建后 sentinel 读它必抛错、
+投递全线失败——**状态文件非原子写，硬杀必留烂尾**。修法是纪律层面的：
+先写临时文件、fsync、再 rename 替换（原子写），读时对坏文件容错（留底
+改名、从空表恢复）。authd 的安全盒存储本来就是原子写，这次把 sentinel
+也补齐了。这正是「账本可靠」的下水道细节：账本本身先得经得起硬杀。
 
 ## 问题 4：文件都在哪、怎么恢复回去？
 
