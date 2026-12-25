@@ -53,14 +53,26 @@ services:
     container_name: hatch-hostsvc
     networks: [hostzone]
 
+  fileserver:
+    build: ./services/fileserver
+    image: hatchos/fileserver:1.0
+    container_name: hatch-fileserver
+    restart: unless-stopped
+    cap_add: [SYS_ADMIN, DAC_READ_SEARCH, SETUID, SETGID]
+    volumes:
+      - home_net:/export/home
+    networks: [trusted]
+
   runtime-cell:
     build: ./services/runtime
     image: hatchos/runtime-cell:1.0
     restart: unless-stopped
     container_name: hatch-runtime
     networks: [trusted]
-    volumes:
-      - home_data:/home
+    cap_add: [SYS_ADMIN]
+    security_opt: [apparmor:unconfined]
+    # /home 不再直挂本地卷：开机时由 entrypoint 从 hatch-fileserver
+    # 以 NFS 挂载（EFS 的服务形态）。本地卷 home_data 保留为旧数据存档。
 
   peer-bob:
     build: ./services/peer
@@ -150,6 +162,7 @@ networks:
 
 volumes:
   home_data: {}      # 用户家目录（持久层，换容器不丢）
+  home_net: {}       # 家目录（文件服务导出，NFS 挂载）
   bob_share: {}      # 共享给 Bob 的那一小块，只读
   alice_share: {}    # 共享给 Alice 的那一小块，只读
   bob_mail: {}       # Bob 的信箱（收中转消息用）
