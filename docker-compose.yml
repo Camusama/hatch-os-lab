@@ -16,6 +16,7 @@ services:
   authd:
     build: ./services/authd
     image: hatchos/authd:2.0
+    restart: unless-stopped
     container_name: hatch-authd
     networks: [trusted]
     environment:
@@ -30,6 +31,7 @@ services:
   loginagent:
     build: ./services/loginagent
     image: hatchos/loginagent:1.0
+    restart: unless-stopped
     container_name: hatch-loginagent
     networks: [trusted]
     environment:
@@ -38,6 +40,7 @@ services:
   sentinel:
     build: ./services/sentinel
     image: hatchos/sentinel:1.0
+    restart: unless-stopped
     container_name: hatch-sentinel
     networks: [trusted, peerzone, peerzone2, hostzone, sandboxzone]
     volumes:
@@ -46,12 +49,14 @@ services:
   hostsvc:
     build: ./services/hostsvc
     image: hatchos/hostsvc:1.0
+    restart: unless-stopped
     container_name: hatch-hostsvc
     networks: [hostzone]
 
   runtime-cell:
     build: ./services/runtime
     image: hatchos/runtime-cell:1.0
+    restart: unless-stopped
     container_name: hatch-runtime
     networks: [trusted]
     volumes:
@@ -60,6 +65,7 @@ services:
   peer-bob:
     build: ./services/peer
     image: hatchos/peer-cell:1.0
+    restart: unless-stopped
     container_name: hatch-peer-bob
     environment:
       PEER_NAME: bob
@@ -75,6 +81,7 @@ services:
   peer-alice:
     build: ./services/peer
     image: hatchos/peer-cell:1.0
+    restart: unless-stopped
     container_name: hatch-peer-alice
     environment:
       PEER_NAME: alice
@@ -90,6 +97,7 @@ services:
   sandbox:
     build: ./services/sandbox
     image: hatchos/sandbox:1.0
+    restart: unless-stopped
     container_name: hatch-sandbox
     environment:
       PYTHONPATH: /opt/pylibs
@@ -107,6 +115,7 @@ services:
   edge:
     build: ./services/edge
     image: hatchos/edge:1.0
+    restart: unless-stopped
     container_name: hatch-edge
     environment:
       EDGE_TRANSPORT: "1"   # 问答走 Peer Transport（握手+密文帧），见 services/edge/transport.py
