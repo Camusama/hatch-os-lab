@@ -59,6 +59,10 @@ services:
     container_name: hatch-fileserver
     restart: unless-stopped
     cap_add: [SYS_ADMIN, DAC_READ_SEARCH, SETUID, SETGID]
+    environment:
+      HOME_API_TOKEN: ${HOME_API_TOKEN:-}
+    ports:
+      - "127.0.0.1:18083:8499"
     volumes:
       - home_net:/export/home
     networks: [trusted]

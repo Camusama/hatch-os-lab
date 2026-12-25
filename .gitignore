@@ -1,2 +1,3 @@
 agent/state.json
 __pycache__/
+.env
