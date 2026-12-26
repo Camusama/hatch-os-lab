@@ -243,3 +243,5 @@ python3 tools/vault_admin.py audit
 6. **服务间是明文 HTTP**：`/redeem` 的响应会经过 trusted 网。真系统走本地 socket 或 mTLS。
 7. **审计没有外部锚点**：哈希链能发现中间被改、被删，但挡不住能改写整个文件的人截掉末尾或重算整条链。
 8. **没做逐次审批、限速告警、改密和删除**：它们不在这次的任务范围里。
+
+> **先看位置图**：[docs/architecture-by-placement.md](docs/architecture-by-placement.md) 按部署位置组织全图——哪些在 VM 里、哪些在编排层（K8s 形态）、哪些在两者之外（存储与凭据服务）。
