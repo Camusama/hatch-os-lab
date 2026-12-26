@@ -47,9 +47,9 @@ def _handshake(name):
                  {"connection": connection, "e_pub": pub, "nonce_i": nonce_i,
                   "proof": proof, "ticket": ticket["ticket"],
                   "exp": ticket["exp"], "tnonce": ticket["nonce"]})
-    shared = transport.shared_bytes(priv, int(hello["e_pub"]))
+    shared = transport.shared_bytes(priv, hello["e_pub"])
     tid = transport.transcript_of(connection, pub, nonce_i,
-                                  int(hello["e_pub"]), hello["nonce_r"])
+                                  hello["e_pub"], hello["nonce_r"])
     key = transport.hkdf(shared, tid.encode())
     expected = hmac.new(key, ("resp|" + hello["session_id"]).encode(),
                         hashlib.sha256).hexdigest()
