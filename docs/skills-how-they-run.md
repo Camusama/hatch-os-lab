@@ -6,6 +6,21 @@
 > 执行场所——它是 peer 侧的可信端点（审查员住在里面）。下文均为
 > 本项目现网实现，JSON 都是实测抓的原文。
 
+## 先厘清：sandbox 和 runtime cell 是平级邻居，谁也不在谁里面
+
+容易误会的地方在「VM」这个词。原图里，一台用户 VM 内部按信任
+切成多个 cell：runtime cell（可信）、peer cell（低信任）、以及
+跑不可信代码的执行环境——它们是同一层级的隔离舱，sandbox 不是
+runtime 的组成部分，就像 peer cell 不是 runtime 的一部分。
+
+本项目的实现把这排 cell 摊平成了 Colima 里一排平级容器：
+runtime-cell、sandbox、fileserver、sentinel、edge、peer 各是
+一个独立容器、各自的网络区。所以本文说的「VM 关」准确讲是
+**runtime-cell 这一个容器停了**，sandbox 作为邻居当然不受影响。
+真正的「整台 VM 没了」对应把整排容器（或 Colima 本身）停掉——
+那时 sandbox 也停，但编排层、Supabase、家目录都在外面，VM
+重建后接着跑（M7 演练验的就是这一档）。
+
 ## 一、指令型 skill（SKILL.md）：编排层直读，不进 box、不启 VM
 
 家目录里放一份 SKILL.md，主 agent 用 `load_skill` 工具经文件
@@ -69,7 +84,7 @@ agent 先试 curl 发现 box 里没有、改用 wget，经出口门拿到天气�
 peer 对外发消息的 propose 审查链要过它。所以能力随 VM 开关的
 变化只发生在一个地方：
 
-| 能力 | VM 关 | VM 开 |
+| 能力 | runtime cell 停 | runtime cell 开 |
 |---|---|---|
 | load_skill 读指令型 skill | ✓ | ✓ |
 | read_home_file 读家目录 | ✓ | ✓ |
