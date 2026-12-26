@@ -100,3 +100,26 @@ agent 用 load_skill 加载了 weather-brief 技能并严格按其格式作答
 随用户而变。我们 fileserver 的 ganesha 导出表就是这本账的教学版：
 一个用户一个 EXPORT 块（Path/Pseudo/身份），要加用户就加一块，
 服务进程还是那一个。
+
+## 附：真实 JSON 实例（2026-12-25 实测抓取）
+
+**写暂存的两条真实记录**（文件服务 /export/.staged/ 里的原文；
+第一条已落盘，第二条因 expected_sha256 与现文件不符被标
+conflict、原文件未被覆盖）：
+
+```json
+{"id": "1798257199414-b55236", "path": "notes/staged-demo.txt",
+ "content": "VM 关着时暂存的一行字。", "expected_sha256": null,
+ "staged_at": 1798257199.41, "status": "applied", "applied_at": 1798257199.69}
+{"id": "1798257238918-5c046e", "path": "notes/staged-demo.txt",
+ "content": "想覆盖", "expected_sha256": "0000wrong",
+ "staged_at": 1798257238.91, "status": "conflict"}
+```
+
+**直读家目录的真实返回**（read_home_file 读 memory/notes.md）：
+
+```text
+# 备忘
+
+演练暗号词是：蓝色月亮。
+```

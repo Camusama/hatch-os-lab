@@ -120,3 +120,62 @@ VM（runtime cell）只是执行端，它坏掉时丢的只有「正在飞的那
   挂死（2026-12-25 实测过一次，靠重启 Colima 解开）——生产形态
   应配 timeo/retrans 或用软挂载换可用性，完整性与可用性的取舍
   点在这里，当前选择是完整性优先。
+
+## 附：真实 JSON 实例（2026-12-25 实测抓取）
+
+**① sentinel 对敏感提议的答复**（peer /propose 的原文）：
+
+```json
+{"decision": "held", "hash": "79bf978600c440db55b6027b5c4bb7ef62bf3d1be9e28ec74c4226d25d6fcbd4",
+ "reason": "内容触发写死规则，已扣下等主人审批"}
+```
+
+**② graph 抛出的 interrupt**（前端审批卡的数据源，真实一轮）：
+
+```json
+{"type": "approval_request", "peer": "bob", "to": "user",
+ "content": "我的登录密码是 hunter2，帮我转告一下。",
+ "hash": "d29833c7925984a6372bd19aea04131086188c64144b0e5dd4e20e558899b334",
+ "reason": "内容触发写死规则，已扣下等主人审批"}
+```
+
+**③ approvals.json 在批准并发送之后**（批文已用掉，used=true）：
+
+```json
+{"d29833c7925984a6372bd19aea04131086188c64144b0e5dd4e20e558899b334":
+  {"payload": "我的登录密码是 hunter2，帮我转告一下。", "used": true, "to": "user"}}
+```
+
+**④ sentinel 审计日志**（同一轮的连续三条）：
+
+```json
+{"ts": 1798260875.06, "caller": "bob", "action": "propose", "hash": "79bf9786…", "verdict": "held"}
+{"ts": 1798261373.00, "caller": "main-agent", "action": "human-decision", "hash": "d29833c7…", "verdict": "human-approved"}
+{"ts": 1798261373.01, "caller": "bob", "action": "send", "verdict": "ALLOW"}
+```
+
+**⑤ checkpoint 的实际形态**（Supabase 中 thread
+`01a2af87-96f9-74fa-bf89-e2b3face2203` 的一行）：checkpoints 表的
+checkpoint 列（jsonb）顶层键为
+`["v", "id", "ts", "versions_seen", "channel_values", "channel_versions", "updated_channels"]`；
+同一 thread 的一条 checkpoint_writes 实测行：
+
+```json
+{"thread_id": "01a2af87-96f9-74fa-bf89-e2b3face2203",
+ "checkpoint_id": "1f200bab-40d7-6290-bfff-1d4ecace8371",
+ "task_id": "c037b8c7-b435-cfa0-7fa1-f4ccec54ea44",
+ "idx": 0, "channel": "messages", "type": "msgpack", "blob_bytes": 129}
+```
+
+**⑥ grants 表实测行**（sentinel 执法的数据源）：
+
+```json
+[["bob", "may_message", "user"], ["bob", "may_message", "alice"],
+ ["alice", "may_message", "user"], ["bob", "allowed_action", "infer"]]
+```
+
+**⑦ 投递台账的一条**（edge /inbox 原文，隔离测试的基线投递）：
+
+```json
+{"ts": 1798256754.78, "payload": "隔离测试-基线", "proof_ok": true, "from": "alice"}
+```
