@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ALLOW = [d.strip().lower() for d in os.environ.get(
     "EGRESS_ALLOW",
-    "wttr.in,api.frankfurter.app,huggingface.co,*.huggingface.co,"
+    "wttr.in,api.frankfurter.app,api.frankfurter.dev,huggingface.co,*.huggingface.co,"
     "pypi.org,files.pythonhosted.org").split(",") if d.strip()]
 
 

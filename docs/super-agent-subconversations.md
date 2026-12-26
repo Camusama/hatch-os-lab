@@ -1,9 +1,13 @@
 # Super Agent 派子对话：这一要素我们有没有
 
-> 结论：**没有。** 这是 OpenMausBot / Grok bot 那一层的 agent
-> 产品要素，不在原图 15 要素里（原图的 peer 是「别人的 agent」，
-> 不是「我的子对话」）。本文写清它是什么、我们现有什么擦边的、
-> 缺哪几件、以及按云形态补齐的设计。
+> **状态更新（2026-12-25 晚）：已按本文第三节的设计实现并实测
+> 通过**——主对话可并行派多个子对话、可用 Custom Agent 人格、
+> 子对话独立多步执行后回报登记表、主对话收回报汇总。实测记录
+> 见文末。下文保留盘点与设计原文，读时以本节为准。
+>
+> 背景：这是 OpenMausBot / Grok bot 那一层的 agent 产品要素，
+> 不在原图 15 要素里（原图的 peer 是「别人的 agent」，不是
+> 「我的子对话」）。
 
 ## 一、这一要素是什么
 
@@ -67,5 +71,41 @@ sentinel 与审批卡；**子派子默认禁止**（深度 = 1），防失控
 我们的登记表 + 回报注入，它的「主 bot」= 主对话。单机多进程
 换成云端多 thread 多副本，语义一一对应。
 
-工作量估计：一个工具 + 一张表 + 一个注入点，半天量级。
-做不做、什么时候做，等主人定。
+## 四、实现与实测（2026-12-25 晚）
+
+落地件（agent-backend `graph.py` + Supabase）：
+
+- 工具 ×3：`spawn_subconversation(task, agent="")`（立即返回、
+  后台线程经 LB 拉起子 thread，任一副本执行）、
+  `check_subconversations()`、`list_custom_agents()`；
+- 登记表 `subconversations` 已建，深度 = 1 与并行 ≤ 4 都在
+  工具里查表执法；
+- Custom Agent = 家目录 `agents/<name>/AGENT.md`（name /
+  description / `---` / 人格指令），派出时注入子对话开头。
+  已预置两个：`researcher`（查证型）、`summarizer`（摘要型）。
+
+实测一：主对话并行派两个子对话——默认 agent 查 Bellevue 天气
+（回报 37°F、wttr.in，还如实标注第二来源被出口门 403）、
+researcher 查汇率。实测二（修复后重派 researcher）：登记表
+真实行节选：
+
+```json
+{"id": "sub-2aaac1a4", "parent_thread_id": "01a2b0ee-…",
+ "child_thread_id": "01a2b0ef-…", "agent_name": "researcher",
+ "status": "done",
+ "result_summary": "**1 美元 = 6.6791 人民币**，这是接口目前给出的最新值，但汇率日期是 2026-12-24……来源是沙箱技能 fx.py，它调用 Frankfurter 公开接口（api.frankfurter.dev），数据为欧洲央行参考汇率。"}
+```
+
+实测中修掉的三个真问题：① 模型偶发给 run_skill 传冗余参数
+（v__args）会打死整个 run——执行类工具已加吸收参数；
+② 子对话无文字回报时原先会标 done + 空——已改为如实标
+failed 并带回中断点；③ fx 技能的数据源域名换代
+（frankfurter.app → .dev）而出口门白名单没跟上、且技能以
+无扩展名存入时会被当 shell 执行——白名单已补、技能已按
+`.py` 名重存。
+
+已知限制（如实）：子对话的执行线程挂在某个副本进程里，
+该副本中途死亡会让登记行停在 running（生产形态应改成
+队列 + 独立 worker）；Custom Agent 的工具子集目前是人格
+指令层面的约定（软约束），硬隔离要给每个 agent 编译独立
+graph 变体，未做。
