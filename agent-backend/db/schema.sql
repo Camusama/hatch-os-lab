@@ -1,0 +1,69 @@
+-- agent-backend 的业务 schema（Super Agent 层 + Agent 层五件套）
+-- 目标库：与 LangGraph checkpoints 同一个 Postgres（本项目用 Supabase）。
+-- 应用：psql "$DATABASE_URL" -f agent-backend/db/schema.sql
+-- 幂等：全部 if not exists / on conflict do nothing，可重复执行。
+-- 注：hatch-os-lab 本体的四张系统表（connections/grants/rules/messages）
+-- 在 services/postgres/10-init.sql 里，对托管 PG 也执行同一份即可。
+
+create table if not exists subconversations (
+  id text primary key,
+  parent_thread_id text not null,
+  child_thread_id text,
+  agent_name text,
+  task text not null,
+  status text not null default 'running',
+  result_summary text,
+  created_at timestamptz not null default now(),
+  finished_at timestamptz,
+  -- Agent 层（docs/agent-layer/01）追加：
+  progress text,
+  tick_at timestamptz,
+  cancel_requested boolean not null default false,
+  wake_parent boolean not null default false,
+  provenance jsonb,
+  level text,
+  result_path text
+);
+
+create table if not exists approval_levels (
+  subject text primary key,
+  level text not null
+);
+
+create table if not exists approved_commands (
+  cmd_sha256 text primary key,
+  action text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists routines (
+  name text primary key,
+  owner text not null default 'main',
+  interval_hours int not null default 24,
+  enabled boolean not null default true,
+  brief_thread_id text,
+  next_due timestamptz not null default now()
+);
+
+create table if not exists routine_state (
+  routine text not null,
+  check_name text not null,
+  cursor text not null default '0',
+  primary key (routine, check_name)
+);
+
+create table if not exists decide_log (
+  id bigserial primary key,
+  ts timestamptz not null default now(),
+  scene text,
+  model text,
+  ms int,
+  result jsonb
+);
+
+insert into approval_levels values ('default', 'approve-for-me')
+  on conflict (subject) do nothing;
+insert into routines (name, owner, interval_hours, next_due)
+  values ('daily-brief', 'main', 24, now()) on conflict (name) do nothing;
+insert into routine_state values ('daily-brief', 'inbox', '0') on conflict do nothing;
+insert into routine_state values ('daily-brief', 'subs', '0') on conflict do nothing;

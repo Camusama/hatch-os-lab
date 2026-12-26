@@ -9,6 +9,7 @@
 - `agent-chat-ui/`：前端（agent-chat-ui 的 fork），经 git subtree --squash 并入（上游 400+ 提交不带入，只带当前树）。
 
 原来的 Camusama/agent-backend、Camusama/agent-chat-ui 两个仓库已冻结，README 里留了指路牌，只作历史记录。Mac 上的运行目录就是本仓库的这三个位置，旧目录改名为 ~/agent-backend.old、~/agent-chat-ui.old 作备份。
+从零启动见 ；还差什么见 。
 
 把《How we built Muse Network》那张架构图做成一个能在本机跑起来、能动手拆的教学实现。
 

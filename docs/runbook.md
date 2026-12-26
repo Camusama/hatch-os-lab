@@ -1,0 +1,76 @@
+# 从零跑起来（runbook）
+
+按这个顺序，一套新的部署可以从仓库克隆走到能对话。所有路径
+以仓库根目录为起点。密钥一律只进各处 `.env`（已 gitignore），
+不进仓库。
+
+## 0. 前置
+
+- Docker（本项目在本机 Colima 上跑）、Node 20+ 与 pnpm、
+  Python 3.12 与 uv、一个 OpenAI 兼容的模型网关、一个托管
+  Postgres（本项目用 Supabase 免费档，会话池化串）。
+- 本机隧道/域名是可选的（只为异地验收页面），不配也能本地跑。
+
+## 1. VM 层（hatch-os-lab 本体）
+
+```sh
+cp .env.example .env   # 若无模板：需要 LAB_PG_DSN、HOME_API_TOKEN、
+                       # VAULT_ADMIN_TOKEN、MAIN_AGENT_TOKEN 等，见各服务代码
+docker compose up -d --build
+```
+
+- 起完 12 个服务；edge 只发布宿主机 18088，authd write 面与
+  家目录 API 只绑 127.0.0.1（18081 / 18083）。
+- 系统表（connections/grants/rules/messages）在
+  `services/postgres/10-init.sql`，本地 PG 首启自动执行；
+  **托管 PG 要手动执行同一份**，sentinel 的 PG 执法读的是它。
+
+## 2. 编排层（agent-backend）
+
+```sh
+cd agent-backend
+uv sync
+uv pip install --python .venv/bin/python "langgraph-cli[inmem]==0.5.2" "langgraph-api==0.20.7"
+cp .env.example .env   # 填 LLM_*、DATABASE_URL、EDGE_URL、
+                       # MAIN_AGENT_TOKEN、HOME_API_* 等
+psql "$DATABASE_URL" -f db/schema.sql   # Super Agent / Agent 层六张表
+bash cluster/run-cluster.sh start        # 4 副本 + Caddy LB(:2024)
+```
+
+- 副本必须逐个间隔启动（脚本已内置）；同时启动会静默死。
+- Custom Agent 种子在 `seeds/agents/`，按其中 README 装进
+  家目录后，主 agent 的 list_custom_agents 才看得到它们。
+- 沙箱技能在仓库根 `skills-examples/`，经 edge 的
+  POST /sandbox/skills 装进沙箱卷（文件名带 .py）。
+
+## 3. 前端（agent-chat-ui）
+
+```sh
+cd agent-chat-ui
+pnpm install
+cp .env.example .env.local  # NEXT_PUBLIC_API_URL 指向 LB(:2024)，
+                            # EDGE_URL 指向 edge(18088)，另填
+                            # MAIN_AGENT_TOKEN 与 VOICE_API_TOKEN
+pnpm dev -p 3080
+```
+
+## 4. 语音（可选，agent-backend/voice）
+
+```sh
+cd agent-backend/voice
+cp .env.example .env   # 填 VOICE_API_TOKEN；打电话另填 Twilio 三件
+python -m piper_tts.download_voices zh_CN-huayan-medium
+nohup .venv/bin/python callserver.py &   # :8091
+nohup .venv/bin/python bot.py &          # :7860（WebRTC 测试页 /client/）
+```
+
+（voice 的 venv 按 voice/README.md 的方式单独建。）
+
+## 5. 验收清单
+
+- `curl localhost:2024/ok` 与 `curl localhost:18088/health` 均 200；
+- 前端发一条消息，主 agent 能答（状态来自托管 PG 的 checkpoint）；
+- 聊一句「派一个 researcher 子对话查汇率」，check_subconversations
+  能看到 done 与回报，家目录 `agents/researcher/threads/` 下
+  多出一个 summary.md；
+- 杀掉一个副本进程，同一 thread 继续对话不丢上下文。
