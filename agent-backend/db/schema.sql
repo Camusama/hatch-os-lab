@@ -61,6 +61,17 @@ create table if not exists decide_log (
   result jsonb
 );
 
+-- 常驻队友名册（docs/agent-layer/05）：具名 agent → 它的常驻 thread。
+-- thread_id 为空 = 已重置，下次派发新建。
+create table if not exists teammates (
+  agent_name text primary key,
+  thread_id text,
+  task_count int not null default 0,
+  updated_at timestamptz not null default now()
+);
+-- 与其余业务表一致：anon 角色经 Supabase Data API 零权限
+alter table teammates enable row level security;
+
 insert into approval_levels values ('default', 'approve-for-me')
   on conflict (subject) do nothing;
 insert into routines (name, owner, interval_hours, next_due)

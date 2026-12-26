@@ -80,9 +80,37 @@
 - 出处（provenance）：每次 spawn 写 {parent_thread_id, agent_name,
   task_sha256, decided_by}，decide 选人时 decided_by 带理由原文。
 - 与 OpenMausBot 的差距仍在：它的 pace 是 250ms/10s/1h 三档
-  自适应，我们的轮询与协调器都是秒级定步；crossed-handoff、
-  拒收回落未做；子对话执行仍寄生在某个副本的进程内线程上，
+  自适应，我们的轮询与协调器都是秒级定步；crossed-handoff 已做
+  （见下节），拒收回落未做；子对话执行仍寄生在某个副本的进程内线程上，
   副本死掉时靠协调器标 stalled 兜底，不是队列 + 独立 worker。
+
+### crossed-handoff（2026-12-26，已落地并实测）
+
+spawn 在真正派出之前查登记表（graph.py 的 `_spawn_refusal`），
+任务是否相同按 provenance.task_sha256（任务原文的 sha256）判定，
+所以只认一字不差的重复，换个说法的同义任务不会合并：
+
+1. **同父去重**：同一父对话名下已有 running 的同任务，不新派，
+   返回已有的 sub id。后一次带 wake=True 的话，要求会并到已有
+   那行上。去重不看 agent：同一任务换个 agent 再派也会合并。
+2. **回环拒绝**：调用者自己是某个子对话，且派出它的父对话名下
+   正跑着同一任务，拒绝并写明是哪一行。深度上限 1 仍在其后兜底。
+
+检查做两遍：decide 选人之前一遍（省掉注定不派的决策调用），
+登记时在按父对话加的 PG advisory lock 里再一遍，模型同一轮里
+并行调两次 spawn 也只派出一个。登记时即写 tick_at，副本在开跑
+之前死掉的行也能被协调器标 stalled，不会一直挡住同一任务。
+
+实测：
+
+- 同一父对话连派两次「sleep 100 && echo crossed-ok」：第二次返回
+  「同一任务已在执行（crossed/重复派发已合并）：sub-b151b3a7」，
+  登记表只有这一行 running。
+- 同一轮并行两次相同 spawn：只有 sub-4bbd858c 一行。
+- 以 sub-b151b3a7 的子 thread 身份再派同一任务：「拒绝派出
+  （crossed-handoff 回环）」；派别的任务则由深度限制拒绝。
+  这条是用脚本把当前 thread 换成子 thread 直接调工具函数测的，
+  没有诱导真实子对话去派。
 
 ## 附：真实 JSON 实例
 
