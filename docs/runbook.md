@@ -31,6 +31,7 @@ docker compose up -d --build
 cd agent-backend
 uv sync
 uv pip install --python .venv/bin/python "langgraph-cli[inmem]==0.5.2" "langgraph-api==0.20.7"
+uv sync --inexact      # 必须：上一步会把 mcp 升到 2.x，这里换回锁定版本
 cp .env.example .env   # 填 LLM_*、DATABASE_URL、EDGE_URL、
                        # MAIN_AGENT_TOKEN、HOME_API_* 等
 psql "$DATABASE_URL" -f db/schema.sql   # Super Agent / Agent 层六张表
@@ -38,6 +39,8 @@ bash cluster/run-cluster.sh start        # 4 副本 + Caddy LB(:2024)
 ```
 
 - 副本必须逐个间隔启动（脚本已内置）；同时启动会静默死。
+- MCP 服务器配置在 `agent-backend/mcp.local.json`（不入库，照 `mcp.json`
+  写；可用环境变量 `MCP_CONFIG` 另指文件），见 [mcp-support.md](mcp-support.md)。
 - Custom Agent 种子在 `seeds/agents/`，按其中 README 装进
   家目录后，主 agent 的 list_custom_agents 才看得到它们。
 - 沙箱技能在仓库根 `skills-examples/`，经 edge 的
