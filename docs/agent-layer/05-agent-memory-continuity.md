@@ -78,3 +78,25 @@ researcher 没有自己的记忆，它每次被派出去都是「失忆上岗」
   同一份内容的截断版；
 - runtime cell 停着时，主 agent 照样能读 researcher 的
   memory（编排层直读，不经 VM）。
+
+## 实现状态（2026-12-25 夜，已落地并实测）
+
+- 家目录布局已落：agents/researcher 与 agents/summarizer 各有
+  memory/notes.md（种子）、skills/、threads/；子对话开工时
+  AGENT.md 与 memory/notes.md 合并注入（上限 1500 字）。
+- 连续性实测（全链）：第一个 researcher 子对话查到
+  USD/CNY 中间价 6.7004（CFETS，2026-12-25）并写回自己的
+  memory/notes.md；随后派出的第二个 researcher 子对话被
+  明确要求「只按记忆回答、不许重查」，它答出了 6.7004、
+  日期与来源，并注明「直接取自长期记忆」——记忆跨子对话
+  复利成立。
+- 工作夹实测：每次子对话收尾把完整回报写到
+  agents/<agent>/threads/<child_thread_id>/summary.md，
+  agents/researcher/threads/ 下已有多个实测目录；默认 agent
+  的工作夹落在 agents/_default/（系统目录，名册已跳过它）。
+- save_skill 已改修订制：实测存 hello.py 后，家目录
+  skills/hello/revisions/20261225-230418-hello.py 与
+  current 各一份，沙箱里的执行副本照旧。
+- 已知简化：记忆注入是整份 notes 截断注入，没有做检索或
+  分层；agent 自己写记忆靠任务里交代（write_home_file），
+  还没有「收尾自动沉淀记忆」的固定动作。

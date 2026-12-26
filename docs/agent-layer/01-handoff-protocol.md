@@ -63,3 +63,23 @@
   哈希）的回报，不用手动 check；
 - 杀掉正在跑子对话的那个副本，协调器在超时后把该行标 stalled，
   主对话 check 时如实看到，而不是永远 running。
+
+## 实现状态（2026-12-25 夜，已落地并实测）
+
+- 登记表已加 progress / tick_at / cancel_requested / wake_parent /
+  provenance / level / result_path 七列；`_run_child` 改为轮询执行：
+  每 3 秒回写进度（`_describe_step`）与心跳，段间检查取消标记。
+- `stop_subconversation` 工具实测：对运行中的子对话下令，它在下一
+  步之前停下，登记状态 cancelled（sub-bf6d2ce7）。
+- wake 注入实测：wake=True 的子对话完成后，回报以一条
+  【子对话回报 · sub-9a2a22c9（默认）】消息直接注入父对话，
+  父对话无需主动来收。
+- 协调器（warden）：每个副本都起一个线程，PG advisory lock 选主，
+  20 秒一跳；实测把一个人为做旧（心跳 20 分钟前）的 running 行
+  标为 stalled 并写明判定理由。
+- 出处（provenance）：每次 spawn 写 {parent_thread_id, agent_name,
+  task_sha256, decided_by}，decide 选人时 decided_by 带理由原文。
+- 与 OpenMausBot 的差距仍在：它的 pace 是 250ms/10s/1h 三档
+  自适应，我们的轮询与协调器都是秒级定步；crossed-handoff、
+  拒收回落未做；子对话执行仍寄生在某个副本的进程内线程上，
+  副本死掉时靠协调器标 stalled 兜底，不是队列 + 独立 worker。

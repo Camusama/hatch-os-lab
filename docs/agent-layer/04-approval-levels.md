@@ -65,3 +65,26 @@ sandbox 更是调用方级别一刀切。**我们有一处比它强**：审批�
   第二次同命令免卡；改一个字符则重新扣卡（哈希绑定）；
 - researcher 在任何档位读自己的 memory 文件不触发任何审批
   审计行；读别人（alice 的 share）则按档处理。
+
+## 实现状态（2026-12-25 夜，已落地并实测）
+
+- 四档已实现，执法点在编排层 graph 的工具闸门 `_exec_gate`：
+  sandbox_exec / run_skill / message_peer 三个动作类工具进门
+  先过闸。等级解析顺序：thread 覆盖（approval_levels 表）→
+  子对话继承派出时的等级（登记行 level 列）→ 全局默认
+  approve-for-me；`set_thread_level` / `get_thread_level`
+  两个工具可查可改。
+- 实测全链：thread 设 ask 后执行 `echo hello-level` 被
+  interrupt 扣下，审批负载带内容 SHA-256
+  （183dc76f…）；批准后命令执行（exit 0）；批准同时把哈希
+  写进 approved_commands，同一命令第二次直接放行——本轮
+  测试里它甚至跨 thread 生效（豁免表是全局的，这点比设计
+  稿的「作用域」更宽，记在这里）。sealed 档下同一工具被
+  直接拒绝、命令未执行。spawn 的回执会写明子对话继承的
+  等级，实测可见。
+- 与设计稿的出入（如实记）：执法点目前在编排层（主 agent
+  的工具闸门），还没下沉到 sentinel 的 /call 决策链——peer
+  侧的动作仍走原有的 sentinel 规则；等级的「自留地」条款
+  在我们这里天然成立（读家目录的工具在任何档位都不设闸，
+  因为它们本来就不经过 _exec_gate），但没有单独的审计行
+  标记这一点。
