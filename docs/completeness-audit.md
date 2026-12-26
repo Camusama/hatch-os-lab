@@ -88,3 +88,41 @@ agent 行为」的范围里；我们的前端 + 语音管道是等价的
   （schema、种子、env 模板、runbook）后，陌生人照着
   能把系统立起来；工程层（测试、CI、执行器队列化）
   还不是范本。这三层分开说，才是实话。
+
+## 补记（2026-12-26 凌晨：按主人指示补齐，审计原文保留不动）
+
+审计当晚主人点了四件，全部落地并实测，上表对应行以本节为准：
+
+- **审批分级下沉 sentinel**（原一.3）：sentinel 的 /propose 与
+  /call 已按 caller 等级执法（sealed 全拒、ask 拦会改状态的
+  动作、等级随政策每 5 秒从 PG 刷新）；ask 豁免验票/验明/
+  推理与只读查看（否则已批准的发送链路会被堵死，实测修正）；
+  /send 对 sealed 同样拒绝。编排层 thread 维度与 sentinel 的
+  caller 维度两层并存。
+- **approvals 迁 PG**（原一.4）：approvals 表（本地 + Supabase）
+  已建，登记/核销全走 PG、核销是单条原子 UPDATE（20 并发
+  只成 1 次，实测），PG 不可用 fail-closed 返回 502；旧文件
+  只在首启做一次性导入。顺带：Supabase 全部业务表已开启
+  RLS，anon 角色零权限。
+- **crossed-handoff**（原二表 Handoff 行）：同父去重（同任务
+  哈希已有 running 子对话时合并到已有 sub）与回环拒绝已
+  实现并实测；拒收回落与三档自适应 pace 仍未做。
+- **decide 多供应商兜底**（原二表 Decision 行）：有序链已
+  落地（默认链经网关探活组成为 haiku-5-5 → gemini-helium，
+  每家 4 秒，第一家挂掉/端点不通时第二家接上、全挂 fail-open，
+  decide_log 记 provider/model/errors，均有实测行）。
+- **常驻队友名册**（原二「另外两个」之一）：teammates 表 +
+  具名 agent 复用常驻 thread（暗号接力实测：第二个任务凭
+  thread 上下文答出第一个任务的暗号，记忆文件逐字节未变
+  作旁证）；80 条消息轮换、list_teammates / reset_teammate
+  均已上线。同队友任务串行排队（不并行），这是复用 thread
+  的固有代价，05 篇有记。
+- **MCP 服务器支持**（原二「另外两个」之二）：已上线，见
+  docs/mcp-support.md。官方 mcp SDK + langchain-mcp-adapters，
+  filesystem 服务器 18 个工具在产线可调用，写类工具同样过
+  审批分级闸门；streamable_http 只测过失败路径，未接真实
+  远程 server。
+
+仍未做的只剩：可插拔引擎（原二表，整缺如故）、拒收回落、
+三档自适应 pace、测试套件与 CI（主人 2026-12-26 明确说
+测试不用了，不再列为待办）。
