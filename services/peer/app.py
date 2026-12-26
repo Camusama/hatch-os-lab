@@ -121,8 +121,8 @@ class H(BaseHTTPRequestHandler):
                 return
             priv, pub = transport.new_ephemeral()
             nonce_r = transport.new_nonce()
-            shared = transport.shared_bytes(priv, int(data["e_pub"]))
-            tid = transport.transcript_of(CONNECTION, int(data["e_pub"]),
+            shared = transport.shared_bytes(priv, data["e_pub"])
+            tid = transport.transcript_of(CONNECTION, data["e_pub"],
                                           data["nonce_i"], pub, nonce_r)
             key = transport.hkdf(shared, tid.encode())
             session_id = tid[:16]
