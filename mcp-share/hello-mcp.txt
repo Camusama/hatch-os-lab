@@ -1,0 +1,3 @@
+你好，这是 hatch-os-lab 的 MCP 共享目录。
+这个文件由官方 filesystem MCP 服务器读出来，不经过 Sandbox，也不经过家目录 API。
+校验串：hatch-mcp-7f3a91
