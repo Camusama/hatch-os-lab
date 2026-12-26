@@ -78,3 +78,17 @@ insert into routines (name, owner, interval_hours, next_due)
   values ('daily-brief', 'main', 24, now()) on conflict (name) do nothing;
 insert into routine_state values ('daily-brief', 'inbox', '0') on conflict do nothing;
 insert into routine_state values ('daily-brief', 'subs', '0') on conflict do nothing;
+
+-- cell 休眠 / 唤醒：warden 停闲置的 cell，编排层工具按需叫醒。
+-- cell = compose 的 service 名；runtime-cell 不登记 = 不休眠。
+-- services/postgres/10-init.sql 里有同一份。
+create table if not exists cell_activity (
+  cell text primary key,
+  last_activity_at timestamptz,
+  state text default 'running',
+  updated_at timestamptz default now()
+);
+alter table cell_activity enable row level security;
+insert into cell_activity (cell, last_activity_at) values
+  ('peer-bob', now()), ('peer-alice', now()), ('sandbox', now())
+  on conflict (cell) do nothing;

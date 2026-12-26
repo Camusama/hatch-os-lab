@@ -83,3 +83,17 @@ WHERE NOT EXISTS (
 INSERT INTO rules(scope, rule) VALUES
   ('bob',   '敏感内容须经审批卡（内容哈希绑定）后才可送达'),
   ('alice', '敏感内容须经审批卡（内容哈希绑定）后才可送达');
+
+-- cell 休眠 / 唤醒：warden 停闲置的 cell，编排层工具按需叫醒。
+-- cell = compose 的 service 名；runtime-cell 不登记 = 不休眠。
+-- 编排层读写的是 DATABASE_URL 指向的库；主定义在 agent-backend/db/schema.sql。
+create table if not exists cell_activity (
+  cell text primary key,
+  last_activity_at timestamptz,
+  state text default 'running',
+  updated_at timestamptz default now()
+);
+alter table cell_activity enable row level security;
+insert into cell_activity (cell, last_activity_at) values
+  ('peer-bob', now()), ('peer-alice', now()), ('sandbox', now())
+  on conflict (cell) do nothing;

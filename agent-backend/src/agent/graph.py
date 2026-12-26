@@ -10,7 +10,11 @@
 LLM_API_KEY 只从 .env 读，不出现在代码、日志和回复里。
 """
 import json
+import logging
 import os
+import pathlib
+import subprocess
+import time
 import urllib.error
 import urllib.request
 
@@ -42,6 +46,79 @@ def _edge(path: str, obj: dict | None, main_agent: bool = False,
         return {"error": exc.read().decode()[:200], "status": exc.code}
     except Exception as exc:
         return {"error": f"edge unreachable: {exc}"}
+
+
+# ---------------- cell 休眠 / 唤醒 ----------------
+# 闲置的 cell 由 warden 停掉（_cell_sleep_round），工具调用前按需叫醒。
+# cell 名 = cell_activity 主键 = compose 的 service 名。runtime-cell 不在此列：
+# reviewer 住在里面，审批链要随时能扣件。
+# 单写者：compose 的一个 service 只有一个容器，start 幂等，多副本同时唤醒也只有一份。
+_log = logging.getLogger(__name__)
+_COMPOSE_DIR = pathlib.Path(__file__).resolve().parents[3]
+CELL_WAKE_TIMEOUT = 30
+
+
+def _compose(verb: str, cell: str) -> str | None:
+    """docker compose stop/start 一个 cell。成功返回 None，失败返回原因。"""
+    try:
+        p = subprocess.run(["docker", "compose", verb, cell], cwd=_COMPOSE_DIR,
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return str(exc)
+    return None if p.returncode == 0 else p.stderr.strip()[-300:] or f"exit {p.returncode}"
+
+
+def _cell_probe(cell: str) -> dict:
+    """经 edge 探一个 cell，返回里没有 error 就是通了。"""
+    if cell == "sandbox":
+        return _edge("/sandbox/journal", None, main_agent=True, method="GET", timeout=5)
+    return _edge(f"/received-{cell.removeprefix('peer-')}", None, method="GET", timeout=5)
+
+
+def _touch_cell(cell: str) -> None:
+    """工具调用成功后刷新活动时间；失败静默。"""
+    try:
+        with _sub_pg() as c:
+            c.execute("update cell_activity set last_activity_at=now(), updated_at=now() "
+                      "where cell=%s", (cell,))
+    except Exception:
+        pass
+
+
+def _ensure_cell_awake(cell: str) -> str | None:
+    """调用 edge 前先过这里。返回 None 表示放行，返回字符串是给模型的错误。
+    running 时顺手刷活动时间：这条 update 与 warden 停机抢同一把行锁，
+    所以不会出现「刚查到 running、转眼就被停」。查不到登记也放行。"""
+    try:
+        with _sub_pg() as c:
+            if c.execute("update cell_activity set last_activity_at=now(), updated_at=now() "
+                         "where cell=%s and state='running' returning 1", (cell,)).fetchone():
+                return None
+            row = c.execute("select state from cell_activity where cell=%s",
+                            (cell,)).fetchone()
+    except Exception:
+        return None
+    if not row or row[0] != "sleeping":
+        return None
+    t0 = time.monotonic()
+    err = _compose("start", cell)
+    if err:
+        _log.warning("cell %s 唤醒失败：%s", cell, err)
+        return f"cell 唤醒失败：{cell} 启动不了（{err}），本次操作没有执行。"
+    while "error" in _cell_probe(cell):
+        if time.monotonic() - t0 > CELL_WAKE_TIMEOUT:
+            _log.warning("cell %s 唤醒超时", cell)
+            return f"cell 唤醒超时：{cell} 在 {CELL_WAKE_TIMEOUT} 秒内没有就绪，本次操作没有执行。"
+        time.sleep(0.5)
+    try:
+        with _sub_pg() as c:
+            c.execute("update cell_activity set state='running', last_activity_at=now(), "
+                      "updated_at=now() where cell=%s", (cell,))
+    except Exception as exc:
+        # cell 确实醒了，放行；state 仍是 sleeping，下次调用再走一遍幂等唤醒
+        _log.warning("cell %s 已唤醒但状态没写回：%s", cell, exc)
+    _log.warning("cell %s 已唤醒，用时 %.1f 秒", cell, time.monotonic() - t0)
+    return None
 
 
 @tool
@@ -80,8 +157,15 @@ def ask_peer(question: str, peer: str = "bob") -> str:
     """问某个 peer（peer cell 里的 agent，如 bob 或 alice）一个问题。
     peer 们各在自己隔离的 cell 里，用推理也要经 sentinel 放行；
     问答走 Peer Transport 加密通道（握手+准入票+密文帧）。"""
+    asleep = _ensure_cell_awake(f"peer-{peer}")
+    if asleep:
+        return asleep
     r = _edge(f"/ask-{peer}", {"text": question})
-    return r.get(f"{peer}_reply") or f"问 {peer} 出错：{r}"
+    reply = r.get(f"{peer}_reply")
+    if not reply:
+        return f"问 {peer} 出错：{r}"
+    _touch_cell(f"peer-{peer}")
+    return reply
 
 
 @tool
@@ -98,12 +182,19 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
     gate = _exec_gate("message_peer", content)
     if gate:
         return gate
+    # 收件方是另一个 peer 时，投递会打到它的 cell，也得醒着
+    for name in (peer,) if to == "user" else (peer, to):
+        asleep = _ensure_cell_awake(f"peer-{name}")
+        if asleep:
+            return asleep
     prop = _edge(f"/propose-{peer}", {"payload": content, "to": to})
     if "error" in prop:
         return f"提议失败：{prop}"
     if prop.get("decision") == "approved":
         sent = _edge(f"/send-{peer}",
                      {"payload": content, "approval_hash": prop["hash"], "to": to})
+        if "error" not in sent:
+            _touch_cell(f"peer-{peer}")
         return f"审查通过，已发送并投递。内容哈希 {prop['hash'][:16]}…，回执：{sent}"
     from langgraph.types import interrupt
 
@@ -138,6 +229,8 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
         return f"批准登记失败：{reg}"
     sent = _edge(f"/send-{peer}",
                  {"payload": content, "approval_hash": prop["hash"], "to": to})
+    if "error" not in sent:
+        _touch_cell(f"peer-{peer}")
     return f"用户已批准，已发送并投递。内容哈希 {prop['hash'][:16]}…，回执：{sent}"
 
 
@@ -150,10 +243,14 @@ def sandbox_exec(command: str, session: str = "main", **_extra) -> str:
     gate = _exec_gate("sandbox_exec", command)
     if gate:
         return gate
+    asleep = _ensure_cell_awake("sandbox")
+    if asleep:
+        return asleep
     r = _edge("/sandbox/exec", {"cmd": command, "session": session},
               main_agent=True)
     if "error" in r and "output" not in r:
         return f"执行失败：{r['error']}"
+    _touch_cell("sandbox")
     return (f"$ {command}\n{r.get('output', '')}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session}]")
 
@@ -228,6 +325,9 @@ def voice_agent(action: str, number: str = "", goal: str = "", brief: str = "") 
 def save_skill(name: str, content: str) -> str:
     """把一个脚本存进技能库（持久存储），以后用 run_skill 在 Sandbox 里跑。
     name 带扩展名：.py 用 python3 跑，其余按 shell 脚本跑。"""
+    asleep = _ensure_cell_awake("sandbox")
+    if asleep:
+        return asleep
     r = _edge("/sandbox/skills", {"name": name, "content": content},
               main_agent=True)
     if "saved" not in r:
@@ -245,10 +345,14 @@ def run_skill(name: str, args: str = "", **_extra) -> str:
     gate = _exec_gate("run_skill", f"skill {name} {args}")
     if gate:
         return gate
+    asleep = _ensure_cell_awake("sandbox")
+    if asleep:
+        return asleep
     r = _edge("/sandbox/skills/run", {"name": name, "args": args},
               main_agent=True)
     if "error" in r and "output" not in r:
         return f"运行失败：{r['error']}"
+    _touch_cell("sandbox")
     return (f"$ skill {name} {args}\n{r.get('output', '')}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms]")
 
@@ -256,6 +360,9 @@ def run_skill(name: str, args: str = "", **_extra) -> str:
 @tool
 def list_skills() -> str:
     """列出技能库里已保存的技能。"""
+    asleep = _ensure_cell_awake("sandbox")
+    if asleep:
+        return asleep
     import urllib.request
     import json as _json
     req = urllib.request.Request(
@@ -274,7 +381,11 @@ CHECKPOINT_TARGETS = ("sandbox", "home")
 
 
 def _checkpoint_api(target: str, suffix: str = "", obj: dict | None = None) -> dict:
-    """检查点路由：obj 为 None 时 GET，否则 POST。打包可能较久，超时放宽。"""
+    """检查点路由：obj 为 None 时 GET，否则 POST。打包可能较久，超时放宽。
+    target=sandbox 时先叫醒沙箱；home 归 fileserver 管，它不休眠。"""
+    asleep = _ensure_cell_awake("sandbox") if target == "sandbox" else None
+    if asleep:
+        return {"error": asleep}
     return _edge(f"/{target}/checkpoints{suffix}", obj, main_agent=True,
                  method="GET" if obj is None else "POST", timeout=140)
 
@@ -1162,10 +1273,59 @@ def _run_routine(name):
                       "where name=%s", (name,))
 
 
+def _refresh_cell_activity(cells):
+    """从各 cell 自己的记录里取最近活动时间，只增不减；取不到就保留旧值。"""
+    inbox = (_edge("/inbox", None, method="GET").get("inbox") or []
+             if any(cell.startswith("peer-") for cell in cells) else [])
+    for cell in cells:
+        r = _cell_probe(cell)
+        if cell == "sandbox":
+            items = r.get("entries") or []
+        else:
+            name = cell.removeprefix("peer-")
+            items = (r.get("received") or []) + [m for m in inbox if m.get("from") == name]
+        ts = max((m["ts"] for m in items if m.get("ts")), default=None)
+        if ts is not None:
+            with _sub_pg() as c:
+                # 与 now() 取小：容器时钟偏快也不会写进未来时间
+                c.execute("update cell_activity set updated_at=now(), "
+                          "last_activity_at=least(to_timestamp(%s), now()) where cell=%s "
+                          "and coalesce(last_activity_at, '-infinity') "
+                          "< least(to_timestamp(%s), now())", (ts, cell, ts))
+
+
+def _cell_sleep_round():
+    """停掉闲置超过 CELL_IDLE_SLEEP_MINUTES 的 cell。停机期间一直握着该行的锁，
+    此时来的工具调用会等到停完、看见 sleeping 再唤醒，不会打到半停的容器。"""
+    minutes = float(os.environ.get("CELL_IDLE_SLEEP_MINUTES", "15"))
+    with _sub_pg() as c:
+        cells = [r[0] for r in c.execute(
+            "select cell from cell_activity where state='running'").fetchall()]
+    try:
+        _refresh_cell_activity(cells)
+    except Exception as exc:
+        _log.warning("cell 活动时间刷新失败：%s", exc)
+    for cell in cells:
+        with _sub_pg() as c:
+            if not c.execute(
+                    "select 1 from cell_activity where cell=%s and state='running' "
+                    "and now() - last_activity_at > make_interval(secs => %s) "
+                    "for update skip locked", (cell, minutes * 60)).fetchone():
+                continue
+            err = _compose("stop", cell)
+            if err:
+                _log.warning("cell %s 停机失败，下轮重试：%s", cell, err)
+                continue
+            c.execute("update cell_activity set state='sleeping', updated_at=now() "
+                      "where cell=%s", (cell,))
+        _log.warning("cell %s 闲置超过 %g 分钟，已休眠", cell, minutes)
+
+
 def _warden_loop():
     """协调器：PG advisory lock 选主，只有一个副本在跑。
     每 20 秒：把 15 分钟无心跳的 running 子对话标 stalled；
-    接手到期的 routine（游标只在简报成功后推进）。"""
+    接手到期的 routine（游标只在简报成功后推进）。
+    每 60 秒：刷新 cell 活动时间，停掉闲置的 cell。"""
     try:
         conn = _sub_pg()
         got = conn.execute("select pg_try_advisory_lock(918273645)").fetchone()[0]
@@ -1174,6 +1334,7 @@ def _warden_loop():
             return
     except Exception:
         return
+    next_cells = 0.0
     while True:
         try:
             with _sub_pg() as c:
@@ -1191,6 +1352,12 @@ def _warden_loop():
                                   daemon=True).start()
         except Exception:
             pass
+        if _time.monotonic() >= next_cells:
+            next_cells = _time.monotonic() + 60
+            try:
+                _cell_sleep_round()
+            except Exception as exc:
+                _log.warning("cell 休眠检查失败：%s", exc)
         _time.sleep(20)
 
 

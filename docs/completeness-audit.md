@@ -134,3 +134,5 @@ agent 行为」的范围里；我们的前端 + 语音管道是等价的
 **补记（2026-12-26，R2 活盘后端 MVP）**：独立实验证明一块 ext4 盘的持久状态可以只在 R2（nbdkit + 1 MiB 块写直达；删缓存删容器后凭 R2 重挂，校验全中、fsck 干净，kill -9 后日志恢复正常），未接现网；异步上传、元数据层、fencing、版本化快照均未做，见 docs/r2-livedisk-mvp.md。
 
 **补记（2026-12-26，R2 活盘后端 v1）**：阶段一完成，在独立测试卷上实现了内容寻址块 + 不可变 manifest + head CAS，带检查点回滚、读回校验和防重复挂载，五项演练（kill -9、弃缓存弃容器重挂、回滚、重复挂载被拒、独立校验）全过；未接现网，无 epoch 接管、后台上传、GC、压缩，见 docs/r2-livedisk-v1.md。
+
+**补记（2026-12-26，cell 休眠 / 唤醒）**：peer-bob / peer-alice / sandbox 闲置 15 分钟由 warden 停掉，编排层工具调用时按需叫醒，已实测（调用到结果约 1.3 秒；停机与调用撞上、docker 不可用、30 秒超时三条路径也测过）；runtime-cell 不睡。顺带修了 edge 在 peer 重启后不重新握手、问答一直 502 的旧问题。见 docs/architecture-by-placement.md 1.5。

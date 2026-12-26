@@ -69,10 +69,11 @@ def _ask_via_transport(name, text):
     try:
         r = call(PEERS[name] + "/transport/msg",
                  {"session_id": sess["session_id"], "frame": frame})
-    except UpstreamDenied as d:
-        if d.code != 403:
+    except (UpstreamDenied, ConnectionResetError) as d:
+        if isinstance(d, UpstreamDenied) and d.code != 403:
             raise
-        # peer 重启过、会话没了：重新握手再试一次
+        # peer 重启过（含休眠后被唤醒）、会话没了：重新握手再试一次。
+        # peer 对不认识的会话是静默断连，不是回 403，所以两种都要认
         _handshake(name)
         sess = _sessions[name]
         frame = transport.aead_encrypt(sess["key"], sess["seq"],

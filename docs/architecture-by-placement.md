@@ -97,6 +97,43 @@ sandboxzone（只有 sentinel 和出口门）、hostzone、wan（只有
   活跃对话数（一个对话一个）；sandbox 按需起、闲置回收。
 - 本项目单机上就是 12 个容器代这一台「VM」里的全部角色。
 
+### 1.5 休眠与唤醒（2026-12-26）
+
+闲置的 cell 停掉、要用时再叫醒，学的是 Sprites 的 idle sleep 与
+wake on demand。
+
+| cell | 睡不睡 | 原因 |
+|---|---|---|
+| peer-bob / peer-alice / sandbox | 睡 | 状态都在卷里，停掉不丢 |
+| runtime-cell | 不睡 | reviewer 住在里面，审批链要随时能扣件 |
+
+- **谁管**：编排层。登记在 PG 的 `cell_activity` 表。warden 线程
+  （PG advisory lock 选主，只有一个副本在跑）每 60 秒取一次各 cell
+  的最近活动时间，闲置超过 `CELL_IDLE_SLEEP_MINUTES`（默认 15）就
+  `docker compose stop`。
+- **唤醒**：graph 工具打 edge 之前先过 `_ensure_cell_awake`：睡着就
+  `docker compose start`，等健康路径通了再继续；30 秒不通就向模型
+  如实报「cell 唤醒超时」。实测从工具调用到拿到结果约 1.3 秒。
+- **唤醒只走编排层这条路**，与 Sprites 唤醒走控制面一致。绕过它直连
+  edge（demo 脚本、前端的系统页与技能页）打到睡着的 cell，得到的是 502。
+- **单写者约束**：compose 的一个 service 只有一个容器，start 幂等，
+  多个副本同时唤醒也只会有一份。这对应 Sprites「同一 Sprite 绝不能
+  双宿主机开机」，但只在单台 Docker 主机上成立：这里没有跨主机的
+  epoch / 租约，换成多宿主机就要另做 fencing。
+- **停机与调用不打架**：warden 停机期间握着该行的行锁，工具放行前也要
+  更新同一行；撞上时工具等停完、看见 sleeping 再唤醒。
+- **睡着会丢什么**：停的是容器，不是内存快照。sandbox 的 shell 会话
+  （cwd、环境变量）、后台进程、`/tmp` 和内存里的 journal 都会没；
+  `/workspace`、`/skills`、检查点和 peer 的信箱在卷里，不受影响。
+  后台进程自己不算活动，要跑超过阈值的长活先调大阈值。
+
+真实的 `cell_activity` 行（验收时原样；sandbox 刚被叫醒，bob 还睡着）：
+
+```json
+{"cell":"sandbox","last_activity_at":"2026-12-26T22:30:16.417673+00:00","state":"running","updated_at":"2026-12-26T22:30:16.417673+00:00"}
+{"cell":"peer-bob","last_activity_at":"2026-12-26T22:13:50.556061+00:00","state":"sleeping","updated_at":"2026-12-26T22:29:46.741626+00:00"}
+```
+
 ## 二、编排层（K8s 上部署）
 
 | 组件 | 职责 | 本项目对应 |
