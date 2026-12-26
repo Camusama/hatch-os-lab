@@ -138,7 +138,7 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
 
 
 @tool
-def sandbox_exec(command: str, session: str = "main") -> str:
+def sandbox_exec(command: str, session: str = "main", **_extra) -> str:
     """在 Sandbox 里执行一条 shell 命令（隔离的执行面，独立网络，
     碰不到密钥与家目录）。session 是持久会话：同一 session 里
     cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
@@ -227,7 +227,7 @@ def save_skill(name: str, content: str) -> str:
 
 
 @tool
-def run_skill(name: str, args: str = "") -> str:
+def run_skill(name: str, args: str = "", **_extra) -> str:
     """在 Sandbox 里运行技能库中的一个技能，args 是命令行参数字符串。"""
     r = _edge("/sandbox/skills/run", {"name": name, "args": args},
               main_agent=True)
@@ -311,6 +311,191 @@ def write_home_file(path: str, content: str) -> str:
 
 
 
+# ---------------- Super Agent：子对话 ----------------
+# 主对话（Super Agent）把子任务派给子对话：子对话是独立 thread，
+# 由后台线程经负载均衡拉起（任一副本执行），状态与回报登记在
+# 托管 PG 的 subconversations 表；主对话用 check_subconversations
+# 收回报。深度限制 = 1（子对话不能再派子对话，PG 里查父子关系
+# 执法）；单主对话并行上限 4。Custom Agent 是家目录里
+# agents/<name>/AGENT.md 定义的人格 + 指令，派出时注入子对话。
+import json
+import threading as _threading
+import urllib.parse as _urlparse
+import uuid as _uuid
+
+SUBAGENT_BASE = os.environ.get("SUBAGENT_BASE_URL", "http://localhost:2024")
+SUBAGENT_MAX_PARALLEL = 4
+
+
+def _sub_pg():
+    import psycopg
+    return psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10)
+
+
+def _sub_http(path, obj):
+    import urllib.request
+    req = urllib.request.Request(
+        SUBAGENT_BASE + path, data=json.dumps(obj).encode(),
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=600) as r:
+        return json.loads(r.read())
+
+
+def _current_thread_id():
+    try:
+        from langgraph.config import get_config
+        return get_config()["configurable"].get("thread_id", "")
+    except Exception:
+        return ""
+
+
+def _load_custom_agent(name):
+    """读家目录 agents/<name>/AGENT.md，返回 (description, persona) 或 None。"""
+    raw = _home_api("/read?path=" + _urlparse.quote(f"agents/{name}/AGENT.md"))
+    if raw.startswith("家目录") or raw.startswith("{"):
+        return None
+    desc, prompt_lines, in_prompt = "", [], False
+    for line in raw.splitlines():
+        if line.strip() == "---":
+            in_prompt = True
+            continue
+        if in_prompt:
+            prompt_lines.append(line)
+        elif line.lower().startswith("description:"):
+            desc = line.split(":", 1)[1].strip()
+    persona = ("【自定义 agent 身份】你现在是自定义 agent「" + name + "」。"
+               + "\n" + "\n".join(prompt_lines).strip())
+    return desc, persona
+
+
+def _run_child(sub_id, parent_tid, task, persona):
+    try:
+        t = _sub_http("/threads", {"metadata": {
+            "graph_id": "agent", "subconversation_of": parent_tid}})
+        child_tid = t["thread_id"]
+        with _sub_pg() as c:
+            c.execute("update subconversations set child_thread_id=%s "
+                      "where id=%s", (child_tid, sub_id))
+        content = ((persona + "\n\n") if persona else "") + \
+            "任务：" + task + \
+            "\n\n（你是被主对话派出的子对话，独立完成这个任务，"             "最后用一段简洁中文汇报结果。不要再派子对话。）"
+        r = _sub_http(f"/threads/{child_tid}/runs/wait",
+                      {"assistant_id": "agent",
+                       "input": {"messages": [{"role": "human",
+                                               "content": content}]}})
+        if r.get("__interrupt__"):
+            final = ("子对话被审批卡挡住，需要主人在主对话里处理："
+                     + json.dumps(r["__interrupt__"], ensure_ascii=False)[:800])
+        else:
+            final = ""
+            for m in reversed(r.get("messages") or []):
+                if m.get("type") == "ai" and m.get("content"):
+                    final = str(m["content"])
+                    break
+            if final:
+                status, summary = "done", final[:2000]
+            else:
+                tail = ""
+                if msgs:
+                    last = msgs[-1]
+                    tail = (f"最后一条消息类型 {last.get('type')}，"
+                            f"工具调用 {[t.get('name') for t in (last.get('tool_calls') or [])]}，"
+                            f"内容 {str(last.get('content', ''))[:200]}")
+                status = "failed"
+                summary = ("子对话未产出文字回报（多半是执行中途出错）。" + tail)[:800]
+        with _sub_pg() as c:
+            c.execute("update subconversations set status=%s, "
+                      "result_summary=%s, finished_at=now() where id=%s",
+                      (status, summary, sub_id))
+    except Exception as e:
+        try:
+            with _sub_pg() as c:
+                c.execute("update subconversations set status='failed', "
+                          "result_summary=%s, finished_at=now() where id=%s",
+                          (f"子对话执行失败：{e}"[:500], sub_id))
+        except Exception:
+            pass
+
+
+@tool
+def spawn_subconversation(task: str, agent: str = "") -> str:
+    """派出一个子对话去独立、异步地完成一个子任务，子对话有自己
+    独立的上下文，能多步调工具。适合可拆分的复合任务：把互相
+    独立的子任务并行派出去（可连派多个），主线继续，之后用
+    check_subconversations 收回报。agent 可填家目录里定义的
+    Custom Agent 名（先用 list_custom_agents 看有哪些），
+    不填则用默认 agent。"""
+    parent = _current_thread_id()
+    if not parent:
+        return "派子对话失败：拿不到当前对话的 thread。"
+    persona = ""
+    if agent:
+        loaded = _load_custom_agent(agent)
+        if loaded is None:
+            return f"派子对话失败：家目录里没有 agents/{agent}/AGENT.md 这个 Custom Agent。"
+        persona = loaded[1]
+    with _sub_pg() as c:
+        if c.execute("select 1 from subconversations where child_thread_id=%s",
+                     (parent,)).fetchone():
+            return "子对话不能再派子对话（深度限制 = 1）。"
+        running = c.execute(
+            "select count(*) from subconversations "
+            "where parent_thread_id=%s and status='running'",
+            (parent,)).fetchone()[0]
+        if running >= SUBAGENT_MAX_PARALLEL:
+            return (f"已有 {running} 个子对话在跑（上限 "
+                    f"{SUBAGENT_MAX_PARALLEL}），等它们回来再派。")
+        sub_id = "sub-" + _uuid.uuid4().hex[:8]
+        c.execute("insert into subconversations "
+                  "(id, parent_thread_id, agent_name, task, status) "
+                  "values (%s, %s, %s, %s, 'running')",
+                  (sub_id, parent, agent or None, task))
+    _threading.Thread(target=_run_child,
+                      args=(sub_id, parent, task, persona),
+                      daemon=True).start()
+    return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}）。"
+            "它独立执行中；需要结果时用 check_subconversations 收回报。")
+
+
+@tool
+def check_subconversations() -> str:
+    """查看本对话派出的子对话们的状态与回报（最近 10 条）。"""
+    parent = _current_thread_id()
+    with _sub_pg() as c:
+        rows = c.execute(
+            "select id, agent_name, task, status, result_summary "
+            "from subconversations where parent_thread_id=%s "
+            "order by created_at desc limit 10", (parent,)).fetchall()
+    if not rows:
+        return "这个对话还没有派过子对话。"
+    lines = []
+    for sub_id, ag, task, st, res in rows:
+        line = f"[{st}] {sub_id}（{ag or '默认'}）：{task[:50]}"
+        if st in ("done", "failed") and res:
+            line += f"\n  回报：{res[:700]}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+@tool
+def list_custom_agents() -> str:
+    """列出家目录 agents/ 里定义的 Custom Agent（名字 + 用途）。"""
+    raw = _home_api("/list?path=agents")
+    try:
+        names = [e.rstrip("/") for e in json.loads(raw)["entries"]
+                 if e.endswith("/")]
+    except Exception:
+        return "家目录里还没有定义任何 Custom Agent。"
+    if not names:
+        return "家目录里还没有定义任何 Custom Agent。"
+    out = []
+    for n in names:
+        loaded = _load_custom_agent(n)
+        out.append(f"- {n}：{loaded[0] if loaded else '（无说明）'}")
+    return "可用的 Custom Agent：\n" + "\n".join(out)
+
+
+
 def _build_graph():
     base_url = os.environ.get("LLM_BASE_URL")
     api_key = os.environ.get("LLM_API_KEY")
@@ -324,7 +509,9 @@ def _build_graph():
             llm,
             tools=[check_order, ask_peer, message_peer,
                    sandbox_exec, save_skill, run_skill, list_skills, voice_agent,
-                   load_skill, read_home_file, write_home_file],
+                   load_skill, read_home_file, write_home_file,
+                   spawn_subconversation, check_subconversations,
+                   list_custom_agents],
             prompt=(
                 "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
                 "调用 check_order 工具，site 参数用该站点的域名标签（如 bestbuy.com）。"
