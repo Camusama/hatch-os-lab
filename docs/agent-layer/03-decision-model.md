@@ -73,3 +73,33 @@
   目录）被 decide 当成候选选中，导致 spawn 找一个不存在的
   AGENT.md——名册已改为跳过下划线开头的系统目录，且 spawn
   对 agent 名做了归一化（default/_default 一律视为未指定）。
+
+## 附：真实 JSON 实例
+
+decide_log 里的一行（2026-12-25 夜，`pick-agent` 场景；
+这个任务最后选了 default，理由是两个专项 agent 都不匹配——
+决策模型不是只会往专项里塞）：
+
+```json
+{
+  "id": 14,
+  "scene": "pick-agent",
+  "model": "claude/claude-haiku-5-5",
+  "ms": 1992,
+  "result": {
+    "choice": "default",
+    "reason": "任务是用沙箱执行 echo 命令并回报输出，既非查证结论也非长内容摘要，两个专项 agent 都不匹配，故选通用的 default。"
+  }
+}
+```
+
+选了人的那次记在登记行的 provenance 里（sub-621d3b25）：
+
+```json
+{
+  "agent_name": "researcher",
+  "decided_by": "decide:任务是查证 Costco Gold Star 会员年费这类需要来源并区分事实与推测的事实核查，正好匹配 researcher 的查证型职责，而非摘要型。",
+  "task_sha256": "a978ebf365c12d57a4cba6b8ca53108282c540f4853796bcdccfd5ebf0a04e58",
+  "parent_thread_id": "probe-parent-thread"
+}
+```

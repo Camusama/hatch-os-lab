@@ -62,3 +62,18 @@ Claude Code（登录过期，与本复刻无关）；LangSmith 云端轨迹 403
 - 已声明的简化（教学 AEAD、令牌代 cgroup 身份等）继续如实标注，
   复刻的是架构与行为，不冒充生产级密码学实现。
 - 每次改完代码提交 GitHub（用户 2026-12-24 定的规矩）。
+
+## 附：真实 JSON 实例
+
+路线图全部里程碑跑完后，舰队在 `docker compose ps` 里的
+样子（2026-12-25 夜，12 个服务全 running，节选三行原样 +
+总数）：
+
+```json
+{"Service": "edge", "Image": "hatchos/edge:1.0", "State": "running", "Publishers": [{"URL": "0.0.0.0", "TargetPort": 8006, "PublishedPort": 18088, "Protocol": "tcp"}]}
+{"Service": "egress-gate", "Image": "hatchos/egressgate:1.0", "State": "running", "Publishers": []}
+{"Service": "postgres", "Image": "postgres:16-alpine", "State": "running", "Publishers": []}
+```
+
+同批在册的其余 9 个：authd、fileserver、hostsvc、loginagent、
+peer-alice、peer-bob、runtime-cell、sandbox、sentinel。

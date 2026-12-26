@@ -83,3 +83,40 @@
   自适应，我们的轮询与协调器都是秒级定步；crossed-handoff、
   拒收回落未做；子对话执行仍寄生在某个副本的进程内线程上，
   副本死掉时靠协调器标 stalled 兜底，不是队列 + 独立 worker。
+
+## 附：真实 JSON 实例
+
+一条跑完的 handoff 在登记表里的完整样子（2026-12-25 23:16 的
+wake 实测，`select row_to_json(...) from subconversations
+where id='sub-9a2a22c9'` 原样输出）：
+
+```json
+{
+  "id": "sub-9a2a22c9",
+  "parent_thread_id": "01a2b134-e429-7595-a6ae-c132954354dd",
+  "child_thread_id": "01a2b135-0658-7360-957d-5e592c157944",
+  "agent_name": null,
+  "task": "用沙箱（sandbox_exec）执行命令 echo wake-test-ok，并回报输出。",
+  "status": "done",
+  "result_summary": "任务完成：已在沙箱中执行 `echo wake-test-ok`，输出为 `wake-test-ok`，退出码 0，执行正常。",
+  "created_at": "2026-12-25T23:16:11.850092-08:00",
+  "finished_at": "2026-12-25T23:16:18.947913-08:00",
+  "progress": "已产出阶段性文字",
+  "tick_at": "2026-12-25T23:16:18.785628-08:00",
+  "cancel_requested": false,
+  "wake_parent": true,
+  "provenance": {
+    "agent_name": null,
+    "decided_by": "default",
+    "task_sha256": "f1bdadf808d77dc8c513204f1a560cf7d404875f63f6e42480cd7052a2f5e474",
+    "parent_thread_id": "01a2b134-e429-7595-a6ae-c132954354dd"
+  },
+  "level": "approve-for-me",
+  "result_path": "agents/_default/threads/01a2b135-0658-7360-957d-5e592c157944/summary.md"
+}
+```
+
+字段与协议动作的对应：progress/tick_at 是执行器每 3 秒回写的
+心跳（协调器靠 tick_at 判停滞）；cancel_requested 是 stop 的
+落点；wake_parent=true 的行一完成就触发向父对话注入回报；
+provenance 是出处链（谁派的、任务哈希、选人是谁决定的）。

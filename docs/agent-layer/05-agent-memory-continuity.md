@@ -100,3 +100,27 @@ researcher 没有自己的记忆，它每次被派出去都是「失忆上岗」
 - 已知简化：记忆注入是整份 notes 截断注入，没有做检索或
   分层；agent 自己写记忆靠任务里交代（write_home_file），
   还没有「收尾自动沉淀记忆」的固定动作。
+
+## 附：真实 JSON 实例
+
+家目录 API 列 researcher 的工作夹（原样返回）：
+
+```json
+{"path": "agents/researcher/threads", "entries": [".keep", "01a2b11a-3282-764a-bef6-e2158630556a/", "01a2b11a-7042-75a9-844d-58f0ccc1fc19/", "01a2b11a-a2f7-75e7-a440-d0a85a6d11e1/", "01a2b11a-d9a5-715f-a7be-8a76e308ac7f/", "01a2b11a-f8de-724b-91f6-b31104a17258/", "01a2b11b-3e59-7068-87cd-c7bafd1c143e/", "01a2b11e-e02e-73ea-9bc1-1304a64c7a8d/", "01a2b11f-3873-71e2-b046-a7afce4027b7/", "01a2b11f-a8b6-7459-887b-cd2ef605b4f3/"]}
+```
+
+其中一个工作夹里的 summary.md（节选，是文件原文不是 JSON）：
+这是最早一次汇率子对话的回报——当时出口白名单还没放行
+frankfurter.dev，它如实报了失败，后来放行后才查成（见实现
+状态里的 6.7004）。失败的回报也照样归档，这正是工作夹的意义：
+
+```text
+# 子对话回报 sub-111ca0ba
+- agent：researcher
+- 状态：done
+- 任务：查今天（2026-12-25）美元兑人民币（USD/CNY）汇率。……
+
+**结论：没查到。今天（2026-12-25）和最近一个交易日的 USD/CNY 报价都没拿到，所以我不给数值。**
+依据：沙箱的出口代理对 7 个来源全部返回 403 Forbidden，包括 Frankfurter……
+建议在沙箱出口放行 api.frankfurter.dev 后重跑 fx.py USD CNY……
+```
