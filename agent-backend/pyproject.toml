@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-backend"
+version = "0.1.0"
+description = "LangGraph backend for agent-chat-ui; secure-vault E2E testbed"
+requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=0.2",
+    "langchain-core>=0.3",
+    "langchain-openai>=0.2",
+    "langgraph-checkpoint-sqlite>=2.0",
+    "langgraph-checkpoint-postgres>=3.3.0",
+    "psycopg[binary]>=3.3.11",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
