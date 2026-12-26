@@ -118,6 +118,11 @@ services:
     environment:
       PYTHONPATH: /opt/pylibs
       HF_HOME: /workspace/.hfcache
+      HTTP_PROXY: http://egress-gate:3128
+      HTTPS_PROXY: http://egress-gate:3128
+      http_proxy: http://egress-gate:3128
+      https_proxy: http://egress-gate:3128
+      NO_PROXY: hatch-sentinel,sentinel,localhost,127.0.0.1
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -157,12 +162,20 @@ services:
       timeout: 3s
       retries: 20
 
+  egress-gate:
+    build: ./services/egressgate
+    image: hatchos/egressgate:1.0
+    restart: unless-stopped
+    container_name: hatch-egress
+    networks: [sandboxzone, wan]
+
 networks:
   trusted: {}    # runtime / authd / loginagent / sentinel / edge：可信区内部网
-  peerzone: {}   # bob / sentinel / edge：每个 peer 一张自己的网，peer 之间没有路由
-  peerzone2: {}  # alice / sentinel / edge
+  peerzone: {internal: true}   # bob / sentinel / edge：internal=无 NAT 直出，peer 出网只能经 edge 的受控通道
+  peerzone2: {internal: true}  # alice / sentinel / edge
   hostzone: {}   # hostsvc / sentinel：host services 只对 sentinel 开门
-  sandboxzone: {}   # sandbox / sentinel：执行面只对 sentinel 开门
+  sandboxzone: {internal: true}   # sandbox / sentinel / egress-gate：沙箱出网只能经出口门（白名单+IP 检查）
+  wan: {}        # 只有出口门接这张网，替沙箱区连外网
 
 volumes:
   home_data: {}      # 用户家目录（持久层，换容器不丢）
