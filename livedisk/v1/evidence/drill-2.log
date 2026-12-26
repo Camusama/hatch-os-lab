@@ -1,27 +1,27 @@
 
-## [13:19:25] 正常卸载、停守护、删缓存、docker rm
+## [14:23:05] 正常卸载、停守护、删缓存、docker rm
 removed '/var/cache/livedisk/cache.img'
 removed '/var/cache/livedisk/owner-id'
 removed '/var/cache/livedisk/lock'
 removed directory '/var/cache/livedisk'
 hatch-livedisk
 
-## [13:19:34] 全新容器，只有 R2
+## [14:23:12] 全新容器，只有 R2
 ls: cannot access '/var/cache/livedisk': No such file or directory
 Warning: the oldstyle protocol is no longer supported.
 This method now uses the newstyle protocol with a default export
 Negotiation: ..size = 1024MB
 bs=4096, sz=1073741824 bytes
-2026/12/26 21:19:35.210616 OPEN 卷=test-v1 generation=96 已分配块=62 下一代=97 租约=63090ceecffe/2cca52f3fbd92821
-head=96
+2026/12/26 22:23:13.703853 OPEN 卷=test-v1 generation=154 已分配块=65 下一代=155 租约=168e6e3147aa/32ac1546f910fe47
+head=154
 sha256 吻合 101 / 101
 sha256 吻合 14 / 14
-全盘目录树（类型/权限/属主/路径）与全部文件 sha256：diff 为空，     233 行
-从R2取回并验过的块: 58，复用旧缓存的块: 0
+全盘目录树（类型/权限/属主/路径）与全部文件 sha256：diff 为空，     282 行
+从R2取回并验过的块: 62，复用旧缓存的块: 0
 e2fsck 1.47.0 (5-Feb-2023)
 Pass 1: Checking inodes, blocks, and sizes
 Pass 2: Checking directory structure
 Pass 3: Checking directory connectivity
 Pass 4: Checking reference counts
 Pass 5: Checking group summary information
-test-v1: 128/65536 files (0.0% non-contiguous), 26360/262144 blocks
+test-v1: 154/65536 files (0.0% non-contiguous), 26734/262144 blocks
