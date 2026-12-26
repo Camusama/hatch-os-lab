@@ -290,6 +290,27 @@ def read_home_file(path: str) -> str:
 
 
 
+@tool
+def write_home_file(path: str, content: str) -> str:
+    """往家目录写一个文本文件。走文件服务的写暂存：请求先被暂存，
+    VM 在线时才真正落盘（VM 关着就等它回来）。返回的是暂存回执，
+    不是落盘成功——要确认落盘，稍后用 read_home_file 读一下。"""
+    import json
+    import urllib.request
+    base = os.environ.get("HOME_API_URL", "http://localhost:18083")
+    body = json.dumps({"path": path, "content": content}).encode()
+    req = urllib.request.Request(
+        base + "/write", data=body, method="POST",
+        headers={"Content-Type": "application/json",
+                 "X-Home-Token": os.environ.get("HOME_API_TOKEN", "")})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return "写请求已暂存：" + resp.read().decode("utf-8", "replace")
+    except Exception as e:
+        return f"写暂存失败：{e}"
+
+
+
 def _build_graph():
     base_url = os.environ.get("LLM_BASE_URL")
     api_key = os.environ.get("LLM_API_KEY")
@@ -303,7 +324,7 @@ def _build_graph():
             llm,
             tools=[check_order, ask_peer, message_peer,
                    sandbox_exec, save_skill, run_skill, list_skills, voice_agent,
-                   load_skill, read_home_file],
+                   load_skill, read_home_file, write_home_file],
             prompt=(
                 "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
                 "调用 check_order 工具，site 参数用该站点的域名标签（如 bestbuy.com）。"
