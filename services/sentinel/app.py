@@ -12,6 +12,7 @@
 import hashlib
 import json
 import os
+import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,7 +28,75 @@ APPROVALS_PATH = os.path.join(STATE_DIR, "approvals.json")
 AUDIT_PATH = os.path.join(STATE_DIR, "audit.log")
 
 with open(os.path.join(os.path.dirname(__file__), "policy.json")) as f:
-    POLICY = json.load(f)
+    POLICY_FILE = json.load(f)
+
+# 策略执法数据源（2026-12-25 接真）：优先托管 PG 的 grants/connections
+# 表——云形态下系统状态住在数据库服务里，执法读库不读文件。每 5 秒
+# 刷新，失败沿用上一份；每次成功把快照原子写进 /state/policy-cache.json，
+# 重启时 PG 不可达先用快照，快照也没有才回落 policy.json 引导文件。
+# connections 里 status != active 的 peer 一律清空权限（隔离即时生效）。
+PG_DSN = os.environ.get("SENTINEL_PG_DSN", "")
+POLICY_CACHE = os.path.join(STATE_DIR, "policy-cache.json")
+PROVIDER = {"policy": POLICY_FILE, "source": "file-bootstrap"}
+
+
+def _policy_from_pg():
+    import psycopg
+    pol = {}
+    with psycopg.connect(PG_DSN, connect_timeout=5) as c:
+        for caller, action, target in c.execute(
+                "select caller, action, target from grants"):
+            slot = pol.setdefault(
+                caller, {"allowed_actions": [], "may_message": []})
+            if action == "allowed_action":
+                slot["allowed_actions"].append(target)
+            elif action == "may_message":
+                slot["may_message"].append(target)
+        dead = {peer for _a, peer, status in c.execute(
+            "select alias, peer, status from connections")
+            if status != "active"}
+    for peer in dead:
+        pol[peer] = {"allowed_actions": [], "may_message": []}
+    return pol
+
+
+def _refresh_policy():
+    try:
+        pol = _policy_from_pg()
+    except Exception as e:
+        print(f"[policy] PG refresh failed, keeping last: {e}", flush=True)
+        return
+    PROVIDER["policy"] = pol
+    PROVIDER["source"] = "pg"
+    try:
+        tmp = POLICY_CACHE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(pol, f)
+        os.replace(tmp, POLICY_CACHE)
+    except Exception:
+        pass
+
+
+def current_policy():
+    return PROVIDER["policy"]
+
+
+def _policy_loop():
+    while True:
+        time.sleep(5)
+        _refresh_policy()
+
+
+if PG_DSN:
+    _refresh_policy()
+    if PROVIDER["source"] != "pg" and os.path.exists(POLICY_CACHE):
+        try:
+            with open(POLICY_CACHE) as f:
+                PROVIDER["policy"] = json.load(f)
+            PROVIDER["source"] = "cache"
+        except Exception:
+            pass
+    threading.Thread(target=_policy_loop, daemon=True).start()
 
 
 def audit(event):
@@ -111,7 +180,7 @@ class H(BaseHTTPRequestHandler):
             self._json(200, {"audit": lines})
         elif self.path == "/policy":
             # 给设置页「权限」看的只读视图：每个 caller 的 scope 原样公布
-            self._json(200, {"policy": POLICY})
+            self._json(200, {"policy": current_policy(), "source": PROVIDER["source"]})
         else:
             self._json(404, {"error": "not found"})
 
@@ -127,7 +196,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/call":
             # 通用受控调用：查 scope -> 记审计 -> 转发给 host services
             action = data.get("action", "")
-            scope = POLICY.get(caller, {"allowed_actions": []})
+            scope = current_policy().get(caller, {"allowed_actions": []})
             if action not in scope["allowed_actions"]:
                 audit({"caller": caller, "action": action, "verdict": "DENY-scope"})
                 self._json(403, {"error": f"scope violation: {caller} may not do {action}"})
@@ -238,7 +307,7 @@ class H(BaseHTTPRequestHandler):
                 self._json(403, {"error": "no unused approval for this content"})
                 return
             to = data.get("to", "user")
-            scope = POLICY.get(caller, {})
+            scope = current_policy().get(caller, {})
             if rec.get("caller") not in (None, caller) or rec.get("to", "user") != to:
                 audit({"caller": caller, "action": "send", "verdict": "DENY-approval-binding"})
                 self._json(403, {"error": "approval was issued to a different caller or target"})

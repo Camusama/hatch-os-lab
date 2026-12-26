@@ -23,6 +23,7 @@ services:
       # 教学占位值。真系统走安全注入（secret manager / 平台身份），不写进 compose
       LOGIN_AGENT_TOKEN: teaching-only-login-agent-token   # 与 loginagent 同值，只给这两个服务
       VAULT_ADMIN_TOKEN: teaching-only-vault-admin-token   # 写入面口令，只给 authd
+      AUTHD_PG_DSN: ${LAB_PG_DSN:-}
     ports:
       - "127.0.0.1:18081:8007"   # 写入面，只在宿主机回环；使用面 8001 不映射
     volumes:
@@ -42,6 +43,8 @@ services:
     image: hatchos/sentinel:1.0
     restart: unless-stopped
     container_name: hatch-sentinel
+    environment:
+      SENTINEL_PG_DSN: ${LAB_PG_DSN:-}
     networks: [trusted, peerzone, peerzone2, hostzone, sandboxzone]
     volumes:
       - state_data:/state
