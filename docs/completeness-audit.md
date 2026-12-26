@@ -130,3 +130,5 @@ agent 行为」的范围里；我们的前端 + 语音管道是等价的
 **补记（2026-12-26，环境检查点）**：sandbox 与家目录都有了版本化检查点与回滚（tar 快照，经 edge → sentinel 授权，主 agent 三个工具，restore 过审批闸门），已实测；与 Sprites 块级快照的差别见 docs/skills-how-they-run.md 第五节。
 
 **补记（2026-12-26，检查点竞态修复）**：验收发现家目录检查点没有与写暂存队列协调（create 漏掉已回 202 的写，restore 后旧的 pending 写仍会落盘），已修并按原时序实测：create 先排空队列（30 秒上限，超时 409），restore 把 pending 标为 `superseded`、永不落盘，恢复中到达的写排到恢复之后。语义见 docs/skills-how-they-run.md 第五节。
+
+**补记（2026-12-26，R2 活盘后端 MVP）**：独立实验证明一块 ext4 盘的持久状态可以只在 R2（nbdkit + 1 MiB 块写直达；删缓存删容器后凭 R2 重挂，校验全中、fsck 干净，kill -9 后日志恢复正常），未接现网；异步上传、元数据层、fencing、版本化快照均未做，见 docs/r2-livedisk-mvp.md。

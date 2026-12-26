@@ -1,0 +1,156 @@
+证据目录 /tmp/ld-ev
+
+=== 1 建盘并写入
+53b64d1bf6ef931461c2b4aabdd8fe70bd7192267a4038478ef1d9f7d90a0578
+/dev/nbd0 就绪，1073741824 字节
+mke2fs 1.47.0 (5-Feb-2023)
+Creating filesystem with 262144 4k blocks and 65536 inodes
+Filesystem UUID: 2151772e-1cae-4efd-b48c-475a894aff9b
+Superblock backups stored on blocks: 
+	32768, 98304, 163840, 229376
+
+Allocating group tables: 0/8   done                            
+Writing inode tables: 0/81/82/83/84/85/86/87/8   done                            
+Creating journal (8192 blocks): done
+Writing superblocks and filesystem accounting information: 0/86/8   done
+
+/mnt/live /dev/nbd0 ext4   rw,relatime
+sh: 2: time: not found
+证据目录 /tmp/ld-ev
+
+=== 1b 写入 50MiB 随机文件 + 100 个小文件
+清单行数      101；样本：
+1c7049fca0b12d70c79cc647eedbb02a37a0298e724854283cd5a595e5f2113e  ./big.bin
+bafbfe43a389320d22c42625aebcd6214d72f0e5ee9182d40b7b2519d3ae8905  ./small/f1.bin
+ecae97e76ac9c830e591a0998e568b25e9059e1f9f989e969604d0f720d07593  ./small/f10.bin
+GET=59 (其中404=59) PUT=350
+
+=== 2 sync + 卸载 + 停守护进程 + 删缓存 + 删容器
+disconnect, sock, done
+110596 -rw------- 1 root root 1073741824 Dec 26 21:08 /var/cache/r2disk.img
+removed '/var/cache/r2disk.img'
+无 nbd 进程
+livedisk-a
+无 livedisk 容器残留
+
+=== 3 全新容器（换 /dev/nbd1，避开任何内核页缓存）只凭 R2 重挂
+971c35d12a1e59c33249e90b8e29a09abf597194a64de8c31cd25e7ef759edb9
+/dev/nbd1 就绪，1073741824 字节
+e2fsck 1.47.0 (5-Feb-2023)
+live-vol-v0: clean, 113/65536 files, 25979/262144 blocks
+e2fsck 1.47.0 (5-Feb-2023)
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+live-vol-v0: 113/65536 files (0.9% non-contiguous), 25979/262144 blocks
+/mnt/live /dev/nbd1 ext4   rw,relatime
+OK 行数: 101；非 OK: 0
+清单 diff 为空
+GET=61 (其中404=1) PUT=5
+证据目录 /tmp/ld-ev
+
+=== 4 挂载状态、fsync 写入进行中 kill -9 守护进程
+被杀前最后几条:
+PUT blk-00000134 402ms 
+PUT blk-00000513 370ms 
+PUT blk-00000513 242ms 
+nbdkit 已死
+writer stopped at f00027: [Errno 5] Input/output error
+已应答（fsync 返回成功）的文件数:       27
+旧挂载已卸（设备已断，写不出去）
+livedisk-b
+[62304.563443] Buffer I/O error on device nbd1, logical block 34376
+[62304.563444] Buffer I/O error on device nbd1, logical block 34377
+[62304.563446] Buffer I/O error on device nbd1, logical block 34378
+[62304.571039] EXT4-fs (nbd1): shut down requested (2)
+[62304.571044] Aborting journal on device nbd1-8.
+[62304.571074] I/O error, dev nbd1, sector 1048576 op 0x1:(WRITE) flags 0x29800 phys_seg 1 prio class 2
+[62304.571078] Buffer I/O error on dev nbd1, logical block 131072, lost sync page write
+[62304.571084] JBD2: I/O error when updating journal superblock for nbd1-8.
+[62305.644924] EXT4-fs (nbd1): unmounting filesystem 2151772e-1cae-4efd-b48c-475a894aff9b.
+[62305.645330] I/O error, dev nbd1, sector 0 op 0x1:(WRITE) flags 0x23800 phys_seg 1 prio class 2
+[62305.645338] Buffer I/O error on dev nbd1, logical block 0, lost sync page write
+[62305.645344] EXT4-fs (nbd1): I/O error while writing superblock
+
+=== 4b 全新容器重挂
+6d29260f65fbd715708cec37fcd1c26dc38edd8a59041dce02901d393bdaadf7
+/dev/nbd2 就绪，1073741824 字节
+Filesystem features:      has_journal ext_attr resize_inode dir_index filetype needs_recovery extent 64bit flex_bg sparse_super large_file huge_file dir_nlink extra_isize metadata_csum
+Filesystem state:         clean
+Journal features:         journal_incompat_revoke journal_64bit journal_checksum_v3
+--- 恢复前 fsck -n
+e2fsck 1.47.0 (5-Feb-2023)
+Warning: skipping journal recovery because doing a read-only filesystem check.
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Entry 'crash' in / (2) references inode 113 found in group 0's unused inodes area.
+Fix? no
+
+Entry 'crash' in / (2) has deleted/unused inode 113.  Clear? no
+
+Entry 'crash' in / (2) has an incorrect filetype (was 2, should be 0).
+Fix? no
+
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Inode 2 ref count is 5, should be 4.  Fix? no
+
+Pass 5: Checking group summary information
+Block bitmap differences:  -4248
+Fix? no
+
+Free blocks count wrong for group #0 (28520, counted=28519).
+Fix? no
+
+Free blocks count wrong (236165, counted=236164).
+Fix? no
+
+Block bitmap differences: Group 0 block bitmap does not match checksum.
+IGNORED.
+
+live-vol-v0: ********** WARNING: Filesystem still has errors **********
+
+live-vol-v0: 113/65536 files (0.9% non-contiguous), 25979/262144 blocks
+fsck 退出码 4
+/mnt/live /dev/nbd2 ext4   rw,relatime
+--- 内核日志
+[62306.529543] nbd2: detected capacity change from 0 to 2097152
+[62310.742316] EXT4-fs (nbd2): recovery complete
+[62311.184243] EXT4-fs (nbd2): mounted filesystem 2151772e-1cae-4efd-b48c-475a894aff9b r/w with ordered data mode. Quota mode: none.
+--- 原 101 个文件
+OK: 101；非 OK: 0
+--- 崩溃前已 fsync 的文件
+OK: 27；非 OK: 0
+crash/ 下实际文件数: 27
+-rw-r--r-- 1 root root 20025 Dec 26 21:08 f00025
+-rw-r--r-- 1 root root 20026 Dec 26 21:08 f00026
+--- 恢复并卸载后 fsck
+e2fsck 1.47.0 (5-Feb-2023)
+live-vol-v0: clean, 141/65536 files, 26115/262144 blocks
+e2fsck 1.47.0 (5-Feb-2023)
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+live-vol-v0: 141/65536 files (0.7% non-contiguous), 26115/262144 blocks
+GET=64 (其中404=1) PUT=21
+disconnect, sock, done
+livedisk-c
+
+=== 5 R2 对象清单
+live-vol-v0/blk-00000000	1048576	2026-12-26T21:09:09.177Z
+live-vol-v0/blk-00000001	1048576	2026-12-26T21:06:26.674Z
+live-vol-v0/blk-00000002	1048576	2026-12-26T21:08:06.104Z
+live-vol-v0/blk-00000003	1048576	2026-12-26T21:06:27.998Z
+live-vol-v0/blk-00000004	1048576	2026-12-26T21:06:28.567Z
+live-vol-v0/blk-00000005	1048576	2026-12-26T21:06:29.261Z
+live-vol-v0/blk-00000006	1048576	2026-12-26T21:06:29.804Z
+live-vol-v0/blk-00000007	1048576	2026-12-26T21:06:30.589Z
+...
+live-vol-v0/blk-00000640	1048576	2026-12-26T21:06:46.215Z
+live-vol-v0/blk-00000896	1048576	2026-12-26T21:06:46.504Z
+live-vol-v0/blk-00001023	1048576	2026-12-26T21:06:25.848Z
+# 109 objects, 114294784 bytes
