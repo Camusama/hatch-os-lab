@@ -11,6 +11,23 @@ if [ "$1" = "stop" ]; then
     pid=$(lsof -ti tcp:$p 2>/dev/null)
     [ -n "$pid" ] && kill $pid 2>/dev/null
   done
+  # 必须等端口真正释放再返回：stop 后立刻 start 时，旧进程还占着
+  # 2124 的话，新副本会静默换到随机端口、集群少一个副本
+  # （2026-12-26 批次 3 实测）。等满 30 秒还不放就强杀。
+  for i in $(seq 1 30); do
+    busy=0
+    for p in 2124 2125 2126 2127; do
+      [ -n "$(lsof -ti tcp:$p 2>/dev/null)" ] && busy=1
+    done
+    [ "$busy" = "0" ] && break
+    if [ "$i" = "15" ]; then
+      for p in 2124 2125 2126 2127; do
+        pid=$(lsof -ti tcp:$p 2>/dev/null)
+        [ -n "$pid" ] && kill -9 $pid 2>/dev/null
+      done
+    fi
+    sleep 1
+  done
   echo "cluster stopped"
   exit 0
 fi
