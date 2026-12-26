@@ -1,0 +1,80 @@
+# 05 · Agent 记忆与连续性：每个 agent 有自己的地盘和一生
+
+## OpenMausBot 是怎么做的
+
+它的每个 bot 在数据根（`~/.openmausbot`）里有一块**自己的
+地盘**，bot 的「一生」就长在这块地里：
+
+- **目录结构**：`workspaces/<bot>/` 装这个 bot 的常驻指令
+  （`SOUL.md`——它是谁、怎么做事，每轮都读）、**带全部修订
+  历史的 skills**、记忆文件、对话文件夹；另外
+  `task-workspaces/<bot>/<thread>/` 是它每条对话的工作夹。
+  程序本体可以随便升级重装，地盘原样不动。
+- **连续性（continuity）**：bot 跨会话、跨重启是同一个 bot，
+  靠的就是这块地：新 thread 开起来先读 SOUL 与记忆，知道
+  自己是谁、以前干过什么、主人交代过什么。还有专门的记忆
+  模型（ACP memory model）规定什么进记忆、怎么组织。
+- **与审批的配套**：正因为地盘是它自己的，读自有文件才
+  「永不问」（见 04 篇）——目录边界就是信任边界。
+- **电脑不在时**：地盘在服务端有副本（lent copies），读走
+  副本、写先暂存，电脑回来再对账——地盘的权威性始终在
+  服务端一侧定义清楚。
+
+## 我们的现状
+
+家目录里只有一份全局 `memory/notes.md`、一堆全局 skills，
+和每个 custom agent 一张 `AGENT.md`。没有 per-agent 的目录：
+researcher 没有自己的记忆，它每次被派出去都是「失忆上岗」，
+上次查过的东西下次从零开始；skills 覆盖即丢历史；子对话的
+产物（查证过程、中间文件）随 thread 结束就散了，只剩登记
+表里 2000 字的摘要。
+
+## 按层映射到我们这里
+
+家目录本来就是独立文件服务（NFS + API 双脸），地盘直接
+长在家目录里，VM 在不在都能读写——这正是我们形态的优势，
+照它的布局落：
+
+```text
+~/（家目录根）
+├─ agents/<name>/
+│   ├─ AGENT.md        常驻指令（= 它的 SOUL.md 位置）
+│   ├─ memory/         这个 agent 的长期记忆（notes.md 起步）
+│   ├─ skills/         这个 agent 私有的技能（带 revisions/）
+│   └─ threads/<child_thread_id>/   每次被派出的工作夹：
+│        summary.md（完整回报）+ 产物文件
+├─ skills/             全局技能（现有，补 revisions/）
+└─ memory/             主 agent（= 用户本人对话）的记忆（现有）
+```
+
+| 层 | 做什么 |
+|---|---|
+| 存储层（家目录服务） | 目录布局如上；save_skill 改为写新修订（`revisions/<时间戳>.md` + 当前版），旧版永不覆盖 |
+| 编排层 | 子对话开工前，执行器把该 agent 的 AGENT.md + memory/notes.md 一并注入（现在只注入 AGENT.md）；收工后把完整回报与产物清单写回它自己的 threads/<id>/ |
+| agent 层 | 主 agent 的 spawn/check 输出里带上工作夹路径；agent 可以用 read_home_file 翻自己下属以前的工作夹——经验开始复利 |
+
+## 实现步骤
+
+1. 家目录建布局，两个预置 agent 的 AGENT.md 原地不动，
+   各补 memory/ 与 skills/ 空目录和一份 memory/notes.md
+   种子（写明「暂无记录」）。
+2. graph.py：`_load_custom_agent` 扩展为读 AGENT.md +
+   memory/notes.md 合并注入；`_run_child` 收尾时把完整
+   result（不截断）写 threads/<child_id>/summary.md，
+   登记表里只存摘要 + 路径。
+3. save_skill 落修订制：家目录 API 的 /write 本来就支持
+   任意路径，先在工具层实现「先写 revisions/ 再写当前版」
+   两步（VM 关时自动走 staged write，已有机制）。
+4. check_subconversations 的回报行尾附工作夹路径。
+
+## 验收
+
+- 派 researcher 查汇率，两小时后再派它查欧元：第二次的
+  子对话上下文里能看到它自己 memory 里第一次的汇率记录
+  （注入实测——让它在回报里引用上次数字）；
+- 改一次 weather 技能，revisions/ 里出现新旧两版，当前版
+  是新版；
+- 子对话的工作夹里有完整 summary.md，登记表摘要与它是
+  同一份内容的截断版；
+- runtime cell 停着时，主 agent 照样能读 researcher 的
+  memory（编排层直读，不经 VM）。
