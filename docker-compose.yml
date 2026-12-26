@@ -58,18 +58,29 @@ services:
     networks: [hostzone]
 
   fileserver:
-    build: ./services/fileserver
-    image: hatchos/fileserver:1.0
+    # 【livedisk 切换 2026-12-26】家目录后端 = livedisk 卷 home-prod（ext4 on NBD on R2）。
+    # 回退：把本块换回 /tmp 之外的旧定义——旧服务定义见 git 历史（本提交的父版本），
+    # 旧卷 home_net 原样未动；换回后 up -d fileserver 并重启 runtime-cell 即可。
+    # 详见 docs/r2-livedisk-v1.md 的迁移与回退一节。
+    build:
+      context: .
+      dockerfile: livedisk/v1/fileserver/Dockerfile
+    image: hatchos/fileserver-livedisk:1.0
     container_name: hatch-fileserver
     restart: unless-stopped
-    cap_add: [SYS_ADMIN, DAC_READ_SEARCH, SETUID, SETGID]
+    privileged: true # 容器里要接 NBD 设备并挂 ext4，cap_add 不够
     environment:
       HOME_API_TOKEN: ${HOME_API_TOKEN:-}
+      VOL: home-prod
+      DEV: /dev/nbd0
+      R2_ENDPOINT: 
+      R2_BUCKET: 
+      R2_ACCESS_KEY_ID: 
+      R2_SECRET_ACCESS_KEY: 
     ports:
       - "127.0.0.1:18083:8499"
     volumes:
-      - home_net:/export/home
-      - home_checkpoints:/export/.checkpoints   # 导出根之外，VM 看不见
+      - home_checkpoints:/export/.checkpoints # 导出根之外，VM 看不见
     networks: [trusted]
 
   runtime-cell:

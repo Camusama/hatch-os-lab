@@ -1,7 +1,7 @@
-# R2 活盘后端 v1（阶段一：独立测试卷）
+# R2 活盘后端 v1
 
-2026-12-26。代码在 `livedisk/v1/`。只在测试卷 `vol/test-v1/` 上演练，
-**没有接现网**：家目录、hatch-fileserver 的导出都没动。五项验收演练全部通过。
+2026-12-26。代码在 `livedisk/v1/`。阶段一在测试卷上演练（五项验收全过）；
+阶段二已接现网：家目录迁到卷 `home-prod`，hatch-fileserver 已切换（见文末阶段二一节）。
 
 一块 1 GiB 的 ext4 盘，持久状态只在 R2。和 [MVP](r2-livedisk-mvp.md) 比，
 多了版本（每次提交是一代）、检查点与回滚、读回校验、防重复挂载。
@@ -160,17 +160,17 @@ CAS 失败即停写退出。新鲜度用 R2 应答的 `Date` 减 `Last-Modified`
 | 参考设计 | v1 |
 |---|---|
 | 租约接管时 epoch 递增，head 带 epoch | **没有 epoch**。过期租约直接 CAS 接手；前提是单写者 |
-| 后台提前上传脏块 | **没有**，全部在 flush 里同步上传，所以 fsync 慢 |
-| 标记清除 GC | **没有**，旧块和旧 manifest 只增不减 |
+| 后台提前上传脏块 | 阶段一没有；**阶段二已加**（语义不变，见阶段二一节） |
+| 标记清除 GC | 阶段一没有；**阶段二已加**（`ldctl gc`，见阶段二一节） |
 | 块压缩（可选） | **没有** |
 | 顺序预读 | **没有** |
-| 守护进程放在 fileserver 容器里 | 独立容器 `hatch-livedisk`，阶段二再说 |
+| 守护进程放在 fileserver 容器里 | 阶段二已合进 fileserver 容器（`livedisk/v1/fileserver/`） |
 
 ## 已知限制（阶段二之前要看）
 
-- **fsync 慢**：单线程「写小文件 + fsync 文件 + fsync 目录」中位 2.68 秒、最大 2.74 秒（演练 1，14 个样本）。
+- **fsync 慢**：单线程「写小文件 + fsync 文件 + fsync 目录」中位 2.68 秒、最大 2.74 秒（演练 1，14 个样本）。阶段二后台预传后的复测与瓶颈分析见阶段二一节——瓶颈已不在块上传。
 - **空间只增不减**：148 代之后，R2 上有 307 个块（322 MB），当前代只引用 65 个。
-  改 4 KiB 也要新存一个 1 MiB 块。家目录长期运行之前需要 GC。
+  改 4 KiB 也要新存一个 1 MiB 块。阶段二已加 GC（见阶段二一节），生产卷需定期跑。
 - **断网即停**：R2 不可用超过重试上限（6 次，单次超时 30 秒），flush、回源读或心跳就会触发 fail-stop，
   需要重新挂载。目前没有自动重挂。
 - **本地缓存在 flush 前没有校验**：脏块在本地磁盘上损坏的话，会照损坏后的内容算哈希上传。
@@ -407,3 +407,60 @@ Pass 4: Checking reference counts
 Pass 5: Checking group summary information
 test-v1: 154/65536 files (0.0% non-contiguous), 26734/262144 blocks
 ```
+
+## 阶段二（2026-12-26 下午）：后台预传、GC、家目录迁移
+
+阶段一的三个短板这一轮补完：fsync 的块上传改后台预传、加了 GC、家目录正式迁到 livedisk 卷 `home-prod` 上，hatch-fileserver 已切换。
+
+### 后台预传：语义不变，只改活儿是什么时候干的
+
+写路径落盘后，4 个后台工人立刻把脏块的当前快照 PUT 上 R2（内容寻址，传哪一版快照都安全）。flush 的判定标准一个字没改：仍以「当前内容哈希已在 R2」为准——预传没赶上的块由 commit 同步补传；同一块已有人在传时 flush 等它传完而不是重复 PUT（inflight 登记）。预传失败只记日志，绝不停写，失败判定仍在 flush 的同步路径上。所以 flush 返回成功当且仅当本代数据全在 R2 且 head 已拨过去，这条和阶段一完全一致；全套演练（init/1/2/3/4/5/extra）在新卷 test-v2 上复跑全过，kill -9 后已 fsync 数据不丢、fsck 干净。
+
+**fsync 实测（同口径，bench.py：顺序写 25 个小文件，每个 write+fsync 文件+fsync 目录）**：
+
+| | 改前（同步上传） | 改后（后台预传） |
+|---|---|---|
+| 中位 | 2.685s | 2.715s |
+| 最大 | 8.000s | 3.029s |
+| stream 口径中位（演练 1） | 2.68s | 2.69s |
+
+中位没动，要如实说清为什么。拆一笔 commit 的实测日志：每代总耗时约 1.34s，其中块上传约 0.3s（改后绝大多数 commit 的 PUT 计数是 0——块要么已预传完、要么在途等它传完），其余约 1.0s 是 manifest PUT + head PUT 两次 R2 往返的固定成本；每个小文件两次 fsync = 两代，所以约 2.7s。也就是说块上传已经不是瓶颈，瓶颈是「每一代两次元数据 PUT」。写后停 4 秒再 sync 的口径（bench2.py，30 个文件）改前 2.353s、改后 2.367s，也没差——内核自己的周期 flush 本来就把上传摊开了。结论：要再压 fsync，只能减少代数（给顺序 flush 加合并窗口）或降低 R2 往返延迟，不在本轮范围；后台预传的实际收益是 flush 里不再现场传大块（PUT=0）和最大延迟收敛（8.0s → 3.0s）。
+
+### GC：ldctl gc
+
+用法：`ldctl <卷> gc <缓存目录> [--grace=24h] [--dry-run]`（生产默认宽限 24h）。
+
+- mark-and-sweep：存活集 = head 当前代 ∪ 全部检查点的 manifest；manifest 和检查点记录本身永不删。
+- 候选块按对象 LastModified 过宽限才删——防的是「块刚传上去、manifest 还没提交」的半途状态被误收。
+- 只能在持有租约时跑：GC 自己去拿租约，卷还挂着（租约新鲜）会被直接拒绝（演练时实测被拒）；跑期间自己续约，真删之前再读一次 head，世代或 ETag 变了就一个都不删。
+
+实测（证据在 `livedisk/v1/evidence/gc-drill.log`）：
+
+| 卷 | GC 前块数 | 存活 | 删除 | 之后 |
+|---|---|---|---|---|
+| test-v2（grace=0） | 330 | 71 | 259 | verify 71/71 哈希吻合；fsck 干净；回滚检查点 c1 与集合 A 的 diff 为空；再拨回 pre-gc 检查点正常 |
+| test-v1（grace=0） | 679 | 80 | 599（回收 628,097,024 字节） | verify 80/80 哈希吻合；fsck 干净；pattern 目录 101 个文件完好 |
+
+宽限的行为也验过：grace=24h 时 test-v2 的 259 个候选全部因宽限保留、实删 0；dry-run 只报数不删。
+
+### 家目录迁移（home-prod）
+
+- 生产卷 `home-prod` 512 MiB（现网家目录实测 163,566 字节、43 个文件，约 3000 倍余量；不用测试卷的 1 GiB 是因为没必要，512 MiB 的块表上限 512 块，manifest 也小）。
+- 迁移方式：tar 管道把旧卷 `/export/home` 灌进新卷（排除 `.vm-alive` 心跳文件），两边目录树 + 全部文件 sha256 diff 为空（新卷多一个 mkfs 自带的 `lost+found`，正常）。
+- 先验证再切换：用生产镜像 `hatchos/fileserver-livedisk:1.0`（`livedisk/v1/fileserver/`，应用文件直接复用 services/fileserver 的，只换 /export/home 的来源）起测试容器 hatch-fileserver-ld（独立端口 18084、独立检查点卷），验过：NFS 脸（另一容器挂载读写）、API 脸（/list、/read）、经 NFS 写文件后优雅停机 → 删容器删缓存 → 全新容器仅凭 R2 重挂，文件完好。
+- 切换：docker-compose.yml 的 fileserver 块换成 livedisk 定义（旧定义在 git 历史里，本节这次提交的父版本可查），`docker compose up -d fileserver` 重建，再重启 runtime-cell 让它重新挂 NFS。时间线：15:01:40 停 runtime，约 15:02 fileserver 换新起来，runtime 随后重挂成功，NFS 中断约半分钟。切换后验过：runtime 里 /home 读写、homeapi 直读（18083 /list、/read，且能立刻读到 runtime 刚经 NFS 写的文件——双脸一致）、前端 3080 与后端 2024 均 HTTP 200。前端的完整消息往返没跑：当时另一条线正在并行改 peer/edge，避免相撞，只验到健康与两张脸。
+- 回退实测：切换后真的回退了一次——优雅 detach → 换回旧 compose → 旧 fileserver（镜像 hatchos/fileserver:1.0）+ 旧卷 home_net 原样服务、runtime 重挂正常（旧卷里没有迁移后新写的文件，这是预期：回退 = 回到迁移时刻的状态）；然后再切回 livedisk 并复验全通。回退方法就是这套：换回旧 fileserver 块 → `docker compose up -d --no-build fileserver` → 重启 runtime-cell。旧卷 home_net 和旧镜像都保留未动。
+- 优雅停机：`docker exec hatch-fileserver bash /app/prod-inside.sh detach`（先停 Ganesha 再卸载，否则 umount busy；然后停守护做最后一次 flush 并释放租约）。直接 compose stop 相当于断电：数据靠 journal 恢复，但租约要等 90 秒过期。
+- 生产卷当前状态（切换当晚）：head 在第 42 代（runtime 的心跳与写入持续产生新代）。head 与 manifest 实例（manifest 的 blocks 只摘前 3 条，全量见 R2）：
+
+```json
+{"generation": 42, "manifest_etag": "3b51cdf60edca75ed0389df5e15eaef7", "prev_generation": 41}
+{"version": 1, "volume": "home-prod", "generation": 42, "parent_generation": 41, "block_size": 1048576, "volume_bytes": 536870912, "created_by": "df42d0868b15/12/6e72faee214b5ed0", "created_at": "2026-12-26T23:05:15Z", "blocks": {"0": "sha256:d5c913e1bac5e2b56a44a5363e1391b4df3e5ed5f070226e4a187ce56ba24754", "128": "sha256:fdf2d4642e0d2f8c73c5cab26796061eac6eba9b60ae59c9b76a0e58bdd39036", "130": "sha256:fcc41f0f6e7e5ddaf633ae44dca20b31f5c38ded3ea9db28367f95c6f4a88144"}, "sha256_of_canonical_block_list": "0dd9ad94c6be4d5d022230d3aa5bc11535c41729437f7f59bda998a73295ee95"}
+```
+
+### 阶段二之后仍未验 / 仍简化
+
+- 仍未测：整机断电 / 强杀 VM、真实断网下 fail-stop、换一台机器恢复、过期租约在真 R2 上接手（照旧标注）。
+- GC 只回收块对象，不回收旧 manifest（那是历史账，体量小，先留着）。
+- 生产 fileserver 容器是 privileged（接 NBD + 挂 ext4 需要），比旧版的 cap_add 宽，教学环境可接受，文档如实记下。
+- fsync 的每代固定成本（manifest + head 两次 PUT）未优化，见上文分析。
