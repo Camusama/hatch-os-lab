@@ -74,9 +74,13 @@ pending / applied / conflict 的哪一态。
 | `grants` | caller, action, target——授权：action='allowed_action' 是动作白名单，'may_message' 是可达对象 |
 | `rules` | scope, rule——给人看的规则文本（如「敏感内容须经审批卡」） |
 | `messages` | payload(UNIQUE), delivered_at——投递台账，payload 唯一约束就是恰好一次的最后一道闸 |
+| `approvals` | hash(主键), payload, decision(approve/reject), used, caller, to_target, decided_by, created_at, used_at——批文：哈希绑定内容、单次核销 |
+| `approval_levels` | subject, level——审批等级：`thread:<id>` 归编排层读，`caller:<name>` 归 sentinel 读，`default` 两层共用 |
+| `approved_commands` | cmd_sha256, action, created_at——ask 档下批过的动作内容哈希 |
 
-其余状态载体：sentinel 的 `/state/approvals.json`
-`{sha256: {payload, used, caller, to}}`（批文登记，原子写）；
+其余状态载体：sentinel 的 `/state/policy-cache.json`
+（grants 与等级的快照，PG 不可达时兜底；旧的 `approvals.json`
+已停用，只在启动时把未用过的条目导入 PG）；
 教学版 orchestrator 的 `agent/state.json`（步号 + 幂等键账本，
 正文版已被上面的 PG checkpoint 取代）；文件服务暂存区
 `/export/.staged/*.json`（path/content/expected_sha256/status）。
@@ -102,7 +106,7 @@ VM（runtime cell）只是执行端，它坏掉时丢的只有「正在飞的那
    （payload 在 = 已投递，跳过），沙箱类查 sandbox journal，
    文件类比对家目录现状。确认没落地才补跑。
 4. **续跑**：从下一个未完成步继续，用户侧只感到一次停顿；
-   被扣下的审批若在崩溃前已登记（approvals.json 在持久卷上），
+   被扣下的审批若在崩溃前已登记（approvals 表在 PG 里），
    批文不丢，回来还能凭哈希发送。
 
 实测依据：M7 演练把 20 步投递任务冻在第 8 步、整 VM 拆掉重建，
@@ -113,13 +117,58 @@ VM（runtime cell）只是执行端，它坏掉时丢的只有「正在飞的那
 ## 四、未做 / 声明的差距
 
 - 破坏性沙箱命令的逐条审批拦截未做（粒度只到调用方授权）。
-- approvals.json 还在 sentinel 的本地卷上，未迁 PG——它是唯一
-  还没进系统状态库的执法状态，下一步可并入。
+- ~~approvals.json 未迁 PG~~ **已完成（2026-12-26）**：批文在 PG 的
+  `approvals` 表，核销是一条 `where hash=? and used=false` 的原子
+  UPDATE；PG 不可用时 sentinel 返回 502，不回落到文件。见第五节。
+- caller 等级为 ask 时，只有 sandbox_exec 与 run_skill 有批准入口
+  （编排层会写 approved_commands）；infer、verify_ticket、
+  verify_proof、sandbox_skill_save 及各只读动作没有，会一直被拒。
+  实测 `caller:bob=ask` 时 ask_peer 因验票被拒而不可用。
+- sentinel 的等级执法只在 /propose 与 /call，/send 不查等级：
+  改档之前已登记、尚未使用的批文，改档后仍能发送一次。
 - ML-KEM 后量子混合未做（X25519 + AES-256-GCM 已是生产原语）。
 - NFS 用 hard 挂载：文件服务长时间消失时，VM 内碰挂载的进程会
   挂死（2026-12-25 实测过一次，靠重启 Colima 解开）——生产形态
   应配 timeo/retrans 或用软挂载换可用性，完整性与可用性的取舍
   点在这里，当前选择是完整性优先。
+
+## 五、sentinel 侧的分级执法（2026-12-26）
+
+等级有两道闸，两层并存，任何一层拒绝就不执行：
+
+| | 第一道：编排层 `_exec_gate` | 第二道：sentinel |
+|---|---|---|
+| 维度 | thread（这个对话） | caller（这个 cell / agent 身份） |
+| 读哪行 | `thread:<id>` → 子对话继承 → `default` | `caller:<name>` → `default` → 内置 approve-for-me |
+| ask 时 | 弹审批卡，批准后把哈希写进 approved_commands | 不弹卡，只核对哈希；消息则一律 hold |
+| 绕得过吗 | 不经 graph 直接调 edge 就绕过了 | 动作与消息提议都必经 |
+
+sentinel 的规则：
+
+- **/propose**：sealed → 403 `denied_level_sealed`；ask → 不论内容
+  一律 hold；full / approve-for-me → 照旧，规则判敏感才 hold。
+- **/call**：sealed → 拒绝一切动作；ask → 动作内容的 sha256 不在
+  approved_commands 就拒，理由 `level_ask_unapproved`；其余照旧看 grants。
+- 等级与 grants 同一次 5 秒刷新；approved_commands 每次现查，所以
+  编排层刚写入的批准立即有效。表里写了不认识的等级按 sealed 处理。
+- 两层互不知情：只把 caller 设成 ask、thread 仍是 approve-for-me
+  时，编排层不弹卡，没批过的命令会直接被 sentinel 拒绝。
+- `default` 行两层共用：把它改成 ask 会同时作用于所有 caller。
+
+真实输出（经 edge，2026-12-26）：
+
+```
+GET /policy  -> {"source": "pg", "levels": {"default": "approve-for-me"}, "levels_source": "pg"}   （policy 字段略）
+
+caller:main-agent = sealed，POST /sandbox/exec
+  -> 403 {"error": "caller main-agent is sealed, sandbox_exec refused", "reason": "denied_level_sealed"}
+caller:main-agent = ask，没批过的命令
+  -> 403 {"error": "caller main-agent is at level ask and this sandbox_exec was never approved", "reason": "level_ask_unapproved", "hash": "41ee882b…"}
+caller:main-agent = ask，approved_commands 里已有的 echo hello-level
+  -> 200 {"exit": 0, "output": "hello-level\n", "ms": 1}
+caller:bob = ask，不敏感的消息
+  -> 200 {"decision": "held", "hash": "6bbeb4c1…", "reason": "level_ask：bob 的审批等级为 ask，任何消息都需主人审批"}
+```
 
 ## 附：真实 JSON 实例（2026-12-25 实测抓取）
 
@@ -139,7 +188,8 @@ VM（runtime cell）只是执行端，它坏掉时丢的只有「正在飞的那
  "reason": "内容触发写死规则，已扣下等主人审批"}
 ```
 
-**③ approvals.json 在批准并发送之后**（批文已用掉，used=true）：
+**③ approvals.json 在批准并发送之后**（批文已用掉，used=true；
+这是迁 PG 之前的形态，现在同样的信息是 approvals 表的一行）：
 
 ```json
 {"d29833c7925984a6372bd19aea04131086188c64144b0e5dd4e20e558899b334":

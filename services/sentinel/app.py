@@ -6,7 +6,10 @@
 - 每个 conversation 一份 scope（policy.json），越权动作直接拒绝
 - 审批卡与内容哈希绑定：peer 想对外发消息，必须先经 runtime 审查，
   审查通过的内容哈希被登记在这里；发送时哈希对不上（哪怕改一个字）就拒绝；
-  哈希只能用一次（exactly once）
+  哈希只能用一次（exactly once）。批文存 PG 的 approvals 表，核销是一条
+  原子 UPDATE；PG 不可用就 502（fail-closed），不回落到本地文件
+- caller 维度的审批等级（approval_levels 的 caller:<name> / default 行）：
+  /propose 与 /call 先过等级再过规则；thread 维度的闸在编排层，两层并存
 - 全量审计：每个请求都记一行到 /state/audit.log
 """
 import hashlib
@@ -34,16 +37,30 @@ with open(os.path.join(os.path.dirname(__file__), "policy.json")) as f:
 # 表——云形态下系统状态住在数据库服务里，执法读库不读文件。每 5 秒
 # 刷新，失败沿用上一份；每次成功把快照原子写进 /state/policy-cache.json，
 # 重启时 PG 不可达先用快照，快照也没有才回落 policy.json 引导文件。
+# 审批等级（approval_levels）与 grants 同一次刷新、同一份快照。
 # connections 里 status != active 的 peer 一律清空权限（隔离即时生效）。
 PG_DSN = os.environ.get("SENTINEL_PG_DSN", "")
 POLICY_CACHE = os.path.join(STATE_DIR, "policy-cache.json")
-PROVIDER = {"policy": POLICY_FILE, "source": "file-bootstrap"}
+PROVIDER = {"policy": POLICY_FILE, "source": "file-bootstrap",
+            "levels": {}, "levels_source": "builtin-default"}
+
+LEVELS = ("full", "approve-for-me", "ask", "sealed")
+DEFAULT_LEVEL = "approve-for-me"   # 表里没有任何可用行时的内置默认（= 分级前的行为）
+
+
+def pg():
+    """每次决策开一条短连接：超时要小于上游 edge/peer 的 10 秒，
+    否则 PG 挂掉时上游先超时，看不到这里明确的 502。"""
+    if not PG_DSN:
+        raise RuntimeError("SENTINEL_PG_DSN not configured")
+    import psycopg
+    return psycopg.connect(PG_DSN, connect_timeout=3,
+                           options="-c statement_timeout=4000")
 
 
 def _policy_from_pg():
-    import psycopg
     pol = {}
-    with psycopg.connect(PG_DSN, connect_timeout=5) as c:
+    with pg() as c:
         for caller, action, target in c.execute(
                 "select caller, action, target from grants"):
             slot = pol.setdefault(
@@ -55,23 +72,28 @@ def _policy_from_pg():
         dead = {peer for _a, peer, status in c.execute(
             "select alias, peer, status from connections")
             if status != "active"}
+        levels = {subject: level for subject, level in c.execute(
+            "select subject, level from approval_levels "
+            "where subject = 'default' or left(subject, 7) = 'caller:'")}
     for peer in dead:
         pol[peer] = {"allowed_actions": [], "may_message": []}
-    return pol
+    return pol, levels
 
 
 def _refresh_policy():
     try:
-        pol = _policy_from_pg()
+        pol, levels = _policy_from_pg()
     except Exception as e:
         print(f"[policy] PG refresh failed, keeping last: {e}", flush=True)
         return
-    PROVIDER["policy"] = pol
-    PROVIDER["source"] = "pg"
+    if PROVIDER["levels_source"] != "pg" or PROVIDER["levels"] != levels:
+        print(f"[policy] source=pg levels_source=pg levels={json.dumps(levels)}",
+              flush=True)
+    PROVIDER.update(policy=pol, source="pg", levels=levels, levels_source="pg")
     try:
         tmp = POLICY_CACHE + ".tmp"
         with open(tmp, "w") as f:
-            json.dump(pol, f)
+            json.dump({"policy": pol, "levels": levels}, f)
         os.replace(tmp, POLICY_CACHE)
     except Exception:
         pass
@@ -81,22 +103,37 @@ def current_policy():
     return PROVIDER["policy"]
 
 
+def caller_level(caller):
+    """caller 的生效等级：caller:<name> 行 → default 行 → 内置默认。
+    表里写了不认识的值按 sealed 处理：配置写错宁可停，不能悄悄放行。"""
+    levels = PROVIDER["levels"]
+    lvl = levels.get(f"caller:{caller}", levels.get("default", DEFAULT_LEVEL))
+    return lvl if lvl in LEVELS else "sealed"
+
+
+def action_content(action, payload):
+    """ask 档比对哈希用的动作内容。sandbox_exec / sandbox_skill_run 必须与
+    编排层 _exec_gate 算哈希的字符串逐字一致，否则批过的也认不出来；
+    其余动作没有命令字符串，用「动作名 + 规范化 JSON」。"""
+    if action == "sandbox_exec":
+        return str(payload.get("cmd", ""))
+    if action == "sandbox_skill_run":
+        return f"skill {payload.get('name', '')} {payload.get('args', '')}"
+    return action + " " + json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def command_approved(digest):
+    # 现查不走快照：编排层刚写进去的批准，下一毫秒就要认得
+    with pg() as c:
+        return c.execute("select 1 from approved_commands where cmd_sha256 = %s",
+                         (digest,)).fetchone() is not None
+
+
 def _policy_loop():
     while True:
         time.sleep(5)
         _refresh_policy()
-
-
-if PG_DSN:
-    _refresh_policy()
-    if PROVIDER["source"] != "pg" and os.path.exists(POLICY_CACHE):
-        try:
-            with open(POLICY_CACHE) as f:
-                PROVIDER["policy"] = json.load(f)
-            PROVIDER["source"] = "cache"
-        except Exception:
-            pass
-    threading.Thread(target=_policy_loop, daemon=True).start()
+        _import_legacy_approvals()
 
 
 def audit(event):
@@ -116,31 +153,101 @@ def from_sandbox(handler):
         return False
 
 
-def load_approvals():
-    if os.path.exists(APPROVALS_PATH):
+def register_approval(digest, payload, decision, to, caller, decided_by):
+    """登记一次决定。重新批准同一内容 = 一张新批文（used 归零）；
+    拒绝只改 decision，会让还没用掉的旧批文失效。"""
+    with pg() as c:
+        c.execute(
+            "insert into approvals (hash, payload, decision, caller, to_target, decided_by) "
+            "values (%s, %s, %s, %s, %s, %s) "
+            "on conflict (hash) do update set decision = excluded.decision, "
+            "caller = excluded.caller, to_target = excluded.to_target, "
+            "decided_by = excluded.decided_by, created_at = now(), "
+            "used = case when excluded.decision = 'approve' then false "
+            "else approvals.used end, "
+            "used_at = case when excluded.decision = 'approve' then null "
+            "else approvals.used_at end",
+            (digest, payload, decision, caller, to, decided_by))
+
+
+def spend_approval(digest, caller, to):
+    """核销批文，返回 "ok" / "none" / "binding"。判定与置位是同一条
+    UPDATE，并发的两次发送由行锁排队，只有一个能看到 used=false。
+    函数返回时事务已提交；提交前出任何错都会抛出，调用方不得投递。"""
+    with pg() as c:
+        row = c.execute(
+            "update approvals set used = true, used_at = now() "
+            "where hash = %s and used = false and decision = 'approve' "
+            "and (caller is null or caller = %s) and to_target = %s "
+            "returning hash", (digest, caller, to)).fetchone()
+        if row:
+            result = "ok"
+        else:
+            live = c.execute(
+                "select 1 from approvals where hash = %s and used = false "
+                "and decision = 'approve'", (digest,)).fetchone()
+            result = "binding" if live else "none"
+    return result
+
+
+LEGACY = {"done": False}
+
+
+def _import_legacy_approvals():
+    """一次性迁移：把旧 approvals.json 里没用过的批文导入 PG，文件原样留着。
+    on conflict do nothing 是关键：文件里永远写着 used=false，若重启时覆盖
+    PG 的行，已核销的批文就会复活。PG 不可达时留到下个刷新周期再试。"""
+    if LEGACY["done"]:
+        return
+    if not os.path.exists(APPROVALS_PATH):
+        LEGACY["done"] = True
+        return
+    try:
+        with open(APPROVALS_PATH) as f:
+            pending = [(h, r) for h, r in json.load(f).items() if not r.get("used")]
+    except (ValueError, OSError, AttributeError) as e:
+        print(f"[approvals] legacy file unreadable, skipped: {e}", flush=True)
+        LEGACY["done"] = True
+        return
+    imported = []
+    try:
+        with pg() as c:
+            for h, r in pending:
+                if c.execute(
+                        "insert into approvals (hash, payload, decision, caller, "
+                        "to_target, decided_by) "
+                        "values (%s, %s, 'approve', %s, %s, 'legacy-import') "
+                        "on conflict (hash) do nothing returning hash",
+                        (h, r.get("payload", ""), r.get("caller"),
+                         r.get("to", "user"))).fetchone():
+                    imported.append(h)
+    except Exception as e:
+        print(f"[approvals] legacy import failed, will retry: {e}", flush=True)
+        return
+    LEGACY["done"] = True
+    for h in imported:
+        print(f"[approvals] imported legacy approval {h}", flush=True)
+    print(f"[approvals] legacy import done: unused_in_file={len(pending)} "
+          f"imported={len(imported)}", flush=True)
+
+
+def start_provider():
+    if not PG_DSN:
+        return
+    _refresh_policy()
+    if PROVIDER["source"] != "pg" and os.path.exists(POLICY_CACHE):
         try:
-            with open(APPROVALS_PATH) as f:
-                return json.load(f)
-        except (json.JSONDecodeError, OSError):
-            # 状态文件被硬杀（SIGKILL）截断过：留底改名，从空表恢复。
-            # 审批登记丢了只是要重新批，审计链在 audit.log 里另存，不受影响。
-            try:
-                os.replace(APPROVALS_PATH, APPROVALS_PATH + ".corrupt")
-            except OSError:
-                pass
-            return {}
-    return {}
-
-
-def save_approvals(d):
-    # 原子写：先写临时文件并落盘，再 rename 替换。进程在任意时刻被杀，
-    # 磁盘上留下的要么是旧文件要么是新文件，永远不会是写一半的。
-    tmp = APPROVALS_PATH + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(d, f)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, APPROVALS_PATH)
+            with open(POLICY_CACHE) as f:
+                snap = json.load(f)
+            if isinstance(snap.get("levels"), dict):
+                PROVIDER.update(policy=snap["policy"], source="cache",
+                                levels=snap["levels"], levels_source="cache")
+            else:   # 分级之前写下的旧快照：整个文件就是 policy
+                PROVIDER.update(policy=snap, source="cache")
+        except Exception:
+            pass
+    _import_legacy_approvals()
+    threading.Thread(target=_policy_loop, daemon=True).start()
 
 
 def call(url, obj):
@@ -177,6 +284,19 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def _pg_down(self, caller, action, e):
+        # fail-closed：查不了批文就当没有批文，绝不回落到文件
+        print(f"[approvals] PG unavailable during {action}: {e}", flush=True)
+        audit({"caller": caller, "action": action, "verdict": "DENY-pg-unavailable"})
+        self._json(502, {"error": "approval store (PG) unavailable, refusing (fail-closed)",
+                         "reason": "approval_store_unavailable"})
+
+    def _sealed(self, caller, action):
+        audit({"caller": caller, "action": action, "level": "sealed",
+               "verdict": "DENY-level-sealed"})
+        self._json(403, {"error": f"caller {caller} is sealed, {action} refused",
+                         "reason": "denied_level_sealed"})
+
     def do_GET(self):
         if from_sandbox(self):
             self._json(403, {"error": "sandbox may not call sentinel"})
@@ -190,7 +310,9 @@ class H(BaseHTTPRequestHandler):
             self._json(200, {"audit": lines})
         elif self.path == "/policy":
             # 给设置页「权限」看的只读视图：每个 caller 的 scope 原样公布
-            self._json(200, {"policy": current_policy(), "source": PROVIDER["source"]})
+            self._json(200, {"policy": current_policy(), "source": PROVIDER["source"],
+                             "levels": PROVIDER["levels"],
+                             "levels_source": PROVIDER["levels_source"]})
         else:
             self._json(404, {"error": "not found"})
 
@@ -206,12 +328,31 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/call":
             # 通用受控调用：查 scope -> 记审计 -> 转发给 host services
             action = data.get("action", "")
+            level = caller_level(caller)
+            if level == "sealed":
+                self._sealed(caller, action)
+                return
             scope = current_policy().get(caller, {"allowed_actions": []})
             if action not in scope["allowed_actions"]:
                 audit({"caller": caller, "action": action, "verdict": "DENY-scope"})
                 self._json(403, {"error": f"scope violation: {caller} may not do {action}"})
                 return
-            audit({"caller": caller, "action": action, "verdict": "ALLOW"})
+            if level == "ask":
+                digest = hashlib.sha256(
+                    action_content(action, data.get("payload", {})).encode()).hexdigest()
+                try:
+                    approved = command_approved(digest)
+                except Exception as e:
+                    self._pg_down(caller, action, e)
+                    return
+                if not approved:
+                    audit({"caller": caller, "action": action, "level": level,
+                           "hash": digest, "verdict": "DENY-level-ask-unapproved"})
+                    self._json(403, {"error": f"caller {caller} is at level ask and "
+                                              f"this {action} was never approved",
+                                     "reason": "level_ask_unapproved", "hash": digest})
+                    return
+            audit({"caller": caller, "action": action, "level": level, "verdict": "ALLOW"})
             try:
                 if action == "infer":
                     self._json(200, call(HOSTSVC + "/infer", data.get("payload", {})))
@@ -258,18 +399,32 @@ class H(BaseHTTPRequestHandler):
             # peer 提议对外发一条消息：先送 runtime 审查（reviewer 在那边）
             payload = data.get("payload", "")
             digest = hashlib.sha256(payload.encode()).hexdigest()
+            level = caller_level(caller)
+            if level == "sealed":
+                self._sealed(caller, "propose")
+                return
+            if level == "ask":
+                # 不问内容敏不敏感，一律等人审；批准走同一条 /human-decision
+                audit({"caller": caller, "action": "propose", "hash": digest,
+                       "level": level, "verdict": "held"})
+                self._json(200, {"decision": "held", "hash": digest,
+                                 "reason": f"level_ask：{caller} 的审批等级为 ask，"
+                                           "任何消息都需主人审批"})
+                return
             try:
                 review = call(RUNTIME + "/review", {"payload": payload, "hash": digest})
             except Exception as e:
                 self._json(502, {"error": f"runtime unreachable: {e}"})
                 return
-            audit({"caller": caller, "action": "propose", "hash": digest,
-                   "verdict": review.get("decision")})
             if review.get("decision") == "approved":
-                approvals = load_approvals()
-                approvals[digest] = {"payload": payload, "used": False,
-                                     "caller": caller, "to": data.get("to", "user")}
-                save_approvals(approvals)
+                try:
+                    register_approval(digest, payload, "approve",
+                                      data.get("to", "user"), caller, "reviewer")
+                except Exception as e:
+                    self._pg_down(caller, "propose", e)
+                    return
+            audit({"caller": caller, "action": "propose", "hash": digest,
+                   "level": level, "verdict": review.get("decision")})
             self._json(200, {"decision": review.get("decision"), "hash": digest,
                              "reason": review.get("reason", "")})
             return
@@ -288,11 +443,14 @@ class H(BaseHTTPRequestHandler):
                 audit({"caller": caller, "action": "human-decision", "verdict": "DENY-hash-mismatch"})
                 self._json(403, {"error": "hash does not match payload"})
                 return
-            if data.get("decision") == "approve":
-                approvals = load_approvals()
-                approvals[digest] = {"payload": payload, "used": False,
-                                     "to": data.get("to", "user")}
-                save_approvals(approvals)
+            approve = data.get("decision") == "approve"
+            try:
+                register_approval(digest, payload, "approve" if approve else "reject",
+                                  data.get("to", "user"), None, "human:main-agent")
+            except Exception as e:
+                self._pg_down(caller, "human-decision", e)
+                return
+            if approve:
                 audit({"caller": caller, "action": "human-decision", "hash": digest,
                        "verdict": "human-approved"})
                 self._json(200, {"registered": True, "hash": digest})
@@ -310,24 +468,26 @@ class H(BaseHTTPRequestHandler):
                 audit({"caller": caller, "action": "send", "verdict": "DENY-hash-mismatch"})
                 self._json(403, {"error": "approval hash does not match payload (content changed after approval)"})
                 return
-            approvals = load_approvals()
-            rec = approvals.get(digest)
-            if not rec or rec.get("used"):
-                audit({"caller": caller, "action": "send", "verdict": "DENY-no-or-spent-approval"})
-                self._json(403, {"error": "no unused approval for this content"})
-                return
             to = data.get("to", "user")
             scope = current_policy().get(caller, {})
-            if rec.get("caller") not in (None, caller) or rec.get("to", "user") != to:
-                audit({"caller": caller, "action": "send", "verdict": "DENY-approval-binding"})
-                self._json(403, {"error": "approval was issued to a different caller or target"})
-                return
             if to != "user" and to not in scope.get("may_message", []):
                 audit({"caller": caller, "action": "send", "verdict": "DENY-scope-target"})
                 self._json(403, {"error": f"scope violation: {caller} may not message {to}"})
                 return
-            rec["used"] = True
-            save_approvals(approvals)
+            # 先核销后投递：投递失败也不退批文（至多一次），要重发就重新批
+            try:
+                spent = spend_approval(digest, caller, to)
+            except Exception as e:
+                self._pg_down(caller, "send", e)
+                return
+            if spent == "binding":
+                audit({"caller": caller, "action": "send", "verdict": "DENY-approval-binding"})
+                self._json(403, {"error": "approval was issued to a different caller or target"})
+                return
+            if spent != "ok":
+                audit({"caller": caller, "action": "send", "verdict": "DENY-no-or-spent-approval"})
+                self._json(403, {"error": "no unused approval for this content"})
+                return
             audit({"caller": caller, "action": "send", "verdict": "ALLOW"})
             try:
                 receipt = call(EDGE + "/deliver",
@@ -342,5 +502,6 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    start_provider()
     print("sentinel up", flush=True)
     ThreadingHTTPServer(("0.0.0.0", 8002), H).serve_forever()

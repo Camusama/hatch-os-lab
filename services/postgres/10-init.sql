@@ -23,6 +23,35 @@ CREATE TABLE IF NOT EXISTS messages (
   payload      TEXT NOT NULL UNIQUE,
   delivered_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- 批文：审批决定与内容哈希绑定、单次核销（sentinel 读写，原 approvals.json）。
+-- caller 为空 = 人批的，不限由哪个 peer 发；非空 = reviewer 自动放行，只认提议者。
+CREATE TABLE IF NOT EXISTS approvals (
+  hash       TEXT PRIMARY KEY,
+  payload    TEXT NOT NULL,
+  decision   TEXT NOT NULL CHECK (decision IN ('approve', 'reject')),
+  used       BOOLEAN NOT NULL DEFAULT false,
+  caller     TEXT,
+  to_target  TEXT NOT NULL DEFAULT 'user',
+  decided_by TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  used_at    TIMESTAMPTZ
+);
+-- payload 可能是敏感原文。Supabase 会把 public 下没开 RLS 的表经 REST 暴露，
+-- 开 RLS 且不建策略 = 只有表属主（sentinel 的连接）能读写。
+ALTER TABLE approvals ENABLE ROW LEVEL SECURITY;
+-- 审批等级与命令豁免：主定义在 agent-backend/db/schema.sql，sentinel 也要读，
+-- 这里放同一份幂等 DDL，只起 lab 本体时策略刷新才不会因缺表失败。
+CREATE TABLE IF NOT EXISTS approval_levels (
+  subject TEXT PRIMARY KEY,
+  level   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS approved_commands (
+  cmd_sha256 TEXT PRIMARY KEY,
+  action     TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO approval_levels VALUES ('default', 'approve-for-me')
+ON CONFLICT (subject) DO NOTHING;
 
 INSERT INTO connections(alias, peer) VALUES
   ('bob-link', 'bob'),
