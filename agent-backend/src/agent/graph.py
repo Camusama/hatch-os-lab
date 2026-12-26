@@ -372,6 +372,15 @@ def _current_thread_id():
         return ""
 
 
+def _current_sub_id():
+    """本次 run 对应的登记行 id；不是被派出的 run 则为空。"""
+    try:
+        from langgraph.config import get_config
+        return get_config()["configurable"].get("subconversation_id", "")
+    except Exception:
+        return ""
+
+
 def _load_custom_agent(name):
     """读家目录 agents/<name>/AGENT.md，返回 (description, persona) 或 None。"""
     raw = _home_api("/read?path=" + _urlparse.quote(f"agents/{name}/AGENT.md"))
@@ -394,16 +403,132 @@ def _load_custom_agent(name):
     return desc, persona
 
 
-def _run_child(sub_id, parent_tid, task, persona):
+# ---- 常驻队友（agent-layer 05）：具名 agent 复用同一条 thread ----
+TEAMMATE_MAX_MESSAGES = 80  # 超过就换新 thread
+
+
+def _new_child_thread(parent_tid, **meta):
+    return _sub_http("/threads", {"metadata": {
+        "graph_id": "agent", "subconversation_of": parent_tid, **meta}})["thread_id"]
+
+
+def _teammate_thread(c, agent, parent_tid):
+    """取（或新建）agent 的常驻 thread 并给 task_count 加一，
+    返回 (thread_id, 是否轮换)。锁随调用方的事务释放，保证同名
+    队友被并发派发时只会建出一条 thread。"""
+    c.execute("select pg_advisory_xact_lock(2, hashtext(%s))", (agent,))
+    row = c.execute("select thread_id from teammates where agent_name=%s",
+                    (agent,)).fetchone()
+    tid, rotated = (row[0] if row else None), False
+    if tid:
+        # 副本的 thread 登记可能丢，checkpoint 在 PG 里；补登记即可续上
+        _sub_http("/threads", {"thread_id": tid, "if_exists": "do_nothing",
+                               "metadata": {"graph_id": "agent",
+                                            "subconversation_of": parent_tid,
+                                            "teammate": agent}})
+        state = _sub_http_get(f"/threads/{tid}/state")
+        msgs = (state.get("values") or {}).get("messages") or []
+        if len(msgs) > TEAMMATE_MAX_MESSAGES:
+            tid, rotated = None, True
+    if not tid:
+        tid = _new_child_thread(parent_tid, teammate=agent)
+    c.execute("insert into teammates (agent_name, thread_id, task_count) "
+              "values (%s, %s, 1) on conflict (agent_name) do update set "
+              "thread_id=excluded.thread_id, "
+              "task_count=teammates.task_count + 1, updated_at=now()",
+              (agent, tid))
+    return tid, rotated
+
+
+def _wait_turn(sub_id, tid):
+    """同一常驻 thread 上的派发按登记顺序一个个跑，轮次不交错。
+    轮到了返回 True；排队期间被叫停返回 False。"""
+    while True:
+        with _sub_pg() as c:
+            if c.execute("select cancel_requested from subconversations "
+                         "where id=%s", (sub_id,)).fetchone()[0]:
+                return False
+            prev = c.execute(
+                "select id from subconversations where child_thread_id=%s "
+                "and status='running' and created_at < "
+                "(select created_at from subconversations where id=%s) "
+                "order by created_at limit 1", (tid, sub_id)).fetchone()
+            c.execute("update subconversations set tick_at=now(), progress=%s "
+                      "where id=%s",
+                      (f"排队中：等 {prev[0]} 完成" if prev else "已启动", sub_id))
+        if not prev:
+            return True
+        _time.sleep(3)
+
+
+def _settle_thread(tid):
+    """派新一轮之前把常驻 thread 收拾到可续的状态：等上一个 run 真正
+    停下；上一轮若在工具调用中途被叫停，给没有结果的调用补一条说明，
+    否则消息历史不合法，新一轮会直接报错。"""
+    for _ in range(40):
+        runs = _sub_http_get(f"/threads/{tid}/runs?limit=10")
+        if not any(r.get("status") in ("pending", "running") for r in runs):
+            break
+        _time.sleep(3)
+    else:
+        raise RuntimeError("常驻对话一直有别的 run 在跑，稍后再派。")
+    state = _sub_http_get(f"/threads/{tid}/state")
+    if state.get("interrupts"):
+        raise RuntimeError("常驻对话上有一张待批的审批卡，先处理它；"
+                           "或用 reset_teammate 换一条新对话再派。")
+    msgs = (state.get("values") or {}).get("messages") or []
+    answered = {m.get("tool_call_id") for m in msgs if m.get("type") == "tool"}
+    missing = [tc for m in msgs if m.get("type") == "ai"
+               for tc in (m.get("tool_calls") or []) if tc["id"] not in answered]
+    if missing:
+        _sub_http(f"/threads/{tid}/state", {
+            "as_node": "tools",
+            "values": {"messages": [
+                {"type": "tool", "tool_call_id": tc["id"], "name": tc["name"],
+                 "content": "（上一轮中途停止，这次调用没有拿到结果。）"}
+                for tc in missing]}})
+
+
+def _own_turn(msgs, msg_id):
+    """只取本次派发那一轮的消息：从自己那条任务消息之后，到下一条
+    human 消息之前。常驻 thread 里的旧回报不能算成这次的。"""
+    out, mine = [], False
+    for m in msgs:
+        if m.get("id") == msg_id:
+            mine = True
+        elif mine and m.get("type") == "human":
+            break
+        elif mine:
+            out.append(m)
+    return out
+
+
+def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
     agent_name = ""
     try:
         with _sub_pg() as c:
             row = c.execute("select agent_name, wake_parent from subconversations "
                             "where id=%s", (sub_id,)).fetchone()
             agent_name = (row[0] if row else "") or ""
-        t = _sub_http("/threads", {"metadata": {
-            "graph_id": "agent", "subconversation_of": parent_tid}})
-        child_tid = t["thread_id"]
+        if teammate_tid:
+            child_tid, ready = teammate_tid, False
+            try:
+                if _wait_turn(sub_id, child_tid):
+                    _settle_thread(child_tid)
+                    ready = True
+            finally:
+                if not ready:  # 没在这条 thread 上跑过，就不留下关联
+                    with _sub_pg() as c:
+                        c.execute("update subconversations set "
+                                  "child_thread_id=null where id=%s", (sub_id,))
+            if not ready:
+                with _sub_pg() as c:
+                    c.execute("update subconversations set status='cancelled', "
+                              "result_summary='排队期间被主人叫停，没有开始执行。', "
+                              "finished_at=now() where id=%s", (sub_id,))
+                return
+        else:
+            child_tid = _new_child_thread(parent_tid)
         with _sub_pg() as c:
             c.execute("update subconversations set child_thread_id=%s, "
                       "tick_at=now(), progress='已启动' where id=%s",
@@ -412,9 +537,12 @@ def _run_child(sub_id, parent_tid, task, persona):
             "任务：" + task + \
             "\n\n（你是被主对话派出的子对话，独立完成这个任务，" \
             "最后用一段简洁中文汇报结果。不要再派子对话。）"
+        msg_id = _uuid.uuid4().hex
         run = _sub_http(f"/threads/{child_tid}/runs",
                         {"assistant_id": "agent",
-                         "input": {"messages": [{"role": "human",
+                         "config": {"configurable": {
+                             "subconversation_id": sub_id}},
+                         "input": {"messages": [{"role": "human", "id": msg_id,
                                                  "content": content}]}})
         run_id = run["run_id"]
         status, final = "done", ""
@@ -425,8 +553,8 @@ def _run_child(sub_id, parent_tid, task, persona):
                                "where id=%s", (sub_id,)).fetchone()
             if cr and cr[0]:
                 try:
-                    _sub_http(f"/threads/{child_tid}/runs/{run_id}/cancel",
-                              {"action": "interrupt"})
+                    _sub_http(f"/threads/{child_tid}/runs/{run_id}/cancel"
+                              "?action=interrupt", {})
                 except Exception:
                     pass
                 status, final = "cancelled", "子对话被主人叫停。"
@@ -435,7 +563,8 @@ def _run_child(sub_id, parent_tid, task, persona):
                 state = _sub_http_get(f"/threads/{child_tid}/state")
             except Exception:
                 state = {}
-            msgs = (state.get("values") or {}).get("messages") or []
+            msgs = _own_turn((state.get("values") or {}).get("messages") or [],
+                             msg_id)
             with _sub_pg() as c:
                 c.execute("update subconversations set progress=%s, tick_at=now() "
                           "where id=%s", (_describe_step(msgs), sub_id))
@@ -449,6 +578,10 @@ def _run_child(sub_id, parent_tid, task, persona):
                 rst = {}
             rs = rst.get("status", "")
             if rs == "success":
+                # 上面那次 state 可能读在 run 收尾之前，重读一次再取回报
+                state = _sub_http_get(f"/threads/{child_tid}/state")
+                msgs = _own_turn((state.get("values") or {}).get("messages")
+                                 or [], msg_id)
                 for m in reversed(msgs):
                     if m.get("type") == "ai" and m.get("content"):
                         final = str(m["content"])
@@ -469,9 +602,17 @@ def _run_child(sub_id, parent_tid, task, persona):
                 break
         else:
             status, final = "failed", "子对话超时（约 10 分钟）未完成。"
+            if teammate_tid:  # 别让超时的 run 占着常驻 thread
+                try:
+                    _sub_http(f"/threads/{child_tid}/runs/{run_id}/cancel"
+                              "?action=interrupt", {})
+                except Exception:
+                    pass
         summary = final[:2000] or "（子对话没有产出文字结果）"
         agent_dir = agent_name or "_default"
-        result_path = f"agents/{agent_dir}/threads/{child_tid}/summary.md"
+        # 常驻 thread 会跑很多次任务，回报按 sub_id 分文件，不互相覆盖
+        fname = f"summary-{sub_id}.md" if teammate_tid else "summary.md"
+        result_path = f"agents/{agent_dir}/threads/{child_tid}/{fname}"
         _home_write(result_path,
                     f"# 子对话回报 {sub_id}\n\n- agent：{agent_name or '默认'}"
                     f"\n- 状态：{status}\n- 任务：{task}\n\n{final}")
@@ -514,6 +655,42 @@ def _run_child(sub_id, parent_tid, task, persona):
             pass
 
 
+def _spawn_refusal(c, parent, task_sha, wake):
+    """派出前的登记层检查；返回不派的理由，可以派则返回 None。"""
+    # crossed-handoff 规则一：同父同任务已在跑，合并到那一个
+    dup = c.execute(
+        "select id from subconversations where parent_thread_id=%s "
+        "and status='running' and provenance->>'task_sha256'=%s "
+        "order by created_at limit 1", (parent, task_sha)).fetchone()
+    if dup:
+        if wake:  # 合并时保留后一次的「完成即回报」要求
+            c.execute("update subconversations set wake_parent=true "
+                      "where id=%s", (dup[0],))
+        return (f"同一任务已在执行（crossed/重复派发已合并）：{dup[0]}。"
+                "没有新派，用 check_subconversations 看它的进度与回报。")
+    # crossed-handoff 规则二：自己就是被派出来的，且父亲名下正跑着同一任务
+    loop = c.execute(
+        "select o.id from subconversations me join subconversations o "
+        "on o.parent_thread_id = me.parent_thread_id "
+        "where me.child_thread_id=%s and o.status='running' "
+        "and o.provenance->>'task_sha256'=%s limit 1",
+        (parent, task_sha)).fetchone()
+    if loop:
+        return (f"拒绝派出（crossed-handoff 回环）：派出本对话的父对话名下，"
+                f"{loop[0]} 正在执行同一任务，再派会形成回环或双执行。")
+    if c.execute("select 1 from subconversations where child_thread_id=%s",
+                 (parent,)).fetchone():
+        return "子对话不能再派子对话（深度限制 = 1）。"
+    running = c.execute(
+        "select count(*) from subconversations "
+        "where parent_thread_id=%s and status='running'",
+        (parent,)).fetchone()[0]
+    if running >= SUBAGENT_MAX_PARALLEL:
+        return (f"已有 {running} 个子对话在跑（上限 "
+                f"{SUBAGENT_MAX_PARALLEL}），等它们回来再派。")
+    return None
+
+
 @tool
 def spawn_subconversation(task: str, agent: str = "", wake: bool = False) -> str:
     """派出一个子对话去独立、异步地完成一个子任务，子对话有自己
@@ -523,6 +700,9 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = False) -> str
     stop_subconversation 叫停）。agent 可填家目录里定义的
     Custom Agent 名（先用 list_custom_agents 看有哪些）；
     不填时先由决策模型在名册里选最合适的一个，选不中才用默认。
+    具名 agent 是常驻队友：每次都派到它自己的同一条对话里，它记得
+    以前的任务（同一队友的多个任务会排队，一个个做）；默认 agent
+    每次都是全新的一次性对话。同一任务正在跑时重复派发会被合并。
     wake=True 时子对话一完成就把回报注入本对话。
     子对话继承本对话当前的审批等级。"""
     parent = _current_thread_id()
@@ -530,6 +710,11 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = False) -> str
         return "派子对话失败：拿不到当前对话的 thread。"
     if agent in ("default", "_default"):
         agent = ""
+    task_sha = _hashlib.sha256(task.encode()).hexdigest()
+    with _sub_pg() as c:  # 先查一遍，省掉注定不派的 decide
+        refusal = _spawn_refusal(c, parent, task_sha, wake)
+    if refusal:
+        return refusal
     decided_by = "user" if agent else "default"
     if not agent:
         roster = _custom_agent_roster()
@@ -553,29 +738,34 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = False) -> str
             return f"派子对话失败：家目录里没有 agents/{agent}/AGENT.md 这个 Custom Agent。"
         persona = loaded[1]
     lvl = _effective_level()
-    with _sub_pg() as c:
-        if c.execute("select 1 from subconversations where child_thread_id=%s",
-                     (parent,)).fetchone():
-            return "子对话不能再派子对话（深度限制 = 1）。"
-        running = c.execute(
-            "select count(*) from subconversations "
-            "where parent_thread_id=%s and status='running'",
-            (parent,)).fetchone()[0]
-        if running >= SUBAGENT_MAX_PARALLEL:
-            return (f"已有 {running} 个子对话在跑（上限 "
-                    f"{SUBAGENT_MAX_PARALLEL}），等它们回来再派。")
-        sub_id = "sub-" + _uuid.uuid4().hex[:8]
-        prov = {"parent_thread_id": parent, "agent_name": agent or None,
-                "task_sha256": _hashlib.sha256(task.encode()).hexdigest(),
-                "decided_by": decided_by}
-        c.execute("insert into subconversations "
-                  "(id, parent_thread_id, agent_name, task, status, "
-                  "wake_parent, level, provenance) "
-                  "values (%s, %s, %s, %s, 'running', %s, %s, %s)",
-                  (sub_id, parent, agent or None, task, wake, lvl,
-                   json.dumps(prov)))
+    sub_id = "sub-" + _uuid.uuid4().hex[:8]
+    prov = {"parent_thread_id": parent, "agent_name": agent or None,
+            "task_sha256": task_sha, "decided_by": decided_by}
+    teammate_tid = None
+    try:
+        with _sub_pg() as c:
+            # 同父的派发串行登记：模型一轮里并行调两次 spawn 也能查到重
+            c.execute("select pg_advisory_xact_lock(1, hashtext(%s))", (parent,))
+            refusal = _spawn_refusal(c, parent, task_sha, wake)
+            if refusal:
+                return refusal
+            if agent:
+                teammate_tid, rotated = _teammate_thread(c, agent, parent)
+                if rotated:
+                    prov["rotated"] = True
+            # created_at 用拿到锁之后的时钟，常驻 thread 的排队顺序靠它；
+            # tick_at 从登记起就有值，副本此刻死掉也能被协调器判停滞
+            c.execute("insert into subconversations "
+                      "(id, parent_thread_id, child_thread_id, agent_name, "
+                      "task, status, wake_parent, level, provenance, "
+                      "created_at, tick_at) values (%s, %s, %s, %s, %s, "
+                      "'running', %s, %s, %s, clock_timestamp(), now())",
+                      (sub_id, parent, teammate_tid, agent or None, task, wake,
+                       lvl, json.dumps(prov)))
+    except Exception as e:
+        return f"派子对话失败：{e}"[:300]
     _threading.Thread(target=_run_child,
-                      args=(sub_id, parent, task, persona),
+                      args=(sub_id, parent, task, persona, teammate_tid),
                       daemon=True).start()
     return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}，继承等级 {lvl}"
             f"{'，完成即回报' if wake else ''}）。它独立执行中；"
@@ -629,6 +819,40 @@ def list_custom_agents() -> str:
 
 
 
+@tool
+def list_teammates() -> str:
+    """列出常驻队友名册：名字、常驻对话 thread_id、累计任务数、最近活动时间。"""
+    with _sub_pg() as c:
+        rows = c.execute(
+            "select t.agent_name, t.thread_id, t.task_count, "
+            "to_char(greatest(t.updated_at, max(s.tick_at)), "
+            "'YYYY-MM-DD HH24:MI:SS TZ') "
+            "from teammates t left join subconversations s "
+            "on s.child_thread_id = t.thread_id "
+            "group by t.agent_name order by t.agent_name").fetchall()
+    if not rows:
+        return "名册是空的：还没有给任何具名 agent 派过任务。"
+    return "常驻队友：\n" + "\n".join(
+        f"- {n}：thread {tid or '（已重置，下次派发新建）'}，"
+        f"累计 {cnt} 个任务，最近活动 {ts}" for n, tid, cnt, ts in rows)
+
+
+@tool
+def reset_teammate(name: str) -> str:
+    """清掉某个常驻队友的对话映射：下次派发从一条全新的对话开始，
+    它不再记得以前的任务（写进它记忆文件的内容不受影响）。
+    老对话不删除，正在跑的任务也不受影响。"""
+    with _sub_pg() as c:
+        old = c.execute("select thread_id from teammates where agent_name=%s "
+                        "for update", (name,)).fetchone()
+        if not old:
+            return f"名册里没有 {name}。"
+        c.execute("update teammates set thread_id=null, updated_at=now() "
+                  "where agent_name=%s", (name,))
+    return (f"已重置 {name}：下次派发从新对话开始。"
+            f"老对话 {old[0] or '（本来就没有）'} 保留未删。")
+
+
 # ---------------- Handoff 协议 / 审批分级 / 连续性（agent-layer 01·04·05） ----
 import hashlib as _hashlib
 import time as _time
@@ -660,16 +884,24 @@ LEVELS = ("full", "approve-for-me", "ask", "sealed")
 
 def _effective_level():
     """当前 thread 的生效审批等级：thread 覆盖 → 子对话继承派出时
-    的等级 → 全局默认。查不到就回落 approve-for-me（= 现行行为）。"""
+    的等级 → 全局默认。查不到就回落 approve-for-me（= 现行行为）。
+    被派出的 run 只认自己那行登记的等级：常驻 thread 会先后替不同
+    等级的父对话干活，不能串用别次派发的等级或留下的覆盖。"""
     try:
-        tid = _current_thread_id()
+        tid, sub_id = _current_thread_id(), _current_sub_id()
         with _sub_pg() as c:
+            if sub_id:
+                row = c.execute("select level from subconversations "
+                                "where id=%s", (sub_id,)).fetchone()
+                if row and row[0]:
+                    return row[0]
             row = c.execute("select level from approval_levels where subject=%s",
                             (f"thread:{tid}",)).fetchone()
             if row:
                 return row[0]
             row = c.execute("select level from subconversations "
-                            "where child_thread_id=%s", (tid,)).fetchone()
+                            "where child_thread_id=%s "
+                            "order by created_at desc limit 1", (tid,)).fetchone()
             if row and row[0]:
                 return row[0]
             row = c.execute("select level from approval_levels "
@@ -727,7 +959,12 @@ def set_thread_level(level: str) -> str:
     sealed 一切执行/对外动作一律拒绝。子对话会继承派出时父对话的等级。"""
     if level not in LEVELS:
         return f"等级只能是 {' / '.join(LEVELS)}。"
-    tid = _current_thread_id()
+    tid, sub_id = _current_thread_id(), _current_sub_id()
+    if sub_id:  # 被派出的 run：只改这一次派发，不在常驻 thread 上留覆盖
+        with _sub_pg() as c:
+            c.execute("update subconversations set level=%s where id=%s",
+                      (level, sub_id))
+        return f"本次任务的审批等级已设为 {level}（只对这一次派发有效）。"
     with _sub_pg() as c:
         c.execute("insert into approval_levels (subject, level) values (%s, %s) "
                   "on conflict (subject) do update set level=excluded.level",
@@ -934,6 +1171,7 @@ def _build_graph():
                    load_skill, read_home_file, write_home_file,
                    spawn_subconversation, check_subconversations,
                    list_custom_agents, stop_subconversation,
+                   list_teammates, reset_teammate,
                    set_thread_level, get_thread_level, run_routine_now],
             prompt=(
                 "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"

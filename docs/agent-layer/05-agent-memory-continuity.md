@@ -101,7 +101,68 @@ researcher 没有自己的记忆，它每次被派出去都是「失忆上岗」
   分层；agent 自己写记忆靠任务里交代（write_home_file），
   还没有「收尾自动沉淀记忆」的固定动作。
 
+## 常驻队友名册（2026-12-26，已落地并实测）
+
+具名 agent 现在是常驻队友：每次派发都发进它自己的同一条 thread，
+名册在 PG 的 `teammates` 表（agent_name / thread_id / task_count /
+updated_at）。默认 agent（agent=""）仍是一次性 thread，不进名册。
+每次派发照旧在 subconversations 里单独记一行，child_thread_id 是
+那条常驻 thread。
+
+**两条连续性通道**：
+
+| | 常驻 thread | 记忆文件 memory/notes.md |
+|---|---|---|
+| 存什么 | 以前任务的完整轮次，自动带上 | agent 主动写下的结论 |
+| 活多久 | 到轮换或 reset 为止 | 一直在，跨 thread |
+| 适合 | 接着上一个任务往下做 | 值得长期留的事实与方法 |
+
+thread 会被换掉，所以要长期留的东西仍须写进记忆文件。每次派发
+都会重新注入 AGENT.md 与最新的 notes.md。
+
+**规则**：
+
+- 轮换：派发时常驻 thread 超过 80 条消息，就换新 thread、更新
+  名册，并在该行 provenance 记 `"rotated": true`。
+- 排队：同一队友的多个任务按登记顺序一个个跑，等待时 progress
+  显示「排队中：等 sub-… 完成」。要并行请派给不同的队友或默认
+  agent。
+- 叫停：只停当前 run，不删 thread。停在工具调用中途时，下次派发
+  前会给没有结果的调用补一条说明，否则消息历史不合法、续不上。
+  排队中被叫停的任务不会开跑，该行 child_thread_id 置空。
+- 待批卡：thread 上有未处理的审批卡时，新派发会失败并说明原因，
+  不会把卡冲掉；处理掉卡或 reset 之后再派。
+- 审批等级按派发隔离：run 只认自己那行登记的等级；它在任务里调
+  set_thread_level 也只改这一次，不会留给下一个父对话的任务。
+- 回报存档改为 threads/<thread_id>/summary-<sub_id>.md，免得同一
+  thread 的多次回报互相覆盖（一次性 thread 仍是 summary.md）。
+- 工具：`list_teammates()` 看名册；`reset_teammate(name)` 清掉
+  映射，老 thread 不删，累计任务数保留。
+
+**实测**：
+
+- 派 researcher 记「紫色河马 42」并要求不写文件；第二次派发在同一
+  thread（01a2b184-ae0a-…）答出暗号，并说明依据是对话上文。
+  notes.md 前后逐字节相同。
+- reset 后再问，新 thread（01a2b186-0eec-…）答「我不知道这个暗号」。
+- 重启整个集群后再派 researcher，仍在同一 thread 答出重启前任务的
+  输出（par）。
+- 把 summarizer 的 thread 填到 81 条再派：换了新 thread，
+  provenance 带 rotated（sub-bd3c35c1）。
+- 对正在跑工具的任务叫停（sub-85453b07），排在它后面的任务
+  （sub-90c74178）随后在同一 thread 正常完成，并答出被停任务里
+  给的暗号。
+- wake 在常驻 thread 上照常注入父对话（sub-1ec39f3e）；它的父对话
+  是 sealed，同一 thread 上一次派发是 approve-for-me，它读到的
+  等级是 sealed。
+
 ## 附：真实 JSON 实例
+
+发生轮换的那行的 provenance（sub-bd3c35c1）：
+
+```json
+{"rotated": true, "agent_name": "summarizer", "decided_by": "user", "task_sha256": "3cbf11322e18d156f92652fcc68827016cbf90caacf02f821b5aa7b275c3eece", "parent_thread_id": "01a2b189-5f71-717e-9cb6-c648ce4b36dc"}
+```
 
 家目录 API 列 researcher 的工作夹（原样返回）：
 

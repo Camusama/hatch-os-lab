@@ -58,7 +58,7 @@
 ## 实现状态（2026-12-25 夜，已落地并实测）
 
 - `src/agent/decide.py` 已建：走 magpie 的 haiku 级模型
-  （DECIDE_MODEL 可改），8 秒超时，输出只接受候选集内的值，
+  （DECIDE_MODEL 可改），输出只接受候选集内的值，
   异常一律回落 fallback（fail-open）；每次决定写一行
   decide_log（场景、模型、耗时、结果）。
 - 已接两个调用点：① spawn 未指定 agent 时在名册里选人——
@@ -67,14 +67,55 @@
   查证型职责，而非摘要型」）；② 子对话完成时做 wake 分级，
   当晚 decide_log 记下 pick-agent 3 次、wake-grade 7 次。
 - 未接：routines 材料的抽取过滤（02 篇的第三调用点）留待
-  材料带正文时一并做；多供应商兜底顺序未做（只有一个
-  magpie 网关，顺序问题不存在），失败回落已是等价物。
+  材料带正文时一并做。多供应商兜底已做，见下节。
 - 一个实测教训：名册里曾混进 `_default`（子对话工作夹的系统
   目录）被 decide 当成候选选中，导致 spawn 找一个不存在的
   AGENT.md——名册已改为跳过下划线开头的系统目录，且 spawn
   对 agent 名做了归一化（default/_default 一律视为未指定）。
 
+### 多供应商兜底链（2026-12-26，已落地并实测）
+
+- **链的来源**：env `DECIDE_PROVIDERS`，JSON 数组
+  `[{base_url, api_key, model}, ...]`，顺序即优先级；base_url /
+  api_key 省略时用 LLM_BASE_URL / LLM_API_KEY。
+- **默认链**：未配置时探活 LLM_BASE_URL 的 /models，第一家是
+  DECIDE_MODEL（清单里有才用），第二家取另一家族里标价最低的
+  纯文本模型，同价时优先网关的 auto/ 路由组。当天探到的结果是
+  claude/claude-haiku-5-5 → auto/gemini-helium（网关里带 flash
+  字样的只有一个出图模型，不能用）。结果缓存 10 分钟；探活失败
+  不缓存，那一次只试 DECIDE_MODEL。
+- **采纳规则**：每家 4 秒超时，第一家给出候选集内的 choice 即
+  采纳；超时、报错、不是 JSON、选了候选外的值都换下一家；全部
+  失败回落 fallback（仍是 fail-open）。
+- **日志**：decide_log.result 里 `provider` 是链序号（0 起）、
+  `model` 是答的那家，回落时两者为 null；有失败的话 `errors`
+  逐家记原因。
+- **局限**：默认链的两家都经同一个 magpie 网关，防的是单个模型
+  或上游出问题，网关本身挂了会两家同挂、直接回落。要防网关，
+  得在 DECIDE_PROVIDERS 里配一个别处的端点。
+
+实测（独立脚本直接调 decide()，用环境变量换链）：
+
+| 场景 | 结果 |
+|---|---|
+| 默认链 | provider 0，haiku，1967ms |
+| 第一家 model 不存在 | provider 1，gemini-helium，2978ms，choice 合法 |
+| 第一家端点拒绝连接 | provider 1，gemini-helium，1914ms，choice 合法 |
+| 两家都不存在 | choice = fallback，provider null |
+
 ## 附：真实 JSON 实例
+
+第一家失败、第二家接住的那行（decide_log id=17 的 result）：
+
+```json
+{
+  "model": "auto/gemini-helium",
+  "choice": "researcher",
+  "errors": [{"error": "HTTP Error 404: Not Found", "model": "claude/no-such-model", "provider": 0}],
+  "reason": "任务需要查证信息，与 researcher 的职责完全匹配。",
+  "provider": 1
+}
+```
 
 decide_log 里的一行（2026-12-25 夜，`pick-agent` 场景；
 这个任务最后选了 default，理由是两个专项 agent 都不匹配——
