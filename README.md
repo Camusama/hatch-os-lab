@@ -1,5 +1,15 @@
 # Hatch OS Lab
 
+## 仓库布局（2026-12-25 起单仓库）
+
+本仓库是这个复刻项目的唯一仓库，三个部分都在里面：
+
+- 仓库根目录：hatch-os-lab 本体——`services/`（VM/cell 阵列的镜像源码）、`docs/`（全部架构与实现文档）、演练脚本；
+- `agent-backend/`：编排层（LangGraph 主 agent + Super Agent 层 + 语音管道），经 git subtree 并入，保留其全部提交历史；
+- `agent-chat-ui/`：前端（agent-chat-ui 的 fork），经 git subtree --squash 并入（上游 400+ 提交不带入，只带当前树）。
+
+原来的 Camusama/agent-backend、Camusama/agent-chat-ui 两个仓库已冻结，README 里留了指路牌，只作历史记录。Mac 上的运行目录就是本仓库的这三个位置，旧目录改名为 ~/agent-backend.old、~/agent-chat-ui.old 作备份。
+
 把《How we built Muse Network》那张架构图做成一个能在本机跑起来、能动手拆的教学实现。
 
 - **Agent 层用 Python 随便写写**：所有服务只用 Python 标准库，零第三方依赖，每份代码一两百行以内，重点不在 agent 聪不聪明，在架构的骨架。
