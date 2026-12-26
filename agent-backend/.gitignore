@@ -9,3 +9,4 @@ voice/state/
 voice/.env
 voice/__pycache__/
 voice/models/
+mcp.local.json

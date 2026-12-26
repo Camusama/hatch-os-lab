@@ -1,0 +1,11 @@
+{
+  "filesystem": {
+    "command": "npx",
+    "args": [
+      "-y",
+      "@modelcontextprotocol/server-filesystem@2.6.0",
+      "<换成共享目录的绝对路径，如 /Users/you/hatch-os-lab/mcp-share>"
+    ],
+    "transport": "stdio"
+  }
+}

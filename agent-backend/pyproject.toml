@@ -14,6 +14,11 @@ dependencies = [
     "langgraph-checkpoint-sqlite>=2.0",
     "langgraph-checkpoint-postgres>=3.3.0",
     "psycopg[binary]>=3.3.11",
+    "langchain-mcp-adapters>=0.3.2",
+    # langchain-mcp-adapters 只支持 1.x；langgraph-api 要 2.x（只影响它自带的
+    # /mcp 端点，已在 langgraph.json 关掉），见 docs/mcp-support.md
+    "mcp>=1.30.0,<2",
+    "sse-starlette<4",  # langgraph-api 的流式响应用它，上限跟它的声明走
 ]
 
 [tool.setuptools.packages.find]

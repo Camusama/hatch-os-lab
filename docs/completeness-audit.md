@@ -38,6 +38,8 @@
 
 - **MCP 服务器支持**（它的 custom-mcp-servers）：我们的工具
   全是手写函数，没有 MCP client，外部工具生态接不进来。
+  2026-12-26 补记：已实现，配置里登记 server 即可接入其工具，
+  见 [mcp-support.md](mcp-support.md)。
 - **常驻队友名册**：Custom Agent 是「定义 + 记忆文件」，
   每次 spawn 仍是新 thread；它那种有名有姓、长命、能被
   直接喊话的 teammate 对话，我们没有对应物。
