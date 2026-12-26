@@ -94,6 +94,9 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
     用户批准后经主 agent 通道登记批准再发送，拒绝则永不发送。
     注意：被恢复时本工具会从头重跑，propose 是幂等的（同一内容同一哈希，
     未批准的提议不会被登记），所以重跑安全。"""
+    gate = _exec_gate("message_peer", content)
+    if gate:
+        return gate
     prop = _edge(f"/propose-{peer}", {"payload": content, "to": to})
     if "error" in prop:
         return f"提议失败：{prop}"
@@ -143,6 +146,9 @@ def sandbox_exec(command: str, session: str = "main", **_extra) -> str:
     碰不到密钥与家目录）。session 是持久会话：同一 session 里
     cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
     命令有超时（默认 15 秒），输出过长会截断并存档。"""
+    gate = _exec_gate("sandbox_exec", command)
+    if gate:
+        return gate
     r = _edge("/sandbox/exec", {"cmd": command, "session": session},
               main_agent=True)
     if "error" in r and "output" not in r:
@@ -223,12 +229,21 @@ def save_skill(name: str, content: str) -> str:
     name 带扩展名：.py 用 python3 跑，其余按 shell 脚本跑。"""
     r = _edge("/sandbox/skills", {"name": name, "content": content},
               main_agent=True)
-    return f"技能已保存：{r}" if "saved" in r else f"保存失败：{r}"
+    if "saved" not in r:
+        return f"保存失败：{r}"
+    stem = name.rsplit(".", 1)[0]
+    ts = _time.strftime("%Y%m%d-%H%M%S")
+    _home_write(f"skills/{stem}/revisions/{ts}-{name}", content)
+    _home_write(f"skills/{stem}/current", content)
+    return f"技能已保存：{r}（家目录存档 skills/{stem}/，含修订 {ts}）"
 
 
 @tool
 def run_skill(name: str, args: str = "", **_extra) -> str:
     """在 Sandbox 里运行技能库中的一个技能，args 是命令行参数字符串。"""
+    gate = _exec_gate("run_skill", f"skill {name} {args}")
+    if gate:
+        return gate
     r = _edge("/sandbox/skills/run", {"name": name, "args": args},
               main_agent=True)
     if "error" in r and "output" not in r:
@@ -261,8 +276,16 @@ def _home_api(path_qs: str) -> str:
     req = urllib.request.Request(
         base + path_qs,
         headers={"X-Home-Token": os.environ.get("HOME_API_TOKEN", "")})
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return resp.read().decode("utf-8", "replace")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.read().decode("utf-8", "replace")
+        except Exception:
+            return f"家目录 API 出错：HTTP {e.code}"
+    except Exception as e:
+        return f"家目录 API 出错：{e}"
 
 
 @tool
@@ -365,48 +388,122 @@ def _load_custom_agent(name):
             desc = line.split(":", 1)[1].strip()
     persona = ("【自定义 agent 身份】你现在是自定义 agent「" + name + "」。"
                + "\n" + "\n".join(prompt_lines).strip())
+    mem = _home_api("/read?path=" + _urlparse.quote(f"agents/{name}/memory/notes.md"))
+    if mem and not mem.startswith("家目录") and not mem.startswith("{"):
+        persona += "\n\n【你的长期记忆（家目录 agents/" + name + "/memory/notes.md）】\n" + mem[:1500]
     return desc, persona
 
 
 def _run_child(sub_id, parent_tid, task, persona):
+    agent_name = ""
     try:
+        with _sub_pg() as c:
+            row = c.execute("select agent_name, wake_parent from subconversations "
+                            "where id=%s", (sub_id,)).fetchone()
+            agent_name = (row[0] if row else "") or ""
         t = _sub_http("/threads", {"metadata": {
             "graph_id": "agent", "subconversation_of": parent_tid}})
         child_tid = t["thread_id"]
         with _sub_pg() as c:
-            c.execute("update subconversations set child_thread_id=%s "
-                      "where id=%s", (child_tid, sub_id))
+            c.execute("update subconversations set child_thread_id=%s, "
+                      "tick_at=now(), progress='已启动' where id=%s",
+                      (child_tid, sub_id))
         content = ((persona + "\n\n") if persona else "") + \
             "任务：" + task + \
-            "\n\n（你是被主对话派出的子对话，独立完成这个任务，"             "最后用一段简洁中文汇报结果。不要再派子对话。）"
-        r = _sub_http(f"/threads/{child_tid}/runs/wait",
-                      {"assistant_id": "agent",
-                       "input": {"messages": [{"role": "human",
-                                               "content": content}]}})
-        if r.get("__interrupt__"):
-            final = ("子对话被审批卡挡住，需要主人在主对话里处理："
-                     + json.dumps(r["__interrupt__"], ensure_ascii=False)[:800])
-        else:
-            final = ""
-            for m in reversed(r.get("messages") or []):
-                if m.get("type") == "ai" and m.get("content"):
-                    final = str(m["content"])
-                    break
-            if final:
-                status, summary = "done", final[:2000]
-            else:
-                tail = ""
-                if msgs:
-                    last = msgs[-1]
-                    tail = (f"最后一条消息类型 {last.get('type')}，"
-                            f"工具调用 {[t.get('name') for t in (last.get('tool_calls') or [])]}，"
-                            f"内容 {str(last.get('content', ''))[:200]}")
+            "\n\n（你是被主对话派出的子对话，独立完成这个任务，" \
+            "最后用一段简洁中文汇报结果。不要再派子对话。）"
+        run = _sub_http(f"/threads/{child_tid}/runs",
+                        {"assistant_id": "agent",
+                         "input": {"messages": [{"role": "human",
+                                                 "content": content}]}})
+        run_id = run["run_id"]
+        status, final = "done", ""
+        for _ in range(200):  # 最长约 10 分钟
+            _time.sleep(3)
+            with _sub_pg() as c:
+                cr = c.execute("select cancel_requested from subconversations "
+                               "where id=%s", (sub_id,)).fetchone()
+            if cr and cr[0]:
+                try:
+                    _sub_http(f"/threads/{child_tid}/runs/{run_id}/cancel",
+                              {"action": "interrupt"})
+                except Exception:
+                    pass
+                status, final = "cancelled", "子对话被主人叫停。"
+                break
+            try:
+                state = _sub_http_get(f"/threads/{child_tid}/state")
+            except Exception:
+                state = {}
+            msgs = (state.get("values") or {}).get("messages") or []
+            with _sub_pg() as c:
+                c.execute("update subconversations set progress=%s, tick_at=now() "
+                          "where id=%s", (_describe_step(msgs), sub_id))
+            if state.get("interrupts"):
+                final = ("子对话被审批卡挡住，需要主人在主对话里处理："
+                         + json.dumps(state["interrupts"], ensure_ascii=False)[:800])
+                break
+            try:
+                rst = _sub_http_get(f"/threads/{child_tid}/runs/{run_id}")
+            except Exception:
+                rst = {}
+            rs = rst.get("status", "")
+            if rs == "success":
+                for m in reversed(msgs):
+                    if m.get("type") == "ai" and m.get("content"):
+                        final = str(m["content"])
+                        break
+                if not final:
+                    tail = ""
+                    if msgs:
+                        last = msgs[-1]
+                        tail = (f"最后一条消息类型 {last.get('type')}，"
+                                f"工具调用 {[tt.get('name') for tt in (last.get('tool_calls') or [])]}，"
+                                f"内容 {str(last.get('content', ''))[:200]}")
+                    status = "failed"
+                    final = ("子对话未产出文字回报（多半是执行中途出错）。" + tail)[:800]
+                break
+            if rs in ("error", "interrupted"):
                 status = "failed"
-                summary = ("子对话未产出文字回报（多半是执行中途出错）。" + tail)[:800]
+                final = f"子对话的 run 以 {rs} 结束，未产出完整回报。"
+                break
+        else:
+            status, final = "failed", "子对话超时（约 10 分钟）未完成。"
+        summary = final[:2000] or "（子对话没有产出文字结果）"
+        agent_dir = agent_name or "_default"
+        result_path = f"agents/{agent_dir}/threads/{child_tid}/summary.md"
+        _home_write(result_path,
+                    f"# 子对话回报 {sub_id}\n\n- agent：{agent_name or '默认'}"
+                    f"\n- 状态：{status}\n- 任务：{task}\n\n{final}")
         with _sub_pg() as c:
-            c.execute("update subconversations set status=%s, "
-                      "result_summary=%s, finished_at=now() where id=%s",
-                      (status, summary, sub_id))
+            c.execute("update subconversations set status=%s, result_summary=%s, "
+                      "result_path=%s, finished_at=now() where id=%s",
+                      (status, summary, result_path, sub_id))
+        do_wake = False
+        with _sub_pg() as c:
+            wrow = c.execute("select wake_parent from subconversations where id=%s",
+                             (sub_id,)).fetchone()
+        if status == "done":
+            if wrow and wrow[0]:
+                do_wake = True
+            else:
+                try:
+                    from agent.decide import decide as _decide
+                    do_wake = _decide("wake-grade", ["wake", "hold"],
+                                      summary[:500],
+                                      fallback="hold")["choice"] == "wake"
+                except Exception:
+                    do_wake = False
+        if do_wake:
+            try:
+                _sub_http(f"/threads/{parent_tid}/state",
+                          {"values": {"messages": [{
+                              "id": _uuid.uuid4().hex,
+                              "type": "human",
+                              "content": (f"【子对话回报 · {sub_id}（{agent_name or '默认'}）】"
+                                          + summary[:800])}]}})
+            except Exception:
+                pass
     except Exception as e:
         try:
             with _sub_pg() as c:
@@ -418,22 +515,44 @@ def _run_child(sub_id, parent_tid, task, persona):
 
 
 @tool
-def spawn_subconversation(task: str, agent: str = "") -> str:
+def spawn_subconversation(task: str, agent: str = "", wake: bool = False) -> str:
     """派出一个子对话去独立、异步地完成一个子任务，子对话有自己
     独立的上下文，能多步调工具。适合可拆分的复合任务：把互相
     独立的子任务并行派出去（可连派多个），主线继续，之后用
-    check_subconversations 收回报。agent 可填家目录里定义的
-    Custom Agent 名（先用 list_custom_agents 看有哪些），
-    不填则用默认 agent。"""
+    check_subconversations 收回报（能看到进度、能用
+    stop_subconversation 叫停）。agent 可填家目录里定义的
+    Custom Agent 名（先用 list_custom_agents 看有哪些）；
+    不填时先由决策模型在名册里选最合适的一个，选不中才用默认。
+    wake=True 时子对话一完成就把回报注入本对话。
+    子对话继承本对话当前的审批等级。"""
     parent = _current_thread_id()
     if not parent:
         return "派子对话失败：拿不到当前对话的 thread。"
+    if agent in ("default", "_default"):
+        agent = ""
+    decided_by = "user" if agent else "default"
+    if not agent:
+        roster = _custom_agent_roster()
+        if roster:
+            try:
+                from agent.decide import decide as _decide
+                names = [n for n, _ in roster]
+                res = _decide("pick-agent", names + ["default"],
+                              "任务：" + task + "；名册：" +
+                              "；".join(f"{n}（{d}）" for n, d in roster),
+                              fallback="default")
+                if res.get("choice") in names:
+                    agent = res["choice"]
+                    decided_by = f"decide:{res.get('reason', '')}"[:200]
+            except Exception:
+                pass
     persona = ""
     if agent:
         loaded = _load_custom_agent(agent)
         if loaded is None:
             return f"派子对话失败：家目录里没有 agents/{agent}/AGENT.md 这个 Custom Agent。"
         persona = loaded[1]
+    lvl = _effective_level()
     with _sub_pg() as c:
         if c.execute("select 1 from subconversations where child_thread_id=%s",
                      (parent,)).fetchone():
@@ -446,33 +565,46 @@ def spawn_subconversation(task: str, agent: str = "") -> str:
             return (f"已有 {running} 个子对话在跑（上限 "
                     f"{SUBAGENT_MAX_PARALLEL}），等它们回来再派。")
         sub_id = "sub-" + _uuid.uuid4().hex[:8]
+        prov = {"parent_thread_id": parent, "agent_name": agent or None,
+                "task_sha256": _hashlib.sha256(task.encode()).hexdigest(),
+                "decided_by": decided_by}
         c.execute("insert into subconversations "
-                  "(id, parent_thread_id, agent_name, task, status) "
-                  "values (%s, %s, %s, %s, 'running')",
-                  (sub_id, parent, agent or None, task))
+                  "(id, parent_thread_id, agent_name, task, status, "
+                  "wake_parent, level, provenance) "
+                  "values (%s, %s, %s, %s, 'running', %s, %s, %s)",
+                  (sub_id, parent, agent or None, task, wake, lvl,
+                   json.dumps(prov)))
     _threading.Thread(target=_run_child,
                       args=(sub_id, parent, task, persona),
                       daemon=True).start()
-    return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}）。"
-            "它独立执行中；需要结果时用 check_subconversations 收回报。")
+    return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}，继承等级 {lvl}"
+            f"{'，完成即回报' if wake else ''}）。它独立执行中；"
+            "用 check_subconversations 看进度与回报，stop_subconversation 可叫停。")
 
 
 @tool
 def check_subconversations() -> str:
-    """查看本对话派出的子对话们的状态与回报（最近 10 条）。"""
+    """查看本对话派出的子对话们的状态、进度与回报（最近 10 条）。"""
     parent = _current_thread_id()
     with _sub_pg() as c:
         rows = c.execute(
-            "select id, agent_name, task, status, result_summary "
+            "select id, agent_name, task, status, result_summary, progress, "
+            "result_path, extract(epoch from (now() - tick_at))::int "
             "from subconversations where parent_thread_id=%s "
             "order by created_at desc limit 10", (parent,)).fetchall()
     if not rows:
         return "这个对话还没有派过子对话。"
     lines = []
-    for sub_id, ag, task, st, res in rows:
+    for sub_id, ag, task, st, res, prog, rpath, stale in rows:
         line = f"[{st}] {sub_id}（{ag or '默认'}）：{task[:50]}"
-        if st in ("done", "failed") and res:
+        if st == "running":
+            line += f"\n  进度：{prog or '已启动'}"
+            if stale and stale > 90:
+                line += f"（已 {stale}s 无心跳）"
+        if st in ("done", "failed", "cancelled") and res:
             line += f"\n  回报：{res[:700]}"
+        if rpath and st == "done":
+            line += f"\n  完整回报存档：{rpath}"
         lines.append(line)
     return "\n".join(lines)
 
@@ -483,7 +615,7 @@ def list_custom_agents() -> str:
     raw = _home_api("/list?path=agents")
     try:
         names = [e.rstrip("/") for e in json.loads(raw)["entries"]
-                 if e.endswith("/")]
+                 if e.endswith("/") and not e.startswith("_")]
     except Exception:
         return "家目录里还没有定义任何 Custom Agent。"
     if not names:
@@ -494,6 +626,296 @@ def list_custom_agents() -> str:
         out.append(f"- {n}：{loaded[0] if loaded else '（无说明）'}")
     return "可用的 Custom Agent：\n" + "\n".join(out)
 
+
+
+
+# ---------------- Handoff 协议 / 审批分级 / 连续性（agent-layer 01·04·05） ----
+import hashlib as _hashlib
+import time as _time
+
+
+def _sub_http_get(path):
+    import urllib.request
+    with urllib.request.urlopen(SUBAGENT_BASE + path, timeout=30) as r:
+        return json.loads(r.read())
+
+
+def _home_write(path, content):
+    """经家目录 API 写文件（VM 开着直接落盘，关着走暂存）。返回原文结果。"""
+    import urllib.request
+    url = os.environ.get("HOME_API_URL", "http://localhost:18083")
+    tok = os.environ.get("HOME_API_TOKEN", "")
+    body = json.dumps({"path": path, "content": content}).encode()
+    req = urllib.request.Request(url + "/write", data=body,
+                                 headers={"Content-Type": "application/json",
+                                          "X-Home-Token": tok})
+    try:
+        return urllib.request.urlopen(req, timeout=15).read().decode()[:120]
+    except Exception as e:
+        return f"写家目录失败：{e}"
+
+
+LEVELS = ("full", "approve-for-me", "ask", "sealed")
+
+
+def _effective_level():
+    """当前 thread 的生效审批等级：thread 覆盖 → 子对话继承派出时
+    的等级 → 全局默认。查不到就回落 approve-for-me（= 现行行为）。"""
+    try:
+        tid = _current_thread_id()
+        with _sub_pg() as c:
+            row = c.execute("select level from approval_levels where subject=%s",
+                            (f"thread:{tid}",)).fetchone()
+            if row:
+                return row[0]
+            row = c.execute("select level from subconversations "
+                            "where child_thread_id=%s", (tid,)).fetchone()
+            if row and row[0]:
+                return row[0]
+            row = c.execute("select level from approval_levels "
+                            "where subject='default'").fetchone()
+            return row[0] if row else "approve-for-me"
+    except Exception:
+        return "approve-for-me"
+
+
+def _cmd_approved(sha):
+    try:
+        with _sub_pg() as c:
+            return bool(c.execute("select 1 from approved_commands "
+                                  "where cmd_sha256=%s", (sha,)).fetchone())
+    except Exception:
+        return False
+
+
+def _cmd_save(sha, action):
+    try:
+        with _sub_pg() as c:
+            c.execute("insert into approved_commands (cmd_sha256, action) "
+                      "values (%s, %s) on conflict do nothing", (sha, action))
+    except Exception:
+        pass
+
+
+def _exec_gate(action, content):
+    """审批分级闸门：返回 None 表示放行，返回字符串表示拒绝理由。
+    ask 档：未豁免的动作 interrupt 等主人批准，批过存哈希豁免；
+    sealed 档：一律拒绝；full / approve-for-me：放行（敏感消息的
+    扣留仍由 message_peer 自己的 reviewer 链负责）。"""
+    lvl = _effective_level()
+    if lvl == "sealed":
+        return f"当前审批等级为 sealed，{action} 类动作一律拒绝。"
+    if lvl == "ask":
+        sha = _hashlib.sha256(content.encode()).hexdigest()
+        if _cmd_approved(sha):
+            return None
+        from langgraph.types import interrupt
+        d = interrupt({"type": "approval_request", "action": action,
+                       "content": content, "hash": sha,
+                       "reason": "当前审批等级 ask：该动作需主人批准（批过一次后，同一内容下次免问）"})
+        if not (isinstance(d, dict) and d.get("decision") == "approve"):
+            return "主人拒绝了这个动作。"
+        _cmd_save(sha, action)
+    return None
+
+
+@tool
+def set_thread_level(level: str) -> str:
+    """把当前对话的审批等级设为 full / approve-for-me / ask / sealed 之一。
+    full 全放行；approve-for-me 只读与安全动作自动过、敏感的扣卡（默认）；
+    ask 一切执行/对外动作都要主人批准（批过的内容下次免问）；
+    sealed 一切执行/对外动作一律拒绝。子对话会继承派出时父对话的等级。"""
+    if level not in LEVELS:
+        return f"等级只能是 {' / '.join(LEVELS)}。"
+    tid = _current_thread_id()
+    with _sub_pg() as c:
+        c.execute("insert into approval_levels (subject, level) values (%s, %s) "
+                  "on conflict (subject) do update set level=excluded.level",
+                  (f"thread:{tid}", level))
+    return f"当前对话的审批等级已设为 {level}。之后派出的子对话会继承这个等级。"
+
+
+@tool
+def get_thread_level() -> str:
+    """查看当前对话的生效审批等级及其来源。"""
+    tid = _current_thread_id()
+    src = "全局默认"
+    try:
+        with _sub_pg() as c:
+            if c.execute("select 1 from approval_levels where subject=%s",
+                         (f"thread:{tid}",)).fetchone():
+                src = "本对话的覆盖设置"
+            elif c.execute("select 1 from subconversations where child_thread_id=%s",
+                           (tid,)).fetchone():
+                src = "继承自派出它的父对话"
+    except Exception:
+        pass
+    return f"当前对话生效等级：{_effective_level()}（来源：{src}）"
+
+
+@tool
+def stop_subconversation(sub_id: str) -> str:
+    """叫停一个正在运行的子对话（它会在下一步之前停下）。"""
+    with _sub_pg() as c:
+        row = c.execute("select status from subconversations where id=%s",
+                        (sub_id,)).fetchone()
+        if not row:
+            return f"没有 {sub_id} 这个子对话。"
+        if row[0] != "running":
+            return f"{sub_id} 已经是 {row[0]} 状态，不在运行。"
+        c.execute("update subconversations set cancel_requested=true where id=%s",
+                  (sub_id,))
+    return f"已发出叫停：{sub_id} 会在下一步之前停下并标为 cancelled。"
+
+
+def _describe_step(msgs):
+    if not msgs:
+        return "已启动"
+    last = msgs[-1]
+    t = last.get("type")
+    if t == "ai":
+        calls = [cc.get("name") for cc in (last.get("tool_calls") or [])]
+        if calls:
+            return f"第 {len(msgs)} 步：调用 {', '.join(calls)}"
+        return "已产出阶段性文字"
+    if t == "tool":
+        return f"第 {len(msgs)} 步：工具 {last.get('name', '')} 已返回"
+    return f"第 {len(msgs)} 步"
+
+
+
+# ---------------- 协调器 + Routines 调度（agent-layer 01 协调器 / 02） ----
+
+def _custom_agent_roster():
+    raw = _home_api("/list?path=agents")
+    try:
+        names = [e.rstrip("/") for e in json.loads(raw)["entries"]
+                 if e.endswith("/") and not e.startswith("_")]
+    except Exception:
+        return []
+    out = []
+    for n in names:
+        loaded = _load_custom_agent(n)
+        out.append((n, loaded[0] if loaded else ""))
+    return out
+
+
+def _routine_materials(name):
+    """收集 routine 检查项的新数据；无新数据返回 (None, None)。"""
+    with _sub_pg() as c:
+        cur = dict(c.execute("select check_name, cursor from routine_state "
+                             "where routine=%s", (name,)).fetchall())
+    parts, newcur = [], {}
+    raw = _home_api("/read?path=inbox.log")
+    if raw and not raw.startswith("{") and not raw.startswith("家目录"):
+        lines = raw.splitlines()
+        seen = int(cur.get("inbox", "0"))
+        if len(lines) > seen:
+            parts.append("【inbox 新增】\n" + "\n".join(lines[seen:][-20:]))
+            newcur["inbox"] = str(len(lines))
+    since = float(cur.get("subs", "0"))
+    with _sub_pg() as c:
+        rows = c.execute(
+            "select id, agent_name, task, status from subconversations "
+            "where finished_at is not null "
+            "and extract(epoch from finished_at) > %s order by finished_at",
+            (since,)).fetchall()
+    if rows:
+        parts.append("【子对话新完成】\n" + "\n".join(
+            f"- {r[0]}（{r[1] or '默认'}）{r[3]}：{r[2][:40]}" for r in rows))
+        newcur["subs"] = str(int(_time.time()))
+    if not parts:
+        return None, None
+    return "\n\n".join(parts), newcur
+
+
+def _run_routine(name):
+    with _sub_pg() as c:
+        row = c.execute("select brief_thread_id, interval_hours from routines "
+                        "where name=%s and enabled", (name,)).fetchone()
+    if not row:
+        return
+    brief_tid, hours = row
+    materials, newcur = _routine_materials(name)
+    if materials is None:
+        with _sub_pg() as c:
+            c.execute("update routines set next_due = now() + make_interval(hours => %s) "
+                      "where name=%s", (hours, name))
+        return
+    try:
+        if not brief_tid:
+            t = _sub_http("/threads", {"metadata": {"graph_id": "agent",
+                                                    "routine": name}})
+            brief_tid = t["thread_id"]
+            with _sub_pg() as c:
+                c.execute("update routines set brief_thread_id=%s where name=%s",
+                          (brief_tid, name))
+        msg = (f"【routine:{name}】这是例行简报任务，不是用户在说话。"
+               "请根据材料写一段简洁的中文简报（先说最要紧的）。"
+               "不要派子对话，不要对外发消息。\n\n" + materials)
+        _sub_http(f"/threads/{brief_tid}/runs/wait",
+                  {"assistant_id": "agent",
+                   "input": {"messages": [{"role": "human", "content": msg}]}})
+        with _sub_pg() as c:
+            for k, v in newcur.items():
+                c.execute("update routine_state set cursor=%s "
+                          "where routine=%s and check_name=%s", (v, name, k))
+            c.execute("update routines set next_due = now() + make_interval(hours => %s) "
+                      "where name=%s", (hours, name))
+    except Exception:
+        with _sub_pg() as c:
+            c.execute("update routines set next_due = now() + interval '5 minutes' "
+                      "where name=%s", (name,))
+
+
+def _warden_loop():
+    """协调器：PG advisory lock 选主，只有一个副本在跑。
+    每 20 秒：把 15 分钟无心跳的 running 子对话标 stalled；
+    接手到期的 routine（游标只在简报成功后推进）。"""
+    try:
+        conn = _sub_pg()
+        got = conn.execute("select pg_try_advisory_lock(918273645)").fetchone()[0]
+        if not got:
+            conn.close()
+            return
+    except Exception:
+        return
+    while True:
+        try:
+            with _sub_pg() as c:
+                c.execute(
+                    "update subconversations set status='stalled', "
+                    "result_summary=coalesce(result_summary, "
+                    "'协调器判定：超过 15 分钟无心跳，执行端可能已消失。') "
+                    "where status='running' and tick_at is not null "
+                    "and tick_at < now() - interval '15 minutes'")
+                due = [r[0] for r in c.execute(
+                    "select name from routines where enabled and next_due <= now()"
+                ).fetchall()]
+            for nm in due:
+                _threading.Thread(target=_run_routine, args=(nm,),
+                                  daemon=True).start()
+        except Exception:
+            pass
+        _time.sleep(20)
+
+
+try:
+    _threading.Thread(target=_warden_loop, daemon=True).start()
+except Exception:
+    pass
+
+
+@tool
+def run_routine_now(name: str = "daily-brief") -> str:
+    """立刻触发一次例行任务（routine），不用等它的定时。
+    协调器会在约 20 秒内接手，简报写进该 routine 的常驻简报对话。"""
+    with _sub_pg() as c:
+        row = c.execute("update routines set next_due=now() where name=%s "
+                        "returning name", (name,)).fetchone()
+    if not row:
+        return f"没有名为 {name} 的 routine。"
+    return f"已把 routine {name} 设为立即运行，协调器约 20 秒内接手。"
 
 
 def _build_graph():
@@ -511,7 +933,8 @@ def _build_graph():
                    sandbox_exec, save_skill, run_skill, list_skills, voice_agent,
                    load_skill, read_home_file, write_home_file,
                    spawn_subconversation, check_subconversations,
-                   list_custom_agents],
+                   list_custom_agents, stop_subconversation,
+                   set_thread_level, get_thread_level, run_routine_now],
             prompt=(
                 "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
                 "调用 check_order 工具，site 参数用该站点的域名标签（如 bestbuy.com）。"

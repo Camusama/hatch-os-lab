@@ -4,7 +4,7 @@
 # flush_interval -1：SSE 流式响应立即转发，不缓冲。
 :2024 {
 	reverse_proxy 127.0.0.1:2124 127.0.0.1:2125 127.0.0.1:2126 127.0.0.1:2127 {
-		lb_policy round_robin
+		lb_policy first
 		flush_interval -1
 	}
 }

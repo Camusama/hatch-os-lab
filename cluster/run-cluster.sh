@@ -29,6 +29,12 @@ for i in 1 2 3; do
   echo "replica $i on :$port pid $!"
 done
 sleep 8
+# 防呆：:2024 若被非 caddy 的进程占着（旧单实例残留），先清掉再起 caddy
+for pid in 20698; do
+  cmd=
+  case "" in *caddy*) ;; *) kill  2>/dev/null && echo "killed squatter on :2024 (pid )" ;; esac
+done
+sleep 1
 nohup caddy run --config cluster/Caddyfile > /tmp/caddy-cluster.log 2>&1 &
 echo "LB (caddy) on :2024 pid $!"
 sleep 2
