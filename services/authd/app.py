@@ -37,6 +37,18 @@ VAULT = Vault("/secrets")
 TOKENS = {}  # use_token -> {entry_id, origin, session, expires, spent}，只在内存
 
 
+def _pg_set_connection_status(alias, status):
+    """隔离/恢复同步落到系统状态库（sentinel 的执法数据源）。
+    没配 AUTHD_PG_DSN 时跳过（本地引导模式）。"""
+    dsn = os.environ.get("AUTHD_PG_DSN", "")
+    if not dsn:
+        return
+    import psycopg
+    with psycopg.connect(dsn, connect_timeout=5) as c:
+        c.execute("update connections set status=%s where alias=%s",
+                  (status, alias))
+
+
 class Denied(Exception):
     """拒绝时只给类别，不给可供试探的细节。"""
 
@@ -293,7 +305,13 @@ class AdminFace(Base):
             target = "revoked" if self.path.endswith("revoke") else "active"
             with LOCK:
                 if entry["status"] != target:
+                    prev = entry["status"]
                     VAULT.set_status(entry, target)
+                    try:
+                        _pg_set_connection_status(data["connection"], target)
+                    except Exception:
+                        VAULT.set_status(entry, prev)
+                        raise Denied("pg_sync_failed", 502)
                     AUDIT.append("connection_revoked" if target == "revoked"
                                  else "connection_restored",
                                  {**entry, "status": target})
