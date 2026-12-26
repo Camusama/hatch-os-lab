@@ -32,3 +32,25 @@
   langgraph dev 占着（Caddy 早被 stop 杀掉、它不是），从 LB
   进去的 spawn 全灭、直连各副本却全好。run-cluster.sh 已加
   防呆：起 Caddy 前先清掉 :2024 上的非 Caddy 监听者。
+
+## 一行看全层（真实数据）
+
+五件套的全部状态都落在 PG 与家目录里。一条 handoff 的登记行
+（节选，完整版在 01 篇附录）：
+
+```json
+{
+  "id": "sub-9a2a22c9",
+  "status": "done",
+  "progress": "已产出阶段性文字",
+  "wake_parent": true,
+  "level": "approve-for-me",
+  "provenance": { "decided_by": "default", "task_sha256": "f1bdadf808d7…" },
+  "result_path": "agents/_default/threads/01a2b135-0658-7360-957d-5e592c157944/summary.md"
+}
+```
+
+这一行同时踩中五篇：progress/tick_at 是 01 的心跳，
+result_path 指向 05 的工作夹，level 是 04 的继承快照，
+provenance.decided_by 是 03 的决定留痕，而把它汇总进每日
+简报的，是 02 的 routine。

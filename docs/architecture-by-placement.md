@@ -190,3 +190,22 @@ K8s 里这就是一个开着 HPA 的 Deployment：白天低谷缩到几十个，
 
 一句话：VM 里是**执行**，编排层是**调度**，两者之外是
 **状态与凭据**。任何一整层消失，另外两层都能把它重建或绕开。
+
+## 附：真实 JSON 实例
+
+`docker compose ps --format json` 里 edge 的一行（2026-12-25
+夜原样）——「VM 的唯一对外口」在部署数据里就是长这样，
+PublishedPort 18088 是当晚从 18080 换过来的（见正文事件记录）：
+
+```json
+{"Service": "edge", "Image": "hatchos/edge:1.0", "State": "running",
+ "Publishers": [{"URL": "0.0.0.0", "TargetPort": 8006, "PublishedPort": 18088, "Protocol": "tcp"},
+                {"URL": "::", "TargetPort": 8006, "PublishedPort": 18088, "Protocol": "tcp"}]}
+```
+
+对照 egress-gate 的一行——它没有任何 Publishers，这就是
+「只有经网关才能出网」在部署层的样子：
+
+```json
+{"Service": "egress-gate", "Image": "hatchos/egressgate:1.0", "State": "running", "Publishers": []}
+```

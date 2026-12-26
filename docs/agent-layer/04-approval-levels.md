@@ -88,3 +88,35 @@ sandbox 更是调用方级别一刀切。**我们有一处比它强**：审批�
   在我们这里天然成立（读家目录的工具在任何档位都不设闸，
   因为它们本来就不经过 _exec_gate），但没有单独的审计行
   标记这一点。
+
+## 附：真实 JSON 实例
+
+ask 档下一次真实扣卡的 interrupt 负载（2026-12-25 23:00，
+`echo hello-level`，原样）：
+
+```json
+{
+  "type": "approval_request",
+  "action": "sandbox_exec",
+  "content": "echo hello-level",
+  "hash": "183dc76fc935e4dd11f2bac6f151236f89c9af843352f482c8d59ebf69b44e6e",
+  "reason": "当前审批等级 ask：该动作需主人批准（批过一次后，同一内容下次免问）"
+}
+```
+
+批准之后，同一个哈希落进 approved_commands（PG 原样行）——
+卡上的哈希与豁免表的键是同一个值，闭环可查：
+
+```json
+{
+  "cmd_sha256": "183dc76fc935e4dd11f2bac6f151236f89c9af843352f482c8d59ebf69b44e6e",
+  "action": "sandbox_exec",
+  "created_at": "2026-12-25T23:00:21.997059-08:00"
+}
+```
+
+等级表的默认行：
+
+```json
+{ "subject": "default", "level": "approve-for-me" }
+```

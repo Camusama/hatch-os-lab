@@ -76,3 +76,21 @@ NFS 服务器 NFS-Ganesha 的容器镜像）把家目录以 **NFSv4** 导出—�
 的文件在服务端立刻可见、runtime 杀掉重建后自动重新挂载且数据完好。
 从此 lab 的家目录和云上一样是「一个独立的存储服务」，不再是计算端的
 本地卷；VM 与存储的生命周期彻底分开。
+
+## 附：真实 JSON 实例
+
+托管 PG（Supabase）里 `connections` 表的两行（2026-12-25 夜
+原样）——控制面的连接注册表真的住在云端数据库里，本机
+postgres 只是镜像；sentinel 的执法读的就是这张表（经 grants
+联动）：
+
+```json
+[
+  { "alias": "bob-link",   "peer": "bob",   "status": "active", "created_at": "2026-12-25T23:24:52.814916+00:00" },
+  { "alias": "alice-link", "peer": "alice", "status": "active", "created_at": "2026-12-25T23:24:52.814916+00:00" }
+]
+```
+
+隔离演练时把 alice-link 的 status 改成 quarantined，alice 的
+消息立刻被双层拦下（authd 不发准入票、sentinel 政策为空），
+恢复 active 后即通——改的就是这一行。

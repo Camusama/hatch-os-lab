@@ -326,3 +326,33 @@ def redeem_and_fill(use_token, browser_session): ...
 已知与真系统的差距（教学版主动声明）：调用方身份仍靠网络分区 + 约定，
 没有做到 cgroup/pidfd 级认定；KEK 是文件不是 HSM；这两处正是第 1 节
 P4 和第 4 节在真系统里最贵的部分，规格要求不变，实现里降级要明示。
+
+## 附：真实 JSON 实例
+
+v2 落地后，write 面 `/admin/entries` 返回的条目元数据
+（2026-12-25 夜原样节选，全表共 11 条）——注意这里只有
+元数据：id、类型、标签、掩码提示、绑定 origin、状态；
+密文与明文都不在这个接口里，这正是「只用不读」的界面形状：
+
+```json
+[
+  {
+    "id": "6f330fbb-e9c7-4d7e-987e-576679f93ec9",
+    "kind": "connection_secret",
+    "label": "peer-link",
+    "username_hint": "",
+    "bound_origin": "",
+    "status": "active",
+    "created_at": "2026-12-24T08:34:15Z"
+  },
+  {
+    "id": "ded898cb-8116-4617-9c50-fae1a089882c",
+    "kind": "password",
+    "label": "bestbuy.com",
+    "username_hint": "m***88@e***.com",
+    "bound_origin": "https://www.bestbuy.com",
+    "status": "revoked",
+    "created_at": "2026-12-24T08:34:18Z"
+  }
+]
+```

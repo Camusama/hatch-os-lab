@@ -79,3 +79,30 @@
 - 已知简化：材料里的子对话只有状态行、没有回报正文（首份简报
   里 agent 自己也指出了这一点）；检查项暂未接日历/邮件（我们
   没有对应的数据源在复刻品内）；节奏粒度分钟级。
+
+## 附：真实 JSON 实例
+
+`daily-brief` 在 PG 里的两张表（2026-12-25 夜实测后原样）：
+
+```json
+{
+  "name": "daily-brief",
+  "owner": "main",
+  "interval_hours": 24,
+  "enabled": true,
+  "brief_thread_id": "01a2b114-a34c-765f-99be-d9355f501bc2",
+  "next_due": "2026-12-26T23:02:16.545321-08:00"
+}
+```
+
+```json
+[
+  { "routine": "daily-brief", "check_name": "inbox", "cursor": "0" },
+  { "routine": "daily-brief", "check_name": "subs", "cursor": "1798268516" }
+]
+```
+
+subs 的游标是上次简报成功落库时的时间戳——它只在简报写进
+brief_thread 之后才被推进到这个值；inbox 游标是已读行数，
+当晚 inbox.log 不存在（家目录重播种后未再产生），所以停在 0，
+这一项检查被如实跳过而不是报错。
