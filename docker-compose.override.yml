@@ -4,4 +4,4 @@ services:
       - "127.0.0.1:18082:8008"
   edge:
     environment:
-      - MAIN_AGENT_TOKEN=074c00bd8fa0d27c8e28c7c0b213dd18
+      - MAIN_AGENT_TOKEN=${MAIN_AGENT_TOKEN}
