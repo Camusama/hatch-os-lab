@@ -18,3 +18,17 @@
 01 与 05 是一对：01 让派活有生命周期，05 让被派的 agent
 成为常驻角色——两件做完，Super Agent 层才算完整。04 给这套
 体系配上权限刻度，02 让 agent 自己会动，03 让调度变便宜。
+
+## 运维注记（2026-12-25 夜实测得来）
+
+- Caddy 的 lb_policy 已从 round_robin 改为 first：langgraph dev
+  的 thread/run 簿记有进程内成分，同一条线的连续请求被轮询
+  打散到不同副本时会间歇性报 __error__（run 本身在某个副本
+  上其实跑成功了）。亲和到第一个健康副本后消失；多副本的
+  续跑能力已由 checkpoint 在 PG 单独证明过，这里牺牲的是
+  dev 拓扑的均衡，不是架构性质。生产版 Agent Server 的
+  簿记在共享存储里，没有这一条。
+- 同晚还挖出一个潜伏实例：:2024 一度被一个旧的单实例
+  langgraph dev 占着（Caddy 早被 stop 杀掉、它不是），从 LB
+  进去的 spawn 全灭、直连各副本却全好。run-cluster.sh 已加
+  防呆：起 Caddy 前先清掉 :2024 上的非 Caddy 监听者。

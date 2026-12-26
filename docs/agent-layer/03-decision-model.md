@@ -54,3 +54,22 @@
 - 拔掉小模型（改错模型名），spawn 与回报流程照常走完，
   只是回落到默认 agent / 全部缓报——fail-open 实测；
 - decide 日志里能查到每次决定的场景、耗时与结果。
+
+## 实现状态（2026-12-25 夜，已落地并实测）
+
+- `src/agent/decide.py` 已建：走 magpie 的 haiku 级模型
+  （DECIDE_MODEL 可改），8 秒超时，输出只接受候选集内的值，
+  异常一律回落 fallback（fail-open）；每次决定写一行
+  decide_log（场景、模型、耗时、结果）。
+- 已接两个调用点：① spawn 未指定 agent 时在名册里选人——
+  实测把 Costco 年费查证任务判给 researcher，理由原文存进
+  登记行 provenance 的 decided_by（「正好匹配 researcher 的
+  查证型职责，而非摘要型」）；② 子对话完成时做 wake 分级，
+  当晚 decide_log 记下 pick-agent 3 次、wake-grade 7 次。
+- 未接：routines 材料的抽取过滤（02 篇的第三调用点）留待
+  材料带正文时一并做；多供应商兜底顺序未做（只有一个
+  magpie 网关，顺序问题不存在），失败回落已是等价物。
+- 一个实测教训：名册里曾混进 `_default`（子对话工作夹的系统
+  目录）被 decide 当成候选选中，导致 spawn 找一个不存在的
+  AGENT.md——名册已改为跳过下划线开头的系统目录，且 spawn
+  对 agent 名做了归一化（default/_default 一律视为未指定）。
