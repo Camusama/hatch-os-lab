@@ -17,10 +17,11 @@
    第 14 行注释写明未做及原因）。
 2. authd 的调用方身份靠网络位置与约定，不是内核盖章
    （cgroup/pidfd）；KEK 是文件不是 HSM。
-3. 审批分级只在编排层执法（主 agent 的工具闸门），还没
-   下沉到 sentinel 的决策链；沙箱逐命令审批同理。
-4. sentinel 的 approvals.json 还在本地卷上，没迁进 PG
-   （human-loop-and-recovery.md 的已声明缺口一节）。
+3. ~~审批分级只在编排层执法~~ 2026-12-26 已下沉到 sentinel 的
+   /propose 与 /call（caller 维度，与编排层的 thread 维度并存）；
+   已知限制见 human-loop-and-recovery.md 第四、五节。
+4. ~~sentinel 的 approvals.json 没迁进 PG~~ 2026-12-26 已完成
+   （approvals 表，同上）。
 
 ## 二、OpenMausBot 要素：agent 层 6 项做了 5 项
 
