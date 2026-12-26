@@ -63,6 +63,23 @@ INSERT INTO grants(caller, action, target) VALUES
   ('bob',   'may_message', 'alice'),
   ('alice', 'may_message', 'user');
 
+-- 环境检查点 / 回滚：只给主 agent。grants 没有唯一约束，用 NOT EXISTS 保证可重复执行
+-- （已有的库要手动执行这一段，本文件只在数据目录为空时自动跑）。
+INSERT INTO grants(caller, action, target)
+SELECT 'main-agent', 'allowed_action', v.target FROM (VALUES
+  ('sandbox_checkpoint_create'),
+  ('sandbox_checkpoint_list'),
+  ('sandbox_checkpoint_restore'),
+  ('sandbox_checkpoint_delete'),
+  ('home_checkpoint_create'),
+  ('home_checkpoint_list'),
+  ('home_checkpoint_restore'),
+  ('home_checkpoint_delete')
+) AS v(target)
+WHERE NOT EXISTS (
+  SELECT 1 FROM grants g WHERE g.caller = 'main-agent'
+    AND g.action = 'allowed_action' AND g.target = v.target);
+
 INSERT INTO rules(scope, rule) VALUES
   ('bob',   '敏感内容须经审批卡（内容哈希绑定）后才可送达'),
   ('alice', '敏感内容须经审批卡（内容哈希绑定）后才可送达');

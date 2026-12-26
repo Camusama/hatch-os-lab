@@ -6,7 +6,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends nfs-ganesha nfs-ganesha-vfs python3 \
  && rm -rf /var/lib/apt/lists/*
 COPY ganesha.conf /etc/ganesha/ganesha.conf
-COPY homeapi.py /app/homeapi.py
+COPY homeapi.py checkpoints.py /app/
 COPY start.sh /app/start.sh
 RUN mkdir -p /export/home /var/run/ganesha && chmod +x /app/start.sh
 CMD ["/app/start.sh"]

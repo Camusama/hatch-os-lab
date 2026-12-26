@@ -101,3 +101,50 @@ bubblewrap box 里跑 bot 的 CLI——单机形态下「读」和「跑」挤�
 直读存储服务），**跑**归执行面（脚本型，进 box），VM 只管它
 那份可信端点的事。这也是原图的分工：编排层永远在线，执行端
 按需在场。
+
+## 五、检查点与回滚（2026-12-26，Sprites 对照）
+
+「状态在外面 + 黄金镜像重建」保证的是环境丢了能重来，不能让环境
+**回到某个时间点**。学 Sprites 的 checkpoint create / restore，给两个
+环境各加了一套版本化检查点：
+
+| | sandbox | home（家目录） |
+|---|---|---|
+| 打包范围 | `/workspace` + `/skills`（含 `.outputs`、HF 缓存） | `/export/home`，只排除 VM 心跳 `.vm-alive` |
+| 存放 | 卷 `checkpoints_data`，沙箱内 `/checkpoints` | 卷 `home_checkpoints`，挂 `/export/.checkpoints`，在 NFS 导出根之外，VM 看不见 |
+| 恢复时停什么 | 杀掉守护进程以外的所有进程、清空会话表；期间新请求回 409 | 冻结 NFS 服务进程，VM 的读写原地等待（hard 挂载）；暂存 applier 同时让位 |
+| 不受影响 | 其他 cell、家目录 | 其他 cell、沙箱、暂存区 `/export/.staged` |
+
+- 路由：edge 的 `/sandbox/checkpoints*`、`/home/checkpoints*`（要主 agent
+  口令）→ sentinel 的 `{sandbox,home}_checkpoint_{create,list,restore,delete}`
+  八个动作（只授给 main-agent）→ 沙箱守护进程 / 家目录 API。
+- 主 agent 工具：`create_checkpoint`、`list_checkpoints`、`restore_checkpoint`。
+  恢复是破坏性操作，走审批闸门：ask 档弹卡，approve-for-me 直接执行。
+  删除只有 API，没有给 agent 工具。
+- 恢复前先把归档从头到尾读一遍（含 gzip 校验），坏归档在清空目录
+  之前就会被拒绝。清空之后若解包失败（如磁盘写满），环境会停在不完整
+  状态，要重新恢复一次：恢复不是原子的。
+
+真实元数据（2026-12-26 验收时建的两份）：
+
+```json
+{"id": "20261226-202102-3672bb", "target": "sandbox", "name": "acceptance-sandbox",
+ "created_at": "2026-12-26T20:21:02Z", "size_bytes": 3442, "files": 11}
+{"id": "20261226-202108-0a782d", "target": "home", "name": "acceptance-home",
+ "created_at": "2026-12-26T20:21:08Z", "size_bytes": 11810, "files": 43}
+```
+
+`files` 是归档里的非目录条目数（符号链接也算）。
+
+**和 Sprites 块级快照的差别**（这里是容器形态下的等价物，不冒充）：
+
+- 每次都是全量 tar，耗时与占用随文件量增长；没有写时复制，也不去重。
+- 只覆盖上面列出的目录，不是整个文件系统；镜像里的内容靠黄金镜像。
+- 不含内存和进程；沙箱恢复后会话要重开。
+- 建检查点时不停机，正在写的文件可能只存进一半；要严格一致就先停活动。
+- 沙箱的检查点卷挂在沙箱自己里面，沙箱里的代码能改、能删它：
+  它防的是误操作，不防恶意代码。家目录的检查点沙箱和 VM 都够不着。
+- 没有自动过期和数量上限，用 DELETE 手动清。
+
+运维注意：重建 fileserver 容器会换 IP，runtime-cell 的 NFS 硬挂载会卡死，
+要跟着 `docker compose up -d --no-deps --force-recreate runtime-cell`。

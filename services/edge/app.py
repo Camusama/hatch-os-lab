@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -23,6 +24,7 @@ RUNTIME = "http://runtime-cell:8004"
 PEERS = {"bob": "http://peer-bob:8005", "alice": "http://peer-alice:8005"}
 SENTINEL = "http://sentinel:8002"
 TRANSPORT_ON = os.environ.get("EDGE_TRANSPORT") == "1"
+CHECKPOINT_ROUTE = re.compile(r"^/(sandbox|home)/checkpoints(?:/([A-Za-z0-9-]+)(/restore)?)?$")
 _sessions = {}  # peer 名 -> 已建立的 transport 会话
 _tickets = {}   # 连接名 -> 准入票缓存（到期前复用）
 
@@ -92,15 +94,15 @@ class UpstreamDenied(Exception):
         self.body = body
 
 
-def call(url, obj=None):
+def call(url, obj=None, timeout=10):
     try:
         if obj is None:
-            with urllib.request.urlopen(url, timeout=10) as r:
+            with urllib.request.urlopen(url, timeout=timeout) as r:
                 return json.loads(r.read())
         req = urllib.request.Request(
             url, data=json.dumps(obj).encode(), headers={"Content-Type": "application/json"}
         )
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise UpstreamDenied(e.code, json.loads(e.read() or b"{}"))
@@ -122,7 +124,40 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def _checkpoints(self, method, data=None):
+        """/sandbox/checkpoints* 与 /home/checkpoints*：主 agent 专属，经
+        sentinel 转发。不是这类路径（或方法不对）返回 False，交回原路由。"""
+        m = CHECKPOINT_ROUTE.match(self.path)
+        verb = m and {("GET", False, False): "list",
+                      ("POST", False, False): "create",
+                      ("POST", True, True): "restore",
+                      ("DELETE", True, False): "delete",
+                      }.get((method, bool(m[2]), bool(m[3])))
+        if not verb:
+            return False
+        expected = os.environ.get("MAIN_AGENT_TOKEN", "")
+        if not expected or self.headers.get("X-Main-Agent-Token") != expected:
+            self._json(403, {"error": "main-agent token required"})
+            return True
+        payload = {"checkpoint_id": m[2]} if m[2] else {"name": (data or {}).get("name", "")}
+        try:
+            self._json(200, call(SENTINEL + "/call",
+                                 {"caller": "main-agent",
+                                  "action": f"{m[1]}_checkpoint_{verb}",
+                                  "payload": payload}, timeout=130))
+        except UpstreamDenied as d:
+            self._json(d.code, d.body)
+        except Exception as e:
+            self._json(502, {"error": str(e)})
+        return True
+
+    def do_DELETE(self):
+        if not self._checkpoints("DELETE"):
+            self._json(404, {"error": "not found"})
+
     def do_GET(self):
+        if self._checkpoints("GET"):
+            return
         if self.path == "/health":
             self._json(200, {"service": "edge", "ok": True})
         elif self.path == "/inbox":
@@ -180,6 +215,8 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         data = self._body()
+        if self._checkpoints("POST", data):
+            return
         try:
             if self.path == "/chat":
                 self._json(200, call(RUNTIME + "/chat", data))

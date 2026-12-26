@@ -16,7 +16,10 @@ import hashlib
 import json
 import os
 import threading
+import socket
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -25,6 +28,8 @@ AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
 SANDBOX = "http://sandbox:8009"
 EDGE = "http://edge:8006"
+HOME_API = "http://fileserver:8499"
+HOME_API_TOKEN = os.environ.get("HOME_API_TOKEN", "")
 STATE_DIR = "/state"
 os.makedirs(STATE_DIR, exist_ok=True)
 APPROVALS_PATH = os.path.join(STATE_DIR, "approvals.json")
@@ -43,6 +48,8 @@ PG_DSN = os.environ.get("SENTINEL_PG_DSN", "")
 POLICY_CACHE = os.path.join(STATE_DIR, "policy-cache.json")
 PROVIDER = {"policy": POLICY_FILE, "source": "file-bootstrap",
             "levels": {}, "levels_source": "builtin-default"}
+
+CHECKPOINT_TIMEOUT = 120   # 秒；上游 edge 130、编排层 140，由内到外递增
 
 LEVELS = ("full", "approve-for-me", "ask", "sealed")
 DEFAULT_LEVEL = "approve-for-me"   # 表里没有任何可用行时的内置默认（= 分级前的行为）
@@ -108,7 +115,11 @@ def current_policy():
 # （批次 1 实测发现，批次 1 报告建议，本次修正）。
 ASK_EXEMPT_ACTIONS = {"verify_ticket", "verify_proof", "infer", "safety",
                       "sandbox_journal", "sandbox_sessions",
-                      "sandbox_processes", "sandbox_skills"}
+                      "sandbox_processes", "sandbox_skills",
+                      # 建检查点只新增一份快照、不改动环境，编排层也不为它弹卡；
+                      # 不豁免的话 ask 档下它永远没有机会被批准
+                      "sandbox_checkpoint_create", "sandbox_checkpoint_list",
+                      "home_checkpoint_create", "home_checkpoint_list"}
 
 
 def caller_level(caller):
@@ -120,13 +131,16 @@ def caller_level(caller):
 
 
 def action_content(action, payload):
-    """ask 档比对哈希用的动作内容。sandbox_exec / sandbox_skill_run 必须与
-    编排层 _exec_gate 算哈希的字符串逐字一致，否则批过的也认不出来；
+    """ask 档比对哈希用的动作内容。sandbox_exec / sandbox_skill_run /
+    *_checkpoint_restore 必须与编排层 _exec_gate 算哈希的字符串逐字一致，
+    否则批过的也认不出来；
     其余动作没有命令字符串，用「动作名 + 规范化 JSON」。"""
     if action == "sandbox_exec":
         return str(payload.get("cmd", ""))
     if action == "sandbox_skill_run":
         return f"skill {payload.get('name', '')} {payload.get('args', '')}"
+    if action.endswith("_checkpoint_restore"):
+        return f"{action.split('_', 1)[0]} {payload.get('checkpoint_id', '')}"
     return action + " " + json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
 
@@ -276,6 +290,40 @@ def call(url, obj):
     raise last
 
 
+def call_checkpoint(action, payload):
+    """<target>_checkpoint_<verb> 转发到对应服务，返回 (状态码, 对象)。
+    不走 call()：打包可能超过它的 10 秒，而它超时会重试，重试 create
+    就多出一份检查点。这里只重试域名解析失败（请求还没发出去）。"""
+    target, _, verb = action.split("_", 2)
+    base, headers = {
+        "sandbox": (SANDBOX, {}),
+        "home": (HOME_API, {"X-Home-Token": HOME_API_TOKEN}),
+    }[target]
+    path, method, body = "/checkpoints", "GET", None
+    if verb == "create":
+        method, body = "POST", {"name": payload.get("name", "")}
+    elif verb in ("restore", "delete"):
+        path += "/" + urllib.parse.quote(str(payload.get("checkpoint_id", "")), safe="")
+        if verb == "restore":
+            path, method, body = path + "/restore", "POST", {}
+        else:
+            method = "DELETE"
+    req = urllib.request.Request(
+        base + path, method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Content-Type": "application/json", **headers})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=CHECKPOINT_TIMEOUT) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+        except urllib.error.URLError as e:
+            if attempt == 2 or not isinstance(e.reason, socket.gaierror):
+                raise
+            time.sleep(0.6)
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -377,6 +425,8 @@ class H(BaseHTTPRequestHandler):
                 elif action == "verify_ticket":
                     p = data.get("payload", {})
                     self._json(200, call(AUTHD + "/verify-ticket", p))
+                elif "_checkpoint_" in action:
+                    self._json(*call_checkpoint(action, data.get("payload", {})))
                 elif action.startswith("sandbox_"):
                     # 主 agent 的手伸进 sandbox：每次执行都过这道审计与 scope
                     p = data.get("payload", {})

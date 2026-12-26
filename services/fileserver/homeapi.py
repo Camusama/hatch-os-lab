@@ -5,16 +5,20 @@
 - 这个只读 HTTP API——给 VM 外面的编排层用的：VM 不启动时，编排层
   照样能读家目录里的 memory 和 skill 定义（读和执行是两种权限）。
 
-只读、无写路径；path 必须落在导出根目录内；要 X-Home-Token。
+读写都要 X-Home-Token，path 必须落在导出根目录内。写不直写，先暂存。
+/checkpoints*：家目录的检查点与回滚（tar 快照，见 checkpoints.py）。
 """
 import hashlib
 import json
 import os
+import signal
 import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+
+import checkpoints
 
 ROOT = Path("/export/home")
 STAGED = Path("/export/.staged")
@@ -22,6 +26,14 @@ STAGED.mkdir(parents=True, exist_ok=True)
 TOKEN = os.environ.get("HOME_API_TOKEN", "")
 MAX_BYTES = 512 * 1024
 WRITE_MAX = 256 * 1024
+# 检查点放在导出根之外的独立卷上，VM 的 NFS 挂载里看不见。
+# .vm-alive 是 VM 的实时心跳，不属于环境内容：打进去再恢复，
+# 旧时间戳会让 applier 误判 VM 离线。
+CHECKPOINTS = checkpoints.Store(
+    "/export/.checkpoints", "home", "home", {"home": str(ROOT)},
+    skip=("home/.vm-alive",))
+# applier 落盘与打包 / 恢复互斥
+HOME_LOCK = threading.Lock()
 
 
 def safe_path(rel: str) -> Path | None:
@@ -88,10 +100,31 @@ def _apply_pending():
 def _applier_loop():
     while True:
         try:
-            _apply_pending()
+            with HOME_LOCK:
+                _apply_pending()
         except Exception as e:
             print(f"[homeapi] applier error: {e}", flush=True)
         time.sleep(3)
+
+
+def _signal_nfs(sig):
+    for p in Path("/proc").iterdir():
+        if p.name.isdigit():
+            try:
+                if (p / "comm").read_text().strip() == "ganesha.nfsd":
+                    os.kill(int(p.name), sig)
+            except (FileNotFoundError, ProcessLookupError):
+                pass
+
+
+def restore_checkpoint(cid):
+    """换内容期间冻结 NFS 服务进程：VM 是 hard 挂载，读写会原地等待，
+    换完再放行，不会有写入落进换到一半的目录里。"""
+    _signal_nfs(signal.SIGSTOP)
+    try:
+        return CHECKPOINTS.restore(cid)
+    finally:
+        _signal_nfs(signal.SIGCONT)
 
 
 class H(BaseHTTPRequestHandler):
@@ -106,9 +139,27 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _checkpoints(self, method, data=None):
+        with HOME_LOCK:
+            code, obj = checkpoints.handle(CHECKPOINTS, method, self.path,
+                                           data or {}, restore=restore_checkpoint)
+        body = json.dumps(obj, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_DELETE(self):
+        if TOKEN and self.headers.get("X-Home-Token") != TOKEN:
+            return self._deny(403, "bad token")
+        self._checkpoints("DELETE")
+
     def do_GET(self):
         if TOKEN and self.headers.get("X-Home-Token") != TOKEN:
             return self._deny(403, "bad token")
+        if self.path == "/checkpoints":
+            return self._checkpoints("GET")
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
         rel = q.get("path", [""])[0]
@@ -152,13 +203,16 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if TOKEN and self.headers.get("X-Home-Token") != TOKEN:
             return self._deny(403, "bad token")
-        if self.path != "/write":
+        is_checkpoint = self.path.startswith("/checkpoints")
+        if self.path != "/write" and not is_checkpoint:
             return self._deny(404, "unknown route")
         try:
             n = int(self.headers.get("Content-Length", 0))
             data = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
             return self._deny(400, "bad json")
+        if is_checkpoint:
+            return self._checkpoints("POST", data)
         rel = str(data.get("path", ""))
         content = data.get("content", "")
         if not isinstance(content, str) or len(content.encode()) > WRITE_MAX:

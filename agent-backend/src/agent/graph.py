@@ -24,18 +24,19 @@ EDGE_URL = os.environ.get("EDGE_URL", "http://localhost:18080")
 MAIN_AGENT_TOKEN = os.environ.get("MAIN_AGENT_TOKEN", "")
 
 
-def _edge(path: str, obj: dict, main_agent: bool = False) -> dict:
+def _edge(path: str, obj: dict | None, main_agent: bool = False,
+          method: str = "POST", timeout: int = 15) -> dict:
     headers = {"Content-Type": "application/json"}
     if main_agent:  # 只有审批决定走主 agent 通道，要带口令（见 edge 的说明）
         headers["X-Main-Agent-Token"] = MAIN_AGENT_TOKEN
     req = urllib.request.Request(
         EDGE_URL + path,
-        data=json.dumps(obj).encode(),
+        data=None if obj is None else json.dumps(obj).encode(),
         headers=headers,
-        method="POST",
+        method=method,
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read())
     except urllib.error.HTTPError as exc:
         return {"error": exc.read().decode()[:200], "status": exc.code}
@@ -267,6 +268,62 @@ def list_skills() -> str:
             f"{s['name']}（{s['bytes']}B）" for s in d.get("skills", [])) or "技能库是空的"
     except Exception as e:
         return f"列技能失败：{e}"
+
+
+CHECKPOINT_TARGETS = ("sandbox", "home")
+
+
+def _checkpoint_api(target: str, suffix: str = "", obj: dict | None = None) -> dict:
+    """检查点路由：obj 为 None 时 GET，否则 POST。打包可能较久，超时放宽。"""
+    return _edge(f"/{target}/checkpoints{suffix}", obj, main_agent=True,
+                 method="GET" if obj is None else "POST", timeout=140)
+
+
+@tool
+def create_checkpoint(target: str, name: str = "") -> str:
+    """给一个环境建检查点（存档），以后可用 restore_checkpoint 回到这个时间点。
+    target=sandbox：沙箱的 /workspace 与技能库 /skills；target=home：家目录。
+    只存文件，不存运行中的进程。name 是可选的说明。做有风险的改动前先建一个。"""
+    if target not in CHECKPOINT_TARGETS:
+        return "target 只能是 sandbox 或 home。"
+    r = _checkpoint_api(target, obj={"name": name})
+    if "error" in r:
+        return f"建检查点失败：{r['error']}"
+    return "检查点已建：" + json.dumps(r, ensure_ascii=False)
+
+
+@tool
+def list_checkpoints(target: str = "") -> str:
+    """列出已有的检查点。target 填 sandbox 或 home，留空则两个都列。"""
+    if target and target not in CHECKPOINT_TARGETS:
+        return "target 只能是 sandbox 或 home，或留空。"
+    out = []
+    for t in ([target] if target else CHECKPOINT_TARGETS):
+        r = _checkpoint_api(t)
+        if "error" in r:
+            out.append(f"{t}：列检查点失败：{r['error']}")
+        elif not r["checkpoints"]:
+            out.append(f"{t}：没有检查点")
+        else:
+            out.append(f"{t}：\n" + "\n".join(
+                json.dumps(c, ensure_ascii=False) for c in r["checkpoints"]))
+    return "\n".join(out)
+
+
+@tool
+def restore_checkpoint(target: str, checkpoint_id: str) -> str:
+    """把一个环境恢复到某个检查点。破坏性操作：检查点之后的改动全部丢失；
+    target=sandbox 时沙箱里所有会话和进程也会被停掉。只在用户明确要求回滚时用，
+    checkpoint_id 从 list_checkpoints 取。另一个环境不受影响。"""
+    if target not in CHECKPOINT_TARGETS:
+        return "target 只能是 sandbox 或 home。"
+    gate = _exec_gate("restore_checkpoint", f"{target} {checkpoint_id}")
+    if gate:
+        return gate
+    r = _checkpoint_api(target, f"/{_urlparse.quote(checkpoint_id, safe='')}/restore", {})
+    if "error" in r:
+        return f"恢复失败：{r['error']}"
+    return f"{target} 已恢复到检查点 {r['restored']}，共 {r['files']} 个文件。"
 
 
 def _home_api(path_qs: str) -> str:
@@ -1187,6 +1244,7 @@ def _build_graph():
         llm = ChatOpenAI(base_url=base_url, api_key=api_key, model=model)
         tools = [check_order, ask_peer, message_peer,
                  sandbox_exec, save_skill, run_skill, list_skills, voice_agent,
+                 create_checkpoint, list_checkpoints, restore_checkpoint,
                  load_skill, read_home_file, write_home_file,
                  spawn_subconversation, check_subconversations,
                  list_custom_agents, stop_subconversation,
@@ -1212,6 +1270,8 @@ def _build_graph():
                 "家目录里的指令型技能（SKILL.md 说明书）用 load_skill 加载，"
                 "家目录里的记忆/备忘类文件用 read_home_file 读——这两条都不需要 VM，"
                 "VM 关着也照常用。"
+                "要给沙箱或家目录存档、回滚时用 create_checkpoint / list_checkpoints / "
+                "restore_checkpoint；恢复会丢掉存档之后的改动，用户明确要求才做。"
                 + _mcp_prompt(mcp)
             ),
         )

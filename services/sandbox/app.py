@@ -9,7 +9,8 @@
 - 每次执行都被外面的 sentinel 审计（请求只能从 sentinel 进来）
 
 教学简化，如实标注：隔离用容器（独立网络、只读根、cap 全丢、限内存/CPU），
-不是 Firecracker microVM；没有模板快照与 pause/resume，持久性靠卷。
+不是 Firecracker microVM；没有模板快照与 pause/resume，持久性靠卷，
+回到某个时间点靠 /checkpoints（tar 快照，见 checkpoints.py）。
 本服务只在 sandboxzone 网络里，唯一邻居是 sentinel：谁想执行命令，
 都要先过 sentinel 的 scope 与审计（见 sentinel 的 /call 转发）。
 """
@@ -18,11 +19,14 @@ import os
 from collections import deque
 import re
 import select
+import signal
 import subprocess
 import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import checkpoints
 
 WORKSPACE = "/workspace"
 SKILLS_DIR = "/skills"
@@ -34,6 +38,76 @@ _sessions = {}
 _lock = threading.Lock()
 _journal = deque(maxlen=200)
 _jlock = threading.Lock()
+CHECKPOINTS = checkpoints.Store(
+    "/checkpoints", "sbx", "sandbox",
+    {"workspace": WORKSPACE, "skills": SKILLS_DIR})
+
+
+class Activity:
+    """会改动环境的请求都在这里登记；恢复检查点时先关门、再清场。"""
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.active = 0
+        self.closed = False
+
+    def enter(self):
+        with self.cond:
+            if self.closed:
+                return False
+            self.active += 1
+            return True
+
+    def leave(self):
+        with self.cond:
+            self.active -= 1
+            self.cond.notify_all()
+
+    def close_and_drain(self, stop):
+        """关门，反复调用 stop() 直到在途请求全部退出。"""
+        with self.cond:
+            if self.closed:
+                raise RuntimeError("another restore is in progress")
+            self.closed = True
+            while True:
+                stop()
+                if self.active == 0:
+                    return
+                self.cond.wait(0.2)
+
+    def reopen(self):
+        with self.cond:
+            self.closed = False
+
+
+ACTIVITY = Activity()
+
+
+def stop_all_processes():
+    """停掉沙箱里除守护进程以外的一切。只杀会话的 shell 不够：
+    它们起的后台进程会继续往正在恢复的目录里写。守护进程是容器的
+    1 号进程，kill(-1) 恰好覆盖其余所有进程。"""
+    if os.getpid() == 1:
+        try:
+            os.kill(-1, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    for s in list(_sessions.values()):
+        s.alive = False
+        s.proc.kill()
+
+
+def restore_checkpoint(cid):
+    CHECKPOINTS.verify(cid)   # 编号不对或归档损坏时，不白白打断正在跑的活
+    ACTIVITY.close_and_drain(stop_all_processes)
+    try:
+        with _lock:
+            for s in _sessions.values():
+                s.proc.wait()
+            _sessions.clear()
+        return CHECKPOINTS.restore(cid)
+    finally:
+        ACTIVITY.reopen()
 
 
 def jlog(entry):
@@ -172,10 +246,19 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def _checkpoints(self, method, body=None):
+        self._json(*checkpoints.handle(CHECKPOINTS, method, self.path,
+                                       body or {}, restore=restore_checkpoint))
+
+    def do_DELETE(self):
+        self._checkpoints("DELETE")
+
     def do_GET(self):
-        if self.path == "/health":
+        if self.path == "/checkpoints":
+            self._checkpoints("GET")
+        elif self.path == "/health":
             self._json(200, {"service": "sandbox", "ok": True,
-                             "sessions": [s for s, sh in _sessions.items() if sh.alive]})
+                             "sessions": [s for s, sh in list(_sessions.items()) if sh.alive]})
         elif self.path == "/skills":
             items = []
             if os.path.isdir(SKILLS_DIR):
@@ -196,7 +279,7 @@ class H(BaseHTTPRequestHandler):
             self._json(200, {"entries": entries})
         elif self.path == "/sessions":
             out = []
-            for sid, sh in _sessions.items():
+            for sid, sh in list(_sessions.items()):
                 out.append({"sid": sid, "alive": sh.alive, "created": sh.created,
                             "last_used": sh.last_used, "cwd": sh.cwd,
                             "history": list(sh.history),
@@ -231,6 +314,18 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         data = self._body()
+        if self.path.startswith("/checkpoints"):
+            self._checkpoints("POST", data)
+            return
+        if not ACTIVITY.enter():
+            self._json(409, {"error": "sandbox is being restored, retry shortly"})
+            return
+        try:
+            self._work(data)
+        finally:
+            ACTIVITY.leave()
+
+    def _work(self, data):
         if self.path == "/exec":
             r = run_command(data.get("cmd", ""), data.get("session"),
                             data.get("timeout", 15))

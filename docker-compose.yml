@@ -45,6 +45,7 @@ services:
     container_name: hatch-sentinel
     environment:
       SENTINEL_PG_DSN: ${LAB_PG_DSN:-}
+      HOME_API_TOKEN: ${HOME_API_TOKEN:-}   # 转发家目录检查点请求时出示给 fileserver
     networks: [trusted, peerzone, peerzone2, hostzone, sandboxzone]
     volumes:
       - state_data:/state
@@ -68,6 +69,7 @@ services:
       - "127.0.0.1:18083:8499"
     volumes:
       - home_net:/export/home
+      - home_checkpoints:/export/.checkpoints   # 导出根之外，VM 看不见
     networks: [trusted]
 
   runtime-cell:
@@ -134,6 +136,7 @@ services:
     volumes:
       - sandbox_ws:/workspace
       - sandbox_skills:/skills
+      - checkpoints_data:/checkpoints
     networks: [sandboxzone]
 
   edge:
@@ -191,4 +194,6 @@ volumes:
   state_data: {}     # sentinel 的审批登记 + 审计日志
   sandbox_ws: {}       # sandbox 的工作区（任务产物）
   sandbox_skills: {}       # 技能库（存好的脚本，拿出来在 sandbox 里跑）
+  checkpoints_data: {}   # sandbox 检查点（/workspace + /skills 的 tar 快照）
+  home_checkpoints: {}   # 家目录检查点（/export/home 的 tar 快照）
   pg_data: {}            # postgres 系统状态（连接/授权/规则/消息），独立于容器生命周期   # 技能库（存好的脚本，拿出来在 sandbox 里跑）
