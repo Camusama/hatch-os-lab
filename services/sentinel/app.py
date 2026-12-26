@@ -144,11 +144,21 @@ def save_approvals(d):
 
 
 def call(url, obj):
-    req = urllib.request.Request(
-        url, data=json.dumps(obj).encode(), headers={"Content-Type": "application/json"}
-    )
-    with urllib.request.urlopen(req, timeout=10) as r:
-        return json.loads(r.read())
+    # Colima 的容器 DNS 在重建/高负载时会间歇性解析失败（Errno -2，
+    # 重试即好）；对幂等调用做有界重试，是这类环境下的常规硬化。
+    last = None
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(
+                url, data=json.dumps(obj).encode(),
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return json.loads(r.read())
+        except Exception as e:
+            last = e
+            if attempt < 2:
+                time.sleep(0.6)
+    raise last
 
 
 class H(BaseHTTPRequestHandler):

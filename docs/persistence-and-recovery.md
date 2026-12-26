@@ -116,3 +116,34 @@ postgres 的持久化细节：数据目录 `/var/lib/postgresql/data` 整个落�
 - postgres 的口令是教学值写在 compose 里；真实系统由 authd/密钥服务下发。
 - sentinel 的实时策略目前仍读自己的 `policy.json`；postgres 里的
   grants/rules 是系统状态仓的正本，策略执行的迁移动作未做，已在此声明。
+
+## 附：账本实测与一次真实事故（2026-12-25）
+
+教学版 orchestrator 的账本 `agent/state.json` 实测节选（M7 任务）：
+
+```json
+{"task_id": "cf5b57ec",
+ "task": "让 Bob 说：M7-230539-01；让 Bob 说：M7-230539-02；…（共 20 步）"}
+```
+
+正文版的待定写入（checkpoint_writes 实测一行，字段含义见
+`docs/human-loop-and-recovery.md` 附录 ⑤）：
+
+```json
+{"thread_id": "01a2af87-…", "checkpoint_id": "1f200bab-…",
+ "task_id": "c037b8c7-…", "idx": 0, "channel": "messages",
+ "type": "msgpack", "blob_bytes": 129}
+```
+
+**事故记录（同日晚）**：一次 Colima 重启（由 NFS hard 挂载的
+僵死容器触发）后，多个本地 Docker 卷的内容丢失：sentinel 的
+state_data（审计日志与批文登记）、家目录卷里预置的技能与备忘、
+沙箱技能库、本地 PG 的历史投递行。而**真正要紧的状态一份没丢**
+——LangGraph checkpoint 与 grants/connections 都在 Supabase
+（VM 外的托管 PG）里，重启后原样读回；丢失的全是本地卷上的
+缓存与夹具，已从 git 仓库（skills-examples）与重新播种恢复。
+这恰好实证了本文的划分：**状态必须住在 VM 外的服务里；留在
+本地卷上的东西，要按「可以丢、能重建」来对待。** 另一个同源
+教训：宿主机到 edge 的 18080 端口转发在同次重启后失效（请求
+落进失效的转发通道，表现为下游 DNS 报错），edge 已改挂
+18088 并由 EDGE_URL 环境变量统一寻址。

@@ -145,7 +145,7 @@ services:
       EDGE_TRANSPORT: "1"   # 问答走 Peer Transport（握手+密文帧），见 services/edge/transport.py
     networks: [trusted, peerzone, peerzone2]
     ports:
-      - "18080:8006"   # 唯一对外的端口，对照原图的唯一海关（authd 的 18081 只在回环上）
+      - "18088:8006"   # 唯一对外的端口，对照原图的唯一海关（authd 的 18081 只在回环上）
 
   postgres:
     build: services/postgres
