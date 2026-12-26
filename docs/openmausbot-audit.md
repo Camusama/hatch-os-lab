@@ -37,11 +37,25 @@ Noise 传输、用整卷备份替代账本恢复；只有少数地方是同定�
 | 14 | 多副本无状态编排（共享 DB checkpoint、任意副本续会话） | 没有 | README:121「One small harness server on 127.0.0.1 owns every agent process」；状态在同机本地 SQLite；每 home 恰好一台机器一个 server 进程。这是刻意的单机设计。 |
 | 15 | 审批人机回路 | 有 | 聊天内审批卡（README 截图 `approval-card.png`）；per-bot/per-会话审批级别（Ask for approval / Full access 等，`docs/approval-levels.md`）；README:178「permission broker turns every risky action into a decision you make」；无人值守 routine 的审批卡（`server/routine-unattended-approval.e2e.test.ts`）；卡片可路由、副本卡可在原处作答（`docs/team-cloud.md`）；被拒/被停的轮次不执行；精确命令可预先存为 always-allow（`server/always-allow.ts`）。注：默认级别是 Full access，卡片主要出现在 Ask 级别、提问和缺凭据时。 |
 
-## 对本项目的用法
+## 对本项目的用法（用户 2026-12-25 定调）
 
-- **产品行为与机制细节**（审批、凭据 broker、离线副本、沙箱配方、
-  数据根组织）：优先参考这个仓库，它是完成度很高的现成实现。
-- **平台层五样**（VM/cell 拓扑、独立 authd 与准入票据、混合后量子
-  peer transport、NFS 形态存储服务、多副本无状态编排 + 外置账本
-  恢复）：它有意不做，依据是原图，本 lab 的实现见 README 架构全图
-  与各里程碑文档（M3–M8）。
+原则：**细节参考它，形态按云映射。** OpenMausBot 缺的只是云形态，
+不是完成度——它的产品行为和机制细节（command loop、何时动用执行
+环境、skill 怎么加载、什么在哪执行、审批、凭据 broker、离线副本、
+沙箱配方、数据根组织）是完成度很高的现成实现，拿不准时先读它；
+但落地到本项目时，一律先映射成云形态：
+
+| OpenMausBot 的单机形态 | 本项目的云形态 |
+|---|---|
+| 一个 harness server 管全部 agent 进程 | 编排层在 VM 外、多副本无状态、状态在托管 PG 的 checkpoint 里 |
+| bubblewrap box（每轮一个） | 每用户一台 VM、内部按信任分 cell；沙箱是编排层旁的执行面 |
+| 数据根 （workspaces/<bot> 等） | 存储服务上的家目录：NFS 脸给 VM 挂载、只读 API 脸给编排层直读 |
+| lent copies（电脑离线时云端副本答读、写暂存） | 同一语义，方向按云拓扑：编排层直读存储服务，写走 VM/沙箱执行面 |
+| 凭据 broker 的 per-process token | 独立 authd：只用不读、准入票据、撤销检查 |
+| 本地 SQLite（messages.db） | 托管 Postgres（系统状态表 + LangGraph checkpoint） |
+| 整卷/整机备份恢复 | 外置账本 + 重建 + 先验远端，恰好一次 |
+
+平台层五样（VM/cell 拓扑、独立 authd 与准入票据、混合后量子 peer
+transport、NFS 形态存储服务、多副本无状态编排 + 外置账本恢复）
+它有意不做，依据是原图；本 lab 的实现见 README 架构全图与各里程碑
+文档（M3–M8）。
