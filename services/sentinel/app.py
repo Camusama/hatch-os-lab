@@ -103,6 +103,14 @@ def current_policy():
     return PROVIDER["policy"]
 
 
+# ask 档只拦「会改变状态」的动作：验票/验明/推理与只读查看是
+# 发送链路与观测面的一部分，拦了会把已批准的正常流程堵死
+# （批次 1 实测发现，批次 1 报告建议，本次修正）。
+ASK_EXEMPT_ACTIONS = {"verify_ticket", "verify_proof", "infer", "safety",
+                      "sandbox_journal", "sandbox_sessions",
+                      "sandbox_processes", "sandbox_skills"}
+
+
 def caller_level(caller):
     """caller 的生效等级：caller:<name> 行 → default 行 → 内置默认。
     表里写了不认识的值按 sealed 处理：配置写错宁可停，不能悄悄放行。"""
@@ -337,7 +345,7 @@ class H(BaseHTTPRequestHandler):
                 audit({"caller": caller, "action": action, "verdict": "DENY-scope"})
                 self._json(403, {"error": f"scope violation: {caller} may not do {action}"})
                 return
-            if level == "ask":
+            if level == "ask" and action not in ASK_EXEMPT_ACTIONS:
                 digest = hashlib.sha256(
                     action_content(action, data.get("payload", {})).encode()).hexdigest()
                 try:
@@ -464,6 +472,9 @@ class H(BaseHTTPRequestHandler):
             # peer 拿着审批哈希来发送：哈希必须已登记、未用过，且与内容一致
             payload = data.get("payload", "")
             digest = hashlib.sha256(payload.encode()).hexdigest()
+            if caller_level(caller) == "sealed":
+                self._sealed(caller, "send")
+                return
             if data.get("approval_hash") != digest:
                 audit({"caller": caller, "action": "send", "verdict": "DENY-hash-mismatch"})
                 self._json(403, {"error": "approval hash does not match payload (content changed after approval)"})
