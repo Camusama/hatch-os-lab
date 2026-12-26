@@ -1,0 +1,65 @@
+# 01 · Handoff 协议：派活要有生命周期
+
+## OpenMausBot 是怎么做的
+
+在它那里，「一个 bot 把活交给另一个 bot」叫 handoff，是一套
+有状态的协议，不是发一条消息了事：
+
+- **角色**：有 Chief（协调者）和 teammates（常驻下属）。Chief
+  用 `coordinate_bots` 协调、用 `start_thread` 给某个 teammate
+  开一条工作 thread 并声明 `report_back`（干完回报给谁）。
+  被派的 thread 有自己的上下文，但归属关系登记在案。
+- **协调器心跳（handoff-ticks）**：有个 coordinator 以自适应
+  节奏 tick：忙碌 250ms、停泊 10s、空闲 1h（`server/handoff-ticks.ts`
+  原文的 pace 表）。任何写入都会 `kick()` 一下让它立刻 tick；
+  tick 时检查哪些 handoff 到期、超时、该催、该收。节奏随忙闲
+  变，既不迟钝也不空转。
+- **全套生命周期动作**：`handoff-wake`（被派方能唤醒派方）、
+  `handoff-stop`（中途叫停）、`handoff-status`（查状态）、
+  两条 handoff 交叉时的处理（crossed-handoffs）、派错/拒收的
+  回落（delegated-question-fallback、team-refused-handoff）。
+- **名册与出处**：`peer-roster` 是 bot 名册（谁是谁、归谁管），
+  `peer-provenance` 给每条跨 bot 消息标出处——谁说的、以谁的
+  名义说的，事后可查。
+- **连引擎原生的子 agent 也纳入**：Claude 引擎自己派的
+  subagent 会被浮现到聊天里（claude-subagents），而不是黑箱。
+
+## 我们的现状
+
+昨晚刚落地的 spawn 是胚胎版：`spawn_subconversation` 起一个
+后台线程拉起子 thread，结果写回 PG 登记表，主对话靠
+`check_subconversations` 轮询收。没有进度（跑到哪一步黑箱）、
+不能停、子对话不能主动唤醒主对话、子对话用完即散、回报不带
+出处链。
+
+## 按层映射到我们这里
+
+| 层 | 做什么 |
+|---|---|
+| 编排层 | 协调器：一个轻进程（或挂在任一副本里的定时任务，靠 PG 抢锁保证单实例）按 pace 表 tick 登记表——busy 时亚秒级、idle 时小时级；tick 里做超时判定、停滞检测、完成收割 |
+| 状态层（PG） | 登记表升级：加 `progress`（最新一步摘要）、`tick_at`（最后心跳）、`cancel_requested`、`wake_parent`、`provenance`（派出方 thread + agent + 任务原文哈希） |
+| 执行侧 | 子对话执行器每完成一个工具步就回写一次 progress + tick_at（从子 thread 的 state 里取最后一步）；查 `cancel_requested` 为真就停 run 并标 cancelled |
+| 呈现 | 主对话 check 时拿到的是带进度的状态行；子对话完成且标了 wake 的，主对话下一轮开头先注入回报（已有雏形），急件走 interrupt 唤醒 |
+
+## 实现步骤
+
+1. PG：`subconversations` 加五列（progress / tick_at /
+   cancel_requested / wake_parent / provenance jsonb）。
+2. graph.py：`_run_child` 改为轮询式执行（runs/stream 或分段
+   wait），每段把子 thread 最新消息摘要写回 progress；
+   新增 `stop_subconversation(id)` 工具（置 cancel_requested，
+   执行器在段间检查后调 runs/cancel）。
+3. 协调器：先做进程内版（副本启动时起一个 tick 线程，PG
+   advisory lock 选主），pace 表照抄 250ms / 10s / 1h 三档；
+   超时（如 15 分钟无 tick）标 stalled 并写进 check 的输出。
+4. provenance：spawn 时把 {parent_thread_id, agent_name,
+   task_sha256} 写进登记行，回报时原样带回并展示。
+
+## 验收
+
+- 派一个多步子任务，check 中途能看到它「正在做第几步、干什么」；
+- 对运行中的子对话下 stop，它在下一步之前停下并标 cancelled；
+- 子对话完成时主对话下一轮自动收到带出处（哪个 agent、原任务
+  哈希）的回报，不用手动 check；
+- 杀掉正在跑子对话的那个副本，协调器在超时后把该行标 stalled，
+  主对话 check 时如实看到，而不是永远 running。
