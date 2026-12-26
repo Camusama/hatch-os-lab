@@ -1,11 +1,11 @@
 
-## [13:21:11] 独立校验（python:3.12-slim + boto3，不含守护代码）
+## [14:49:12] 独立校验（python:3.12-slim + boto3，不含守护代码）
 {
- "generation": 148,
- "manifest_etag": "c1197064b629aeed994674fbfd16eb14",
- "prev_generation": 147
+ "generation": 130,
+ "manifest_etag": "85f167b5e5b62cf43b71e45ba03be342",
+ "prev_generation": 129
 }
-head.json: {"generation": 148, "manifest_etag": "c1197064b629aeed994674fbfd16eb14", "prev_generation": 147}
-head: generation 148，65 个已分配块，65 个不同对象，卷 1073741824 字节，manifest 自校验通过
-checkpoint c1: generation 112，64 个已分配块，64 个不同对象，卷 1073741824 字节，manifest 自校验通过
-块对象：下载 69 个，sha256 吻合 69，不符 0
+head.json: {"generation": 130, "manifest_etag": "85f167b5e5b62cf43b71e45ba03be342", "prev_generation": 129}
+head: generation 130，66 个已分配块，66 个不同对象，卷 1073741824 字节，manifest 自校验通过
+checkpoint c1: generation 109，64 个已分配块，64 个不同对象，卷 1073741824 字节，manifest 自校验通过
+块对象：下载 70 个，sha256 吻合 70，不符 0

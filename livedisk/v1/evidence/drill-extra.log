@@ -1,14 +1,14 @@
 
-## [13:20:46] 附加：外人动了 head.json → 下一次 flush 必须 EIO + 退出
-head ETag "5149666f52e42d0f70f7614004c6109f" -> "d6d9bcc2b0774a20c2fac3e70ddd9729"
+## [14:49:17] 附加：外人动了 head.json → 下一次 flush 必须 EIO + 退出
+head ETag "4d2ed52a9c340ebd0d48c158b0264007" -> "3d017e531c88e8b09e4e56852755ba3b"
 Traceback (most recent call last):
   File "<string>", line 1, in <module>
 OSError: [Errno 5] Input/output error
-2026/12/26 21:20:52.988831 FATAL 停写: PUT head.json: 条件写失败（412）：对象已被别人改动或已存在
+2026/12/26 22:49:25.839770 FATAL 停写: PUT head.json: 条件写失败（412）：对象已被别人改动或已存在
 守护进程已退出
-head 仍在 generation 135
+head 仍在 generation 134
 
-## [13:20:54] 清残留后重挂，内容不变
+## [14:49:27] 清残留后重挂，内容不变
 Warning: the oldstyle protocol is no longer supported.
 This method now uses the newstyle protocol with a default export
 Negotiation: ..bs=4096, sz=1073741824 bytes
@@ -20,4 +20,4 @@ Pass 2: Checking directory structure
 Pass 3: Checking directory connectivity
 Pass 4: Checking reference counts
 Pass 5: Checking group summary information
-test-v1: 154/65536 files (0.0% non-contiguous), 26734/262144 blocks
+test-v2: 154/65536 files (0.0% non-contiguous), 26734/262144 blocks

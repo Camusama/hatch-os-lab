@@ -134,6 +134,42 @@ func (s *Store) put(key string, body []byte, ifMatch string) (string, error) {
 	return "", fmt.Errorf("PUT %s: %w", key, err)
 }
 
+type objInfo struct {
+	Key          string // 去掉卷前缀的键
+	Size         int64
+	LastModified time.Time
+}
+
+// listObjects 列出 dir 下全部对象及大小、修改时间（供 GC 用）。
+func (s *Store) listObjects(dir string) ([]objInfo, error) {
+	in := &s3.ListObjectsV2Input{Bucket: &s.bucket, Prefix: aws.String(s.prefix + dir)}
+	var out []objInfo
+	p := s3.NewListObjectsV2Paginator(s.c, in)
+	for p.HasMorePages() {
+		page, err := p.NextPage(context.Background())
+		if err != nil {
+			return nil, fmt.Errorf("LIST %s: %w", dir, err)
+		}
+		for _, o := range page.Contents {
+			oi := objInfo{Key: strings.TrimPrefix(aws.ToString(o.Key), s.prefix), Size: aws.ToInt64(o.Size)}
+			if o.LastModified != nil {
+				oi.LastModified = *o.LastModified
+			}
+			out = append(out, oi)
+		}
+	}
+	return out, nil
+}
+
+// delete 删一个对象。R2 删除免费且幂等：对象不存在也算成功。
+func (s *Store) delete(key string) error {
+	if _, err := s.c.DeleteObject(context.Background(), &s3.DeleteObjectInput{
+		Bucket: &s.bucket, Key: aws.String(s.prefix + key)}); err != nil {
+		return fmt.Errorf("DELETE %s: %w", key, err)
+	}
+	return nil
+}
+
 // listAfter 按字典序列出 dir 下、排在 after 之后的全部键（去掉卷前缀）。
 func (s *Store) listAfter(dir, after string) ([]string, error) {
 	in := &s3.ListObjectsV2Input{Bucket: &s.bucket, Prefix: aws.String(s.prefix + dir)}

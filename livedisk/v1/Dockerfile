@@ -17,5 +17,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       nbdkit nbd-client e2fsprogs python3 ca-certificates procps \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/livedisk.so /out/ldctl /usr/local/bin/
-COPY inside.sh writer.py /app/
+COPY inside.sh writer.py bench.py bench2.py /app/
 CMD ["sleep", "infinity"]

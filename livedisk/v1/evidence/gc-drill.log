@@ -1,0 +1,77 @@
+== GC 而卷还挂着（应被拒）
+ldctl: 拒绝以可写方式打开：租约由 dd3c1ea1f7d8/ab0177fd632aaa6e 持有，最后心跳在 12 秒前（<90 秒算新鲜）；我是 d4efde4bad0c/36bf9757c2b7f858
+-> 如期失败，退出码 1
+checkpoint pre-gc -> generation 147
+{
+ "generation": 148,
+ "manifest_etag": "57e57d5d7767ec6055b5976cc3fcca25",
+ "prev_generation": 147
+}
+== GC grace=24h（应为 0 删除）
+gc: head=generation 149 桶内块=330 存活=71 候选=259 宽限保留=259 应删=0 实删=0 回收=0 字节 dry-run=false
+== GC grace=0 dry-run
+gc: head=generation 149 桶内块=330 存活=71 候选=259 宽限保留=0 应删=259 实删=0 回收=0 字节 dry-run=true
+== GC grace=0 真删
+gc: head=generation 149 桶内块=330 存活=71 候选=259 宽限保留=0 应删=0 实删=259 回收=271581184 字节 dry-run=false
+== 注：真删那次运行的输出行随 SSH 断线丢失，效果以下一行复跑为准：桶内 71 = 存活 71，候选 0（259 个废块已删）
+gc: head=generation 149 桶内块=71 存活=71 候选=0 宽限保留=0 应删=0 实删=0 回收=0 字节 dry-run=false
+GC-RC=0
+== verify_bucket（独立 python 校验 head 全部块）
+head.json: {"generation": 149, "manifest_etag": "5c8a5f353f382595bf27f9c15c497fad", "prev_generation": 148}
+head: generation 149，66 个已分配块，66 个不同对象，卷 1073741824 字节，manifest 自校验通过
+checkpoint c1: generation 109，64 个已分配块，64 个不同对象，卷 1073741824 字节，manifest 自校验通过
+checkpoint pre-gc: generation 147，66 个已分配块，66 个不同对象，卷 1073741824 字节，manifest 自校验通过
+块对象：下载 71 个，sha256 吻合 71，不符 0
+e2fsck 1.47.0 (5-Feb-2023)
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test-v2: 154/65536 files (0.0% non-contiguous), 26734/262144 blocks
+== GC 后回滚 c1
+head: generation 153 -> 109
+Warning: the oldstyle protocol is no longer supported.
+This method now uses the newstyle protocol with a default export
+Negotiation: ..size = 1024MB
+bs=4096, sz=1073741824 bytes
+回滚 c1 后与集合 A 的 diff 为空
+== 回滚 pre-gc（回到 GC 前的 head）
+head: generation 159 -> 147
+Warning: the oldstyle protocol is no longer supported.
+This method now uses the newstyle protocol with a default export
+Negotiation: ..bs=4096, sz=1073741824 bytes
+size = 1024MB
+{
+ "generation": 160,
+ "manifest_etag": "45a04a529365d914aaaa018285a27613",
+ "prev_generation": 147
+}
+gc: head=generation 382 桶内块=679 存活=80 候选=599 宽限保留=0 应删=0 实删=599 回收=628097024 字节 dry-run=false
+GC-RC=0
+== test-v1 GC 后 verify_bucket
+head.json: {"generation": 382, "manifest_etag": "7bc9c3aac24dd29200fdef59a413fcd9", "prev_generation": 381}
+head: generation 382，75 个已分配块，75 个不同对象，卷 1073741824 字节，manifest 自校验通过
+checkpoint c1: generation 112，64 个已分配块，64 个不同对象，卷 1073741824 字节，manifest 自校验通过
+块对象：下载 80 个，sha256 吻合 80，不符 0
+e2fsck 1.47.0 (5-Feb-2023)
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test-v1: 320/65536 files (0.0% non-contiguous), 27540/262144 blocks
+101
+after-rollback
+after-second
+bench-after
+bench-after2
+bench-before
+bench-before2
+bench2-after
+bench2-before
+lost+found
+pattern
+setA
+stream
+CLEANED

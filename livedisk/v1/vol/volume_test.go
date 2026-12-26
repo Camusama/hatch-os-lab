@@ -58,9 +58,15 @@ func (f *fakeR2) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					ks[i], ks[j] = ks[j], ks[i]
 				}
 			}
-			fmt.Fprintf(w, "<Contents><Key>%s</Key></Contents>", ks[i])
+			rel := strings.TrimPrefix(ks[i], "vol/t/")
+			fmt.Fprintf(w, "<Contents><Key>%s</Key><LastModified>%s</LastModified><Size>%d</Size></Contents>",
+				ks[i], f.mtime[rel].UTC().Format("2006-01-02T15:04:05.000Z"), len(f.objs[rel]))
 		}
 		fmt.Fprint(w, "</ListBucketResult>")
+	case r.Method == "DELETE":
+		delete(f.objs, key)
+		delete(f.mtime, key)
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == "GET" && !exists:
 		xmlErr(404, "NoSuchKey")
 	case r.Method == "GET":
@@ -323,5 +329,95 @@ func TestConcurrentFlushesMerge(t *testing.T) {
 	if g := v.head.Generation; g > 5 {
 		t.Fatalf("40 个并发 flush 产生了 %d 代，没有合并", g)
 	}
+	must(t, v.Close())
+}
+
+func blockObjs(f *fakeR2) map[string]bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]bool{}
+	for k := range f.objs {
+		if strings.HasPrefix(k, "blocks/") {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+// 后台预传：写完不 flush，块也应该自己先到 R2；head 在 flush 前不许动。
+func TestBackgroundUploadPrecedesFlush(t *testing.T) {
+	f, s := setup(t)
+	v := open(t, s, t.TempDir())
+	data := random(BlockSize)
+	must(t, v.WriteAt(data, 0))
+	key := blockKey(sha(data))
+	deadline := time.Now().Add(15 * time.Second)
+	for !blockObjs(f)[key] {
+		if time.Now().After(deadline) {
+			t.Fatal("写后 15 秒内后台没把块传上去")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if g := v.head.Generation; g != 0 {
+		t.Fatalf("还没 flush，head 不该动，generation=%d", g)
+	}
+	must(t, v.Flush())
+	if g := v.head.Generation; g != 1 {
+		t.Fatalf("flush 后 generation=%d，应为 1", g)
+	}
+	must(t, v.Close())
+}
+
+// GC：存活 = head 当前代 ∪ 检查点；宽限内不删、dry-run 不删、真删只删孤儿。
+func TestGC(t *testing.T) {
+	f, s := setup(t)
+	dir := t.TempDir()
+	v := open(t, s, dir)
+	a, b, c := random(BlockSize), random(BlockSize), random(BlockSize)
+	must(t, v.WriteAt(a, 0))
+	must(t, v.Flush()) // gen1: {0:A}
+	if _, err := CreateCheckpoint(s, "keep", ""); err != nil {
+		t.Fatal(err)
+	}
+	must(t, v.WriteAt(b, BlockSize))
+	must(t, v.Flush()) // gen2: {0:A, 1:B}
+	must(t, v.WriteAt(c, BlockSize))
+	must(t, v.Flush()) // gen3: {0:A, 1:C}，B 成孤儿
+	must(t, v.Close())
+
+	rep, err := GC(s, dir, 24*time.Hour, false)
+	must(t, err)
+	if rep.Deleted != 0 || rep.Candidates != 1 || rep.KeptByGrace != 1 {
+		t.Fatalf("宽限内不该删: %+v", rep)
+	}
+	if n := len(blockObjs(f)); n != 3 {
+		t.Fatalf("块数应为 3，实际 %d", n)
+	}
+
+	rep, err = GC(s, dir, 0, true)
+	must(t, err)
+	if rep.WouldDelete != 1 || rep.Deleted != 0 {
+		t.Fatalf("dry-run 不对: %+v", rep)
+	}
+	if n := len(blockObjs(f)); n != 3 {
+		t.Fatalf("dry-run 后块数应为 3，实际 %d", n)
+	}
+
+	rep, err = GC(s, dir, 0, false)
+	must(t, err)
+	if rep.Deleted != 1 || rep.LiveBlocks != 2 {
+		t.Fatalf("GC 结果不对: %+v", rep)
+	}
+	objs := blockObjs(f)
+	if !objs[blockKey(sha(a))] || !objs[blockKey(sha(c))] || objs[blockKey(sha(b))] {
+		t.Fatalf("删错了块: %v", objs)
+	}
+
+	// GC 后检查点回滚仍可用
+	if _, _, err := Rollback(s, "keep", dir); err != nil {
+		t.Fatal(err)
+	}
+	v = open(t, s, dir)
+	expect(t, v, 0, a)
 	must(t, v.Close())
 }

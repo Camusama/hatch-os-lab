@@ -1,37 +1,37 @@
 
-## [13:17:29] 写图案文件并逐个 fsync
+## [14:46:02] 写图案文件并逐个 fsync
      101 evidence/pattern.sha256
-54
+51
 
-## [13:18:32] 写负载进行中 kill -9 守护进程
-29
+## [14:47:08] 写负载进行中 kill -9 守护进程
+30
 守护进程已死
-写入器在 s00014 停下：[Errno 5] Input/output error；此前成功 14 个，写+双 fsync 中位 2.68s 最大 2.74s
-      14 evidence/stream.sha256
-2026/12/26 21:19:12.334866 COMMIT generation=84 prev=83 脏块=1 PUT=1 块上传=288ms 总=1363ms 累计flush=81
-R2 上 head 的 generation = 84
+写入器在 s00013 停下：[Errno 5] Input/output error；此前成功 13 个，写+双 fsync 中位 2.69s 最大 2.81s
+      13 evidence/stream.sha256
+2026/12/26 22:47:47.640678 COMMIT generation=80 prev=79 脏块=2 PUT=0 块上传=265ms 总=1378ms 累计flush=83
+R2 上 head 的 generation = 81
 
-## [13:19:12] 清残留 → 重启守护 → 挂载（journal 回放）
+## [14:47:49] 清残留 → 重启守护 → 挂载（journal 回放）
 Warning: the oldstyle protocol is no longer supported.
 This method now uses the newstyle protocol with a default export
 Negotiation: ..size = 1024MB
 bs=4096, sz=1073741824 bytes
-2026/12/26 21:19:13.772625 OPEN 卷=test-v1 generation=84 已分配块=61 下一代=85 租约=187a3950d313/e5bb7aecc926958a
-[  328.844578] EXT4-fs (nbd0): I/O error while writing superblock
-[  333.676286] EXT4-fs (nbd0): recovery complete
-[  335.015200] EXT4-fs (nbd0): mounted filesystem 3bc5a028-f5b8-411a-9d18-9b8a60dae93f r/w with ordered data mode. Quota mode: none.
+2026/12/26 22:47:50.342335 OPEN 卷=test-v2 generation=81 已分配块=62 下一代=82 租约=5065c903078e/5107a18ea0b0e008
+[ 5645.261830] EXT4-fs (nbd0): I/O error while writing superblock
+[ 5650.234050] EXT4-fs (nbd0): recovery complete
+[ 5651.569525] EXT4-fs (nbd0): mounted filesystem b8d203d0-cc77-4051-969f-297e88d6b352 r/w with ordered data mode. Quota mode: none.
 
-## [13:19:19] fsck（卸载后，只读强制全查）
+## [14:47:56] fsck（卸载后，只读强制全查）
 e2fsck 1.47.0 (5-Feb-2023)
 Pass 1: Checking inodes, blocks, and sizes
 Pass 2: Checking directory structure
 Pass 3: Checking directory connectivity
 Pass 4: Checking reference counts
 Pass 5: Checking group summary information
-test-v1: 128/65536 files (0.0% non-contiguous), 26360/262144 blocks
+test-v2: 128/65536 files (0.0% non-contiguous), 26360/262144 blocks
 
-## [13:19:21] 已 fsync 的文件逐个比对
+## [14:47:58] 已 fsync 的文件逐个比对
 图案文件：
 sha256 吻合 101 / 101
 崩溃前 stream 文件：
-sha256 吻合 14 / 14
+sha256 吻合 13 / 13

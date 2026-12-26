@@ -1,19 +1,19 @@
 
-## [13:20:40] 第一份持有租约
-269 nbdkit -f -U /run/livedisk.sock /usr/local/bin/livedisk.so vol=test-v1 cache=/var/cache/livedisk
-73e993f3e876fe0695b8d24a5cc9e2d74ad6e436dea38304080dc8fd0433023f
+## [14:49:08] 第一份持有租约
+265 nbdkit -f -U /run/livedisk.sock /usr/local/bin/livedisk.so vol=test-v2 cache=/var/cache/livedisk
+f4db779d8652eeb6d9377d304b8afdd66a7c21e27ba321480063c127753456bf
 
-## [13:20:40] 第二份（另一容器）
+## [14:49:09] 第二份（另一容器）
 守护进程没起来：
-nbdkit: error: 拒绝以可写方式打开：租约由 63090ceecffe/2cca52f3fbd92821 持有，最后心跳在 14 秒前（<90 秒算新鲜）；我是 73e993f3e876/13b9df0de6f447ba
+nbdkit: error: 拒绝以可写方式打开：租约由 dd3c1ea1f7d8/ab0177fd632aaa6e 持有，最后心跳在 15 秒前（<90 秒算新鲜）；我是 f4db779d8652/07617348960e8335
 守护进程退出，rc=1
 → 退出码 1，被拒
 hatch-livedisk-2
 
-## [13:20:40] 第二份（同一容器、同一缓存目录）
+## [14:49:09] 第二份（同一容器、同一缓存目录）
 nbdkit: error: 拒绝打开：缓存目录 /var/cache/livedisk 正被另一个守护进程占用
 → 退出码 1，被拒
 
-## [13:20:41] 第一份不受影响
+## [14:49:09] 第一份不受影响
 still-alive
-generation 131 -> 133
+generation 128 -> 130

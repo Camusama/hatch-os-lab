@@ -17,6 +17,7 @@ import (
 const (
 	headSpacing   = 1100 * time.Millisecond // R2 同一个键每秒最多写 1 次
 	uploadWorkers = 8
+	bgWorkers     = 4 // 后台预传脏块的并发
 )
 
 var ErrStopped = errors.New("活盘已停写（fail-stop）")
@@ -49,6 +50,15 @@ type Volume struct {
 	dirty    map[int]struct{}
 	writeSeq uint64 // 每个写完成 +1
 	flushes  uint64
+
+	// 后台预传：写完的块先异步传上 R2，flush 时大半已经在上面了。
+	// 它只影响速度，不影响语义：flush 仍以「当前内容哈希已在 R2」为准，
+	// 预传没赶上的块由 commit 自己同步补传（见 uploadDirty）。
+	bgq      chan int
+	bgStop   chan struct{}
+	bgDone   chan struct{}
+	bgInQ    map[int]bool            // 已在预传队列里，由 mu 保护
+	inflight map[string]chan struct{} // 正在 PUT 的块哈希 → 完成时关闭，由 mu 保护
 
 	commitMu     sync.Mutex // 同一时刻只有一个提交；下面几项只在持有它时读写
 	committedSeq uint64     // 已进入某一代的写序号
@@ -107,7 +117,9 @@ func Open(s *Store, volID, cacheDir string, onFail func()) (v *Volume, err error
 	v = &Volume{s: s, name: volID, size: m.VolumeBytes, id: hostname() + "/" + strconv.Itoa(os.Getpid()) + "/" + randomID(),
 		cache: f, lease: l, blocks: make([]block, m.VolumeBytes/BlockSize), stop: make(chan struct{}),
 		hbDone: make(chan struct{}), onFail: onFail, dirty: map[int]struct{}{},
-		man: m, head: *h, headETag: hetag, nextGen: next, lastHeadCAS: time.Now(), known: map[string]bool{}}
+		man: m, head: *h, headETag: hetag, nextGen: next, lastHeadCAS: time.Now(), known: map[string]bool{},
+		bgq: make(chan int, 1024), bgStop: make(chan struct{}), bgDone: make(chan struct{}), bgInQ: map[int]bool{},
+		inflight: map[string]chan struct{}{}}
 	for i := range v.blocks {
 		if sum := m.Blocks[strconv.Itoa(i)]; sum != "" {
 			v.blocks[i].base = sum[len("sha256:"):]
@@ -117,6 +129,7 @@ func Open(s *Store, volID, cacheDir string, onFail func()) (v *Volume, err error
 		}
 	}
 	go v.heartbeat()
+	v.startBG()
 	log.Printf("OPEN 卷=%s generation=%d 已分配块=%d 下一代=%d 租约=%s", volID, h.Generation, len(m.Blocks), next, l.l.Owner)
 	return v, nil
 }
@@ -249,7 +262,98 @@ func (v *Volume) markDirty(n int) {
 	v.mu.Lock()
 	v.dirty[n] = struct{}{}
 	v.writeSeq++
+	if !v.bgInQ[n] {
+		v.bgInQ[n] = true
+		select {
+		case v.bgq <- n:
+		default: // 队列满就不排了，flush 时同步补传，不阻塞写路径
+			delete(v.bgInQ, n)
+		}
+	}
 	v.mu.Unlock()
+}
+
+// beginPut 登记一次块上传：known=true 表示已在 R2；mine=true 表示由调用方
+// 负责 PUT 并在结束时调 endPut；否则等 done 关闭后回看 known（对方失败就自己传）。
+func (v *Volume) beginPut(sum string) (done chan struct{}, mine, known bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.known[sum] {
+		return nil, false, true
+	}
+	if ch, ok := v.inflight[sum]; ok {
+		return ch, false, false
+	}
+	ch := make(chan struct{})
+	v.inflight[sum] = ch
+	return ch, true, false
+}
+
+func (v *Volume) endPut(sum string, ok bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if ok {
+		v.known[sum] = true
+	}
+	if ch, ok2 := v.inflight[sum]; ok2 {
+		close(ch)
+		delete(v.inflight, sum)
+	}
+}
+
+func (v *Volume) startBG() {
+	var wg sync.WaitGroup
+	for range bgWorkers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			v.bgWorker()
+		}()
+	}
+	go func() { wg.Wait(); close(v.bgDone) }()
+}
+
+// bgWorker 把脏块的当前快照提前传上 R2。内容寻址，所以传哪一版快照都安全：
+// flush 时按当前内容再算哈希，已在 R2 的就跳过 PUT，没赶上的同步补传。
+// 预传失败只记日志，绝不停写——真正的失败判定在 flush 的同步路径上。
+func (v *Volume) bgWorker() {
+	buf := make([]byte, BlockSize)
+	for {
+		select {
+		case <-v.bgStop:
+			return
+		case n := <-v.bgq:
+			v.mu.Lock()
+			delete(v.bgInQ, n)
+			v.mu.Unlock()
+			if v.check() != nil {
+				continue
+			}
+			sum, err := v.snapshotBlock(n, buf)
+			if err != nil {
+				log.Printf("BG block=%d 快照失败（忽略，flush 会处理）: %v", n, err)
+				continue
+			}
+			if sum == "" {
+				continue
+			}
+			done, mine, known := v.beginPut(sum)
+			if known {
+				continue
+			}
+			if !mine { // 同一块已有人在传，等它传完即可
+				<-done
+				continue
+			}
+			_, err = v.s.put(blockKey(sum), buf, "")
+			v.endPut(sum, err == nil)
+			if err != nil {
+				log.Printf("BG block=%d 预传失败（flush 时同步重试）: %v", n, err)
+				continue
+			}
+			log.Printf("BG block=%d 预传完成 sha256=%s…", n, sum[:12])
+		}
+	}
 }
 
 func (v *Volume) WriteAt(p []byte, off int64) error {
@@ -418,16 +522,32 @@ func (v *Volume) uploadDirty(dirty map[int]struct{}) (map[int]string, int, error
 				}
 				sum, err := v.snapshotBlock(n, buf)
 				if err == nil && sum != "" {
-					mu.Lock()
-					have := v.known[sum]
-					mu.Unlock()
-					if !have {
+					done, mine, known := v.beginPut(sum)
+					switch {
+					case known: // 已在 R2
+					case mine:
 						_, err = v.s.put(blockKey(sum), buf, "")
+						v.endPut(sum, err == nil)
 						if err == nil {
 							mu.Lock()
-							v.known[sum] = true
 							puts++
 							mu.Unlock()
+						}
+					default: // 后台正在传同一块：等它，而不是重复 PUT
+						<-done
+						v.mu.Lock()
+						have := v.known[sum]
+						v.mu.Unlock()
+						if !have { // 后台那次失败了，自己来
+							_, err = v.s.put(blockKey(sum), buf, "")
+							if err == nil {
+								v.mu.Lock()
+								v.known[sum] = true
+								v.mu.Unlock()
+								mu.Lock()
+								puts++
+								mu.Unlock()
+							}
 						}
 					}
 				}
@@ -461,9 +581,11 @@ func (v *Volume) snapshotBlock(n int, buf []byte) (string, error) {
 	return sha(buf), nil
 }
 
-// Close 正常关闭：最后 flush 一次，释放租约。
+// Close 正常关闭：最后 flush 一次，停预传，释放租约。
 func (v *Volume) Close() error {
 	err := v.Flush()
+	close(v.bgStop)
+	<-v.bgDone
 	close(v.stop)
 	<-v.hbDone
 	if err == nil {
