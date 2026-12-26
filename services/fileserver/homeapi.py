@@ -15,7 +15,7 @@ import signal
 import threading
 import time
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import checkpoints
@@ -32,8 +32,10 @@ WRITE_MAX = 256 * 1024
 CHECKPOINTS = checkpoints.Store(
     "/export/.checkpoints", "home", "home", {"home": str(ROOT)},
     skip=("home/.vm-alive",))
-# applier 落盘与打包 / 恢复互斥
+# 家目录与暂存队列的唯一一把锁：applier 落盘、收写、读、打包、恢复都拿着它做。
+# 恢复期间到达的 /write 因此排在恢复之后入队，按新内容落盘。
 HOME_LOCK = threading.Lock()
+DRAIN_TIMEOUT = 30   # 秒；建检查点前等暂存队列排空的上限
 
 
 def safe_path(rel: str) -> Path | None:
@@ -107,6 +109,32 @@ def _applier_loop():
         time.sleep(3)
 
 
+def _pending():
+    return [(f, r) for f, r in _staged_records() if r.get("status") == "pending"]
+
+
+def create_checkpoint(body):
+    """先排空暂存队列再打包：已回 202 的写不能漏在快照外面。
+    确认无 pending 与打包在同一次持锁内完成，中间插不进新写；
+    等待时放开锁（VM 离线时排不空），读写照常。"""
+    deadline = time.monotonic() + DRAIN_TIMEOUT
+    while True:
+        with HOME_LOCK:
+            reason = "VM offline"
+            try:
+                _apply_pending()
+            except Exception as e:
+                reason = f"apply failed: {type(e).__name__}: {e}"
+            left = len(_pending())
+            if not left:
+                return checkpoints.handle(CHECKPOINTS, "POST", "/checkpoints", body)
+        if time.monotonic() >= deadline:
+            return 409, {"error": f"{left} staged write(s) still pending after "
+                                  f"{DRAIN_TIMEOUT}s ({reason}); checkpoint not created",
+                         "pending": left}
+        time.sleep(0.5)
+
+
 def _signal_nfs(sig):
     for p in Path("/proc").iterdir():
         if p.name.isdigit():
@@ -118,8 +146,16 @@ def _signal_nfs(sig):
 
 
 def restore_checkpoint(cid):
-    """换内容期间冻结 NFS 服务进程：VM 是 hard 挂载，读写会原地等待，
+    """调用方持有 HOME_LOCK，applier 在整个恢复期间停着。
+    恢复前排队的写属于被回滚掉的时间段，先标 superseded，永不落盘；
+    在这之前先验归档，编号不存在或归档损坏时不能白白作废排队的写。
+    换内容期间冻结 NFS 服务进程：VM 是 hard 挂载，读写会原地等待，
     换完再放行，不会有写入落进换到一半的目录里。"""
+    CHECKPOINTS.verify(cid)
+    for f, rec in _pending():
+        rec["status"] = "superseded"
+        rec["superseded_by"] = cid
+        _save_record(f, rec)
     _signal_nfs(signal.SIGSTOP)
     try:
         return CHECKPOINTS.restore(cid)
@@ -140,9 +176,12 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _checkpoints(self, method, data=None):
-        with HOME_LOCK:
-            code, obj = checkpoints.handle(CHECKPOINTS, method, self.path,
-                                           data or {}, restore=restore_checkpoint)
+        if method == "POST" and self.path.strip("/") == "checkpoints":
+            code, obj = create_checkpoint(data or {})
+        else:
+            with HOME_LOCK:
+                code, obj = checkpoints.handle(CHECKPOINTS, method, self.path,
+                                               data or {}, restore=restore_checkpoint)
         body = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -160,6 +199,10 @@ class H(BaseHTTPRequestHandler):
             return self._deny(403, "bad token")
         if self.path == "/checkpoints":
             return self._checkpoints("GET")
+        with HOME_LOCK:   # 不读到恢复换到一半的目录
+            self._read_routes()
+
+    def _read_routes(self):
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
         rel = q.get("path", [""])[0]
@@ -219,11 +262,12 @@ class H(BaseHTTPRequestHandler):
             return self._deny(400, "content too large or not text")
         if safe_path(rel) is None or rel == "" or ".git" in Path(rel).parts:
             return self._deny(400, "path not allowed")
-        rid = f"{int(time.time() * 1000)}-{os.urandom(3).hex()}"
-        rec = {"id": rid, "path": rel, "content": content,
-               "expected_sha256": data.get("expected_sha256"),
-               "staged_at": time.time(), "status": "pending"}
-        _save_record(STAGED / f"{rid}.json", rec)
+        with HOME_LOCK:   # 编号在锁内取：文件名顺序就是入队顺序
+            rid = f"{int(time.time() * 1000)}-{os.urandom(3).hex()}"
+            rec = {"id": rid, "path": rel, "content": content,
+                   "expected_sha256": data.get("expected_sha256"),
+                   "staged_at": time.time(), "status": "pending"}
+            _save_record(STAGED / f"{rid}.json", rec)
         body = json.dumps({"staged_id": rid, "status": "pending",
                            "note": "VM 在线后自动落盘；落盘前读不到是正常的"}).encode()
         self.send_response(202)
@@ -235,4 +279,4 @@ class H(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=_applier_loop, daemon=True).start()
-    HTTPServer(("0.0.0.0", 8499), H).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", 8499), H).serve_forever()

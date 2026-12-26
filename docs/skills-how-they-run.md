@@ -113,7 +113,7 @@ bubblewrap box 里跑 bot 的 CLI——单机形态下「读」和「跑」挤�
 | 打包范围 | `/workspace` + `/skills`（含 `.outputs`、HF 缓存） | `/export/home`，只排除 VM 心跳 `.vm-alive` |
 | 存放 | 卷 `checkpoints_data`，沙箱内 `/checkpoints` | 卷 `home_checkpoints`，挂 `/export/.checkpoints`，在 NFS 导出根之外，VM 看不见 |
 | 恢复时停什么 | 杀掉守护进程以外的所有进程、清空会话表；期间新请求回 409 | 冻结 NFS 服务进程，VM 的读写原地等待（hard 挂载）；暂存 applier 同时让位 |
-| 不受影响 | 其他 cell、家目录 | 其他 cell、沙箱、暂存区 `/export/.staged` |
+| 不受影响 | 其他 cell、家目录 | 其他 cell、沙箱；暂存区里已落盘的记录不动，还在排队的作废（见下） |
 
 - 路由：edge 的 `/sandbox/checkpoints*`、`/home/checkpoints*`（要主 agent
   口令）→ sentinel 的 `{sandbox,home}_checkpoint_{create,list,restore,delete}`
@@ -124,6 +124,14 @@ bubblewrap box 里跑 bot 的 CLI——单机形态下「读」和「跑」挤�
 - 恢复前先把归档从头到尾读一遍（含 gzip 校验），坏归档在清空目录
   之前就会被拒绝。清空之后若解包失败（如磁盘写满），环境会停在不完整
   状态，要重新恢复一次：恢复不是原子的。
+
+- 家目录检查点与写暂存队列的竞态（2026-12-26 验收发现，已修）：原先 create
+  会漏掉已回 202 但未落盘的写，restore 之前排队的写又会在恢复之后落盘、
+  把回滚改回去。现在 create 先排空队列再打包，最多等 30 秒，排不空（如 VM
+  离线）回 409、不建检查点；restore 先把所有 pending 标成 `superseded`
+  （永不落盘，`GET /staged` 可见）再换内容；恢复进行中到达的写排到恢复
+  完成之后入队，按新内容落盘。编号不存在或归档损坏时恢复不会开始，
+  排队的写也不作废。
 
 真实元数据（2026-12-26 验收时建的两份）：
 
