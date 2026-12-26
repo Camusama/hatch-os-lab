@@ -1,0 +1,43 @@
+
+## [13:19:58] 写集合 A → checkpoint c1
+checkpoint c1 -> generation 112
+{
+ "generation": 113,
+ "manifest_etag": "3a2efa864ac00597b5cc9969b77a2c5f",
+ "prev_generation": 112
+}
+
+## [13:20:11] 写集合 B、删 A 中文件、改 A 中文件
+回滚前与 A 的差异行数: 13
+{
+ "generation": 115,
+ "manifest_etag": "053e99fef04eaba8a777b3c400a49afb",
+ "prev_generation": 114
+}
+
+## [13:20:14] 回滚 c1
+head: generation 122 -> 112
+Warning: the oldstyle protocol is no longer supported.
+This method now uses the newstyle protocol with a default export
+Negotiation: ..size = 1024MB
+bs=4096, sz=1073741824 bytes
+{
+ "generation": 123,
+ "manifest_etag": "1b3c622dfba85af2707cf46250f8a4f2",
+ "prev_generation": 112
+}
+回滚后与 A 的 diff 为空（     278 行：目录树 + 全部文件 sha256）
+e2fsck 1.47.0 (5-Feb-2023)
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+test-v1: 152/65536 files (0.0% non-contiguous), 26732/262144 blocks
+
+## [13:20:37] 回滚后能继续提交新的一代
+{
+ "generation": 131,
+ "manifest_etag": "786b0a0a970cbf5dc851043d3a0f14b1",
+ "prev_generation": 130
+}

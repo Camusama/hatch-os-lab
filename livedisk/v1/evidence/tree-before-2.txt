@@ -1,0 +1,233 @@
+d 755 0:0 .
+d 755 0:0 ./pattern
+d 755 0:0 ./stream
+f 644 0:0 ./pattern/big.bin
+f 644 0:0 ./pattern/small-000
+f 644 0:0 ./pattern/small-001
+f 644 0:0 ./pattern/small-002
+f 644 0:0 ./pattern/small-003
+f 644 0:0 ./pattern/small-004
+f 644 0:0 ./pattern/small-005
+f 644 0:0 ./pattern/small-006
+f 644 0:0 ./pattern/small-007
+f 644 0:0 ./pattern/small-008
+f 644 0:0 ./pattern/small-009
+f 644 0:0 ./pattern/small-010
+f 644 0:0 ./pattern/small-011
+f 644 0:0 ./pattern/small-012
+f 644 0:0 ./pattern/small-013
+f 644 0:0 ./pattern/small-014
+f 644 0:0 ./pattern/small-015
+f 644 0:0 ./pattern/small-016
+f 644 0:0 ./pattern/small-017
+f 644 0:0 ./pattern/small-018
+f 644 0:0 ./pattern/small-019
+f 644 0:0 ./pattern/small-020
+f 644 0:0 ./pattern/small-021
+f 644 0:0 ./pattern/small-022
+f 644 0:0 ./pattern/small-023
+f 644 0:0 ./pattern/small-024
+f 644 0:0 ./pattern/small-025
+f 644 0:0 ./pattern/small-026
+f 644 0:0 ./pattern/small-027
+f 644 0:0 ./pattern/small-028
+f 644 0:0 ./pattern/small-029
+f 644 0:0 ./pattern/small-030
+f 644 0:0 ./pattern/small-031
+f 644 0:0 ./pattern/small-032
+f 644 0:0 ./pattern/small-033
+f 644 0:0 ./pattern/small-034
+f 644 0:0 ./pattern/small-035
+f 644 0:0 ./pattern/small-036
+f 644 0:0 ./pattern/small-037
+f 644 0:0 ./pattern/small-038
+f 644 0:0 ./pattern/small-039
+f 644 0:0 ./pattern/small-040
+f 644 0:0 ./pattern/small-041
+f 644 0:0 ./pattern/small-042
+f 644 0:0 ./pattern/small-043
+f 644 0:0 ./pattern/small-044
+f 644 0:0 ./pattern/small-045
+f 644 0:0 ./pattern/small-046
+f 644 0:0 ./pattern/small-047
+f 644 0:0 ./pattern/small-048
+f 644 0:0 ./pattern/small-049
+f 644 0:0 ./pattern/small-050
+f 644 0:0 ./pattern/small-051
+f 644 0:0 ./pattern/small-052
+f 644 0:0 ./pattern/small-053
+f 644 0:0 ./pattern/small-054
+f 644 0:0 ./pattern/small-055
+f 644 0:0 ./pattern/small-056
+f 644 0:0 ./pattern/small-057
+f 644 0:0 ./pattern/small-058
+f 644 0:0 ./pattern/small-059
+f 644 0:0 ./pattern/small-060
+f 644 0:0 ./pattern/small-061
+f 644 0:0 ./pattern/small-062
+f 644 0:0 ./pattern/small-063
+f 644 0:0 ./pattern/small-064
+f 644 0:0 ./pattern/small-065
+f 644 0:0 ./pattern/small-066
+f 644 0:0 ./pattern/small-067
+f 644 0:0 ./pattern/small-068
+f 644 0:0 ./pattern/small-069
+f 644 0:0 ./pattern/small-070
+f 644 0:0 ./pattern/small-071
+f 644 0:0 ./pattern/small-072
+f 644 0:0 ./pattern/small-073
+f 644 0:0 ./pattern/small-074
+f 644 0:0 ./pattern/small-075
+f 644 0:0 ./pattern/small-076
+f 644 0:0 ./pattern/small-077
+f 644 0:0 ./pattern/small-078
+f 644 0:0 ./pattern/small-079
+f 644 0:0 ./pattern/small-080
+f 644 0:0 ./pattern/small-081
+f 644 0:0 ./pattern/small-082
+f 644 0:0 ./pattern/small-083
+f 644 0:0 ./pattern/small-084
+f 644 0:0 ./pattern/small-085
+f 644 0:0 ./pattern/small-086
+f 644 0:0 ./pattern/small-087
+f 644 0:0 ./pattern/small-088
+f 644 0:0 ./pattern/small-089
+f 644 0:0 ./pattern/small-090
+f 644 0:0 ./pattern/small-091
+f 644 0:0 ./pattern/small-092
+f 644 0:0 ./pattern/small-093
+f 644 0:0 ./pattern/small-094
+f 644 0:0 ./pattern/small-095
+f 644 0:0 ./pattern/small-096
+f 644 0:0 ./pattern/small-097
+f 644 0:0 ./pattern/small-098
+f 644 0:0 ./pattern/small-099
+f 644 0:0 ./stream/s00000
+f 644 0:0 ./stream/s00001
+f 644 0:0 ./stream/s00002
+f 644 0:0 ./stream/s00003
+f 644 0:0 ./stream/s00004
+f 644 0:0 ./stream/s00005
+f 644 0:0 ./stream/s00006
+f 644 0:0 ./stream/s00007
+f 644 0:0 ./stream/s00008
+f 644 0:0 ./stream/s00009
+f 644 0:0 ./stream/s00010
+f 644 0:0 ./stream/s00011
+f 644 0:0 ./stream/s00012
+f 644 0:0 ./stream/s00013
+67132b7538ab3cdabff7d505da391f74be2bda34ce92cdc83a8934c5b5b9cdc1  ./pattern/big.bin
+76c22346b7f85f0214b9536dcbb68d5b590a9b11067823e5c3c534964ebf9e25  ./pattern/small-000
+fdf94e485f746efc936865504f140961fdf2196648f321f9ca5ff1774bb08679  ./pattern/small-001
+4586143df9ac3fe7ce79636f0ca42947fb447d419f848c6dc4df476a4eb9bdb7  ./pattern/small-002
+97ac2a3eb0b86c4720c5093e0dc08f6ccb13b9e93cc933e91a75a150ab3c70b3  ./pattern/small-003
+968ddfe080051b92b45c403dfbd44cfdf30c0fea9909f43feedde820fea68733  ./pattern/small-004
+c9c7fd7f6b28cdc65b22f7afc32cf1807b2f1a134a796e96fc2490cb0de8c800  ./pattern/small-005
+047cebb9b40a691be66bcb18602050ddc727ee8a070d040d891d71e3ef7eb670  ./pattern/small-006
+6b1a611ad94de8d020eaaa63d5670b6a61cf2db71810ff6b3cf83e63114c3d17  ./pattern/small-007
+5c8a579aafe9b3e7c3ccb48a1841f49c54737de4cc460eeed03b1977e5c4fb1d  ./pattern/small-008
+83db4416fb5f5b1f1347beead9c97c9f13561a494ef5916ef4c33a654a71ea61  ./pattern/small-009
+2a7565eaf05b7a08591aadbb73e9adacad9df0142c7f3d018005dc86988d1f46  ./pattern/small-010
+69a93c5e9ce6176ed797436049f5e25c2c33911cb459434c343496446d74a6d7  ./pattern/small-011
+79a0fd58e700ca17845f24cdc941e8dd522992ba997fef94831d58988dcb085f  ./pattern/small-012
+7a0772b90f8504aa47ebb526907e69420d7d0b194f5e4f510919b7c4a253b2fd  ./pattern/small-013
+18fe4df206b75172d5506cb3f6a64ec960c88e609f1b70f842c4d63e8b60b021  ./pattern/small-014
+463af9991260928ab6d9fc699d38b210134a9e2cf00e6aae41105f5c5582e5dd  ./pattern/small-015
+b62d38fde5fcc29a4fa68e776a9b73ff142d5c5fd6e284de6041bbfce12878e6  ./pattern/small-016
+7093b7d649cd1d43e3a6fcdc98a86fbe43b71f2c175f0a1247d00fa3f8d832ee  ./pattern/small-017
+6c5c90fe63d35f8cc6ab1e57a1398d6528afbbeead6932205f7375ea40a5c84f  ./pattern/small-018
+8f9705c4150dc944af4f09fe9179b302eacc8219ef2b8b5630b490e7633bad9b  ./pattern/small-019
+538d12d7df2a8e9b0a3526bd7ae259ae2d56d3ebed0dae95ef9b0e053fe03902  ./pattern/small-020
+d4149e12b16e0415fb3cf2fb68878fa6d7f2db38a0f1dd009884fbe2f8019214  ./pattern/small-021
+2ef56c30af97e7173f1bdf2a00c1530488580b020124fbfaf2e0915aef6c25c7  ./pattern/small-022
+f96a5067376f6a8ebc83ca5980a5500878a9923449e87cbd4d071eaf509f514e  ./pattern/small-023
+1ee52f59bfb314ad87146a31ebe93ae8c08a73de19638f4593082dfc6c4e326d  ./pattern/small-024
+1312f94e055154fd2381ab82bff037f89de40cc33c649689e600d8b7f244c502  ./pattern/small-025
+5a73816dab6bcf8fef4a491686ee692a3d05a473786266518e37f7ce826ecae0  ./pattern/small-026
+7e169ddfd34283dbdbc406e3b3216ab8d0cc1d6ff397e2a1c091602d8d3b4df3  ./pattern/small-027
+000715fbe319c8ed6092ab542b3ba420ad5bff5ac968810247d59dce585a5223  ./pattern/small-028
+c4a1d13d77efe7ff1e92ef80bbca9c53fd9d0588fc94dd8f3afd37ff6b7d4e75  ./pattern/small-029
+9b3747668f556e8b07ddd63168e772fe9fbe02ddfcef639cc85333b81f46164f  ./pattern/small-030
+1f9c3077cb9aa2dc8aaba7599c428ba3a3f54ddfccabec9abb37ba70ef66fc24  ./pattern/small-031
+24f0dd55c87a60dcfc4f0bd9342be4159dd6a35618494cc6901a78f35dc057ee  ./pattern/small-032
+2cde550fc425c77f962b290be63155d7a06b6ced4403703c0e145494f22bcadc  ./pattern/small-033
+41719aac73a4f78e1925db26fa80fac52e3781e7a9f5221656ee9812a71367fb  ./pattern/small-034
+a0ae6f5b64b45d085b12891892006e05b1e109ddab003551061088c40ea19ae8  ./pattern/small-035
+aa6a0bdf4ca4f200ddc6749c2c0578f1536376242f9615543f7dc0bc5f1f052c  ./pattern/small-036
+207ebb5f088c5fe51e305a29334a1978609e86397dfda37cc4a15fed2b543415  ./pattern/small-037
+13ff97b4af96ca09ca25a176123d089df0261400ed7b4c3ce841ba491947af5b  ./pattern/small-038
+1b3fbc0ffea830efe346e4cb4056867138acc7934c4f2fd8904be01256786991  ./pattern/small-039
+e0918890e6c17d63dd54ceb86aa352718438f9ec62e39c30500999f9796476fd  ./pattern/small-040
+bbd56dd84be104462fb5baf1bc44e36f3a8faa4fdedcaac580086b113662cda4  ./pattern/small-041
+5c64e7529b6af98a9fd3f517f9c75e7ec77c11dbd7b849c0b27671281c0e72ee  ./pattern/small-042
+d5be42d2893d834b647fdd1fc1bd6c58942e4c244067af3357c4581d483f95cc  ./pattern/small-043
+3313c574000bfca553a83d84922f9373a3fa4dba33ffeb548c2edd125c05cc96  ./pattern/small-044
+1e01977415adb5a87b99759a29767bf5eaaa3ddd1f4bb0d92330cb4dd90031f7  ./pattern/small-045
+769c47a4efb0ddbdc374582f5736d639d76f141de1cd2f1dc7f9da703973c758  ./pattern/small-046
+3e583a5ec852f6e9f971611293a924ede870066c5f6d205b8e5be24d03cdf3bd  ./pattern/small-047
+8dc257c18592f2be3446cbb2cc8484984db7a292a1527947700d2444b8fce386  ./pattern/small-048
+fe34b3310ed36da46558b8485ee445e1a25a95a10cf3285e9dd3374c53804ba3  ./pattern/small-049
+7a2cd6ca1964ae5a65c9ac8e4bf835f4f6b82fe83743f6dbac0a1509c6a8cf87  ./pattern/small-050
+8d839b8a47bde2343beb91d88100afe0155a0a3d96c63dc31ace908494373bb8  ./pattern/small-051
+d04e3e557e8cb969ad87c16dd23c0ee04b1b69eb0224b5d347f0ac642052513e  ./pattern/small-052
+51217805ede007b4f31f49b60d27e44af60e26204290abeb43b3186f60a3acb5  ./pattern/small-053
+2eb4ebd9c6ecc41559c392ccc99f70ec054b0b4f7b97615a506fcbfa76d66f7a  ./pattern/small-054
+24800b151dfb3e25326568fa83d57c88cd17f01de812acfef21a4429ea993526  ./pattern/small-055
+237f646f41f1d8aa419d82a49b98bec131409d95258ae41e91be06cd397d7c29  ./pattern/small-056
+1564f87c25d5129ae0fcbcbf1318b8ec7cd5f04cc5dda9f8b3b0293f2e0579ad  ./pattern/small-057
+ffce9e415882cafea94a5a1eede20d548dc5178fe7ffc8278df2045445e68111  ./pattern/small-058
+244cdb88727ed5f9fdba8a7724030ef4fb855469d2f32b11673b9d073ff57369  ./pattern/small-059
+9d59a603dcc5cb5d59aff0c9f0a60a80ae2368ea0d864acafd146861388e222a  ./pattern/small-060
+d79aa6317b809468b1cac8add8ab7e7343f79e43359903373be20192cc5c9854  ./pattern/small-061
+22d4943b891b123f7a85940e775fca469d5a6a726aadc773e1398c9aad58a7ec  ./pattern/small-062
+f1b40da7586f43bed7f01feaf1d7cfd235ce11e3d10369345caa3592bf570c11  ./pattern/small-063
+2f3b57c1449b9e722553b18b17de1cbda27443a1cdc4a6182cefe25dc4cf7dfb  ./pattern/small-064
+a2193124cfc42c5fc6da762e26c8003261ed0d94fa85fab2df1d723c53737e49  ./pattern/small-065
+de6a1b17e3dee734e337a2468345bd6f0651589761c54edc1c080f3c05463616  ./pattern/small-066
+7b604113259c613abbda2da52e8ac73b7b3ccb840d1f3db0e772454d6e648f0e  ./pattern/small-067
+9fd3d28cfdd739c9aca27ca026101cf3966e35dbf4cc124bf1caf06e1e102885  ./pattern/small-068
+961da48277437677056b0f8ab1b5671896c4caa5f143a6c87f61b5f107ddf414  ./pattern/small-069
+3013093a00d7191e8e6b6ac785a83830478e943962c3da46bd5bfd255a1e8786  ./pattern/small-070
+588ba2ccc323886bf59c24eb89fa8c3df89d40aeb165e4119541b8874d7b484b  ./pattern/small-071
+a4689cb4526c48800f4caf178beee48f214a68b5d4d6bc126687a584ccaa6add  ./pattern/small-072
+497e71ac3fdec115d26bea408b9e9e2f5ad92a74389c8eea5b06ea47b6cdb486  ./pattern/small-073
+513202f206901ee431e972dda4f14bf56d3287ab809ccad42c7f97e386388635  ./pattern/small-074
+6ace8b72efa36b028c7a3f6c85f8ff0a128bf1eb034d2a470a685adc0e8c3fcb  ./pattern/small-075
+5f8b5a9d3e61299a2215871c330311b147884af6d5166ca1b54a908c85aa2071  ./pattern/small-076
+cd3aebc963a86b5716105e71d63c38b6a7e2ba4a8dbb766aaa4416072a221fcb  ./pattern/small-077
+be4a64c8b7ce2db15bea076d61b7c9db23587f8ac5add830d9b7af1f6b52e10b  ./pattern/small-078
+10439efb972e87fa6e7c09292e7041f6a08a7f54e80d2439ec50687625beb10d  ./pattern/small-079
+bb6aaad40eaa171ad2bcba79b45a626ff9f780028b74c632e639468b94732dc5  ./pattern/small-080
+da1c36a449bba95a81b5fc5554ed1ccefb871c9b44e54a1904a87150f5a3fc76  ./pattern/small-081
+fe80a192826d5891da374ccd521fcf11f1a0a576c5a30790f6df5585e984f8ad  ./pattern/small-082
+66462b0ace960fe82773437e823251f5d1f8d707f25cca4a69f54cce19aaae27  ./pattern/small-083
+f294b1a28814fbb8b4e39f3bdb44625bf8b78004ba6e5b6533a2438a4f901147  ./pattern/small-084
+59e14b34fa715836b6a484e3620b273baa38c0602b5c14aacb2b02a0c2154986  ./pattern/small-085
+8dc55e4bac19d94a72d76f6000b3356a9866d550bc89a895e900af01f40227a3  ./pattern/small-086
+db4d0e71b52648cc82cac50d19234486a6791119c2fa5d0aff74b8ae41047b85  ./pattern/small-087
+0526da147c38ab8571512b0e3f32038522015e1c04156e9fb80e8e1cdbee9ad8  ./pattern/small-088
+a5938ede14e9d4a8945cb1f794608553a66657ee8260f4f07527cfc05f55313e  ./pattern/small-089
+21df2d33c7154f1ccc3cf93b816bf8c14edd9969ef363da0cae55784bf6c9685  ./pattern/small-090
+d15371bba4ef1a680abecc96921b8c78cbd4be1f940d23687a3dc3d4f85391f8  ./pattern/small-091
+a56b6df083c4d288837597076f450d45fdb5bf74f7d8d490af9cc5f6743d729e  ./pattern/small-092
+2e1a957e21e402e2d38f5ad12a40fe7e99627081326c5f362f9966ab201cbea6  ./pattern/small-093
+9c0dc93fed681bf4f845c675a271e90746ddc6a1b5c3a9862d6a75ef28e20e0c  ./pattern/small-094
+870be330ef5a9734338d6eb7078e17e88bb27972317c83eadbd7eb81e8e10c62  ./pattern/small-095
+2be8f0d975d7306a73df75f263e91752e5b435fd55fb1716145e7e1107f860f0  ./pattern/small-096
+b8f7f831003e44dbeb6132e77a2157e60b8b8c7fa23c5a171b659c9454754cad  ./pattern/small-097
+9a6d5bfc8788a91371516e49b3dd36ae7bb67157f779561ac1d23d8fb175ddb4  ./pattern/small-098
+6f4f38a4b2a8dcc1938756e7a1e85607cf8284ff7d092524118439338c2bec79  ./pattern/small-099
+9526050fe49a63df965650f0731c6e3543dde932aaeae18103d2b5b7a2da308d  ./stream/s00000
+35f31887993a073213bc0ce0a9accf176c4c4cefc338cd59524e838413e12fb6  ./stream/s00001
+61cb71b41678c71119aa7021b8f00c52f9f63719bcf5a93e4bda9772ad7d9fcb  ./stream/s00002
+c2a70c0b5e6646b3db53b7e8ff6911eeb1e37b4ba9e65d54224bd53a0cf7c9f3  ./stream/s00003
+d884a17ccd7a57f43983e3670247bf30f4ca32759789a7909fd697b43c2eeb9d  ./stream/s00004
+75334190fdf23f8abc82e207ef0c340b25c8c1480641e3556c3bed6f507aa426  ./stream/s00005
+b9a0b9d4d3ad0f0f4942d8f156ba33a4b3e606019bab0efae723e6a1373ddd7b  ./stream/s00006
+21b8097b48ae71c2bf572dee20aeb73371ed6ab2c1e28aae46cfa287864822e8  ./stream/s00007
+b69d1e24ccbae5b5c54e18658eb1d77b83dbc197c8e99dcff71ce3e4ef95566b  ./stream/s00008
+17cdc1ac9fd1c813efc6f83d3f0d400e9ea273109b643af3519ef8ae489492c0  ./stream/s00009
+5197af4b3a1276e93b2813cc6bdcb23efef24966e1a7ce1338454368422d1ead  ./stream/s00010
+6f5a5d8b92564542a23319a5427ca2998b467b83a300483a8f90e98c346e2506  ./stream/s00011
+9bb9491eb8fb61a28fc49a0fe6c39c984443d5abbaa3730777a5438925cf72f3  ./stream/s00012
+b6c9929c0ddb4f3dbd204c7662f97373bfb517b22a78000b66aeefd7fb965646  ./stream/s00013

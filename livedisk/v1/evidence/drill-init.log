@@ -1,0 +1,24 @@
+
+## [13:17:20] 建卷 1 GiB 并格式化
+187a3950d3135125d35fbde7ffc294f2d13b162c75604cf95f483283fb41ce19
+{
+ "generation": 5,
+ "manifest_etag": "e17ca8100c5d8de9418a603030c59506",
+ "prev_generation": 4
+}
+Warning: the oldstyle protocol is no longer supported.
+This method now uses the newstyle protocol with a default export
+Negotiation: ..size = 1024MB
+bs=4096, sz=1073741824 bytes
+{
+ "generation": 8,
+ "manifest_etag": "738a86fa84b447c9d35bf223756ed606",
+ "prev_generation": 7
+}
+write_cache=write back fua=1
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/nbd0       974M   24K  907M   1% /mnt/testvol
+2026/12/26 21:17:22.129983 OPEN 卷=test-v1 generation=5 已分配块=7 下一代=6 租约=187a3950d313/e5bb7aecc926958a
+2026/12/26 21:17:23.476574 COMMIT generation=6 prev=5 脏块=54 PUT=7 块上传=357ms 总=886ms 累计flush=2
+2026/12/26 21:17:24.835529 COMMIT generation=7 prev=6 脏块=1 PUT=1 块上传=290ms 总=1356ms 累计flush=3
+2026/12/26 21:17:26.234297 COMMIT generation=8 prev=7 脏块=1 PUT=1 块上传=255ms 总=1328ms 累计flush=5

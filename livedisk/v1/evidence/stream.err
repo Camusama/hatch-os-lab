@@ -1,0 +1,1 @@
+写入器在 s00014 停下：[Errno 5] Input/output error；此前成功 14 个，写+双 fsync 中位 2.68s 最大 2.74s
