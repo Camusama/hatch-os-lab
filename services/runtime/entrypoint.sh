@@ -13,4 +13,5 @@ while [ $i -lt 30 ]; do
   echo "[entrypoint] waiting for fileserver ($i)... $(cat /tmp/mount.err)"
   sleep 2
 done
+(while true; do touch /home/.vm-alive 2>/dev/null; sleep 20; done) &
 exec "$@"
