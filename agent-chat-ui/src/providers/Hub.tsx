@@ -46,6 +46,7 @@ type HubCtx = {
   tasks: HubTask[];
   live: boolean;
   createSide: () => Promise<Conversation | null>;
+  deleteSide: (tid: string) => Promise<boolean>;
   refreshConversations: () => Promise<void>;
 };
 
@@ -112,7 +113,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     const r = await fetch("/api/hub/conversations/side", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ branch: true }),
+      body: JSON.stringify({}),
     });
     if (!r.ok) return null;
     const conv = (await r.json()) as Conversation;
@@ -121,9 +122,28 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return conv;
   }, [refreshConversations, setThreadId]);
 
+  // 删除侧聊：成功后立刻更新列表；删的正是当前打开的那条 → 回到主对话
+  const deleteSide = useCallback(
+    async (tid: string) => {
+      const r = await fetch(`/api/hub/conversations/${encodeURIComponent(tid)}`, {
+        method: "DELETE",
+      });
+      if (!r.ok) return false;
+      setSides((prev) => prev.filter((s) => s.thread_id !== tid));
+      setTasks((prev) => prev.filter((t) => t.conversation_id !== tid));
+      const cur = new URLSearchParams(window.location.search).get("threadId");
+      if (cur === tid && main) setThreadId(main.thread_id);
+      await refreshConversations();
+      return true;
+    },
+    [main, refreshConversations, setThreadId],
+  );
+
   void threadId;
   return (
-    <Ctx.Provider value={{ main, sides, tasks, live, createSide, refreshConversations }}>
+    <Ctx.Provider
+      value={{ main, sides, tasks, live, createSide, deleteSide, refreshConversations }}
+    >
       {children}
     </Ctx.Provider>
   );

@@ -1,15 +1,17 @@
 "use client";
 
 import { useQueryState } from "nuqs";
-import { MessageSquare, Plus, Star } from "lucide-react";
+import { useState } from "react";
+import { MessageSquare, Plus, Star, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useHub, HubTask } from "@/providers/Hub";
 
 const ACTIVE: HubTask["status"][] = ["queued", "working", "waiting_user"];
 
-/** 左栏：主对话在最上面，侧聊在它下面，+ 新建侧聊（从主对话分支）。 */
+/** 左栏：主对话在最上面，侧聊在它下面，+ 新建一条空白侧聊；侧聊可删除（主对话不可删）。 */
 export function ConversationRail() {
-  const { main, sides, tasks, createSide } = useHub();
+  const { main, sides, tasks, createSide, deleteSide } = useHub();
+  const [confirming, setConfirming] = useState<string | null>(null);
   const [threadId, setThreadId] = useQueryState("threadId");
 
   const badge = (tid: string) => {
@@ -63,7 +65,7 @@ export function ConversationRail() {
         </span>
         <button
           data-testid="rail-add-side"
-          title="从主对话分出一条侧聊"
+          title="新建一条空白侧聊"
           onClick={() => void createSide()}
           className="rounded p-1 hover:bg-accent"
         >
@@ -76,9 +78,45 @@ export function ConversationRail() {
             还没有侧聊，点 + 新建
           </div>
         )}
-        {sides.map((s) =>
-          item(s, <MessageSquare className="size-4 shrink-0" />, `rail-side-${s.thread_id}`),
-        )}
+        {sides.map((s) => (
+          <div key={s.thread_id} className="group relative">
+            {item(s, <MessageSquare className="size-4 shrink-0" />, `rail-side-${s.thread_id}`)}
+            {confirming === s.thread_id ? (
+              <div
+                data-testid={`rail-confirm-${s.thread_id}`}
+                className="absolute inset-0 flex items-center justify-end gap-1 rounded-md bg-background px-2 text-xs"
+              >
+                <span className="mr-auto pl-1 text-muted-foreground">删除？</span>
+                <button
+                  data-testid={`rail-delete-yes-${s.thread_id}`}
+                  className="rounded bg-red-600 px-2 py-0.5 text-white hover:bg-red-700"
+                  onClick={async () => {
+                    setConfirming(null);
+                    await deleteSide(s.thread_id);
+                  }}
+                >
+                  删除
+                </button>
+                <button
+                  data-testid={`rail-delete-no-${s.thread_id}`}
+                  className="rounded px-2 py-0.5 hover:bg-accent"
+                  onClick={() => setConfirming(null)}
+                >
+                  取消
+                </button>
+              </div>
+            ) : (
+              <button
+                data-testid={`rail-delete-${s.thread_id}`}
+                title="删除这条侧聊"
+                onClick={() => setConfirming(s.thread_id)}
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 opacity-0 hover:bg-background group-hover:opacity-100 focus:opacity-100"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            )}
+          </div>
+        ))}
       </div>
     </aside>
   );

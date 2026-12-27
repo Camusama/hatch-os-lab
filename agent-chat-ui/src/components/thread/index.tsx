@@ -498,7 +498,7 @@ export function Thread() {
                 <TooltipIconButton
                   size="lg"
                   className="p-4"
-                  tooltip="新侧聊（从主对话分出）"
+                  tooltip="新建空白侧聊"
                   variant="ghost"
                   onClick={() => void hub.createSide()}
                 >

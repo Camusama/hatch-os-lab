@@ -2,8 +2,8 @@
 
 MausBot 的语义，原样照搬：
   1. 一条主对话（main）；
-  2. 侧聊（side）：用 + 从主对话分出来的子对话，父指向主对话，
-     创建时带上主对话当前已落定的上下文（分支）；
+  2. 侧聊（side）：用 + 新建的对话，父指向主对话，但开局是一条全新的
+     空白对话（不继承主对话的消息；需要背景时由用户在里面自己说）；
   3. 任务登记：凡是派出去的活（子对话 / peer / fork / worker），
      都在登记表里有一行，状态只有五种：
      queued / working / waiting_user / done / failed，
@@ -18,8 +18,9 @@ peer / fork 这类同步工具由 graph.py 里的 @tracked 装饰器登记。
 
 HTTP 接口（由 langgraph.json 的 http.app 挂在编排服务上，任一副本都能答）：
   GET  /hub/conversations            主对话（没有就建）+ 所有侧聊
-  POST /hub/conversations/side       新建侧聊 {title?, branch?=true}
+  POST /hub/conversations/side       新建空白侧聊 {title?}（branch 参数已废弃、被忽略）
   PATCH /hub/conversations/{tid}     改标题
+  DELETE /hub/conversations/{tid}    删侧聊；主对话不可删（409）。语义见 delete_conversation
   GET  /hub/tasks[?conversation=]    任务登记表快照
   GET  /hub/tasks/{id}/events        该任务的状态流转
   GET  /hub/tasks/stream             SSE：登记表一有变化就推完整快照
@@ -163,23 +164,11 @@ def list_conversations() -> dict:
     return {"main": main, "sides": sides}
 
 
-def _settled_messages(msgs):
-    """分支用：去掉末尾还没拿到工具结果的 ai 消息，否则新线程历史不合法。"""
-    answered = {m.get("tool_call_id") for m in msgs if m.get("type") == "tool"}
-    out = list(msgs)
-    while out:
-        last = out[-1]
-        pending = last.get("type") == "ai" and any(
-            tc["id"] not in answered for tc in (last.get("tool_calls") or []))
-        if pending:
-            out.pop()
-        else:
-            break
-    return out
+def create_side(title: str = "", branch: bool = False) -> dict:
+    """+ 按钮：新建一条全新的空白侧聊。
 
-
-def create_side(title: str = "", branch: bool = True) -> dict:
-    """+ 按钮：从主对话分出一条侧聊。branch 时带上主对话已落定的消息。"""
+    不再从主对话继承任何消息（branch 参数仅为兼容旧调用方保留，被忽略）。
+    """
     main = ensure_main()
     with _pg() as c:
         n = c.execute("select count(*) from conversations where kind='side'"
@@ -188,24 +177,45 @@ def create_side(title: str = "", branch: bool = True) -> dict:
     tid = _http("POST", "/threads", {"metadata": {
         "graph_id": "agent", "hub_kind": "side",
         "parent_thread_id": main["thread_id"]}})["thread_id"]
-    copied = 0
-    if branch:
-        try:
-            st = _http("GET", f"/threads/{main['thread_id']}/state")
-            msgs = _settled_messages((st.get("values") or {}).get("messages") or [])
-            if msgs:
-                _http("POST", f"/threads/{tid}/state", {"values": {"messages": msgs}})
-                copied = len(msgs)
-        except Exception:
-            copied = 0
     with _pg() as c:
         c.execute("insert into conversations (thread_id, kind, parent_thread_id, title) "
                   "values (%s, 'side', %s, %s)", (tid, main["thread_id"], title))
         row = c.execute(f"select {_CONV_COLS} from conversations where thread_id=%s",
                         (tid,)).fetchone()
-    out = _conv_row(row)
-    out["branched_messages"] = copied
-    return out
+    return _conv_row(row)
+
+
+class MainNotDeletable(Exception):
+    pass
+
+
+def delete_conversation(tid: str) -> bool:
+    """删除一条侧聊。返回 False = 不存在；主对话抛 MainNotDeletable。
+
+    语义：
+      - 对话记录：conversations 行 + 该线程在编排服务里的消息/检查点一并删除；
+      - 它名下的任务登记（agent_tasks 及其 agent_task_events）一并删除，
+        右侧面板随之消失；不留孤儿行。
+      - 已派出的子对话本身（subconversations 表与其线程）不动，也不强杀：
+        它们只是不再出现在任务面板里（登记表只同步仍存在的对话名下的子对话）。
+    """
+    ensure_schema()
+    with _pg() as c:
+        row = c.execute("select kind from conversations where thread_id=%s",
+                        (tid,)).fetchone()
+        if not row:
+            return False
+        if row[0] == "main":
+            raise MainNotDeletable()
+        c.execute("delete from agent_task_events where task_id in "
+                  "(select id from agent_tasks where conversation_id=%s)", (tid,))
+        c.execute("delete from agent_tasks where conversation_id=%s", (tid,))
+        c.execute("delete from conversations where thread_id=%s", (tid,))
+    try:
+        _http("DELETE", f"/threads/{tid}", timeout=10)
+    except Exception:
+        pass  # 线程已不在或副本暂不可达：记录已删，残留线程不再被列出
+    return True
 
 
 def rename_conversation(tid: str, title: str) -> dict | None:
@@ -427,8 +437,16 @@ def _build_app():
             body = await req.json()
         except Exception:
             body = {}
-        out = await _run(create_side, body.get("title", ""), body.get("branch", True))
+        out = await _run(create_side, body.get("title", ""))
         return JSONResponse(out)
+
+    async def delete(req: Request):
+        try:
+            ok = await _run(delete_conversation, req.path_params["tid"])
+        except MainNotDeletable:
+            return JSONResponse({"error": "主对话不可删除"}, status_code=409)
+        return JSONResponse({"deleted": True} if ok else {"error": "not found"},
+                            status_code=200 if ok else 404)
 
     async def rename(req: Request):
         body = await req.json()
@@ -471,6 +489,7 @@ def _build_app():
         Route("/hub/conversations", conversations, methods=["GET"]),
         Route("/hub/conversations/side", side, methods=["POST"]),
         Route("/hub/conversations/{tid}", rename, methods=["PATCH"]),
+        Route("/hub/conversations/{tid}", delete, methods=["DELETE"]),
         Route("/hub/tasks/stream", stream, methods=["GET"]),
         Route("/hub/tasks/{id}/events", events, methods=["GET"]),
         Route("/hub/tasks", tasks, methods=["GET"]),
