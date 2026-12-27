@@ -343,8 +343,8 @@ function GeneralSection({ sys }: { sys: Sys }) {
         <Row
           k="检查点库"
           v={
-            sys?.checkpointDbBytes != null
-              ? `${(sys.checkpointDbBytes / 1024).toFixed(1)} KB（SQLite 落盘）`
+            sys?.checkpointCount != null
+              ? `${sys.checkpointCount} 个检查点（Supabase，唯一事实源）`
               : "不可达"
           }
         />
@@ -1047,8 +1047,8 @@ function DataSection({ sys, refresh }: { sys: Sys; refresh: () => void }) {
         <Row
           k="检查点库"
           v={
-            sys?.checkpointDbBytes != null
-              ? `${(sys.checkpointDbBytes / 1024).toFixed(1)} KB · SQLite · 重启不丢`
+            sys?.checkpointCount != null
+              ? `${sys.checkpointCount} 个检查点 · Supabase · 重启不丢`
               : "不可达"
           }
         />

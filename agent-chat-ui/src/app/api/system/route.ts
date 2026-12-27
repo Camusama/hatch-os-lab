@@ -106,23 +106,23 @@ async function edgeSkills() {
   }
 }
 
-async function sqliteThreadIds(): Promise<string[]> {
-  // 线程列表的真正数据源是 SQLite 检查点库：dev 服务器自己的
-  // 线程索引是内存的，重启就丢；从库里读才完整（这正是落盘的意义）
+async function pgThreadStats(): Promise<{
+  threadIds: string[];
+  checkpoints: number;
+} | null> {
+  // 线程列表的唯一事实源是 Supabase 里 LangGraph 的 checkpoints 表
+  // （旧的本地 SQLite 检查点库只是切换前的遗留，不再读）。
+  // 查不到就返回 null，页面显示“不可达”，不回落到别的库，免得计数对不上。
   try {
-    const db = path.join(BACKEND_DIR, "data", "checkpoints.db");
+    const py = path.join(LAB, "agent-backend", ".venv", "bin", "python");
     const { stdout } = await run(
-      "python3",
-      [
-        "-c",
-        "import sqlite3,sys,json; c=sqlite3.connect(sys.argv[1]); print(json.dumps([r[0] for r in c.execute('SELECT DISTINCT thread_id FROM checkpoints')]))",
-        db,
-      ],
-      { timeout: 8000 },
+      py,
+      [path.join(LAB, "tools", "pg_thread_stats.py")],
+      { timeout: 12000 },
     );
     return JSON.parse(stdout);
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -171,7 +171,7 @@ export async function GET(req: NextRequest) {
     volumesRaw,
     threads,
     skills,
-    dbThreadIds,
+    pgStats,
     loginagentHealth,
     vaultEntries,
     sbJournal,
@@ -190,7 +190,7 @@ export async function GET(req: NextRequest) {
     dockerJson(["volume", "ls", "--format", "{{json .}}"]),
     jpost(`${LG}/threads/search`, { limit: 50 }).catch(() => null),
     edgeSkills(),
-    sqliteThreadIds(),
+    pgThreadStats(),
     jget(`${EDGE}/loginagent-health`),
     vaultCount(),
     edgeSandbox("/sandbox/journal"),
@@ -206,15 +206,6 @@ export async function GET(req: NextRequest) {
   } catch {
     orchestrator = null;
   }
-  let checkpointDbBytes: number | null = null;
-  try {
-    checkpointDbBytes = (
-      await fs.stat(path.join(BACKEND_DIR, "data", "checkpoints.db"))
-    ).size;
-  } catch {
-    checkpointDbBytes = null;
-  }
-
   const inboxList: any[] = inbox?.inbox ?? [];
   const byFrom: Record<string, number> = {};
   for (const m of inboxList) byFrom[m.from ?? "bob"] = (byFrom[m.from ?? "bob"] ?? 0) + 1;
@@ -250,20 +241,22 @@ export async function GET(req: NextRequest) {
     volumes: (volumesRaw ?? []).map((v: any) => v.Name).filter(Boolean),
     orchestrator,
     threads: (() => {
-      // 后端搜索结果 ∪ SQLite 检查点库里的线程（后者重启不丢）
-      const byId = new Map<string, any>();
+      // 唯一事实源 = Supabase checkpoints 表里的线程；
+      // 后端搜索结果只用来补时间/状态，不再往里添线程。
+      const meta = new Map<string, any>();
       for (const t of threads ?? [])
-        byId.set(t.thread_id, {
-          id: t.thread_id,
+        meta.set(t.thread_id, {
           createdAt: t.created_at,
           updatedAt: t.updated_at,
           status: t.status,
         });
-      for (const id of dbThreadIds)
-        if (!byId.has(id)) byId.set(id, { id, fromDb: true });
-      return [...byId.values()];
+      return (pgStats?.threadIds ?? []).map((id: string) => ({
+        id,
+        ...(meta.get(id) ?? {}),
+      }));
     })(),
-    checkpointDbBytes,
+    threadSource: pgStats ? "supabase" : null,
+    checkpointCount: pgStats?.checkpoints ?? null,
     vaultEntries,
   });
 }
