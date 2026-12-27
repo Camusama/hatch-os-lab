@@ -1,8 +1,9 @@
 /**
  * 斜杠技能：对话里打 / 唤出的命令，背后是 sandbox 技能库里的真脚本。
- * 执行路径：前端 -> /api/skills -> edge -> sentinel（审计）-> sandbox。
- * 结果以消息形式写回当前线程（LangGraph 线程状态），不经过大模型，
- * 所以模型网关挂了的时候斜杠技能照样能用。
+ * 输入 /名字 参数 会作为普通消息发给主 agent，由 agent 调 run_skill 执行
+ * （技能是 agent 的工具），结果先回到 agent，由它用对话方式回应；
+ * 原始输出收在工具调用详情里，正文不贴原始转储。
+ * runSlashSkill 保留给调试/直连，对话主路径不再使用。
  */
 export type SlashCommand = {
   name: string;

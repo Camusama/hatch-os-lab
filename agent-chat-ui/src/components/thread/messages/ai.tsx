@@ -99,6 +99,53 @@ function Interrupt({
   );
 }
 
+function SubReportCard({
+  report,
+}: {
+  report: {
+    sub_id: string;
+    agent: string;
+    task: string;
+    status: string;
+    summary: string;
+  };
+}) {
+  const ok = report.status === "done";
+  const label = ok ? "已完成" : report.status === "cancelled" ? "已叫停" : "失败";
+  return (
+    <div
+      data-testid={`sub-report-${report.sub_id}`}
+      data-status={report.status}
+      className={cn(
+        "mr-auto w-full max-w-2xl rounded-lg border bg-card p-3 text-sm shadow-xs",
+        !ok && "border-red-500/40",
+      )}
+    >
+      <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
+        <span
+          className={cn(
+            "rounded-full px-2 py-0.5 font-medium",
+            ok
+              ? "bg-green-500/15 text-green-700 dark:text-green-300"
+              : "bg-red-500/15 text-red-700 dark:text-red-300",
+          )}
+        >
+          子对话{label}
+        </span>
+        <span>{report.agent}</span>
+        <span className="ml-auto">{report.sub_id}</span>
+      </div>
+      <div className="mb-1 font-medium break-words">{report.task}</div>
+      <div className="text-muted-foreground mb-0.5 text-xs">
+        {ok ? "结果" : "原因"}
+      </div>
+      <div className="whitespace-pre-wrap break-words">
+        <MarkdownText>{report.summary}</MarkdownText>
+      </div>
+    </div>
+  );
+}
+
 export function AssistantMessage({
   message,
   isLoading,
@@ -145,6 +192,17 @@ export function AssistantMessage({
   if (isToolResult && hideToolCalls) {
     return null;
   }
+
+  const report = (message as any)?.additional_kwargs?.subconversation_report as
+    | {
+        sub_id: string;
+        agent: string;
+        task: string;
+        status: "done" | "failed" | "cancelled";
+        summary: string;
+      }
+    | undefined;
+  if (report) return <SubReportCard report={report} />;
 
   return (
     <div className="group mr-auto flex w-full items-start gap-2">

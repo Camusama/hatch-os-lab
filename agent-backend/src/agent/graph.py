@@ -918,6 +918,31 @@ def _own_turn(msgs, msg_id):
     return out
 
 
+_REPORT_LABEL = {"done": "已完成", "failed": "失败", "cancelled": "已叫停"}
+
+
+def _post_report(parent_tid, sub_id, agent_name, task, status, summary):
+    """子对话落到终态后，把结果作为一条消息写回派发它的对话。
+    父对话正在跑别的 run 时写状态会被拒，重试几次。"""
+    label = _REPORT_LABEL.get(status, status)
+    lines = [f"**子对话回报 · {label}**（{agent_name or '默认'}，{sub_id}）",
+             f"- 任务：{task[:200]}",
+             f"- {'结果' if status == 'done' else '原因'}：{summary[:1200]}"]
+    msg = {"id": _uuid.uuid4().hex, "type": "ai",
+           "content": "\n".join(lines),
+           "additional_kwargs": {"subconversation_report": {
+               "sub_id": sub_id, "agent": agent_name or "默认",
+               "task": task[:300], "status": status,
+               "summary": summary[:1500]}}}
+    for _ in range(5):
+        try:
+            _sub_http(f"/threads/{parent_tid}/state", {"values": {"messages": [msg]}})
+            return True
+        except Exception:
+            _time.sleep(2)
+    return False
+
+
 def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
     agent_name = ""
     try:
@@ -1035,35 +1060,21 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
         _home_write(result_path,
                     f"# 子对话回报 {sub_id}\n\n- agent：{agent_name or '默认'}"
                     f"\n- 状态：{status}\n- 任务：{task}\n\n{final}")
+        # 结果必回派发它的那条对话（对照 MausBot 运行时契约：终态必报告一次）：
+        # 在父对话时间线里插一张结构化回报消息，前端据 additional_kwargs 渲染成卡片。
+        _echoed = _post_report(parent_tid, sub_id, agent_name, task, status, summary)
+        if _EV_ON:
+            try:
+                from agent import loop_events
+                loop_events.emit("child_finished", parent_tid, sub_id=sub_id,
+                                 status=status, echoed=bool(_echoed),
+                                 child_thread=child_tid)
+            except Exception:
+                pass
         with _sub_pg() as c:
             c.execute("update subconversations set status=%s, result_summary=%s, "
                       "result_path=%s, finished_at=now() where id=%s",
                       (status, summary, result_path, sub_id))
-        do_wake = False
-        with _sub_pg() as c:
-            wrow = c.execute("select wake_parent from subconversations where id=%s",
-                             (sub_id,)).fetchone()
-        if status == "done":
-            if wrow and wrow[0]:
-                do_wake = True
-            else:
-                try:
-                    from agent.decide import decide as _decide
-                    do_wake = _decide("wake-grade", ["wake", "hold"],
-                                      summary[:500],
-                                      fallback="hold")["choice"] == "wake"
-                except Exception:
-                    do_wake = False
-        if do_wake:
-            try:
-                _sub_http(f"/threads/{parent_tid}/state",
-                          {"values": {"messages": [{
-                              "id": _uuid.uuid4().hex,
-                              "type": "human",
-                              "content": (f"【子对话回报 · {sub_id}（{agent_name or '默认'}）】"
-                                          + summary[:800])}]}})
-            except Exception:
-                pass
     except Exception as e:
         try:
             with _sub_pg() as c:
@@ -1616,12 +1627,16 @@ def _warden_loop():
     while True:
         try:
             with _sub_pg() as c:
-                c.execute(
+                stalled = c.execute(
                     "update subconversations set status='stalled', "
                     "result_summary=coalesce(result_summary, "
                     "'协调器判定：超过 15 分钟无心跳，执行端可能已消失。') "
                     "where status='running' and tick_at is not null "
-                    "and tick_at < now() - interval '15 minutes'")
+                    "and tick_at < now() - interval '15 minutes' "
+                    "returning id, parent_thread_id, agent_name, task, "
+                    "result_summary").fetchall()
+                for sid, ptid, ag, tk, rs in stalled:  # 失败也要回报到派发它的对话
+                    _post_report(ptid, sid, ag or "", tk, "failed", rs)
                 due = [r[0] for r in c.execute(
                     "select name from routines where enabled and next_due <= now()"
                 ).fetchall()]
@@ -1749,6 +1764,24 @@ def _build_graph():
                 "restore_checkpoint；恢复会丢掉存档之后的改动，用户明确要求才做。"
                 "要一套不影响主沙箱的独立环境时用 fork_sandbox，之后凭返回的 fork id "
                 "给 sandbox_exec / run_skill 传 env；用户说不再需要时 drop_fork。"
+                "【斜杠技能】斜杠命令是一步就能办完的事，由你自己直接用 run_skill 执行，不要派子对话。用户消息以 /名字 开头（如 /weather Bellevue）表示要用技能库里的 "
+                "<名字>.py：用 run_skill(name='<名字>.py', args=后面的参数) 执行；"
+                "不确定有没有先 list_skills。执行结果先回到你这里，由你用对话的方式回应："
+                "成功就转述要点（几句话，不要整段贴原始输出）；失败就用大白话说明失败原因"
+                "（如网络不通、参数不对、服务没响应）和你打算怎么办或用户可以怎么做。"
+                "任何情况下回复正文都不能是原始输出转储，更不能贴 traceback / 堆栈 / 命令行报错原文；"
+                "需要时只引用一两个关键词。原始输出已经保存在工具调用详情里，用户可以展开看。"
+                "【派子对话的判断标准】你是主对话，是协调者。遇到下面任一情形，默认用 "
+                "spawn_subconversation 把活派出去，而不是自己一件件做：(1) 请求里有两件以上"
+                "可以拆开、互相不依赖的事（如同时查两件独立的事）——每件各派一个子对话并行，"
+                "wake 传 True；(2) 一件事要多步骤、多次调工具，预计耗时较长；(3) 与当前对话"
+                "其余部分无关、不需要边做边跟用户确认的独立工作。派出后在回复里用一句话说明"
+                "派了什么、为什么（例如：已把「查A」和「查B」分别派给两个子对话并行处理，"
+                "结果出来会回报在这里），然后结束这一轮，不要自己重复做同一件事，也不要轮询；"
+                "子对话完成或失败后会自动把结果回报写进本对话时间线。"
+                "这些情况自己直接做更合适：一两步就能答完的简单问题、需要跟用户来回确认的事、"
+                "后一步依赖前一步结果的串行小任务。"
+                "如果你自己就是被派出的子对话（任务开头会写明），一律自己做完并汇报，不要再派。"
                 + _mcp_prompt(mcp)
             ),
         )

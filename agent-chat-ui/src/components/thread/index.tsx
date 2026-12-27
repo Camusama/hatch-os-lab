@@ -3,11 +3,9 @@ import { ReactNode, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { useStreamContext } from "@/providers/Stream";
-import { createClient } from "@/providers/client";
 import {
   SLASH_COMMANDS,
   parseSlash,
-  runSlashSkill,
 } from "./slash-skills";
 import { VoiceMode } from "./voice-mode";
 import { useState, FormEvent } from "react";
@@ -204,78 +202,47 @@ export function Thread() {
     );
   };
 
-  // ---- 斜杠技能：不经大模型，前端直调 /api/skills 在沙箱里执行，
-  // ---- 结果写回线程状态；本地回显保证即时可见，落盘后自动去重。
-  const [slashEcho, setSlashEcho] = useState<Message[]>([]);
+  // ---- 斜杠技能：/名字 参数 作为普通消息交给 agent，由它用 run_skill 执行，
+  // ---- 结果先回到 agent，agent 用对话的方式转述（原始输出在工具调用详情里可展开）。
   const [slashIdx, setSlashIdx] = useState(0);
-  useEffect(() => {
-    setSlashEcho((prev) =>
-      prev.filter((m) => !stream.messages.some((sm) => sm.id === m.id)),
-    );
-  }, [stream.messages]);
-  const displayMessages = [
-    ...messages,
-    ...slashEcho.filter((m) => !messages.some((sm) => sm.id === m.id)),
-  ];
+  const displayMessages = messages;
   const slashTyping = input.match(/^\/(\S*)$/);
   const slashMatches = slashTyping
     ? SLASH_COMMANDS.filter((c) => c.name.startsWith(slashTyping[1]))
     : [];
 
-  const handleSlash = async (text: string) => {
-    const parsed = parseSlash(text);
-    if (!parsed) {
-      toast.error("未知技能命令", {
-        description:
-          "可用：" + SLASH_COMMANDS.map((c) => "/" + c.name).join("  "),
-      });
+  // ---- 子对话回报：后端在子对话结束时把结果写进本对话的状态，
+  // ---- 这里看到本对话派出的任务进入终态，就重载线程让回报卡出现在时间线里。
+  const finishedKey = hub.tasks
+    .filter(
+      (t) =>
+        t.kind === "subconversation" &&
+        t.conversation_id === threadId &&
+        (t.status === "done" || t.status === "failed"),
+    )
+    .map((t) => t.id)
+    .sort()
+    .join(",");
+  const seenFinished = useRef<{ tid: string | null; key: string | null }>({
+    tid: null,
+    key: null,
+  });
+  useEffect(() => {
+    const prev = seenFinished.current;
+    seenFinished.current = { tid: threadId, key: finishedKey };
+    // 切换对话时只记录基线，不重载
+    if (prev.key === null || prev.tid !== threadId || prev.key === finishedKey)
       return;
-    }
-    try {
-      const apiUrl =
-        (stream as any).apiUrl ?? process.env.NEXT_PUBLIC_API_URL;
-      const client = createClient(apiUrl, undefined, undefined);
-      let tid = threadId;
-      if (!tid) {
-        const t = await client.threads.create({
-          metadata: {
-            graph_id: process.env.NEXT_PUBLIC_ASSISTANT_ID ?? "agent",
-          },
-        });
-        tid = t.thread_id;
-        setThreadId(tid);
-      }
-      const human: Message = { id: uuidv4(), type: "human", content: text };
-      setSlashEcho((p) => [...p, human]);
-      const r = await runSlashSkill(parsed.cmd.skill, parsed.args);
-      const body = (r.output ?? "").trim() || "(无输出)";
-      const ai: Message = {
-        id: uuidv4(),
-        type: "ai",
-        content:
-          `**/${parsed.cmd.name}** · 沙箱技能 \`${parsed.cmd.skill}\`` +
-          `（exit=${r.exit}）\n\n\`\`\`\n${body}\n\`\`\``,
-      };
-      setSlashEcho((p) => [...p, ai]);
-      // 已存在的线程可能没有 graph_id 元数据（不是由本函数创建的），
-      // updateState 会因此被服务器拒绝；先补上再写回。
-      await client.threads
-        .update(tid, {
-          metadata: {
-            graph_id: process.env.NEXT_PUBLIC_ASSISTANT_ID ?? "agent",
-          },
-        })
-        .catch(() => {});
-      await client.threads.updateState(tid, {
-        values: { messages: [human, ai] },
-      });
-      const back = tid;
+    const back = threadId;
+    if (!back) return;
+    const reload = () => {
       setThreadId(null);
       setTimeout(() => setThreadId(back), 80);
-    } catch (e) {
-      toast.error("技能执行失败", { description: String(e) });
-    }
-  };
+    };
+    const t1 = setTimeout(reload, 1500);
+    return () => clearTimeout(t1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finishedKey, threadId]);
 
   const lastError = useRef<string | undefined>(undefined);
 
@@ -333,11 +300,11 @@ export function Thread() {
     e.preventDefault();
     if ((input.trim().length === 0 && contentBlocks.length === 0) || isLoading)
       return;
-    if (input.trim().startsWith("/")) {
-      const text = input.trim();
-      setInput("");
-      setContentBlocks([]);
-      void handleSlash(text);
+    if (input.trim().startsWith("/") && !parseSlash(input.trim())) {
+      toast.error("未知技能命令", {
+        description:
+          "可用：" + SLASH_COMMANDS.map((c) => "/" + c.name).join("  "),
+      });
       return;
     }
     setFirstTokenReceived(false);
