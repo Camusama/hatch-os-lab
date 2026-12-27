@@ -234,9 +234,25 @@ def o4b_emit_never_raises():
     check("O4 emit 失败不抛（OMB I10：从不向一轮里抛异常）", r is None)
 
 
+@tool
+def boom(x: str) -> str:
+    """总是抛异常的工具。"""
+    raise ValueError("内部炸了 /secret/path.py line 3")
+
+
+def o6_tool_error_is_a_result():
+    """OMB：工具失败是结果，回给模型自己判断，整轮不崩，回给模型的不带 traceback。"""
+    model = FakeModel(messages=seq(tcall("boom", {"x": "1"}, "e1"), AIMessage(content="那个工具失败了，我换个办法。")))
+    agent = L.build_agent(model, [boom], "t", checkpointer=MemorySaver(), summary_llm=None)
+    out = agent.invoke({"messages": [HumanMessage(content="go")]}, cfg("o6"))
+    tms = [m for m in out["messages"] if isinstance(m, ToolMessage)]
+    check("O6 工具异常不崩整轮，作为 ToolMessage 回给模型", len(tms) == 1 and out["messages"][-1].content.startswith("那个工具失败了"))
+    check("O6 回给模型的错误不含 Traceback", "Traceback" not in tms[0].content and "ValueError" in tms[0].content, tms[0].content[:80])
+
+
 def main():
     for f in (o1_step_cap, o1b_wrapup_note_reaches_model, o2_model_timeout, o3_compaction,
-              o3b_pairing_after_fold, o3c_thrash_guard, o5_tool_view_bound, o4_event_log, o4b_emit_never_raises):
+              o3b_pairing_after_fold, o3c_thrash_guard, o5_tool_view_bound, o4_event_log, o4b_emit_never_raises, o6_tool_error_is_a_result):
         try:
             f()
         except Exception as e:  # noqa: BLE001
