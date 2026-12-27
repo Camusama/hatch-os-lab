@@ -1,0 +1,32 @@
+== 清理前计数 {"conversations": 3, "agent_tasks": 7, "agent_task_events": 17, "subconversations": 50, "checkpoints": 1237, "checkpoint_blobs": 1810, "checkpoint_writes": 1896, "loop_events": 281}
+== 盘点
+  孤儿任务 agent_tasks            4  ['sub-e552a5e4', 'sub-fee81687', 'sub-5c394c5c', 'sub-c400b168']
+  悬空/孤儿任务事件               8
+  孤儿子对话 subconversations     47（其中 running 假死 2: ['sub-621d3b25', 'sub-76d43b53']）
+  无引用线程（checkpoint/事件）   84
+  保留：{'conversations': 3, 'tasks': 3, 'subs': 3}
+（只盘点；加 --apply 执行清理）
+--- apply #1 ---
+== 清理前计数 {"conversations": 2, "agent_tasks": 7, "agent_task_events": 17, "subconversations": 50, "checkpoints": 1237, "checkpoint_blobs": 1810, "checkpoint_writes": 1896, "loop_events": 281}
+== 盘点
+  孤儿任务 agent_tasks            4  ['sub-e552a5e4', 'sub-fee81687', 'sub-5c394c5c', 'sub-c400b168']
+  悬空/孤儿任务事件               8
+  孤儿子对话 subconversations     47（其中 running 假死 2: ['sub-621d3b25', 'sub-76d43b53']）
+  无引用线程（checkpoint/事件）   84
+  保留：{'conversations': 2, 'tasks': 3, 'subs': 3}
+== 备份已写入 /Users/marcusyang/hub-cleanup-backups/20261227-000006
+== 删除条数 {"agent_task_events": 8, "agent_task_events_orphan": 0, "agent_tasks": 4, "agent_tasks(sub)": 0, "subconversations": 47, "threads": {"checkpoint_writes": 1223, "checkpoint_blobs": 1169, "checkpoints": 826, "loop_events": 167}}
+== 清理后计数 {"conversations": 2, "agent_tasks": 3, "agent_task_events": 9, "subconversations": 3, "checkpoints": 411, "checkpoint_blobs": 641, "checkpoint_writes": 673, "loop_events": 114}
+== 清理后复盘点 {'orphan_tasks': 0, 'orphan_task_events': 0, 'orphan_subs': 0, 'orphan_subs_running': 0, 'dead_threads': 23, 'kept': {'conversations': 2, 'tasks': 3, 'subs': 3}}
+--- apply #2（修正 inventory 漏判孤儿子对话线程后补清）---
+== 清理前计数 {"conversations": 2, "agent_tasks": 3, "agent_task_events": 9, "subconversations": 3, "checkpoints": 411, "checkpoint_blobs": 641, "checkpoint_writes": 673, "loop_events": 114}
+== 盘点
+  孤儿任务 agent_tasks            0  []
+  悬空/孤儿任务事件               0
+  孤儿子对话 subconversations     0（其中 running 假死 0: []）
+  无引用线程（checkpoint/事件）   23
+  保留：{'conversations': 2, 'tasks': 3, 'subs': 3}
+== 备份已写入 /Users/marcusyang/hub-cleanup-backups/20261227-000020
+== 删除条数 {"agent_task_events_orphan": 0, "threads": {"checkpoint_writes": 450, "checkpoint_blobs": 438, "checkpoints": 267, "loop_events": 27}}
+== 清理后计数 {"conversations": 2, "agent_tasks": 3, "agent_task_events": 9, "subconversations": 3, "checkpoints": 144, "checkpoint_blobs": 203, "checkpoint_writes": 223, "loop_events": 87}
+== 清理后复盘点 {'orphan_tasks': 0, 'orphan_task_events': 0, 'orphan_subs': 0, 'orphan_subs_running': 0, 'dead_threads': 0, 'kept': {'conversations': 2, 'tasks': 3, 'subs': 3}}

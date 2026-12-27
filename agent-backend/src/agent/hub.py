@@ -23,6 +23,8 @@ HTTP 接口（由 langgraph.json 的 http.app 挂在编排服务上，任一副�
   DELETE /hub/conversations/{tid}    删侧聊；主对话不可删（409）。语义见 delete_conversation
   GET  /hub/tasks[?conversation=]    任务登记表快照
   GET  /hub/tasks/{id}/events        该任务的状态流转
+  GET  /hub/tasks/{id}/progress      该任务的真实进度（第几步/当前在做什么/起止时间/步骤时间线）
+  POST /hub/conversations/{tid}/ensure  打开对话前确保编排服务里有这条线程（修 thread not found）
   GET  /hub/tasks/stream             SSE：登记表一有变化就推完整快照
 """
 from __future__ import annotations
@@ -164,16 +166,36 @@ def list_conversations() -> dict:
     return {"main": main, "sides": sides}
 
 
+def ensure_conversation(tid: str) -> dict | None:
+    """打开一条对话前调用：确保编排服务里有这条线程（线程登记会因副本重启/清库丢失，
+    而对话行与 checkpoint 在 PG 里）。返回对话行；对话已不存在返回 None。"""
+    ensure_schema()
+    with _pg() as c:
+        row = c.execute(f"select {_CONV_COLS} from conversations where thread_id=%s",
+                        (tid,)).fetchone()
+    if not row:
+        return None
+    conv = _conv_row(row)
+    _reregister(conv)
+    return conv
+
+
+def _next_side_title() -> str:
+    """侧聊 N：取现有最大序号 +1（不再用条数+1，删过之后会撞出两个「侧聊 5」）。"""
+    with _pg() as c:
+        titles = [r[0] for r in c.execute(
+            "select title from conversations where kind='side'").fetchall()]
+    nums = [int(m.group(1)) for t in titles if (m := re.fullmatch(r"侧聊 (\d+)", t))]
+    return f"侧聊 {max(nums, default=0) + 1}"
+
+
 def create_side(title: str = "", branch: bool = False) -> dict:
     """+ 按钮：新建一条全新的空白侧聊。
 
     不再从主对话继承任何消息（branch 参数仅为兼容旧调用方保留，被忽略）。
     """
     main = ensure_main()
-    with _pg() as c:
-        n = c.execute("select count(*) from conversations where kind='side'"
-                      ).fetchone()[0]
-    title = (title or "").strip()[:80] or f"侧聊 {n + 1}"
+    title = (title or "").strip()[:80] or _next_side_title()
     tid = _http("POST", "/threads", {"metadata": {
         "graph_id": "agent", "hub_kind": "side",
         "parent_thread_id": main["thread_id"]}})["thread_id"]
@@ -196,8 +218,10 @@ def delete_conversation(tid: str) -> bool:
       - 对话记录：conversations 行 + 该线程在编排服务里的消息/检查点一并删除；
       - 它名下的任务登记（agent_tasks 及其 agent_task_events）一并删除，
         右侧面板随之消失；不留孤儿行。
-      - 已派出的子对话本身（subconversations 表与其线程）不动，也不强杀：
-        它们只是不再出现在任务面板里（登记表只同步仍存在的对话名下的子对话）。
+      - 它名下派出的子对话：已结束的连同其任务登记、线程 checkpoint 与事件日志一并删
+        （队友线程、仍被别处引用的线程不动）；仍在跑的先置 cancel_requested，
+        行留给监视环收尾，之后由 purge_orphans 清；
+      - 同一时刻其它地方已把它删了 → 返回 False（调用方按「已不存在」处理）。
     """
     ensure_schema()
     with _pg() as c:
@@ -207,15 +231,62 @@ def delete_conversation(tid: str) -> bool:
             return False
         if row[0] == "main":
             raise MainNotDeletable()
+        subs = c.execute("select id, child_thread_id, status from subconversations "
+                         "where parent_thread_id=%s", (tid,)).fetchall()
+        # 仍在跑的子对话：先请求叫停（监视环约 3 秒内读到），行留给它自己收尾，
+        # 之后由 purge_orphans 清；已结束的当场连同任务登记一起删。
+        running = [s_[0] for s_ in subs if s_[2] == "running"]
+        if running:
+            c.execute("update subconversations set cancel_requested=true "
+                      "where id = any(%s)", (running,))
+        done_ids = [s_[0] for s_ in subs if s_[2] != "running"]
         c.execute("delete from agent_task_events where task_id in "
                   "(select id from agent_tasks where conversation_id=%s)", (tid,))
         c.execute("delete from agent_tasks where conversation_id=%s", (tid,))
+        if done_ids:
+            c.execute("delete from agent_task_events where task_id = any(%s)", (done_ids,))
+            c.execute("delete from agent_tasks where id = any(%s)", (done_ids,))
+            c.execute("delete from subconversations where id = any(%s)", (done_ids,))
         c.execute("delete from conversations where thread_id=%s", (tid,))
+        _purge_threads(c, [tid] + [s_[1] for s_ in subs if s_[1] and s_[2] != "running"])
     try:
         _http("DELETE", f"/threads/{tid}", timeout=10)
     except Exception:
         pass  # 线程已不在或副本暂不可达：记录已删，残留线程不再被列出
     return True
+
+
+def _referenced_threads(c) -> set[str]:
+    """仍被引用、不许清的线程：现存对话、仍登记的子对话的线程、队友线程、例行任务简报线程。"""
+    out: set[str] = set()
+    for sql in ("select thread_id from conversations",
+                "select child_thread_id from subconversations",
+                "select thread_id from teammates",
+                "select brief_thread_id from routines"):
+        try:
+            out |= {r[0] for r in c.execute(sql).fetchall() if r[0]}
+        except Exception:
+            pass  # 表不存在（全新库）
+    return out
+
+
+_THREAD_TABLES = ("checkpoint_writes", "checkpoint_blobs", "checkpoints", "loop_events")
+
+
+def _purge_threads(c, tids: list[str]) -> dict:
+    """删这些线程的 checkpoint 与事件日志；仍被引用的线程一律跳过。"""
+    keep = _referenced_threads(c)
+    todo = [t for t in dict.fromkeys(tids) if t and t not in keep]
+    counts = {}
+    if not todo:
+        return counts
+    for t in _THREAD_TABLES:
+        try:
+            cur = c.execute(f"delete from {t} where thread_id = any(%s)", (todo,))
+            counts[t] = cur.rowcount
+        except Exception:
+            counts[t] = 0
+    return counts
 
 
 def rename_conversation(tid: str, title: str) -> dict | None:
@@ -377,11 +448,194 @@ def sync_subconversations():
                 if row[0] != new:
                     _event(c, sid, new, note)
                     c.execute("update agent_tasks set status=%s, progress=%s, result=%s, "
-                              "updated_at=now(), finished_at=%s where id=%s",
-                              (new, prog, res, fin if new in TERMINAL else None, sid))
+                              "updated_at=now(), finished_at=%s, ref_id=coalesce(%s, ref_id) "
+                              "where id=%s",
+                              (new, prog, res, fin if new in TERMINAL else None, child, sid))
                 elif new not in TERMINAL:
-                    c.execute("update agent_tasks set progress=%s where id=%s "
-                              "and progress is distinct from %s", (prog, sid, prog))
+                    c.execute("update agent_tasks set progress=%s, ref_id=coalesce(%s, ref_id) "
+                              "where id=%s and (progress is distinct from %s or "
+                              "ref_id is distinct from coalesce(%s, ref_id))",
+                              (prog, child, sid, prog, child))
+
+
+# ---------------------------------------------------------------- 孤儿盘点 / 清理
+
+def inventory(c) -> dict:
+    """盘点（只读）。每类给出判定依据与条数；apply 用同一套判定，不另起一份。"""
+    live = "(select thread_id from conversations)"
+    one = lambda sql, *a: c.execute(sql, a or None).fetchone()[0]
+    orphan_subs = c.execute(
+        f"select id, child_thread_id from subconversations where parent_thread_id not in {live}"
+    ).fetchall()
+    orphan_sub_ids = [r[0] for r in orphan_subs]
+    # 孤儿子对话的线程：仅当没有被「留下的」行引用时才清
+    keep_after = {r[0] for r in c.execute("select thread_id from conversations").fetchall()}
+    for sql in ("select thread_id from teammates", "select brief_thread_id from routines"):
+        try:
+            keep_after |= {r[0] for r in c.execute(sql).fetchall() if r[0]}
+        except Exception:
+            pass
+    for (t,) in c.execute("select child_thread_id from subconversations "
+                          f"where parent_thread_id in {live}").fetchall():
+        keep_after.add(t)
+    cp_threads = {r[0] for r in c.execute("select distinct thread_id from checkpoints").fetchall()}
+    ev_threads = {r[0] for r in c.execute("select distinct thread_id from loop_events").fetchall()}
+    recent = {r[0] for r in c.execute(
+        "select distinct thread_id from loop_events where ts > now() - interval '10 minutes'"
+    ).fetchall()}  # 刚有动静的线程可能是进行中的，不碰
+    dead_threads = sorted((cp_threads | ev_threads) - keep_after - recent - {"-"})
+    return {
+        "orphan_tasks": c.execute(
+            f"select id from agent_tasks where conversation_id is null or conversation_id not in {live}"
+        ).fetchall(),
+        "orphan_task_events": one(
+            "select count(*) from agent_task_events where task_id = any(%s) or "
+            "(task_id not in (select id from agent_tasks) and "
+            " task_id not in (select id from subconversations))",
+            [r[0] for r in c.execute(
+                f"select id from agent_tasks where conversation_id is null or conversation_id not in {live}"
+            ).fetchall()] + orphan_sub_ids),
+        "orphan_subs": orphan_sub_ids,
+        "orphan_subs_running": [r[0] for r in c.execute(
+            f"select id from subconversations where parent_thread_id not in {live} and status='running'"
+        ).fetchall()],
+        "dead_threads": dead_threads,
+        "kept": {"conversations": one("select count(*) from conversations"),
+                 "tasks": one(f"select count(*) from agent_tasks where conversation_id in {live}"),
+                 "subs": one(f"select count(*) from subconversations where parent_thread_id in {live}")},
+    }
+
+
+def counts(c) -> dict:
+    out = {}
+    for t in ("conversations", "agent_tasks", "agent_task_events", "subconversations",
+              "checkpoints", "checkpoint_blobs", "checkpoint_writes", "loop_events"):
+        try:
+            out[t] = c.execute(f"select count(*) from {t}").fetchone()[0]
+        except Exception:
+            out[t] = None
+    return out
+
+
+def purge_orphans(c, inv: dict | None = None) -> dict:
+    """按 inventory 的判定删：孤儿任务（+事件）、父会话已不存在的子对话、
+    无任何引用的线程 checkpoint 与事件日志。不碰现存对话/任务/队友/例行任务线程。"""
+    inv = inv or inventory(c)
+    live = "(select thread_id from conversations)"
+    done = {}
+    t_ids = [r[0] for r in inv["orphan_tasks"]]
+    sub_ids = inv["orphan_subs"]
+    ids = list(dict.fromkeys(t_ids + sub_ids))
+    if ids:
+        done["agent_task_events"] = c.execute(
+            "delete from agent_task_events where task_id = any(%s)", (ids,)).rowcount
+    done["agent_task_events_orphan"] = c.execute(
+        "delete from agent_task_events where task_id not in (select id from agent_tasks) "
+        "and task_id not in (select id from subconversations)").rowcount
+    if t_ids:
+        done["agent_tasks"] = c.execute("delete from agent_tasks where id = any(%s)", (t_ids,)).rowcount
+    if sub_ids:
+        done["agent_tasks(sub)"] = c.execute("delete from agent_tasks where id = any(%s)", (sub_ids,)).rowcount
+        done["subconversations"] = c.execute(
+            f"delete from subconversations where id = any(%s) and parent_thread_id not in {live}",
+            (sub_ids,)).rowcount
+    done["threads"] = _purge_threads(c, inv["dead_threads"])
+    return done
+
+
+# ---------------------------------------------------------------- 任务进度（真实记录）
+
+def _step_label(kind: str, p: dict) -> str:
+    if kind == "run_started":
+        return "开始处理：" + (p.get("input") or "")[:60]
+    if kind == "step":
+        return f"调用模型（上下文 {p.get('input_messages', '?')} 条消息）"
+    if kind == "message":
+        calls = p.get("tool_calls") or []
+        if p.get("role") == "assistant":
+            return ("模型决定调用：" + "、".join(calls)) if calls else "模型给出回复"
+        return "收到消息"
+    if kind == "tool_proposed":
+        return f"执行工具 {p.get('tool')}：{(p.get('input') or '')[:80]}"
+    if kind == "tool_gated":
+        return f"闸门裁决 {p.get('action')}：{p.get('verdict')}"
+    if kind == "tool_executed":
+        return "工具返回" + ("" if p.get("ok", True) else "（失败）")
+    if kind == "interrupted":
+        return "等待审批"
+    if kind == "resumed":
+        return "审批已处理，继续"
+    if kind == "compaction":
+        return "折叠历史"
+    if kind == "step_limit":
+        return "临近/触达步数上限"
+    if kind == "run_finished":
+        return {"succeeded": "已完成", "failed": "失败", "interrupted": "等审批中断",
+                "step_limit": "触达步数上限"}.get(p.get("outcome"), "已结束")
+    return kind
+
+
+def task_progress(task_id: str) -> dict | None:
+    """进度来自后端真实记录：子对话读它线程上的 loop_events（run/step/tool 事件），
+    其余任务读 agent_task_events。没有记录的字段返回 null，由前端如实显示「暂无」。"""
+    import datetime as _dt
+    ensure_schema()
+    with _pg() as c:
+        t = c.execute(f"select {_TASK_COLS} from agent_tasks where id=%s", (task_id,)).fetchone()
+        if not t:
+            return None
+        task = _task_row(t)
+        started = t[8]
+        finished = t[10]
+        now = _dt.datetime.now(_dt.timezone.utc)
+        out = {"task_id": task_id, "status": task["status"], "kind": task["kind"],
+               "started_at": started.isoformat(),
+               "finished_at": finished.isoformat() if finished else None,
+               "now": now.isoformat(), "round": 0, "step": None, "step_limit": None,
+               "current": None, "steps": [], "source": "task_events"}
+        child = None
+        if task["kind"] == "subconversation":
+            r = c.execute("select child_thread_id from subconversations where id=%s",
+                          (task_id,)).fetchone()
+            child = (r[0] if r else None) or task["ref_id"]
+        if child:
+            until = (finished + _dt.timedelta(seconds=30)) if finished else now
+            rows = c.execute(
+                "select id, ts, kind, step, run_id, payload from loop_events "
+                "where thread_id=%s and ts >= %s and ts <= %s order by id",
+                (child, started - _dt.timedelta(seconds=1), until)).fetchall()
+            if rows:
+                out["source"] = "loop_events"
+                tool_name = {}
+                steps = []
+                for (_i, ts, kind, st, run_id, p) in rows:
+                    if kind == "tool_proposed":
+                        tool_name[run_id] = p.get("tool")
+                    label = _step_label(kind, p)
+                    if kind == "tool_executed" and tool_name.get(run_id):
+                        label = f"工具 {tool_name[run_id]} 返回" + ("" if p.get("ok", True) else "（失败）")
+                    if kind == "step":
+                        out["round"] += 1
+                        out["step"] = st
+                        if p.get("limit"):
+                            out["step_limit"] = p["limit"]
+                    elif kind == "tool_proposed" and st is not None:
+                        out["step"] = max(out["step"] or 0, st)
+                    steps.append({"at": ts.isoformat(), "kind": kind, "step": st, "label": label})
+                out["steps"] = steps
+                out["current"] = steps[-1]["label"]
+                if task["status"] in TERMINAL:
+                    out["current"] = "已结束：" + ("完成" if task["status"] == "done" else "失败")
+        if out["source"] == "task_events":
+            ev = c.execute("select status, note, at from agent_task_events where task_id=%s order by id",
+                           (task_id,)).fetchall()
+            out["steps"] = [{"at": e[2].isoformat(), "kind": "status", "step": None,
+                             "label": (e[1] or e[0])} for e in ev]
+            if task["status"] not in TERMINAL:
+                out["current"] = task["progress"] or (out["steps"][-1]["label"] if out["steps"] else None)
+            else:
+                out["current"] = "已结束：" + ("完成" if task["status"] == "done" else "失败")
+    return out
 
 
 _TASK_COLS = ("id, kind, conversation_id, title, status, progress, result, ref_id, "
@@ -454,6 +708,14 @@ def _build_app():
                          body.get("title", ""))
         return JSONResponse(out or {"error": "not found"}, status_code=200 if out else 404)
 
+    async def ensure(req: Request):
+        out = await _run(ensure_conversation, req.path_params["tid"])
+        return JSONResponse(out or {"error": "not found"}, status_code=200 if out else 404)
+
+    async def progress(req: Request):
+        out = await _run(task_progress, req.path_params["id"])
+        return JSONResponse(out or {"error": "not found"}, status_code=200 if out else 404)
+
     async def tasks(req: Request):
         conv = req.query_params.get("conversation", "")
         return JSONResponse({"tasks": await _run(list_tasks, conv)})
@@ -488,6 +750,8 @@ def _build_app():
     return Starlette(routes=[
         Route("/hub/conversations", conversations, methods=["GET"]),
         Route("/hub/conversations/side", side, methods=["POST"]),
+        Route("/hub/conversations/{tid}/ensure", ensure, methods=["POST"]),
+        Route("/hub/tasks/{id}/progress", progress, methods=["GET"]),
         Route("/hub/conversations/{tid}", rename, methods=["PATCH"]),
         Route("/hub/conversations/{tid}", delete, methods=["DELETE"]),
         Route("/hub/tasks/stream", stream, methods=["GET"]),

@@ -313,7 +313,7 @@ class LoopEventHandler(BaseCallbackHandler):
         self._llm[str(run_id)] = self._tid(metadata)
         ev.emit("step", self._tid(metadata), step=(metadata or {}).get("langgraph_step"),
                 run_id=run_id, node=(metadata or {}).get("langgraph_node"),
-                input_messages=len(messages[0]) if messages else 0)
+                limit=POLICY.recursion_limit, input_messages=len(messages[0]) if messages else 0)
 
     def on_llm_end(self, response, *, run_id, **kw):
         try:
