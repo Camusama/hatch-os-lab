@@ -1,0 +1,19 @@
+loop.spec.yaml: version 0.1，不变量 8 条，超时常量 14 项
+PASS  T0 spec 实例 approval_request_gate_real 过 schema approval_request_gate
+PASS  T0 spec 实例 approval_request_message_real 过 schema approval_request_message
+PASS  T0 spec 实例 subconversation_real 过 schema subconversation_record
+PASS  T0 spec 实例 fork_real 过 schema fork_record
+PASS  T1 INV-01 sealed 档执行体零运行  —— BODY=[]
+PASS  T1 INV-01 拒绝理由回填且 run 正常结束
+PASS  T2 INV-02 ask 档先 interrupt、执行体未动  —— BODY=[]
+PASS  T2 INV-02 interrupt 负载过 spec schema
+PASS  T2 INV-02 hash == sha256(content)  —— 56a79f3b11544807
+PASS  T2 INV-02 批准后执行体恰好运行一次、豁免同 hash 落库一次  —— BODY=['echo hi'] saved=[('56a79f3b115448072387c2480044bfa2cf8f90e4f5fddd8c943b4e051b81f80b', 'sandbox_exec')]
+PASS  T3 INV-04 无 tool_calls 的回复即终止（succeeded）
+PASS  T4 INV-04 步数上限触发 GraphRecursionError 且执行次数有界  —— recursion_limit=9 时工具执行 4 次
+PASS  T5 INV-03 每个 tool_call 恰配一条 ToolMessage  —— proposed=['c1'] answered={'c1': 1}
+PASS  T6 INV-05 provider=sprites 时 main 路由到 provider
+PASS  T6 INV-05 exec 只经 provider.exec、结果形状合规  —— $ echo hi fake-output [exit=0 · 7ms · session=main · env=main]
+PASS  T7 INV-06 登记库不可达时等级回落 approve-for-me（现状行为）  —— got approve-for-me
+
+== 16/16 PASS，全过
