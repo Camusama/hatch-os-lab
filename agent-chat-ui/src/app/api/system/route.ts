@@ -270,6 +270,13 @@ export async function POST(req: NextRequest) {
     }
     if (action === "delete-thread") {
       const r = await fetch(`${LG}/threads/${threadId}`, { method: "DELETE" });
+      // 级联：线程没了，它在 approval_levels 里的覆盖行也一并清掉
+      if (r.ok && /^[0-9A-Za-z_-]{1,80}$/.test(String(threadId))) {
+        try {
+          const py = path.join(LAB, "agent-backend", ".venv", "bin", "python");
+          await run(py, [path.join(LAB, "tools", "approval_levels.py"), "delete", `thread:${threadId}`], { timeout: 12000 });
+        } catch {}
+      }
       return NextResponse.json({ deleted: r.ok });
     }
     return NextResponse.json({ error: "unknown action" }, { status: 400 });

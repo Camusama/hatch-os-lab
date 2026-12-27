@@ -932,10 +932,109 @@ function VaultSection({ active }: { active: boolean }) {
   );
 }
 
+const LEVEL_LABEL: Record<string, string> = {
+  full: "full · 全放行",
+  "approve-for-me": "approve-for-me · 敏感的扣卡（默认）",
+  ask: "ask · 一切执行都要批准",
+  sealed: "sealed · 一律拒绝",
+};
+
+function ApprovalLevelsCard({ sys }: { sys: Sys }) {
+  const [d, setD] = useState<any>(null);
+  const [err, setErr] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch("/api/approval-levels", { cache: "no-store" });
+      if (!r.ok) throw new Error();
+      setD(await r.json());
+      setErr(false);
+    } catch {
+      setErr(true);
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load, sys]);
+  const save = async (subject: string, level: string | null) => {
+    const r = await fetch("/api/approval-levels", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        level === null ? { subject, action: "clear" } : { subject, level },
+      ),
+    });
+    if (r.ok) {
+      setD(await r.json());
+      toast.success("审批等级已保存，即时生效");
+    } else toast.error("保存失败");
+  };
+  const sel = (value: string, onChange: (v: string) => void, label: string, inherit?: string) => (
+    <select
+      aria-label={label}
+      className="bg-background text-foreground rounded border px-2 py-1 text-sm"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      {inherit && <option value="">{inherit}</option>}
+      {(d?.levels ?? []).map((l: string) => (
+        <option key={l} value={l}>
+          {LEVEL_LABEL[l] ?? l}
+        </option>
+      ))}
+    </select>
+  );
+  const live: string[] = d?.threadIds ?? [];
+  const orphans = Object.keys(d?.overrides ?? {}).filter((t) => !live.includes(t));
+  const row = (id: string, orphan = false) => {
+    const own = d.overrides[id];
+    return (
+      <div key={id} className="flex items-center justify-between gap-2 py-1.5 text-sm" data-testid={`level-row-${id}`}>
+        <span className="break-all">
+          {id.slice(0, 8)}…
+          {orphan && <span className="text-muted-foreground"> （线程已不存在）</span>}
+          {!own && <span className="text-muted-foreground"> 继承默认：{d.default}</span>}
+        </span>
+        <span className="flex items-center gap-1">
+          {sel(own ?? "", (v) => save(`thread:${id}`, v || null), `对话 ${id.slice(0, 8)} 的审批等级`, `继承默认（${d.default}）`)}
+          {orphan && (
+            <Button size="sm" variant="ghost" onClick={() => save(`thread:${id}`, null)} aria-label="清理该行">
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          )}
+        </span>
+      </div>
+    );
+  };
+  return (
+    <Card title="审批等级（Supabase · approval_levels）">
+      {err && <div className="text-sm">不可达</div>}
+      {d && (
+        <>
+          <Row k="默认等级" v={sel(d.default, (v) => save("default", v), "默认审批等级")} />
+          <p className="text-muted-foreground my-2 text-xs">
+            解析顺序：派发登记 → 对话自己的等级 → 派出它的父对话 → 默认。改完下一次工具调用即生效，无需重启。
+          </p>
+          <div className="mb-1 text-sm font-medium">
+            对话（{live.length}），其中单独设过的 {live.filter((t) => d.overrides[t]).length} 条
+          </div>
+          {live.map((t) => row(t))}
+          {orphans.length > 0 && (
+            <>
+              <div className="mt-2 mb-1 text-sm font-medium">残留的等级行（{orphans.length}）</div>
+              {orphans.map((t) => row(t, true))}
+            </>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
 function PermissionsSection({ sys }: { sys: Sys }) {
   const policy = sys?.policy ?? {};
   return (
     <div>
+      <ApprovalLevelsCard sys={sys} />
       <p className="text-muted-foreground mb-3 text-sm">
         每个 conversation 一份 scope，写死在 sentinel 的 policy 里，
         越权当场拒绝并记审计。下面是实时读到的原文。
