@@ -35,6 +35,7 @@ import { ConversationRail } from "./conversation-rail";
 import { TaskPanel } from "./task-panel";
 import { useHub } from "@/providers/Hub";
 import { toast } from "sonner";
+import { getScroll, saveScroll, restoreTop, isAtBottomEl } from "@/lib/scroll-memory";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
@@ -77,6 +78,74 @@ function StickyToBottomContent(props: {
       {props.footer}
     </div>
   );
+}
+
+/**
+ * 每个对话各记一份滚动位置：
+ *  - 滚动时记 {scrollTop, 是否在底部}（装载完成前不记，避免把「正在切换」的瞬态写进去）；
+ *  - 切回来 / 刷新后，等该对话装载完成再恢复：离开时不在底部 → 回到原 scrollTop（即使期间来了新消息）；
+ *    离开时在底部（或第一次进入）→ 直接贴底，一步到位，不先到顶再滚下来；
+ *  - 恢复期间内容区先隐藏，避免闪一帧错误位置。
+ */
+function ScrollMemory(props: {
+  threadId: string | null;
+  settled: boolean;
+  onRestoring: (v: boolean) => void;
+}) {
+  const { scrollRef, scrollToBottom, stopScroll } = useStickToBottomContext();
+  const active = useRef<string | null>(null);
+  const { threadId, settled, onRestoring } = props;
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const on = () => {
+      if (active.current)
+        saveScroll(`chat:${active.current}`, {
+          top: el.scrollTop,
+          atBottom: isAtBottomEl(el),
+        });
+    };
+    el.addEventListener("scroll", on, { passive: true });
+    return () => el.removeEventListener("scroll", on);
+  }, [scrollRef]);
+
+  useEffect(() => {
+    active.current = null;
+    if (!threadId) {
+      onRestoring(false);
+      return;
+    }
+    if (!settled) {
+      onRestoring(true);
+      return;
+    }
+    const el = scrollRef.current;
+    let cancelled = false;
+    const finish = () => {
+      if (cancelled) return;
+      active.current = threadId;
+      onRestoring(false);
+    };
+    const t = setTimeout(() => {
+      if (cancelled || !el) return finish();
+      const saved = getScroll(`chat:${threadId}`);
+      if (saved && !saved.atBottom) {
+        stopScroll();
+        restoreTop(el, saved.top, finish);
+      } else {
+        void scrollToBottom({ animation: "instant", ignoreEscapes: true });
+        setTimeout(finish, 30);
+      }
+    }, 120);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId, settled]);
+
+  return null;
 }
 
 function ScrollToBottom(props: { className?: string }) {
@@ -169,6 +238,7 @@ export function Thread() {
     handlePaste,
   } = useFileUpload();
   const [firstTokenReceived, setFirstTokenReceived] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const isLargeScreen = useMediaQuery("(min-width: 1024px)");
 
   const stream = useStreamContext();
@@ -300,6 +370,7 @@ export function Thread() {
     e.preventDefault();
     if ((input.trim().length === 0 && contentBlocks.length === 0) || isLoading)
       return;
+    if (hub.pendingSideId) return; // 新侧聊还在对齐真实 id，避免发出去落到幽灵线程
     if (input.trim().startsWith("/") && !parseSlash(input.trim())) {
       toast.error("未知技能命令", {
         description:
@@ -477,10 +548,16 @@ export function Thread() {
             </div>
           )}
 
-          <StickToBottom className="relative flex-1 overflow-hidden">
+          <StickToBottom className="relative flex-1 overflow-hidden" initial="instant">
+            <ScrollMemory
+              threadId={threadId}
+              settled={!!threadId && stream.loadedThreadId === threadId}
+              onRestoring={setRestoring}
+            />
             <StickyToBottomContent
               className={cn(
-                "absolute inset-0 overflow-y-scroll px-4 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted [&::-webkit-scrollbar-track]:bg-transparent",
+                restoring && "opacity-0",
+                "absolute inset-0 overflow-y-scroll overscroll-contain px-4 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted [&::-webkit-scrollbar-track]:bg-transparent",
                 !chatStarted && "mt-[25vh] flex flex-col items-stretch",
                 chatStarted && "grid grid-rows-[1fr_auto]",
               )}

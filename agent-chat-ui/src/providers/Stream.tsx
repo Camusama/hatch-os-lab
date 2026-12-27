@@ -44,6 +44,8 @@ const useTypedStream = useStream<
 
 type StreamContextType = ReturnType<typeof useTypedStream> & {
   apiUrl: string;
+  /** 当前已装载完成的对话 id（切换中/加载中为 null），滚动记忆据此判断何时可以恢复位置 */
+  loadedThreadId: string | null;
 };
 const StreamContext = createContext<StreamContextType | undefined>(undefined);
 
@@ -87,6 +89,29 @@ const StreamSession = ({
 }) => {
   const [threadId, setThreadId] = useQueryState("threadId");
   const { getThreads, setThreads } = useThreads();
+  // 打开对话前先让后端确保编排服务里有这条线程（线程登记会因副本重启/清库丢失，
+  // 否则 getState 报 HTTP 404 thread not found）。对话已不存在时（404）照常放行，
+  // 由 Hub 把用户带回主对话。
+  const [readyTid, setReadyTid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!threadId) {
+      setReadyTid(null);
+      return;
+    }
+    let off = false;
+    fetch(`/api/hub/conversations/${encodeURIComponent(threadId)}/ensure`, {
+      method: "POST",
+      cache: "no-store",
+    })
+      .then((r) => (r.status === 404 ? null : threadId)) // 对话已被删：不去拉它（Hub 会带回主对话）
+      .catch(() => threadId) // 后端暂不可达：照常尝试
+      .then((tid) => {
+        if (!off) setReadyTid(tid);
+      });
+    return () => {
+      off = true;
+    };
+  }, [threadId]);
   const streamValue = useTypedStream({
     apiUrl,
     apiKey: apiKey ?? undefined,
@@ -96,7 +121,7 @@ const StreamSession = ({
         "X-Auth-Scheme": authScheme,
       },
     }),
-    threadId: threadId ?? null,
+    threadId: readyTid ?? null,
     fetchStateHistory: true,
     onCustomEvent: (event, options) => {
       if (isUIMessage(event) || isRemoveUIMessage(event)) {
@@ -133,7 +158,13 @@ const StreamSession = ({
   }, [apiKey, apiUrl, authScheme]);
 
   return (
-    <StreamContext.Provider value={{ ...streamValue, apiUrl }}>
+    <StreamContext.Provider
+      value={{
+        ...streamValue,
+        apiUrl,
+        loadedThreadId: streamValue.isThreadLoading ? null : readyTid,
+      }}
+    >
       {children}
     </StreamContext.Provider>
   );

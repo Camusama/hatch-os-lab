@@ -10,7 +10,7 @@ const ACTIVE: HubTask["status"][] = ["queued", "working", "waiting_user"];
 
 /** 左栏：主对话在最上面，侧聊在它下面，+ 新建一条空白侧聊；侧聊可删除（主对话不可删）。 */
 export function ConversationRail() {
-  const { main, sides, tasks, createSide, deleteSide } = useHub();
+  const { main, sides, tasks, createSide, deleteSide, pendingSideId } = useHub();
   const [confirming, setConfirming] = useState<string | null>(null);
   const [threadId, setThreadId] = useQueryState("threadId");
 
@@ -36,10 +36,10 @@ export function ConversationRail() {
     <button
       key={c.thread_id}
       data-testid={testid}
-      onClick={() => setThreadId(c.thread_id)}
+      onClick={() => c.thread_id !== pendingSideId && setThreadId(c.thread_id)}
       className={cn(
         "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-accent",
-        threadId === c.thread_id && "bg-accent font-medium",
+        (threadId === c.thread_id || pendingSideId === c.thread_id) && "bg-accent font-medium",
       )}
     >
       {icon}
@@ -72,7 +72,7 @@ export function ConversationRail() {
           <Plus className="size-4" />
         </button>
       </div>
-      <div className="flex flex-1 flex-col gap-1 overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground/30 [&::-webkit-scrollbar-track]:bg-transparent">
         {sides.length === 0 && (
           <div className="px-3 py-1 text-xs text-muted-foreground">
             还没有侧聊，点 + 新建
@@ -81,7 +81,7 @@ export function ConversationRail() {
         {sides.map((s) => (
           <div key={s.thread_id} className="group relative">
             {item(s, <MessageSquare className="size-4 shrink-0" />, `rail-side-${s.thread_id}`)}
-            {confirming === s.thread_id ? (
+            {s.thread_id === pendingSideId ? null : confirming === s.thread_id ? (
               <div
                 data-testid={`rail-confirm-${s.thread_id}`}
                 className="absolute inset-0 flex items-center justify-end gap-1 rounded-md bg-background px-2 text-xs"
