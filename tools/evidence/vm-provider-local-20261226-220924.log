@@ -1,0 +1,9 @@
+# local drill — provider=local
+PASS [probe sandbox] 0.1s — edge 探活通
+FAIL [start 幂等] 0.0s — start 返回错误
+PASS [exec] 0.0s — echo 透传
+PASS [write/read_file] 0.1s — 小文件逐字节一致，30KB sha256 一致（分块绕开守护进程截断）
+PASS [checkpoint 建] 0.0s — {'id': '20261227-060924-4a5e06', 'target': 'sandbox', 'name': 'vp-drill', 'created_at': '2026-12-27T06:09:24Z', 'size_bytes': 3287, 'files': 9}
+PASS [checkpoint 列] 0.0s — 含 20261227-060924-4a5e06（只建+列，不动现网恢复）
+FAIL [fork_machine 建/用/销] 0.0s — docker compose：[Errno 2] No such file or directory: 'docker'
+# FAILURES: ['start 幂等', 'fork_machine 建/用/销']

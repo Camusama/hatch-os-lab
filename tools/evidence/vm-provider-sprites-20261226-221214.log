@@ -1,0 +1,23 @@
+# sprites drill — provider=sprites main=hatch-vp-drill-42d616 fork=hatch-vp-drill-42d616-fork
+PASS [dispatch] provider_for(peer-bob)=local, provider_for(sandbox)=sprites
+PASS [create] 6.2s — running
+PASS [exec 真命令] 2.5s — output 含 drill-ok 与 python 版本
+PASS [exec 退出码] 0.7s — exit=3 透传
+PASS [取 HOME] 0.7s — /home/sprite
+PASS [write_file] 19.7s — a.txt 与 big.bin(100000B) 已写
+PASS [read_file 小文件] 1.4s — 逐字节一致
+PASS [read_file 100KB] 15.9s — sha256=cf608eefb4975820… 一致
+PASS [stop 冷停] 5.2s — probe status=cold
+PASS [start 冷启] 4.9s — probe 就绪
+PASS [冷停/启后文件在] 1.5s — a.txt 完好
+PASS [checkpoint] 1.0s — {'id': 'v1', 'target': 'sandbox', 'name': 'drill baseline', 'created_at': '2026-12-27T06:13:13Z'}
+# 检查点 id=v1
+PASS [破坏] 0.7s — 已删 a、改 big、建 c
+PASS [restore] 3.5s — {'restored': 'v1', 'files': 38}
+PASS [恢复验真] 18.6s — a 回来、big 哈希回正、c 消失
+PASS [冷停恢复] 10.2s — 冷停状态下直接 restore 成功
+PASS [fork 自检查点] 3.0s — hatch-vp-drill-42d616-fork
+PASS [fork 验真+独立] 6.5s — fork 里 a.txt 一致，fork 写的文件不回流
+PASS [destroy fork] 5.1s — fork 已销毁
+PASS [destroy 主机+零残留] 2.0s — info 均为空，list 无残留
+# FAILURES: 无

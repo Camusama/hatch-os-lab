@@ -1,0 +1,9 @@
+# local drill — provider=local
+PASS [probe sandbox] 0.0s — edge 探活通
+PASS [start 幂等] 0.2s — compose start 成功（已运行）
+PASS [exec] 0.0s — echo 透传
+PASS [write/read_file] 0.1s — 小文件逐字节一致，30KB sha256 一致（分块绕开守护进程截断）
+PASS [checkpoint 建] 0.0s — {'id': '20261227-061127-3dc03a', 'target': 'sandbox', 'name': 'vp-drill', 'created_at': '2026-12-27T06:11:27Z', 'size_bytes': 3276, 'files': 9}
+PASS [checkpoint 列] 0.0s — 含 20261227-061127-3dc03a（只建+列，不动现网恢复）
+PASS [fork_machine 建/用/销] 0.6s — fork fork-9ba3cf5f 机器建成；未登记时 sentinel 按 denied_env 拒绝路由（登记归 runtime 层）；销毁后无残留
+# FAILURES: 无

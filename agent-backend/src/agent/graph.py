@@ -51,30 +51,30 @@ def _edge(path: str, obj: dict | None, main_agent: bool = False,
 
 
 # ---------------- cell 休眠 / 唤醒 ----------------
+# 三层架构里本文件是 runtime 层：只管登记、路由、审批与策略；启停、探测、
+# 执行、检查点、fork 的机器活一律经 VM provider 接口（agent.vmprovider），
+# docker / compose / fly 的细节全在 provider 层，本文件不出现。
 # 闲置的 cell 由 warden 停掉（_cell_sleep_round），工具调用前按需叫醒。
-# cell 名 = cell_activity 主键 = compose 的 service 名。runtime-cell 不在此列：
+# cell 名 = cell_activity 主键。runtime-cell 不在此列：
 # reviewer 住在里面，审批链要随时能扣件。
-# 单写者：compose 的一个 service 只有一个容器，start 幂等，多副本同时唤醒也只有一份。
+# 单写者：一个 cell 只有一个执行体（本地是 compose 的单个容器，Sprites
+# 是一台同名机器），start 幂等，多副本同时唤醒也只有一份。
 _log = logging.getLogger(__name__)
 _COMPOSE_DIR = pathlib.Path(__file__).resolve().parents[3]
 CELL_WAKE_TIMEOUT = 30
 
+from agent import vmprovider as _vmprovider
 
-def _compose(verb: str, cell: str) -> str | None:
-    """docker compose stop/start 一个 cell。成功返回 None，失败返回原因。"""
-    try:
-        p = subprocess.run(["docker", "compose", verb, cell], cwd=_COMPOSE_DIR,
-                           capture_output=True, text=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return str(exc)
-    return None if p.returncode == 0 else p.stderr.strip()[-300:] or f"exit {p.returncode}"
+
+def _cell_lifecycle(verb: str, cell: str) -> str | None:
+    """经 provider 接口启停一个 cell。成功返回 None，失败返回原因。"""
+    p = _vmprovider.provider_for(cell)
+    return p.start(cell) if verb == "start" else p.stop(cell)
 
 
 def _cell_probe(cell: str) -> dict:
-    """经 edge 探一个 cell，返回里没有 error 就是通了。"""
-    if cell == "sandbox":
-        return _edge("/sandbox/journal", None, main_agent=True, method="GET", timeout=5)
-    return _edge(f"/received-{cell.removeprefix('peer-')}", None, method="GET", timeout=5)
+    """经 provider 接口探一个 cell，返回里没有 error 就是通了。"""
+    return _vmprovider.provider_for(cell).probe(cell)
 
 
 def _touch_cell(cell: str) -> None:
@@ -103,7 +103,7 @@ def _ensure_cell_awake(cell: str) -> str | None:
     if not row or row[0] != "sleeping":
         return None
     t0 = time.monotonic()
-    err = _compose("start", cell)
+    err = _cell_lifecycle("start", cell)
     if err:
         _log.warning("cell %s 唤醒失败：%s", cell, err)
         return f"cell 唤醒失败：{cell} 启动不了（{err}），本次操作没有执行。"
@@ -236,17 +236,58 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
     return f"用户已批准，已发送并投递。内容哈希 {prop['hash'][:16]}…，回执：{sent}"
 
 
+def _sprites_target(env: str):
+    """env 指向 Sprites provider 的 cell 时返回 (provider, cell)，否则 None
+    （走 edge 的老路）。main 只有 VM_BACKEND=sprites 时是 sprite；fork 看
+    forks 表登记的 container 标记 sprite:<name>（切回 local 也认）。"""
+    p = _vmprovider.get_provider()
+    if env == "main":
+        return (p, "sandbox") if p.name == "sprites" else None
+    if env.startswith("fork-"):
+        try:
+            with _sub_pg() as c:
+                row = c.execute("select container from forks where id=%s",
+                                (env,)).fetchone()
+        except Exception:
+            return None
+        if row and (row[0] or "").startswith("sprite:"):
+            return (_vmprovider.sprites_provider(),
+                    row[0].removeprefix("sprite:"))
+    return None
+
+
+def _exec_via_provider(prov, cell: str, env: str, command: str,
+                       session: str | None) -> str:
+    """经 provider 接口执行命令（Sprites 路径）。审批门已在调用方过完；
+    与 edge 路径的差别：不经 sentinel 路由/审计，见 docs/vm-provider-layer.md。"""
+    if env == "main":
+        asleep = _ensure_cell_awake("sandbox")
+        if asleep:
+            return asleep
+    r = prov.exec(cell, command, session=session)
+    if "error" in r and "output" not in r:
+        return f"执行失败：{r['error']}"
+    if env == "main":
+        _touch_cell("sandbox")
+    return (f"$ {command}\n{r.get('output', '')}"
+            f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session} · env={env}]")
+
+
 @tool
 def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extra) -> str:
     """在 Sandbox 里执行一条 shell 命令（隔离的执行面，独立网络，
     碰不到密钥与家目录）。session 是持久会话：同一 session 里
-    cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
+    cwd、环境变量跨调用保留（Sprites 后端除外：它的 exec 无状态，
+    session 不保留状态，命令须自包含）；一次性杂活也可以直接跑。
     命令有超时（默认 15 秒），输出过长会截断并存档。
     env 选在哪个沙箱里跑：main 是主沙箱，fork-<id> 是 fork_sandbox 建的独立沙箱。"""
     env = env or "main"
     gate = _exec_gate("sandbox_exec", f"[env={env}] {command}")
     if gate:
         return gate
+    target = _sprites_target(env)
+    if target is not None:
+        return _exec_via_provider(target[0], target[1], env, command, session)
     asleep = _ensure_cell_awake("sandbox") if env == "main" else None
     if asleep:
         return asleep
@@ -330,6 +371,9 @@ def voice_agent(action: str, number: str = "", goal: str = "", brief: str = "") 
 def save_skill(name: str, content: str) -> str:
     """把一个脚本存进技能库（持久存储），以后用 run_skill 在 Sandbox 里跑。
     name 带扩展名：.py 用 python3 跑，其余按 shell 脚本跑。"""
+    if _vmprovider.get_provider().name == "sprites":
+        return ("sprites 后端下 save_skill 还没接入 provider 层（技能库仍在本地沙箱，"
+                "见 docs/vm-provider-layer.md）；切回 VM_BACKEND=local 再存技能。")
     asleep = _ensure_cell_awake("sandbox")
     if asleep:
         return asleep
@@ -353,6 +397,10 @@ def run_skill(name: str, args: str = "", env: str = "main", **_extra) -> str:
     gate = _exec_gate("run_skill", f"[env={env}] skill {name} {args}")
     if gate:
         return gate
+    if _sprites_target(env) is not None:
+        return ("sprites 后端的技能库还没接入 provider 层：技能仍在本地沙箱里，"
+                "与 sprite 不互通（见 docs/vm-provider-layer.md）。"
+                "可以改用 sandbox_exec 直接在 sprite 里跑命令，或切回 VM_BACKEND=local。")
     asleep = _ensure_cell_awake("sandbox") if env == "main" else None
     if asleep:
         return asleep
@@ -369,6 +417,9 @@ def run_skill(name: str, args: str = "", env: str = "main", **_extra) -> str:
 @tool
 def list_skills() -> str:
     """列出技能库里已保存的技能。"""
+    if _vmprovider.get_provider().name == "sprites":
+        return ("sprites 后端下技能库还没接入 provider 层（仍在本地沙箱，"
+                "见 docs/vm-provider-layer.md）；切回 VM_BACKEND=local 再列技能。")
     asleep = _ensure_cell_awake("sandbox")
     if asleep:
         return asleep
@@ -389,9 +440,29 @@ def list_skills() -> str:
 CHECKPOINT_TARGETS = ("sandbox", "home")
 
 
+def _sprites_checkpoint_api(p, suffix: str, obj: dict | None) -> dict:
+    """把检查点调用翻成 provider 接口，返回形状与守护进程一致。
+    检查点 id 是 provider 的不透明 id，本层不解释它的格式。"""
+    try:
+        if not suffix:
+            if obj is None:
+                return {"checkpoints": p.list_checkpoints("sandbox")}
+            return p.checkpoint("sandbox", (obj or {}).get("name", ""))
+        m = re.fullmatch(r"/([^/]+)/restore", suffix)
+        if m and obj is not None:
+            return p.restore("sandbox", m.group(1))
+    except Exception as exc:
+        return {"error": str(exc)[:300]}
+    return {"error": f"不支持的检查点路径：{suffix}"}
+
+
 def _checkpoint_api(target: str, suffix: str = "", obj: dict | None = None) -> dict:
     """检查点路由：obj 为 None 时 GET，否则 POST。打包可能较久，超时放宽。
-    target=sandbox 时先叫醒沙箱；home 归 fileserver 管，它不休眠。"""
+    target=sandbox 时先叫醒沙箱；home 归 fileserver 管，它不休眠。
+    VM_BACKEND=sprites 时 sandbox 的检查点经 provider 接口（Sprites 原生
+    版本），home 仍走 fileserver。"""
+    if target == "sandbox" and _vmprovider.get_provider().name == "sprites":
+        return _sprites_checkpoint_api(_vmprovider.get_provider(), suffix, obj)
     asleep = _ensure_cell_awake("sandbox") if target == "sandbox" else None
     if asleep:
         return {"error": asleep}
@@ -447,8 +518,10 @@ def restore_checkpoint(target: str, checkpoint_id: str) -> str:
 
 
 # ---------------- Fork：从检查点克隆出来的独立沙箱 ----------------
-# fork 是动态资源，不进 compose：容器与卷由这里用 docker CLI 管，登记在 forks 表。
-# 流量仍走 edge -> sentinel（?env=fork-<id>），sentinel 只放行 status=running 的行。
+# fork 是动态资源：机器活（建容器/卷、克隆 sprite）归 provider 层，
+# 本层只做 forks 表登记与路由。本地 fork 的流量仍走 edge -> sentinel
+# （?env=fork-<id>），sentinel 只放行 status=running 的行；Sprites fork
+# 不在本地网络里，exec 经 provider 直达（见 docs/vm-provider-layer.md）。
 FORK_HEALTH_TIMEOUT = 30
 _CHECKPOINT_ID = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}")
 
@@ -457,75 +530,45 @@ def _env_path(path: str, env: str) -> str:
     return path if env == "main" else f"{path}?env={urllib.parse.quote(env, safe='')}"
 
 
-def _docker(*args: str, timeout: int = 60) -> str:
-    """跑一条 docker 命令，返回 stdout；失败抛 RuntimeError。"""
+def _fork_sandbox_sprites(name: str, checkpoint: str) -> str:
+    """Sprites 版 fork：provider 把主 sprite 克隆成新 sprite，本层只登记
+    forks 表（container 记 sprite:<name> 标记，路由据此分流到 provider）。"""
+    if checkpoint and not re.fullmatch(r"v[0-9]+", checkpoint):
+        return ("from_checkpoint 格式不对：sprites 模式下填主 sprite 的检查点"
+                "版本号（如 v3），或留空。")
+    prov = _vmprovider.get_provider()
+    hexid = _uuid.uuid4().hex[:8]
+    fork_id, sprite = f"fork-{hexid}", f"hatch-sandbox-{hexid}"
+    t0 = time.monotonic()
     try:
-        p = subprocess.run(["docker", *args], cwd=_COMPOSE_DIR,
-                           capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise RuntimeError(f"docker {args[0]}：{exc}"[:300]) from exc
-    if p.returncode:
-        raise RuntimeError(f"docker {args[0]}：{p.stderr.strip()[-300:]}")
-    return p.stdout
-
-
-def _fork_run_args(cfg: dict, hexid: str, ws: str, skills: str) -> list[str]:
-    """把 compose 里 sandbox 服务的定义翻成 docker run 参数，不另存一份。
-    出现这里不认识的字段就报错：宁可 fork 不成，也不能悄悄少一条隔离设置。"""
-    svc = cfg["services"]["sandbox"]
-    unknown = {k for k, v in svc.items() if v} - {
-        "build", "image", "container_name", "networks", "volumes", "environment",
-        "restart", "read_only", "tmpfs", "cap_drop", "mem_limit", "cpus"}
-    if unknown:
-        raise RuntimeError(f"compose 的 sandbox 定义有 fork 还不支持的字段：{sorted(unknown)}")
-    args = ["run", "-d", "--name", f"hatch-sandbox-{hexid}",
-            "--label", f"hatch.fork=fork-{hexid}",
-            "--network", cfg["networks"]["sandboxzone"]["name"],
-            "--network-alias", f"sandbox-{hexid}",
-            "-v", f"{ws}:/workspace", "-v", f"{skills}:/skills",
-            # 不挂检查点卷：里面是主沙箱的快照。守护进程启动要这个目录，给个空的
-            "--tmpfs", "/checkpoints:size=1m"]
-    for k, v in (svc.get("environment") or {}).items():
-        args += ["-e", f"{k}={v}"]
-    for t in svc.get("tmpfs") or []:
-        args += ["--tmpfs", t]
-    for c in svc.get("cap_drop") or []:
-        args += ["--cap-drop", c]
-    if svc.get("read_only"):
-        args.append("--read-only")
-    for key, flag in (("restart", "--restart"), ("mem_limit", "--memory"), ("cpus", "--cpus")):
-        if svc.get(key):
-            args += [flag, str(svc[key])]
-    return args + [svc["image"]]
-
-
-def _fork_fill(cfg: dict, checkpoint: str, ws: str, skills: str) -> None:
-    """往两个新卷里灌数据：checkpoint 为空取主沙箱两个卷的当前内容，否则取归档。"""
-    vols = cfg["volumes"]
-    if checkpoint:
-        # 用沙箱镜像里的 checkpoints.py，不用 alpine 的 tar：busybox 不认归档里的
-        # PAX 头，中文名和超长文件名会解错
-        _docker("run", "--rm", "--network", "none",
-                "-v", f"{vols['checkpoints_data']['name']}:/checkpoints:ro",
-                "-v", f"{ws}:/workspace", "-v", f"{skills}:/skills",
-                cfg["services"]["sandbox"]["image"], "python3", "-c",
-                "import sys, checkpoints; checkpoints.Store('/checkpoints', 'sbx', 'sandbox', "
-                "{'workspace': '/workspace', 'skills': '/skills'}).restore(sys.argv[1])",
-                checkpoint, timeout=120)
-    else:
-        _docker("run", "--rm", "--network", "none",
-                "-v", f"{vols['sandbox_ws']['name']}:/from/ws:ro",
-                "-v", f"{vols['sandbox_skills']['name']}:/from/skills:ro",
-                "-v", f"{ws}:/to/ws", "-v", f"{skills}:/to/skills",
-                "alpine", "sh", "-c",
-                "set -eo pipefail; for d in ws skills; do "
-                "tar -C /from/$d -cf - . | tar -C /to/$d -xpf -; done", timeout=120)
-
-
-def _fork_remove(container: str, *volumes: str) -> None:
-    """删容器和卷；本来就不存在也算成功，可重复执行。"""
-    _docker("rm", "-f", container)
-    _docker("volume", "rm", "-f", *volumes)
+        # 先登记再动机器：半途死掉也查得到有哪些东西要清
+        with _sub_pg() as c:
+            c.execute("insert into forks (id, name, from_checkpoint, container, ws_volume, "
+                      "skills_volume, status, created_by_thread) "
+                      "values (%s, %s, %s, %s, null, null, 'creating', %s)",
+                      (fork_id, name[:100], checkpoint or None, f"sprite:{sprite}",
+                       _current_thread_id()))
+    except Exception as exc:
+        return f"fork 失败：登记不了 forks 表（{exc}），什么都没创建。"[:400]
+    try:
+        prov.fork("sandbox", sprite, checkpoint)
+        with _sub_pg() as c:   # 与本地版同语义：状态先行，探活在后
+            c.execute("update forks set status='running' where id=%s", (fork_id,))
+        deadline = time.monotonic() + FORK_HEALTH_TIMEOUT
+        while True:
+            r = prov.exec(sprite, "true")
+            if r.get("exit") == 0:
+                break
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"{FORK_HEALTH_TIMEOUT} 秒内没有就绪：{r}")
+            time.sleep(0.5)
+    except Exception as exc:
+        left = _drop_fork(fork_id, "failed")
+        return f"fork 失败：{exc}。" + (left or "已清理。")
+    return (f"已建好独立沙箱 {fork_id}（{name}，Sprites 后端），来源："
+            f"{'检查点 ' + checkpoint if checkpoint else '主 sprite 当前状态'}，"
+            f"用时 {time.monotonic() - t0:.1f} 秒。调用 sandbox_exec 时传 "
+            f"env=\"{fork_id}\"；用完 drop_fork。")
 
 
 @tool
@@ -536,6 +579,11 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
     只复制文件，不复制运行中的进程。返回 fork id，之后把它当 env 参数传给
     sandbox_exec / run_skill，或当 sandbox_env 传给 spawn_subconversation。
     用完要 drop_fork，它会一直占着内存和磁盘。"""
+    if _vmprovider.get_provider().name == "sprites":
+        gate = _exec_gate("fork_sandbox", f"fork_sandbox {name} {from_checkpoint.strip()}")
+        if gate:
+            return gate
+        return _fork_sandbox_sprites(name, from_checkpoint.strip())
     checkpoint = from_checkpoint.strip().removeprefix("sbx-")
     if checkpoint and not _CHECKPOINT_ID.fullmatch(checkpoint):
         return "from_checkpoint 格式不对：从 list_checkpoints 取 sandbox 的检查点 id，或留空。"
@@ -547,7 +595,7 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
     ws, skills = f"{fork_id}-ws", f"{fork_id}-skills"
     t0 = time.monotonic()
     try:
-        # 先登记再动 docker：半途死掉也查得到有哪些东西要清
+        # 先登记再动机器：半途死掉也查得到有哪些东西要清
         with _sub_pg() as c:
             c.execute("insert into forks (id, name, from_checkpoint, container, ws_volume, "
                       "skills_volume, status, created_by_thread) "
@@ -557,12 +605,9 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
     except Exception as exc:
         return f"fork 失败：登记不了 forks 表（{exc}），什么都没创建。"[:400]
     try:
-        cfg = json.loads(_docker("compose", "config", "--format", "json", "sandbox"))
-        run_args = _fork_run_args(cfg, hexid, ws, skills)
-        for vol in (ws, skills):
-            _docker("volume", "create", "--label", f"hatch.fork={fork_id}", vol)
-        _fork_fill(cfg, checkpoint, ws, skills)
-        _docker(*run_args)
+        # 机器活归 provider 层：它按同一 hexid 算出与上面登记一致的
+        # 容器/卷名（fork-<hexid> / hatch-sandbox-<hexid> / *-ws / *-skills）
+        _vmprovider.local_provider().fork_machine(hexid, checkpoint)
         with _sub_pg() as c:   # sentinel 只放行 running，探活之前就得改
             c.execute("update forks set status='running' where id=%s", (fork_id,))
         deadline = time.monotonic() + FORK_HEALTH_TIMEOUT
@@ -590,7 +635,13 @@ def _drop_fork(fork_id: str, final: str = "dropped") -> str | None:
             row = c.execute("update forks set status='dropping' where id=%s "
                             "returning container, ws_volume, skills_volume",
                             (fork_id,)).fetchone()
-        _fork_remove(*row)
+        if row and (row[0] or "").startswith("sprite:"):
+            err = _vmprovider.sprites_provider().destroy(
+                row[0].removeprefix("sprite:"))
+            if err:
+                raise RuntimeError(err)
+        else:
+            _vmprovider.local_provider().destroy_fork(*row)
         with _sub_pg() as c:
             c.execute("update forks set status=%s, dropped_at=now() where id=%s",
                       (final, fork_id))
@@ -1518,7 +1569,7 @@ def _cell_sleep_round():
                     "and now() - last_activity_at > make_interval(secs => %s) "
                     "for update skip locked", (cell, minutes * 60)).fetchone():
                 continue
-            err = _compose("stop", cell)
+            err = _cell_lifecycle("stop", cell)
             if err:
                 _log.warning("cell %s 停机失败，下轮重试：%s", cell, err)
                 continue

@@ -1,0 +1,20 @@
+# graph-sprites drill — main=hatch-vp-graph-33d2f2
+Secure MCP Filesystem Server running on stdio
+Effective allowed directories (from the command line):
+  /Users/marcusyang/hatch-os-lab/mcp-share
+Client does not support MCP Roots, using allowed directories set from server args: [ '/Users/marcusyang/hatch-os-lab/mcp-share' ]
+Effective allowed directories (from the command line):
+  /Users/marcusyang/hatch-os-lab/mcp-share
+PASS [import graph] graph.py 在 sprites 模式下可导入
+PASS [_sprites_target] main -> (sprites, sandbox)
+cell sandbox 已唤醒，用时 2.4 秒
+PASS [graph _exec_via_provider] 3.5s — $ echo graph-path-ok
+graph-path-ok
+
+[exit=0 · 749ms · session=main · env=main]
+PASS [graph _checkpoint_api 建] 1.4s — {'id': 'v1', 'target': 'sandbox', 'name': 'graph-drill', 'created_at': '2026-12-27T06:15:13Z'}
+PASS [graph _checkpoint_api 列] 含 v1
+PASS [graph _checkpoint_api 恢复] 3.9s — {'restored': 'v1', 'files': 37}
+PASS [graph 恢复验真] 文件回到检查点状态
+PASS [cleanup] 主 sprite 已销毁
+# FAILURES: 无
