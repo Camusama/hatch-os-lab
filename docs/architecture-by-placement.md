@@ -186,7 +186,7 @@ K8s 里这就是一个开着 HPA 的 Deployment：白天低谷缩到几十个，
 
 | 服务 | 装什么 | 端点 / 协议 | 本项目对应 |
 |---|---|---|---|
-| 托管 PG（状态库） | checkpoint 四表 + 系统状态四表 | 连接池 :5432（Supavisor） | Supabase 免费档；本地 PG 是镜像 |
+| 托管 PG（状态库） | checkpoint 四表 + 系统状态四表 | 连接池 :5432（Supavisor） | Supabase 免费档；本地 PG 只是离线播种夹具，默认不启动 |
 | 家目录（文件服务） | 用户文件，一用户一导出根 | NFSv4 挂载 + HTTP 只读/暂存写 API | hatch-fileserver（Ganesha + homeapi :18083）；市场形态 = EFS |
 | authd（凭据服务） | 每连接秘密、网站登录凭据 | 使用面（内网）/ 写入面（仅宿主机回环）两面分离 | hatch-authd（:8001 / 回环 :18081） |
 | 对象存储（快照层） | 家目录快照、备份、大文件 | S3 兼容 API | 本地归档卷代位；市场形态 = R2 / S3 |

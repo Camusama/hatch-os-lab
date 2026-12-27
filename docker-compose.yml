@@ -62,15 +62,18 @@ services:
     # 回退：把本块换回 /tmp 之外的旧定义——旧服务定义见 git 历史（本提交的父版本），
     # 旧卷 home_net 原样未动；换回后 up -d fileserver 并重启 runtime-cell 即可。
     # 详见 docs/r2-livedisk-v1.md 的迁移与回退一节。
+    # 镜像 = 活盘底座 hatchos/fileserver-livedisk:1.0 + 应用层，见 Dockerfile.livedisk 头注。
     build:
-      context: .
-      dockerfile: livedisk/v1/fileserver/Dockerfile
-    image: hatchos/fileserver-livedisk:1.0
+      context: ./services/fileserver
+      dockerfile: Dockerfile.livedisk
+    image: hatchos/fileserver-livedisk-r2:1.0
     container_name: hatch-fileserver
     restart: unless-stopped
     privileged: true # 容器里要接 NBD 设备并挂 ext4，cap_add 不够
     environment:
       HOME_API_TOKEN: ${HOME_API_TOKEN:-}
+      HOME_R2_SNAPSHOT_HOURS: ${HOME_R2_SNAPSHOT_HOURS:-24}   # 家目录 tar 快照上 R2 的周期
+      # R2_* 留空 = 取根 .env 的同名值；活盘与 tar 快照共用
       VOL: home-prod
       DEV: /dev/nbd0
       R2_ENDPOINT: 
@@ -81,6 +84,7 @@ services:
       - "127.0.0.1:18083:8499"
     volumes:
       - home_checkpoints:/export/.checkpoints # 导出根之外，VM 看不见
+      - home_staged:/export/.staged           # 写暂存队列，同样在导出根之外
     networks: [trusted]
 
   runtime-cell:
@@ -161,7 +165,11 @@ services:
     ports:
       - "18088:8006"   # 唯一对外的端口，对照原图的唯一海关（authd 的 18081 只在回环上）
 
+  # 只用于离线播种和 m7 演练，默认不启动：系统状态的权威是托管 PG（LAB_PG_DSN），
+  # 见 docs/persistence-and-recovery.md「单一事实源定版」。
+  # 要用时：docker compose --profile offline-seed up -d postgres
   postgres:
+    profiles: [offline-seed]
     build: services/postgres
     image: hatch-postgres:16
     container_name: hatch-postgres
@@ -207,4 +215,5 @@ volumes:
   sandbox_skills: {}       # 技能库（存好的脚本，拿出来在 sandbox 里跑）
   checkpoints_data: {}   # sandbox 检查点（/workspace + /skills 的 tar 快照）
   home_checkpoints: {}   # 家目录检查点（/export/home 的 tar 快照）
-  pg_data: {}            # postgres 系统状态（连接/授权/规则/消息），独立于容器生命周期   # 技能库（存好的脚本，拿出来在 sandbox 里跑）
+  home_staged: {}        # 家目录写暂存队列（未落盘的写 + 历史记录）
+  pg_data: {}            # 本地 postgres（offline-seed）的数据，不是权威   # 技能库（存好的脚本，拿出来在 sandbox 里跑）

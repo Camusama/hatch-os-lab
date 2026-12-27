@@ -5,6 +5,12 @@
 # 等待并自动续跑；新"VM"从镜像全新构建、挂回同一组卷；恢复时先核对远端真实
 # 状态（peer 信箱），任务恰好一次做完；三块持久数据（家目录 / postgres /
 # 安全盒）完好，容器层里的临时文件随旧 VM 消失。
+#
+# 前置（2026-12-26 起）：本地 postgres 在 profile offline-seed 里，默认不启动。
+# 本脚本读写它，还要连它一起拆掉重建，所以先起它，再带着 profile 跑整个脚本：
+#   docker compose --profile offline-seed up -d postgres
+#   COMPOSE_PROFILES=offline-seed ./m7-drill.sh
+# 它只是演练夹具，系统状态的权威在托管 PG。
 cd ~/hatch-os-lab || exit 1
 export PATH=/opt/homebrew/bin:$PATH
 EV=/tmp/m7-evidence.log

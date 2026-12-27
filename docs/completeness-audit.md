@@ -138,3 +138,5 @@ agent 行为」的范围里；我们的前端 + 语音管道是等价的
 **补记（2026-12-26，cell 休眠 / 唤醒）**：peer-bob / peer-alice / sandbox 闲置 15 分钟由 warden 停掉，编排层工具调用时按需叫醒，已实测（调用到结果约 1.3 秒；停机与调用撞上、docker 不可用、30 秒超时三条路径也测过）；runtime-cell 不睡。顺带修了 edge 在 peer 重启后不重新握手、问答一直 502 的旧问题。见 docs/architecture-by-placement.md 1.5。
 
 **补记（2026-12-26，子对话 Fork 独立沙箱）**：可从 sandbox 检查点或当前状态克隆出独立容器 + 独立卷，子对话凭 `sandbox_env` 在里面执行；流量仍走 edge → sentinel（按 forks 表校验 env），已实测 marker 一致、双向隔离、出口白名单、drop 后被拒。fork 不休眠、无数量上限，子对话用哪个环境是软约束，见 docs/super-agent-subconversations.md 第五节。
+
+**补记（2026-12-26，存储收敛 + R2 快照）**：每类状态的唯一权威已定版，本地 postgres 退为 `offline-seed` 夹具、默认不启动；写暂存队列 `.staged` 落卷，重建 fileserver 不再丢；家目录 tar 快照每 24 小时自动上 R2、保留 7 份，上传、恢复、定时、清理均已实测。安全盒条目仍无离机备份。见 docs/persistence-and-recovery.md 与 docs/cloud-deployment.md 末节。

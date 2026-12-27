@@ -19,11 +19,12 @@ cp .env.example .env   # 若无模板：需要 LAB_PG_DSN、HOME_API_TOKEN、
 docker compose up -d --build
 ```
 
-- 起完 12 个服务；edge 只发布宿主机 18088，authd write 面与
+- 首次构建前先做 fileserver 的底座镜像，见 `services/fileserver/Dockerfile.livedisk` 头注。
+- 起完 11 个服务（本地 postgres 在 profile `offline-seed` 里，默认不起）；edge 只发布宿主机 18088，authd write 面与
   家目录 API 只绑 127.0.0.1（18081 / 18083）。
 - 系统表（connections/grants/rules/messages）在
-  `services/postgres/10-init.sql`，本地 PG 首启自动执行；
-  **托管 PG 要手动执行同一份**，sentinel 的 PG 执法读的是它。
+  `services/postgres/10-init.sql`，**要对托管 PG 手动执行**，
+  sentinel 的 PG 执法读的是它；本地 PG 首启自动执行同一份，只作离线播种。
 
 ## 2. 编排层（agent-backend）
 

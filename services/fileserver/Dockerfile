@@ -3,10 +3,11 @@ FROM debian:bookworm-slim
 # 这就是 EFS 的服务形态——一个独立的存储服务进程，靠网络协议（NFS）
 # 把文件系统递给计算端挂载；数据落在它自己的卷上，和任何 VM 无关。
 RUN apt-get update \
- && apt-get install -y --no-install-recommends nfs-ganesha nfs-ganesha-vfs python3 \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends nfs-ganesha nfs-ganesha-vfs python3 python3-pip \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip install --break-system-packages --no-cache-dir boto3==1.40.0
 COPY ganesha.conf /etc/ganesha/ganesha.conf
-COPY homeapi.py checkpoints.py /app/
+COPY homeapi.py checkpoints.py r2snap.py /app/
 COPY start.sh /app/start.sh
 RUN mkdir -p /export/home /var/run/ganesha && chmod +x /app/start.sh
 CMD ["/app/start.sh"]

@@ -36,7 +36,7 @@ class Store:
         self.lock = threading.Lock()
         os.makedirs(directory, exist_ok=True)
 
-    def _paths(self, cid):
+    def paths(self, cid):
         if not ID_OK.match(cid):
             raise NotFound(cid)
         base = os.path.join(self.dir, f"{self.prefix}-{cid}")
@@ -44,7 +44,7 @@ class Store:
 
     def create(self, name=""):
         cid = time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + "-" + os.urandom(3).hex()
-        tar_path, meta_path = self._paths(cid)
+        tar_path, meta_path = self.paths(cid)
         files = 0
 
         def keep(info):
@@ -88,7 +88,7 @@ class Store:
     def verify(self, cid):
         """把归档从头读到尾（含 gzip CRC）。恢复要先清空目录，
         坏归档必须在清空之前就被发现。"""
-        tar_path, meta_path = self._paths(cid)
+        tar_path, meta_path = self.paths(cid)
         if not (os.path.isfile(tar_path) and os.path.isfile(meta_path)):
             raise NotFound(cid)
         with tarfile.open(tar_path, "r|gz") as tar:
@@ -101,7 +101,7 @@ class Store:
             for arc, path in self.roots.items():
                 self._clear(arc, path)
             files = 0
-            with tarfile.open(self._paths(cid)[0], "r:gz") as tar:
+            with tarfile.open(self.paths(cid)[0], "r:gz") as tar:
                 members = tar.getmembers()
                 for arc, path in self.roots.items():
                     mine = []
@@ -137,7 +137,7 @@ class Store:
                 os.unlink(p)
 
     def delete(self, cid):
-        tar_path, meta_path = self._paths(cid)
+        tar_path, meta_path = self.paths(cid)
         with self.lock:
             if not os.path.isfile(meta_path):
                 raise NotFound(cid)

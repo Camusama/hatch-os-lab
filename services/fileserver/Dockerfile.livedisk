@@ -1,0 +1,11 @@
+# 现网 fileserver 镜像：活盘底座 + 当前的应用文件 + boto3（R2 快照要用）。
+# 底座管 Ganesha、活盘挂载和启动脚本，由 livedisk/v1/fileserver/Dockerfile 构建；
+# 本机没有底座镜像时，先在仓库根执行：
+#   docker build -f livedisk/v1/fileserver/Dockerfile -t hatchos/fileserver-livedisk:1.0 .
+FROM hatchos/fileserver-livedisk:1.0
+# 底座的启动脚本直接跑系统 python3，所以装进系统环境而不是 venv。
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-pip \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip install --break-system-packages --no-cache-dir boto3==1.40.0
+COPY homeapi.py checkpoints.py r2snap.py /app/

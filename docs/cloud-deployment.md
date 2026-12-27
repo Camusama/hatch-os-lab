@@ -94,3 +94,35 @@ postgres 只是镜像；sentinel 的执法读的就是这张表（经 grants
 隔离演练时把 alice-link 的 status 改成 quarantined，alice 的
 消息立刻被双层拦下（authd 不发准入票、sentinel 政策为空），
 恢复 active 后即通——改的就是这一行。
+
+## R2 快照已接通（2026-12-26）
+
+家目录现在有定时的离机 tar 快照，由 fileserver 的 homeapi 打包并上传
+（`services/fileserver/r2snap.py`）。它和 livedisk 活盘是两回事：活盘是家目录本体，
+快照是可以单独下载、用普通 tar 解开的时间点备份。
+
+- **桶**：`hatch-home-snapshots`。同桶还有 `vol/`（活盘）和 `cf-fs/`，快照代码只碰 `snapshots/`。
+- **对象键**：`snapshots/<snap_id>.tar.gz` 与 `snapshots/<snap_id>.json`。元数据最后上传，
+  所以列得出来的快照，归档一定已在桶里。
+- **接口**（都要 `X-Home-Token`）：`POST /snapshots/r2` `{name?}`、`GET /snapshots/r2`、
+  `POST /snapshots/r2/<snap_id>/restore`。
+- **定时**：`HOME_R2_SNAPSHOT_HOURS`，默认 24，0 为关闭。到期时间按 R2 里最近一份
+  定时快照算，重启 fileserver 不会重新计时；失败 10 分钟后重试。
+- **保留**：R2 上只留最近 7 份，手动和定时合并计数。本地检查点单独计数，不自动删。
+- **打包前**先排空写暂存队列，30 秒排不空（通常是 VM 离线）就回 409；家目录卷没挂上回 503。
+- **恢复**：下载后先核对 sha256，再走本地检查点同一条恢复路径；不动 `/export/.staged` 里已落盘的记录，
+  未落盘的写标为 `superseded`。
+
+真实元数据（R2 对象 `snapshots/20261227-051343-94e72d.json`）：
+
+```json
+{
+  "id": "20261227-051343-94e72d",
+  "name": "post-acceptance-clean",
+  "created_at": "2026-12-27T05:13:44Z",
+  "size_bytes": 11951,
+  "files": 45,
+  "source": "manual",
+  "sha256": "7bc62d28f943b5e5edb141481d5579134203f94d850d4e6e8bd703858333c944"
+}
+```

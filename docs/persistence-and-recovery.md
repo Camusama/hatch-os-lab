@@ -4,6 +4,9 @@
 > VM 没了怎么恢复、文件都在哪。每个答案先给机制，再给本仓库的对应物；
 > 全部结论由 `m7-drill.sh` 实测支撑（证据日志在演练时生成）。
 
+> **存放位置以文末「单一事实源定版（2026-12-26）」为准**：下文写于 M7，
+> 其中本地 postgres、卷 `home_data`、SQLite 账本的角色都已改变。
+
 先把两条路线摆正（这是理解后面一切的前提）：
 
 - **编排层在 VM 之外**，两条路线都一样：Muse 的主 agent 不住在 VM 里，
@@ -147,3 +150,57 @@ state_data（审计日志与批文登记）、家目录卷里预置的技能与�
 教训：宿主机到 edge 的 18080 端口转发在同次重启后失效（请求
 落进失效的转发通道，表现为下游 DNS 报错），edge 已改挂
 18088 并由 EDGE_URL 环境变量统一寻址。
+
+## 单一事实源定版（2026-12-26）
+
+每类状态只有一个权威。其余都是缓存、备份或夹具：可以丢，不能反过来覆盖权威。
+「Supabase」指根 `.env` 的 `LAB_PG_DSN` 与 `agent-backend/.env` 的 `DATABASE_URL`，
+两者是同一个库。
+
+| 状态 | 唯一权威 | 缓存 / 副本及其角色 |
+|---|---|---|
+| LangGraph checkpoint | Supabase `checkpoints` / `checkpoint_blobs` / `checkpoint_writes` | `agent-backend/data/checkpoints.db` 是切换前的旧 SQLite，已停写；只有没配 `DATABASE_URL` 时才会启用 |
+| 执法 grants 与 connections | Supabase `grants` / `connections` | sentinel 的策略缓存（见下）；`services/sentinel/policy.json` 是引导兜底 |
+| 审批 approvals（含 `approval_levels`、`approved_commands`） | Supabase 同名表 | sentinel `/state/approvals.json` 是旧登记，只供一次性导入，已导完 |
+| 子对话与例行任务（`subconversations` / `teammates` / `routines` / `routine_state` / `forks` / `cell_activity`） | Supabase 同名表 | 无 |
+| 家目录文件 | livedisk 卷 `home-prod`：R2 上 `vol/home-prod/head.json` 指向的那一代 | fileserver 内的块缓存（可删）；R2 `snapshots/` 的 tar 与本地卷 `home_checkpoints` 是时间点备份；旧卷 `home_net`、`home_data` 是存档 |
+| 家目录写暂存队列 | 卷 `home_staged`（`/export/.staged`） | 无。已回 202、还没落盘的写只在这里 |
+| 安全盒条目 | 卷 `authd_secrets`（只有 authd 挂） | 无，**也没有离机备份** |
+| sentinel 策略缓存 `/state/policy-cache.json` | 不是权威，是**可重建缓存** | 权威是 Supabase；丢了不用恢复 |
+| 本地 PG（`hatch-postgres`） | 不是任何状态的权威 | 离线播种与 m7 演练的夹具，在 profile `offline-seed` 里，默认不启动 |
+
+**策略缓存的规则**：sentinel 启动先读 PG，失败才用缓存，缓存也没有才用 `policy.json`；
+之后每 5 秒从 PG 刷新并覆写缓存。除 sentinel 外没有代码读这个文件。
+不要手改它，也不要从它往 PG 回填。
+
+**已知边界**：livedisk 与 tar 快照在同一个 R2 桶、用同一套凭据，
+所以快照能防误删、误改和卷损坏，防不了整个桶丢失或凭据失窃。
+
+### 证据：两边早已不是同一份数据
+
+2026-12-26 21:07 对两个库逐表 `count(*)`：
+
+```
+table                     supabase    local
+approval_levels                  4        1
+approvals                        3        0
+approved_commands                1        0
+cell_activity                    3        3
+checkpoint_blobs              1414   无此表
+checkpoint_writes             1448   无此表
+checkpoints                    944   无此表
+connections                      2        2
+decide_log                      35   无此表
+forks                            6        0
+grants                          27       11
+messages                         0        0
+routine_state                    2   无此表
+routines                         1   无此表
+rules                            2        2
+subconversations                34   无此表
+teammates                        2   无此表
+```
+
+本地 PG 只有 `10-init.sql` 的种子行，当时也没有任何客户端连接。`cell_activity` 行数相同，
+但 Supabase 最近一次更新是当天 21:02，本地停在 14:25。
+旧 SQLite 里是 30 个 thread / 160 个 checkpoint，Supabase 是 92 / 944。
