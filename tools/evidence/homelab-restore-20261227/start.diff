@@ -1,0 +1,2 @@
+4a5
+> export DOCKER_HOST=unix:///Volumes/Homelab/colima/default/docker.sock  # 钉死 VM-B,不依赖共享的 docker context

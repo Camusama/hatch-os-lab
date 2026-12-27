@@ -14,7 +14,7 @@
 | VM | COLIMA_HOME | 承载 |
 |---|---|---|
 | **hatch（新）** | `~/.colima-hatch` | **hatch-os-lab 全部服务，独占** |
-| VM-A | `~/.colima` | homelab 的 wg-easy、cadvisor；hatch 容器已停（保留，可回滚） |
+| VM-A | `~/.colima` | **已退役（2026-12-27 colima stop）**：homelab 影子容器已清，仅剩已停的 hatch 容器；磁盘保留，待用户决定是否删 |
 | VM-B | `/Volumes/Homelab/colima` | homelab 全套；hatch 容器已停（保留，可回滚） |
 
 ## 宿主机端口归属
@@ -26,7 +26,7 @@
 | 18081 | 127.0.0.1 | hatch-authd:8007 |
 
 ## 约定：所有 hatch 命令必须显式指向 ~/.colima-hatch
-裸 `docker` / `colima` 命令作用于「当前 docker context / 默认 COLIMA_HOME」，目前 context 指向 VM-B，裸 `colima start` 会拉起 VM-A——这就是 2026-12-26/27 撕裂事故的根源。因此：
+裸 `docker` / `colima` 命令作用于「当前 docker context / 默认 COLIMA_HOME」，默认 docker context 现为 `homelab`（指向 VM-B），裸 `colima start` 会拉起 VM-A——这就是 2026-12-26/27 撕裂事故的根源。因此：
 
 ```sh
 export DOCKER_HOST=unix://$HOME/.colima-hatch/default/docker.sock   # docker / docker compose
@@ -42,3 +42,8 @@ COLIMA_HOME=$HOME/.colima-hatch colima status                        # colima �
 
 ## 迁入的数据（来源）
 VM-A：home_checkpoints、home_staged、checkpoints_data、state_data；VM-B：authd_secrets、sandbox_skills、sandbox_ws、alice_mail。postgres 为空库（后端用 Supabase）。详见 `tools/evidence/vm-consolidation-20261227/REPORT.md`。
+
+## 镜像约定：homelab 一律指向 VM-B（2026-12-27）
+- 默认 docker context = `homelab` → `/Volumes/Homelab/colima/default/docker.sock`（独立命名，不再用会被任一 colima 实例覆盖/删除的共享名 `colima`）。
+- `~/homelab-start.sh`、`~/homelab-backup.sh` 同时导出 `COLIMA_HOME=/Volumes/Homelab/colima` 与 `DOCKER_HOST=unix:///Volumes/Homelab/colima/default/docker.sock`，04:30 备份只作用于 VM-B。
+- 与上文互为镜像：hatch 的一切 docker/colima 操作显式指向 `~/.colima-hatch`；homelab 的一切操作显式指向 `/Volumes/Homelab/colima`。两边都不依赖「当前 context」。

@@ -1,0 +1,4 @@
+5a6
+> export DOCKER_HOST=unix:///Volumes/Homelab/colima/default/docker.sock  # 钉死 VM-B,不依赖共享的 docker context
+8a10
+> [ -S /Volumes/Homelab/colima/default/docker.sock ] || { echo "VM-B socket missing, abort"; exit 1; }
