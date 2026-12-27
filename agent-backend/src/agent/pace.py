@@ -1,0 +1,255 @@
+"""三档自适应 pace：协调器（graph.py::_warden_loop）的运行节奏。
+
+对照 OpenMausBot 的原值 {busy: 250, parked: 10000, idle: 3600000}（毫秒，见
+docs/openmausbot-audit.md 附录）。原来我们是 20 秒定步；现在按条件在三档间切：
+
+  busy    有 running 的子对话在干活，或 BUSY_LINGER 秒内刚有活动（run 开始 / 派发 / 手动触发 routine）
+  parked  没有在干活的子对话，但有线程挂在审批卡上等主人（24 小时内的，更老的算遗弃）
+  idle    以上都没有
+
+间隔（毫秒，环境变量可调）：PACE_BUSY_MS=250  PACE_PARKED_MS=10000  PACE_IDLE_MS=3600000；
+BUSY_LINGER：PACE_BUSY_LINGER_S=30；重活（卡死扫描 / routine 接手）最小间隔 PACE_SWEEP_MIN_S=2。
+
+idle 的 1 小时不能延误新活动，靠两层保证：
+  1. 唤醒：任何副本上有新事件（run 开始 / 派发子对话 / 触发 routine / 叫停）调 wake()，
+     走 PG NOTIFY pace_wake；协调器所在副本一直 LISTEN 这个频道，等待被它打断，立刻回 busy。
+  2. 睡眠上限：idle 睡眠 = min(idle 间隔, 距最近 routine 到期, 距最近 cell 休眠判定)，
+     所以到点的 routine 与 cell 休眠不会被 1 小时吞掉。
+
+状态（当前档、切换时间与原因、各档间隔、条件快照、最近唤醒）写进 PG 表 pace_state 单行，
+任何副本经 GET /hub/pace 都能读到，不是黑盒。只在切档、被唤醒、或距上次写入超过
+PACE_STATE_WRITE_S 秒时写，不是每个 tick 都写。
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+
+CHANNEL = "pace_wake"
+TIERS = ("busy", "parked", "idle")
+
+
+def _f(name: str, default: float) -> float:
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def intervals_ms() -> dict:
+    return {"busy": _f("PACE_BUSY_MS", 250), "parked": _f("PACE_PARKED_MS", 10_000),
+            "idle": _f("PACE_IDLE_MS", 3_600_000)}
+
+
+def busy_linger_s() -> float:
+    return _f("PACE_BUSY_LINGER_S", 30)
+
+
+def sweep_min_s() -> float:
+    return _f("PACE_SWEEP_MIN_S", 2)
+
+
+_STATE_SCHEMA = """
+create table if not exists pace_state (
+  id int primary key check (id = 1),
+  tier text not null, since timestamptz not null default now(),
+  reason text not null default '', intervals_ms jsonb not null default '{}'::jsonb,
+  conditions jsonb not null default '{}'::jsonb,
+  last_wake_reason text, last_wake_at timestamptz,
+  wakes bigint not null default 0, switches bigint not null default 0, ticks bigint not null default 0,
+  last_tick_at timestamptz, history jsonb not null default '[]'::jsonb,
+  holder text, updated_at timestamptz not null default now()
+)"""
+
+
+# ------------------------------------------------------------------ 唤醒（任何副本调用）
+_wconn = None
+_wlock = threading.Lock()
+
+
+def _send_notify(payload: str) -> None:
+    global _wconn
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        return
+    import psycopg
+    with _wlock:
+        try:
+            if _wconn is None or _wconn.closed:
+                _wconn = psycopg.connect(url, connect_timeout=5, autocommit=True)
+            _wconn.execute("select pg_notify(%s, %s)", (CHANNEL, payload))
+        except Exception:
+            try:
+                if _wconn is not None:
+                    _wconn.close()
+            except Exception:
+                pass
+            _wconn = None
+
+
+def wake(reason: str) -> None:
+    """有新活动：叫醒协调器回 busy。不阻塞调用方、永不抛。"""
+    try:
+        threading.Thread(target=_send_notify, args=(reason[:120],), daemon=True).start()
+    except Exception:
+        pass
+
+
+# ------------------------------------------------------------------ 协调器侧
+def decide(running_active: int, waiting: int, since_activity_s: float,
+           last_wake_reason: str | None) -> tuple[str, str]:
+    """纯函数：条件 → (档位, 原因)。"""
+    if running_active > 0:
+        return "busy", f"有 {running_active} 个子对话在运行"
+    if since_activity_s < busy_linger_s():
+        return "busy", (f"刚有活动（{last_wake_reason or '?'}，{since_activity_s:.0f}s 前，"
+                        f"余温 {busy_linger_s():.0f}s）")
+    if waiting > 0:
+        return "parked", f"有 {waiting} 个线程挂在审批卡上等主人"
+    return "idle", f"无运行/挂起的子对话，已 {since_activity_s:.0f}s 无活动"
+
+
+class Coordinator:
+    """协调器所在副本里的 pace 状态机（单例，warden 线程独占使用）。"""
+
+    def __init__(self, holder: str):
+        self.holder = holder
+        self.tier = None
+        self.since = time.time()
+        self.last_activity = time.time()          # 启动算一次活动
+        self.last_wake_reason = "startup"
+        self.last_wake_at = time.time()
+        self.wakes = 0
+        self.switches = 0
+        self.ticks = 0
+        self.history: list[dict] = []
+        self._written = 0.0
+        self._listener = None
+        self._int_cache: dict[str, tuple[float, bool]] = {}
+        self._last_sweep = 0.0
+        self._ensured = False
+        self._pend = None
+
+    # -- PG 连接
+    def _listen_conn(self):
+        import psycopg
+        if self._listener is None or self._listener.closed:
+            self._listener = psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10,
+                                             autocommit=True)
+            self._listener.execute(f"listen {CHANNEL}")
+        return self._listener
+
+    def _write_state(self, c, tier, reason, conditions, force=False):
+        now = time.time()
+        if not force and now - self._written < _f("PACE_STATE_WRITE_S", 15):
+            return
+        self._written = now
+        if not self._ensured:
+            c.execute(_STATE_SCHEMA)
+            self._ensured = True
+        c.execute(
+            "insert into pace_state (id, tier, since, reason, intervals_ms, conditions, "
+            "last_wake_reason, last_wake_at, wakes, switches, ticks, last_tick_at, history, "
+            "holder, updated_at) values (1,%s,to_timestamp(%s),%s,%s::jsonb,%s::jsonb,%s,"
+            "to_timestamp(%s),%s,%s,%s,now(),%s::jsonb,%s,now()) "
+            "on conflict (id) do update set tier=excluded.tier, since=excluded.since, "
+            "reason=excluded.reason, intervals_ms=excluded.intervals_ms, "
+            "conditions=excluded.conditions, last_wake_reason=excluded.last_wake_reason, "
+            "last_wake_at=excluded.last_wake_at, wakes=excluded.wakes, "
+            "switches=excluded.switches, ticks=excluded.ticks, last_tick_at=now(), "
+            "history=excluded.history, holder=excluded.holder, updated_at=now()",
+            (tier, self.since, reason, json.dumps(intervals_ms()),
+             json.dumps(conditions, ensure_ascii=False, default=str),
+             self.last_wake_reason, self.last_wake_at, self.wakes, self.switches,
+             self.ticks, json.dumps(self.history[-12:], ensure_ascii=False), self.holder))
+
+    # -- 一个 tick 的观察
+    def _pending_approvals(self, interrupted_fn) -> int:
+        """挂起等主人的线程数：编排服务里 status=interrupted 且最近 PACE_PARKED_MAX_AGE_H（默认 24）
+        小时内有动静的线程。更老的算被遗弃的审批，不让协调器永远停在 parked。5 秒缓存。"""
+        now = time.time()
+        if self._pend and now - self._pend[0] < 5:
+            return self._pend[1]
+        n = 0
+        try:
+            import datetime as _dt
+            from agent import hub
+            rows = hub._http("POST", "/threads/search",
+                             {"status": "interrupted", "limit": 50}, timeout=5)
+            cutoff = _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(
+                hours=_f("PACE_PARKED_MAX_AGE_H", 24))
+            seen = set()
+            for r in rows:
+                if r["thread_id"] in seen:
+                    continue
+                seen.add(r["thread_id"])
+                if _dt.datetime.fromisoformat(r["updated_at"]) >= cutoff:
+                    n += 1
+        except Exception:
+            n = self._pend[1] if self._pend else 0
+        self._pend = (now, n)
+        return n
+
+    def observe(self, c, interrupted_fn) -> dict:
+        """一条查询取 running 子对话；等待审批的判定最多每 5 秒问一次编排服务。"""
+        rows = c.execute("select child_thread_id from subconversations "
+                         "where status='running'").fetchall()
+        now = time.time()
+        waiting = active = 0
+        for (child,) in rows:
+            hit = self._int_cache.get(child)
+            if hit is None or now - hit[0] > 5:
+                hit = (now, bool(child and interrupted_fn(child)))
+                self._int_cache[child] = hit
+            if not hit[1]:
+                active += 1
+        waiting = self._pending_approvals(interrupted_fn)
+        for k in [k for k in self._int_cache if k not in {r[0] for r in rows}]:
+            self._int_cache.pop(k, None)
+        return {"running_subconversations": len(rows), "running_active": active,
+                "waiting_on_owner": waiting,
+                "since_activity_s": round(now - self.last_activity, 1)}
+
+    def should_sweep(self) -> bool:
+        """卡死扫描 / routine 接手这类重活的节流（busy 档 250ms 不等于每 250ms 都扫）。"""
+        now = time.monotonic()
+        if now - self._last_sweep >= sweep_min_s():
+            self._last_sweep = now
+            return True
+        return False
+
+    def update(self, c, conds: dict) -> str:
+        tier, reason = decide(conds["running_active"], conds["waiting_on_owner"],
+                              conds["since_activity_s"], self.last_wake_reason)
+        self.ticks += 1
+        switched = tier != self.tier
+        if switched:
+            prev = self.tier
+            self.tier, self.since = tier, time.time()
+            self.switches += 1
+            self.history.append({"at": round(self.since, 1), "from": prev, "to": tier,
+                                 "reason": reason})
+        try:
+            self._write_state(c, tier, reason, conds, force=switched)
+        except Exception:
+            pass
+        return tier
+
+    def wait(self, tier: str, deadline_s: float | None) -> None:
+        """按档睡；idle 睡眠被「最近到期事件」封顶；被 NOTIFY 打断就记为唤醒。"""
+        sec = intervals_ms()[tier] / 1000.0
+        if tier == "idle" and deadline_s is not None:
+            sec = min(sec, max(deadline_s, 1.0))
+        try:
+            lc = self._listen_conn()
+            for n in lc.notifies(timeout=sec, stop_after=1):
+                self.last_activity = time.time()
+                self.last_wake_reason = n.payload or "wake"
+                self.last_wake_at = self.last_activity
+                self.wakes += 1
+                return
+        except Exception:
+            self._listener = None
+            time.sleep(min(sec, 2.0))   # LISTEN 断了：退化为定时睡，下一轮重连

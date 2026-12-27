@@ -297,6 +297,12 @@ class LoopEventHandler(BaseCallbackHandler):
             return
         tid = self._tid(metadata)
         self._root[str(run_id)] = tid
+        try:                                   # 新一轮：拒收账本清零；并唤醒协调器（pace → busy）
+            from . import deny_ledger, pace
+            deny_ledger.reset(tid)
+            pace.wake("run_started")
+        except Exception:
+            pass
         last = ""
         try:
             for m in reversed(inputs.get("messages", []) if isinstance(inputs, dict) else []):

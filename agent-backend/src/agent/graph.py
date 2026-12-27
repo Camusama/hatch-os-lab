@@ -1208,6 +1208,8 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = False,
     _threading.Thread(target=_run_child,
                       args=(sub_id, parent, task, persona, teammate_tid),
                       daemon=True).start()
+    from agent import pace
+    pace.wake("child_spawned")
     _ev("child_spawned", sub_id=sub_id, task=task[:200], agent=agent or None,
         wake=wake, level=lvl, decided_by=decided_by)
     return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}，继承等级 {lvl}"
@@ -1374,14 +1376,25 @@ def _cmd_save(sha, action):
 
 
 def _exec_gate(action, content):
-    """审批分级闸门：返回 None 表示放行，返回字符串表示拒绝理由。
+    """审批分级闸门：返回 None 表示放行，返回字符串表示拒绝。
     ask 档：未豁免的动作 interrupt 等主人批准，批过存哈希豁免；
     sealed 档：一律拒绝；full / approve-for-me：放行（敏感消息的
-    扣留仍由 message_peer 自己的 reviewer 链负责）。"""
+    扣留仍由 message_peer 自己的 reviewer 链负责）。
+    拒绝时返回的是结构化 JSON（denied/reason/level/hint，见 deny_ledger.py）：
+    它作为工具结果回给模型，模型据此换方案；同一调用被拒后再提交会在评估前
+    直接短路，每轮拒收次数有上限（DENY_MAX_PER_TURN），超限让模型收尾。
+    所有引擎（engines.py）的工具调用都走这一个函数。"""
+    from agent import deny_ledger
+    tid = _current_thread_id()
+    short = deny_ledger.precheck(tid, action, content)
+    if short is not None:
+        _ev("tool_gated", action=action, verdict="deny", reason="repeat_or_exhausted",
+            short_circuit=True)
+        return short
     lvl = _effective_level()
     if lvl == "sealed":
         _ev("tool_gated", action=action, verdict="deny", level=lvl, reason="sealed")
-        return f"当前审批等级为 sealed，{action} 类动作一律拒绝。"
+        return deny_ledger.record_denial(tid, action, content, lvl, "sealed")
     if lvl == "ask":
         sha = _hashlib.sha256(content.encode()).hexdigest()
         if _cmd_approved(sha):
@@ -1399,7 +1412,7 @@ def _exec_gate(action, content):
         if not (isinstance(d, dict) and d.get("decision") == "approve"):
             _ev("tool_gated", action=action, verdict="deny", level=lvl,
                 reason="owner_denied", hash=sha[:16])
-            return "主人拒绝了这个动作。"
+            return deny_ledger.record_denial(tid, action, content, lvl, "owner_denied")
         _cmd_save(sha, action)
         _ev("tool_gated", action=action, verdict="allow", level=lvl,
             reason="owner_approved", hash=sha[:16])
@@ -1417,6 +1430,8 @@ def set_thread_level(level: str) -> str:
     if level not in LEVELS:
         return f"等级只能是 {' / '.join(LEVELS)}。"
     tid, sub_id = _current_thread_id(), _current_sub_id()
+    from agent import deny_ledger
+    deny_ledger.reset(tid)   # 等级变了，之前的拒收不再作数
     if sub_id:  # 被派出的 run：只改这一次派发，不在常驻 thread 上留覆盖
         with _sub_pg() as c:
             c.execute("update subconversations set level=%s where id=%s",
@@ -1459,6 +1474,8 @@ def stop_subconversation(sub_id: str) -> str:
             return f"{sub_id} 已经是 {row[0]} 状态，不在运行。"
         c.execute("update subconversations set cancel_requested=true where id=%s",
                   (sub_id,))
+    from agent import pace
+    pace.wake("stop_subconversation")
     return f"已发出叫停：{sub_id} 会在下一步之前停下并标为 cancelled。"
 
 
@@ -1611,10 +1628,12 @@ def _cell_sleep_round():
 
 
 def _warden_loop():
-    """协调器：PG advisory lock 选主，只有一个副本在跑。
-    每 20 秒：把 15 分钟无心跳的 running 子对话标 stalled；
-    接手到期的 routine（游标只在简报成功后推进）。
-    每 60 秒：刷新 cell 活动时间，停掉闲置的 cell。"""
+    """协调器：PG advisory lock 选主，只有一个副本在跑。节奏是三档自适应 pace
+    （pace.py：busy 250ms / parked 10s / idle 1h，可配，状态见 GET /hub/pace），
+    不再是 20 秒定步。每个 tick：观察条件 → 定档；重活按 PACE_SWEEP_MIN_S 节流：
+    把 15 分钟无心跳的 running 子对话标 stalled、接手到期的 routine
+    （游标只在简报成功后推进）。每 60 秒：刷新 cell 活动时间，停掉闲置的 cell。
+    idle 睡眠被最近的 routine 到期 / cell 休眠判定封顶，并可被任一副本的 wake() 打断。"""
     try:
         conn = _sub_pg()
         got = conn.execute("select pg_try_advisory_lock(918273645)").fetchone()[0]
@@ -1623,26 +1642,49 @@ def _warden_loop():
             return
     except Exception:
         return
+    from agent import pace
+    try:
+        from agent.hub import _interrupted as _hub_interrupted
+    except Exception:
+        _hub_interrupted = lambda _tid: False   # noqa: E731
+    coord = pace.Coordinator(holder=f"pid{os.getpid()}")
     next_cells = 0.0
+    tier = "busy"
     while True:
+        deadline = None
         try:
             with _sub_pg() as c:
-                stalled = c.execute(
-                    "update subconversations set status='stalled', "
-                    "result_summary=coalesce(result_summary, "
-                    "'协调器判定：超过 15 分钟无心跳，执行端可能已消失。') "
-                    "where status='running' and tick_at is not null "
-                    "and tick_at < now() - interval '15 minutes' "
-                    "returning id, parent_thread_id, agent_name, task, "
-                    "result_summary").fetchall()
-                for sid, ptid, ag, tk, rs in stalled:  # 失败也要回报到派发它的对话
-                    _post_report(ptid, sid, ag or "", tk, "failed", rs)
-                due = [r[0] for r in c.execute(
-                    "select name from routines where enabled and next_due <= now()"
-                ).fetchall()]
-            for nm in due:
-                _threading.Thread(target=_run_routine, args=(nm,),
-                                  daemon=True).start()
+                conds = coord.observe(c, _hub_interrupted)
+                if coord.should_sweep():
+                    stalled = c.execute(
+                        "update subconversations set status='stalled', "
+                        "result_summary=coalesce(result_summary, "
+                        "'协调器判定：超过 15 分钟无心跳，执行端可能已消失。') "
+                        "where status='running' and tick_at is not null "
+                        "and tick_at < now() - interval '15 minutes' "
+                        "returning id, parent_thread_id, agent_name, task, "
+                        "result_summary").fetchall()
+                    for sid, ptid, ag, tk, rs in stalled:  # 失败也要回报到派发它的对话
+                        _post_report(ptid, sid, ag or "", tk, "failed", rs)
+                    due = [r[0] for r in c.execute(
+                        "select name from routines where enabled and next_due <= now()"
+                    ).fetchall()]
+                    for nm in due:
+                        _threading.Thread(target=_run_routine, args=(nm,),
+                                          daemon=True).start()
+                # idle 睡眠的封顶：最近的 routine 到期、最近的 cell 休眠判定
+                caps = []
+                r = c.execute("select min(extract(epoch from next_due - now())) "
+                              "from routines where enabled").fetchone()
+                if r and r[0] is not None:
+                    caps.append(float(r[0]))
+                minutes = float(os.environ.get("CELL_IDLE_SLEEP_MINUTES", "15"))
+                r = c.execute("select min(extract(epoch from coalesce(last_activity_at, now()) "
+                              "- now())) from cell_activity where state='running'").fetchone()
+                if r and r[0] is not None:
+                    caps.append(float(r[0]) + minutes * 60 + 1)
+                deadline = min(caps) if caps else None
+                tier = coord.update(c, conds)
         except Exception:
             pass
         if _time.monotonic() >= next_cells:
@@ -1651,7 +1693,7 @@ def _warden_loop():
                 _cell_sleep_round()
             except Exception as exc:
                 _log.warning("cell 休眠检查失败：%s", exc)
-        _time.sleep(20)
+        coord.wait(tier, deadline)
 
 
 try:
@@ -1663,13 +1705,15 @@ except Exception:
 @tool
 def run_routine_now(name: str = "daily-brief") -> str:
     """立刻触发一次例行任务（routine），不用等它的定时。
-    协调器会在约 20 秒内接手，简报写进该 routine 的常驻简报对话。"""
+    协调器会被立刻唤醒接手（忙时约 2 秒内），简报写进该 routine 的常驻简报对话。"""
     with _sub_pg() as c:
         row = c.execute("update routines set next_due=now() where name=%s "
                         "returning name", (name,)).fetchone()
     if not row:
         return f"没有名为 {name} 的 routine。"
-    return f"已把 routine {name} 设为立即运行，协调器约 20 秒内接手。"
+    from agent import pace
+    pace.wake(f"run_routine_now:{name}")
+    return f"已把 routine {name} 设为立即运行，协调器会被立刻唤醒接手（忙时约 2 秒内）。"
 
 
 def _load_mcp(taken):
@@ -1705,17 +1749,16 @@ def _ev(kind, **payload):
         return
     try:
         from agent import loop_events
-        loop_events.emit(kind, _current_thread_id(), **payload)
+        from agent import engines
+        loop_events.emit(kind, _current_thread_id(), engine=engines.ACTIVE, **payload)
     except Exception:
         pass
 
 
 def _make_agent(llm, tools, prompt):
-    if _AGENT_LOOP == "omb":
-        from agent import loop_omb
-        return loop_omb.build_agent(llm, tools, prompt)
-    from langgraph.prebuilt import create_react_agent
-    return create_react_agent(llm, tools=tools, prompt=prompt)
+    """引擎由 AGENT_ENGINE 选（engines.py：langgraph | toolcall），业务代码不变。"""
+    from agent import engines
+    return engines.build_agent(llm, tools, prompt)
 
 
 def _build_graph():
@@ -1782,6 +1825,13 @@ def _build_graph():
                 "这些情况自己直接做更合适：一两步就能答完的简单问题、需要跟用户来回确认的事、"
                 "后一步依赖前一步结果的串行小任务。"
                 "如果你自己就是被派出的子对话（任务开头会写明），一律自己做完并汇报，不要再派。"
+                + ("" if os.environ.get("AGENT_DENY_PROMPT", "on") == "off" else (
+                "【被拒收时】工具若返回 JSON 且含 denied:true，表示审批闸门拒绝了这个动作（不是故障）："
+                "读 reason 与 hint，换一个不需要该动作的办法继续完成用户的目标；"
+                "绝不原样重提同一个调用（会被直接短路），也不要自己去改审批等级；"
+                "若返回 exhausted:true 或你已无可行的替代办法，就停止调用工具，"
+                "用大白话向用户说明：什么被拒收了、为什么、已完成了什么、用户可以怎么做，然后正常结束本轮。"
+                ))
                 + _mcp_prompt(mcp)
             ),
         )

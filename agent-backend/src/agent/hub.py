@@ -723,6 +723,36 @@ def _build_app():
     async def events(req: Request):
         return JSONResponse({"events": await _run(task_events, req.path_params["id"])})
 
+    async def engine(req: Request):
+        from agent import engines, deny_ledger
+        return JSONResponse({**engines.status(), "deny_fallback": deny_ledger.snapshot()})
+
+    async def pace_state(req: Request):
+        from agent import pace
+
+        def read():
+            with _pg() as c:
+                c.execute(pace._STATE_SCHEMA)
+                r = c.execute(
+                    "select tier, extract(epoch from since)::float8, reason, intervals_ms, conditions, "
+                    "last_wake_reason, extract(epoch from last_wake_at)::float8, wakes, switches, ticks, "
+                    "extract(epoch from last_tick_at)::float8, history, holder, "
+                    "extract(epoch from updated_at)::float8, extract(epoch from now())::float8 "
+                    "from pace_state where id=1").fetchone()
+            if not r:
+                return {"tier": None, "note": "协调器尚未写入状态（无副本当选或刚启动）",
+                        "intervals_ms": pace.intervals_ms()}
+            return {"tier": r[0], "since": r[1], "reason": r[2], "intervals_ms": r[3],
+                    "conditions": r[4], "last_wake_reason": r[5], "last_wake_at": r[6],
+                    "wakes": r[7], "switches": r[8], "ticks": r[9], "last_tick_at": r[10],
+                    "history": r[11], "coordinator": r[12], "state_updated_at": r[13],
+                    "now": r[14], "busy_linger_s": pace.busy_linger_s(),
+                    "sweep_min_s": pace.sweep_min_s(),
+                    "rules": {"busy": "有 running 的子对话在干活，或刚有活动（余温内）",
+                              "parked": "无在干活的子对话，但有线程挂在审批卡上等主人（24 小时内）",
+                              "idle": "无运行/挂起的子对话且活动余温已过；新事件经 NOTIFY 唤醒回 busy"}}
+        return JSONResponse(await _run(read))
+
     async def stream(req: Request):
         async def gen():
             last = None
@@ -757,6 +787,8 @@ def _build_app():
         Route("/hub/tasks/stream", stream, methods=["GET"]),
         Route("/hub/tasks/{id}/events", events, methods=["GET"]),
         Route("/hub/tasks", tasks, methods=["GET"]),
+        Route("/hub/engine", engine, methods=["GET"]),
+        Route("/hub/pace", pace_state, methods=["GET"]),
     ])
 
 

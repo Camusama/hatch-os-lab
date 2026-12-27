@@ -132,3 +132,16 @@ create table if not exists agent_task_events (
   id bigserial primary key, task_id text not null, status text not null,
   note text, at timestamptz not null default now()
 );
+
+-- 自适应节奏的当前状态（单行，id=1；协调器每次档位切换或每 PACE_STATE_WRITE_S 秒写一次）。
+-- 运行时也会 CREATE TABLE IF NOT EXISTS，这里只为让 schema 与代码一致。
+create table if not exists pace_state (
+  id int primary key check (id = 1),
+  tier text not null, since timestamptz not null default now(),
+  reason text not null default '', intervals_ms jsonb not null default '{}'::jsonb,
+  conditions jsonb not null default '{}'::jsonb,
+  last_wake_reason text, last_wake_at timestamptz,
+  wakes bigint not null default 0, switches bigint not null default 0, ticks bigint not null default 0,
+  last_tick_at timestamptz, history jsonb not null default '[]'::jsonb,
+  holder text, updated_at timestamptz not null default now()
+);

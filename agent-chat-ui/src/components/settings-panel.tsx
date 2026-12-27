@@ -238,6 +238,85 @@ export function SettingsPanel() {
   );
 }
 
+/** 引擎与协调器节奏：直接读编排服务的 /hub/engine 与 /hub/pace，不黑盒 */
+function EnginePaceCard() {
+  const [eng, setEng] = useState<any>(null);
+  const [pace, setPace] = useState<any>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const [a, b] = await Promise.all([
+          fetch("/api/hub/engine").then((r) => (r.ok ? r.json() : null)),
+          fetch("/api/hub/pace").then((r) => (r.ok ? r.json() : null)),
+        ]);
+        if (alive) {
+          setEng(a);
+          setPace(b);
+        }
+      } catch {}
+    };
+    load();
+    const t = setInterval(load, 2000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  const ago = (ts?: number | null) =>
+    ts && pace?.now ? `${Math.max(0, Math.round(pace.now - ts))} 秒前` : "—";
+  const iv = pace?.intervals_ms;
+  const fmt = (ms?: number) =>
+    ms == null ? "—" : ms >= 60000 ? `${ms / 60000} 分钟` : ms >= 1000 ? `${ms / 1000} 秒` : `${ms} 毫秒`;
+  return (
+    <Card title="引擎与协调器节奏">
+      <div data-testid="engine-card">
+        <Row k="当前引擎" v={<span data-testid="engine-name">{eng?.engine ?? "…"}</span>} />
+        <Row k="引擎说明" v={eng?.label ?? "…"} />
+        <Row
+          k="可选引擎"
+          v={eng ? eng.available.map((x: any) => x.name).join(" / ") : "…"}
+        />
+        <Row k="切换方式" v={eng?.switch ?? "…"} />
+        <Row
+          k="能力声明"
+          v={
+            eng
+              ? Object.entries(eng.capabilities)
+                  .map(([k, v]) => `${k}=${String(v)}`)
+                  .join("，")
+              : "…"
+          }
+        />
+      </div>
+      <div data-testid="pace-card" className="mt-2 border-t pt-2">
+        <Row k="当前档位" v={<b data-testid="pace-tier">{pace?.tier ?? "…"}</b>} />
+        <Row k="本档起于" v={ago(pace?.since)} />
+        <Row k="上次切换原因" v={pace?.history?.length ? pace.history[pace.history.length - 1].reason : pace?.reason ?? "—"} />
+        <Row k="当前判定依据" v={pace?.reason ?? "—"} />
+        <Row
+          k="各档间隔"
+          v={`busy ${fmt(iv?.busy)} / parked ${fmt(iv?.parked)} / idle ${fmt(iv?.idle)}`}
+        />
+        <Row
+          k="条件快照"
+          v={
+            pace?.conditions
+              ? `运行中子对话 ${pace.conditions.running_subconversations}（在干活 ${pace.conditions.running_active}，等审批 ${pace.conditions.waiting_on_owner}），距上次活动 ${Math.round(pace.conditions.since_activity_s)} 秒`
+              : "—"
+          }
+        />
+        <Row
+          k="最近唤醒"
+          v={pace ? `${pace.last_wake_reason ?? "—"}（${ago(pace.last_wake_at)}，共 ${pace.wakes} 次）` : "—"}
+        />
+        <Row k="切档次数 / tick 数" v={pace ? `${pace.switches} / ${pace.ticks}` : "—"} />
+        <Row k="规则" v={pace?.rules ? `busy：${pace.rules.busy}；parked：${pace.rules.parked}；idle：${pace.rules.idle}` : "—"} />
+      </div>
+    </Card>
+  );
+}
+
 function GeneralSection({ sys }: { sys: Sys }) {
   const [lang, setLang] = usePref("replica-lang", "简体中文");
   const [appearance, setAppearanceRaw] = usePref("replica-appearance", "dark");
@@ -258,6 +337,7 @@ function GeneralSection({ sys }: { sys: Sys }) {
           v="自托管复刻栈：LangGraph 后端 + hatch-os-lab，无订阅计量"
         />
       </Card>
+      <EnginePaceCard />
       <Card title="使用情况（真实计数）">
         <Row k="会话线程" v={sys ? `${sys.threads.length} 条` : "…"} />
         <Row
