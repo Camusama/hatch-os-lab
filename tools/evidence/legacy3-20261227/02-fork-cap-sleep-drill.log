@@ -1,0 +1,22 @@
+01:51:48 上限配置 FORK_MAX_RUNNING=1 FORK_MAX_LIVE=3 idle=0.5 min
+01:51:49 VM 内存（建 fork 前） MemAvailable:    1311684 kB
+01:51:51 建 A: 已建好独立沙箱 fork-8e7c29e0（drill-A），来源：主沙箱当前状态，用时 1.1 秒。调用 sandbox_exec / run_skill 时传 env="fork-8e7c29e0"；用完 drop_fork。
+01:51:51 VM 内存（A 运行） MemAvailable:    1293376 kB
+01:51:52 hatch-sandbox-8e7c29e0 11.77MiB / 512MiB
+01:51:53 建 B（应被拒，running 上限）: fork 被拒：同时运行的 fork 已有 1 个，达到上限 1（每个 fork 最多 512MiB，上限按虚拟机内存余量定，依据见 docs/fork-limits.md）。什么都没创建。请先 list_forks 看看，drop_fork 掉不用的再建。
+01:51:54 A 里执行: hello-from-A
+01:51:54 等 A 被 warden 休眠…
+01:52:47 A 休眠耗时 54s
+01:52:47 docker 状态: hatch-sandbox-8e7c29e0 Exited (137) 1 second ago
+01:52:47 VM 内存（A 休眠） MemAvailable:    1300076 kB
+01:52:49 唤醒 A 并执行（耗时 1.4s）: ['$ echo woke-A && cat /proc/1/cmdline | head -c 20', 'woke-A'] state= running
+01:52:49 等 A 再次休眠…
+01:53:50 A 休眠后建 B: 已建好独立沙箱 fork-56a0f1a9（drill-B），来源：主沙箱当前状态，用时 0.9 秒。调用 sandbox_exec / run_skill 时传 env="fork-56a0f1a9"；用完 drop_fork。
+01:53:51 唤醒 A（B 在运行，应被拒）: fork 唤醒被拒：fork-8e7c29e0 在休眠，但已有 1 个 fork 在运行，达到同时运行上限 1（每个 fork 最多 512MiB，按虚拟机内存余量定）。请先 drop_fork 掉不用的，或等它闲置休眠后再试。本次操作没有执行。
+01:54:49 建 C: 已建好独立沙箱 fork-7146fd5a（drill-C），来源：主沙箱当前状态，用时 0.9 秒。调用 sandbox_exec / run_skill 时传 env="fork-7146fd5a"；用完 drop_fork。
+01:55:50 建 D（应被拒，总数上限）: fork 被拒：在册的 fork 已有 3 个，达到总数上限 3（每个 fork 最多 512MiB，上限按虚拟机内存余量定，依据见 docs/fork-limits.md）。什么都没创建。请先 list_forks 看看，drop_fork 掉不用的再建。
+01:55:50 list_forks:
+01:55:51 清理 fork-8e7c29e0 已删除 fork-8e7c29e0：容器和两个卷都没了。
+01:55:51 清理 fork-56a0f1a9 已删除 fork-56a0f1a9：容器和两个卷都没了。
+01:55:52 清理 fork-7146fd5a 已删除 fork-7146fd5a：容器和两个卷都没了。
+01:55:52 清理后 forks 未删数: 

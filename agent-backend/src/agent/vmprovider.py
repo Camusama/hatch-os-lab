@@ -176,9 +176,13 @@ class LocalProvider(VMProvider):
             return {"error": f"edge unreachable: {exc}"}
 
     def _compose(self, verb: str, cell: str) -> str | None:
-        """docker compose stop/start 一个 cell。成功返回 None，失败返回原因。"""
+        """docker compose stop/start 一个 cell。成功返回 None，失败返回原因。
+        fork-<hexid> 不在 compose 里，是 docker 动态容器 hatch-sandbox-<hexid>，
+        直接 docker start/stop（卷与容器都保留，休眠只释放内存）。"""
+        cmd = (["docker", verb, f"hatch-sandbox-{cell.removeprefix('fork-')}"]
+               if cell.startswith("fork-") else ["docker", "compose", verb, cell])
         try:
-            p = subprocess.run(["docker", "compose", verb, cell], cwd=_REPO_ROOT,
+            p = subprocess.run(cmd, cwd=_REPO_ROOT,
                                capture_output=True, text=True, timeout=60)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return str(exc)
@@ -194,6 +198,9 @@ class LocalProvider(VMProvider):
         """经 edge 探一个 cell，返回里没有 error 就是通了。"""
         if cell == "sandbox":
             return self._edge("/sandbox/journal", None, main_agent=True,
+                              method="GET", timeout=5)
+        if cell.startswith("fork-"):
+            return self._edge(f"/sandbox/journal?env={cell}", None, main_agent=True,
                               method="GET", timeout=5)
         return self._edge(f"/received-{cell.removeprefix('peer-')}", None,
                           method="GET", timeout=5)

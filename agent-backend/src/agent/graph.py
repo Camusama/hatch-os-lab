@@ -121,6 +121,7 @@ def _ensure_cell_awake(cell: str) -> str | None:
         # cell 确实醒了，放行；state 仍是 sleeping，下次调用再走一遍幂等唤醒
         _log.warning("cell %s 已唤醒但状态没写回：%s", cell, exc)
     _log.warning("cell %s 已唤醒，用时 %.1f 秒", cell, time.monotonic() - t0)
+    _wake_warden("cell_woken")   # 新醒的 cell 要进休眠判定，协调器按它重算下次检查时间
     return None
 
 
@@ -291,7 +292,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extr
     target = _sprites_target(env)
     if target is not None:
         return _exec_via_provider(target[0], target[1], env, command, session)
-    asleep = _ensure_cell_awake("sandbox") if env == "main" else None
+    asleep = _ensure_cell_awake("sandbox") if env == "main" else _wake_fork(env)
     if asleep:
         return asleep
     r = _edge(_env_path("/sandbox/exec", env), {"cmd": command, "session": session},
@@ -300,6 +301,8 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extr
         return f"执行失败：{r['error']}"
     if env == "main":
         _touch_cell("sandbox")
+    elif env.startswith("fork-"):
+        _touch_cell(env)
     return (f"$ {command}\n{r.get('output', '')}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session} · env={env}]")
 
@@ -406,7 +409,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
         return ("sprites 后端的技能库还没接入 provider 层：技能仍在本地沙箱里，"
                 "与 sprite 不互通（见 docs/vm-provider-layer.md）。"
                 "可以改用 sandbox_exec 直接在 sprite 里跑命令，或切回 VM_BACKEND=local。")
-    asleep = _ensure_cell_awake("sandbox") if env == "main" else None
+    asleep = _ensure_cell_awake("sandbox") if env == "main" else _wake_fork(env)
     if asleep:
         return asleep
     r = _edge(_env_path("/sandbox/skills/run", env), {"name": name, "args": skill_args},
@@ -528,6 +531,54 @@ def restore_checkpoint(target: str, checkpoint_id: str) -> str:
 # （?env=fork-<id>），sentinel 只放行 status=running 的行；Sprites fork
 # 不在本地网络里，exec 经 provider 直达（见 docs/vm-provider-layer.md）。
 FORK_HEALTH_TIMEOUT = 30
+# 本地 fork 数量上限（2026-12-27 按开工时实测内存余量定，依据见
+# docs/fork-limits.md）：每个 fork 容器内存上限 512MiB（compose 里 sandbox 的
+# mem_limit），Colima 虚拟机总 2GiB、开工时 MemAvailable≈1251MiB，
+# 留 256MiB 给内核与 docker 突发 → floor((1251-256)/512)=1 个同时运行的 fork。
+# 休眠的 fork 只占磁盘卷、不占内存，所以另设总数上限防卷堆积。均可用环境变量改。
+# Sprites fork 在云端，不占本机内存，不受这两个上限约束。
+FORK_MAX_RUNNING = int(os.environ.get("FORK_MAX_RUNNING", "1"))
+FORK_MAX_LIVE = int(os.environ.get("FORK_MAX_LIVE", "3"))
+_FORK_LOCK_KEY = 918273646
+
+
+def _fork_counts(c) -> tuple[int, int]:
+    """(登记在册未删除的 fork 数, 其中醒着的数)。醒着 = cell_activity 里 running；
+    刚登记还没建 cell_activity 行的（creating）也算醒着，因为它马上要占内存。"""
+    live = c.execute("select count(*) from forks where dropped_at is null "
+                     "and status in ('creating','running')").fetchone()[0]
+    sleeping = c.execute("select count(*) from forks f join cell_activity a on a.cell=f.id "
+                         "where f.dropped_at is null and a.state='sleeping'").fetchone()[0]
+    return live, live - sleeping
+
+
+def _wake_warden(reason: str) -> None:
+    try:
+        from agent import pace
+        pace.wake(reason)
+    except Exception:
+        pass
+
+
+def _wake_fork(env: str) -> str | None:
+    """env 是 fork-<id> 时先过休眠唤醒；其余放行。醒来要占内存，所以受
+    FORK_MAX_RUNNING 约束：已有别的 fork 醒着且达上限就拒绝，不硬起。"""
+    if not env.startswith("fork-"):
+        return None
+    try:
+        with _sub_pg() as c:
+            row = c.execute("select state from cell_activity where cell=%s", (env,)).fetchone()
+            if row and row[0] == "sleeping":
+                c.execute("select pg_advisory_xact_lock(%s)", (_FORK_LOCK_KEY,))
+                _live, running = _fork_counts(c)
+                if running >= FORK_MAX_RUNNING:
+                    return (f"fork 唤醒被拒：{env} 在休眠，但已有 {running} 个 fork 在运行，"
+                            f"达到同时运行上限 {FORK_MAX_RUNNING}（每个 fork 最多 512MiB，"
+                            "按虚拟机内存余量定）。请先 drop_fork 掉不用的，"
+                            "或等它闲置休眠后再试。本次操作没有执行。")
+    except Exception:
+        return None
+    return _ensure_cell_awake(env)
 _CHECKPOINT_ID = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}")
 
 
@@ -603,6 +654,16 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
     try:
         # 先登记再动机器：半途死掉也查得到有哪些东西要清
         with _sub_pg() as c:
+            # 数量上限与登记放在同一事务、同一把咨询锁里，并发建也不会一起越线
+            c.execute("select pg_advisory_xact_lock(%s)", (_FORK_LOCK_KEY,))
+            live, running = _fork_counts(c)
+            if running >= FORK_MAX_RUNNING or live >= FORK_MAX_LIVE:
+                why = (f"同时运行的 fork 已有 {running} 个，达到上限 {FORK_MAX_RUNNING}"
+                       if running >= FORK_MAX_RUNNING else
+                       f"在册的 fork 已有 {live} 个，达到总数上限 {FORK_MAX_LIVE}")
+                return (f"fork 被拒：{why}（每个 fork 最多 512MiB，上限按虚拟机内存余量定，"
+                        "依据见 docs/fork-limits.md）。什么都没创建。"
+                        "请先 list_forks 看看，drop_fork 掉不用的再建。")
             c.execute("insert into forks (id, name, from_checkpoint, container, ws_volume, "
                       "skills_volume, status, created_by_thread) "
                       "values (%s, %s, %s, %s, %s, %s, 'creating', %s)",
@@ -616,6 +677,12 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
         _vmprovider.local_provider().fork_machine(hexid, checkpoint)
         with _sub_pg() as c:   # sentinel 只放行 running，探活之前就得改
             c.execute("update forks set status='running' where id=%s", (fork_id,))
+            # 纳入 warden 休眠策略：闲置超时同样被停（_cell_sleep_round），再用时唤醒
+            c.execute("insert into cell_activity (cell, last_activity_at, state) "
+                      "values (%s, now(), 'running') on conflict (cell) do update "
+                      "set last_activity_at=now(), state='running', updated_at=now()",
+                      (fork_id,))
+        _wake_warden("fork_registered")   # 协调器可能在 idle 长睡，让它按新 cell 重算休眠判定
         deadline = time.monotonic() + FORK_HEALTH_TIMEOUT
         while True:
             r = _edge(_env_path("/sandbox/journal", fork_id), None, main_agent=True,
@@ -651,6 +718,7 @@ def _drop_fork(fork_id: str, final: str = "dropped") -> str | None:
         with _sub_pg() as c:
             c.execute("update forks set status=%s, dropped_at=now() where id=%s",
                       (final, fork_id))
+            c.execute("delete from cell_activity where cell=%s", (fork_id,))
     except Exception as exc:
         _log.warning("fork %s 清理失败：%s", fork_id, exc)
         return f"{fork_id} 没有清理干净（{exc}），可以再调一次 drop_fork。"[:400]
@@ -1585,7 +1653,7 @@ def _refresh_cell_activity(cells):
              if any(cell.startswith("peer-") for cell in cells) else [])
     for cell in cells:
         r = _cell_probe(cell)
-        if cell == "sandbox":
+        if cell == "sandbox" or cell.startswith("fork-"):
             items = r.get("entries") or []
         else:
             name = cell.removeprefix("peer-")
