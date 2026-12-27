@@ -64,6 +64,7 @@ _COMPOSE_DIR = pathlib.Path(__file__).resolve().parents[3]
 CELL_WAKE_TIMEOUT = 30
 
 from agent import vmprovider as _vmprovider
+from agent import hub as _hub
 
 
 def _cell_lifecycle(verb: str, cell: str) -> str | None:
@@ -155,6 +156,7 @@ def check_order(site: str = "bestbuy.com") -> str:
 
 
 @tool
+@_hub.tracked("peer", lambda question="", peer="bob", **_: f"问 {peer}：{question}"[:200])
 def ask_peer(question: str, peer: str = "bob") -> str:
     """问某个 peer（peer cell 里的 agent，如 bob 或 alice）一个问题。
     peer 们各在自己隔离的 cell 里，用推理也要经 sentinel 放行；
@@ -171,6 +173,7 @@ def ask_peer(question: str, peer: str = "bob") -> str:
 
 
 @tool
+@_hub.tracked("peer", lambda content="", peer="bob", to="user", **_: f"让 {peer} 发给 {to}：{content}"[:200])
 def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
     """让某个 peer 对外发送一条消息。peer 可选 bob / alice；
     to 是收件方：user（主人，默认）或另一个 peer 的名字。
@@ -572,6 +575,7 @@ def _fork_sandbox_sprites(name: str, checkpoint: str) -> str:
 
 
 @tool
+@_hub.tracked("fork", lambda name="", from_checkpoint="", **_: f"fork 沙箱 {name}"[:200])
 def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
     """从沙箱检查点克隆出一套独立的沙箱环境（独立容器 + 独立的 /workspace 与 /skills），
     与主沙箱互不影响，适合拿来试有风险的改动或给子对话单独用。

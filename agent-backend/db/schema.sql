@@ -111,3 +111,24 @@ create table if not exists forks (
 alter table forks enable row level security;
 -- 子对话指定的沙箱环境，空 = 主沙箱
 alter table if exists subconversations add column if not exists sandbox_env text;
+
+-- 主对话 / 侧聊 / 任务登记（src/agent/hub.py 首次使用时也会自建，这里留一份便于审阅）
+create table if not exists conversations (
+  thread_id text primary key,
+  kind text not null check (kind in ('main','side')),
+  parent_thread_id text,
+  title text not null default '',
+  created_at timestamptz not null default now()
+);
+create unique index if not exists conversations_one_main on conversations (kind) where kind = 'main';
+create table if not exists agent_tasks (
+  id text primary key, kind text not null, conversation_id text,
+  title text not null default '', status text not null default 'queued',
+  progress text, result text, ref_id text, waiting_key text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(), finished_at timestamptz
+);
+create table if not exists agent_task_events (
+  id bigserial primary key, task_id text not null, status text not null,
+  note text, at timestamptz not null default now()
+);
