@@ -14,11 +14,11 @@ const LABEL: Record<TaskStatus, string> = {
   failed: "失败",
 };
 const STYLE: Record<TaskStatus, string> = {
-  queued: "bg-muted text-muted-foreground",
-  working: "bg-blue-500/15 text-blue-700 dark:text-blue-300",
-  waiting_user: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  done: "bg-green-500/15 text-green-700 dark:text-green-300",
-  failed: "bg-red-500/15 text-red-700 dark:text-red-300",
+  queued: "bg-ink/[0.07] text-ink-secondary",
+  working: "bg-brand/15 text-brand",
+  waiting_user: "bg-warning/15 text-warning",
+  done: "bg-success/15 text-success",
+  failed: "bg-danger/15 text-danger",
 };
 const KIND: Record<string, string> = {
   subconversation: "子对话",
@@ -85,8 +85,8 @@ function TaskProgress({ t }: { t: HubTask }) {
     return () => clearInterval(i);
   }, [terminal]);
 
-  if (err && !p) return <div className="mt-2 text-xs text-red-500">进度读取失败</div>;
-  if (!p) return <div className="mt-2 text-xs text-muted-foreground">读取进度…</div>;
+  if (err && !p) return <div className="text-danger mt-2 text-xs">进度读取失败</div>;
+  if (!p) return <div className="text-ink-tertiary mt-2 text-xs">读取进度…</div>;
 
   const start = new Date(p.started_at).getTime();
   const end = p.finished_at ? new Date(p.finished_at).getTime() : Date.now() + skew;
@@ -96,19 +96,19 @@ function TaskProgress({ t }: { t: HubTask }) {
         (p.step != null && p.step_limit ? ` · 已用 ${p.step}/${p.step_limit} 步额度` : "")
       : "暂无逐步记录";
   return (
-    <div data-testid={`task-progress-${t.id}`} className="mt-2 space-y-1 rounded bg-muted/40 p-2 text-xs">
+    <div data-testid={`task-progress-${t.id}`} className="bg-ink/[0.04] mt-2 space-y-1 rounded-lg p-2.5 text-xs">
       <div className="flex justify-between gap-2">
         <span data-testid="task-step" className="font-medium">{stepText}</span>
-        <span data-testid="task-elapsed" className="text-muted-foreground">
+        <span data-testid="task-elapsed" className="text-ink-tertiary shrink-0">
           {terminal ? "用时" : "已耗时"} {fmtDur(end - start)}
         </span>
       </div>
-      <div data-testid="task-current" className="break-words text-muted-foreground">
+      <div data-testid="task-current" className="text-ink-secondary break-words">
         {terminal ? "" : "当前："}
         {p.current ?? "暂无"}
       </div>
       {p.steps.length > 0 && (
-        <ol className="mt-1 max-h-48 space-y-0.5 overflow-y-auto overscroll-contain border-l pl-2 text-muted-foreground">
+        <ol className="text-ink-secondary border-edge mt-1.5 max-h-48 space-y-1 overflow-y-auto overscroll-contain border-l-[0.5px] pl-2.5">
           {p.steps.map((e, i) => (
             <li key={i} className="break-words">
               +{fmtDur(new Date(e.at).getTime() - start)} · {e.label}
@@ -126,35 +126,35 @@ function TaskCard({ t, convName }: { t: HubTask; convName: string }) {
     <div
       data-testid={`task-${t.id}`}
       data-status={t.status}
-      className="rounded-lg border bg-card p-3 text-sm shadow-xs"
+      className="bg-card min-w-0 rounded-xl p-3 text-[13px] leading-[19px] ring-[0.5px] ring-ink/10"
     >
-      <div className="mb-1 flex items-center gap-2">
+      <div className="mb-1.5 flex items-center gap-2">
         <span
           data-testid={`task-status-${t.id}`}
-          className={cn("rounded-full px-2 py-0.5 text-xs font-medium", STYLE[t.status])}
+          className={cn("rounded-full px-2 py-0.5 text-[11px] leading-4 font-medium", STYLE[t.status])}
         >
           {LABEL[t.status]}
         </span>
-        <span className="text-xs text-muted-foreground">{KIND[t.kind] ?? t.kind}</span>
+        <span className="text-ink-tertiary text-[11px]">{KIND[t.kind] ?? t.kind}</span>
         <span
           data-testid={`task-conv-${t.id}`}
-          className="ml-auto max-w-[40%] truncate text-xs text-muted-foreground"
+          className="text-ink-tertiary ml-auto max-w-[40%] truncate text-[11px]"
           title="所属对话"
         >
           {convName}
         </span>
       </div>
       <button className="w-full text-left" onClick={() => setOpen((o) => !o)}>
-        <div className={cn("break-words", !open && "line-clamp-2")}>{t.title}</div>
+        <div className={cn("text-ink text-[14px] leading-5 font-medium break-words", !open && "line-clamp-2")}>{t.title}</div>
       </button>
       {!open && t.status !== "done" && t.status !== "failed" && t.progress && (
-        <div className="mt-1 text-xs text-muted-foreground">{t.progress}</div>
+        <div className="text-ink-tertiary mt-1 text-xs">{t.progress}</div>
       )}
       {open && <TaskProgress t={t} />}
       {(t.status === "done" || t.status === "failed") && t.result && (
         <div
           className={cn(
-            "mt-2 rounded bg-muted/50 p-2 text-xs whitespace-pre-wrap",
+            "bg-ink/[0.04] text-ink-secondary mt-2 rounded-lg p-2.5 text-xs leading-[18px] whitespace-pre-wrap break-words",
             !open && "line-clamp-4",
           )}
         >
@@ -205,34 +205,34 @@ export function TaskPanel() {
   return (
     <aside
       data-testid="task-panel"
-      className="hidden h-screen min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-l bg-background xl:flex"
+      className="bg-panel border-edge hidden h-screen min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-l-[0.5px] xl:flex"
     >
-      <div className="flex shrink-0 items-center justify-between border-b px-4 py-3">
-        <h2 className="text-sm font-semibold">任务</h2>
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">
-          <span className={cn("size-2 rounded-full", live ? "bg-green-500" : "bg-muted-foreground/40")} />
+      <div className="flex h-[52px] shrink-0 items-center justify-between px-4">
+        <h2 className="text-[15px] font-medium">任务</h2>
+        <span className="text-ink-tertiary flex items-center gap-1.5 text-xs">
+          <span className={cn("size-2 rounded-full", live ? "bg-success" : "bg-ink-tertiary/50")} />
           {live ? "实时" : "重连中"}
         </span>
       </div>
       <div
         ref={scRef}
         data-testid="task-panel-scroll"
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 [scrollbar-gutter:stable] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground/30 [&::-webkit-scrollbar-track]:bg-transparent"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-3 pt-1 pb-4 [scrollbar-gutter:stable]"
       >
         {tasks.length === 0 && (
-          <div className="text-sm text-muted-foreground">
+          <div className="text-ink-tertiary text-[13px] leading-5">
             这条对话还没有派出去的任务。让 agent 派个子对话、问 peer 或 fork 沙箱，这里会实时出现。
           </div>
         )}
         {active.length > 0 && (
           <section className="space-y-2">
-            <div className="text-xs font-semibold text-muted-foreground">进行中 · {active.length}</div>
+            <div className="text-ink-tertiary px-1 text-[12px]">进行中 · {active.length}</div>
             {active.map((t) => <TaskCard key={t.id} t={t} convName={name(t.conversation_id)} />)}
           </section>
         )}
         {finished.length > 0 && (
           <section className="space-y-2">
-            <div className="text-xs font-semibold text-muted-foreground">已结束 · {finished.length}</div>
+            <div className="text-ink-tertiary px-1 text-[12px]">已结束 · {finished.length}</div>
             {finished.map((t) => <TaskCard key={t.id} t={t} convName={name(t.conversation_id)} />)}
           </section>
         )}

@@ -1,11 +1,59 @@
 import { AIMessage, ToolMessage } from "@langchain/langgraph-sdk";
 import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronRight, Wrench, CornerDownRight } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+/* 工具调用 / 工具结果：低调的折叠卡片（OMB ActivityRun 的视觉：card 底、0.5px 边、等宽小字）。 */
 
 function isComplexValue(value: any): boolean {
   return Array.isArray(value) || (typeof value === "object" && value !== null);
 }
+
+const fmt = (v: unknown) =>
+  isComplexValue(v) ? JSON.stringify(v, null, 2) : String(v);
+
+function Card(props: {
+  icon: React.ReactNode;
+  title: React.ReactNode;
+  meta?: React.ReactNode;
+  open: boolean;
+  onToggle?: () => void;
+  children?: React.ReactNode;
+  testid?: string;
+}) {
+  const { onToggle } = props;
+  return (
+    <div
+      data-testid={props.testid}
+      className="bg-card w-full max-w-[44rem] min-w-0 overflow-hidden rounded-xl ring-[0.5px] ring-ink/10"
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        disabled={!onToggle}
+        className="text-ink-secondary hover:text-ink flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] disabled:cursor-default"
+      >
+        <span className="shrink-0">{props.icon}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">{props.title}</span>
+        {props.meta && (
+          <span className="text-ink-tertiary max-w-[40%] shrink-0 truncate font-mono text-[11px]">
+            {props.meta}
+          </span>
+        )}
+        {onToggle &&
+          (props.open ? (
+            <ChevronDown className="size-4 shrink-0" />
+          ) : (
+            <ChevronRight className="size-4 shrink-0" />
+          ))}
+      </button>
+      {props.children}
+    </div>
+  );
+}
+
+const codeBox =
+  "bg-code-bg text-ink max-h-72 overflow-auto rounded-lg px-3 py-2 font-mono text-[12px] leading-[18px] whitespace-pre-wrap break-words";
 
 export function ToolCalls({
   toolCalls,
@@ -13,55 +61,44 @@ export function ToolCalls({
   toolCalls: AIMessage["tool_calls"];
 }) {
   if (!toolCalls || toolCalls.length === 0) return null;
-
   return (
-    <div className="mx-auto grid max-w-3xl grid-rows-[1fr_auto] gap-2">
-      {toolCalls.map((tc, idx) => {
-        const args = tc.args as Record<string, any>;
-        const hasArgs = Object.keys(args).length > 0;
-        return (
-          <div
-            key={idx}
-            className="overflow-hidden rounded-lg border border-border"
-          >
-            <div className="border-b border-border bg-muted px-4 py-2">
-              <h3 className="font-medium text-foreground">
-                {tc.name}
-                {tc.id && (
-                  <code className="ml-2 rounded bg-muted px-2 py-1 text-sm">
-                    {tc.id}
-                  </code>
-                )}
-              </h3>
-            </div>
-            {hasArgs ? (
-              <table className="min-w-full divide-y divide-border">
-                <tbody className="divide-y divide-border">
-                  {Object.entries(args).map(([key, value], argIdx) => (
-                    <tr key={argIdx}>
-                      <td className="px-4 py-2 text-sm font-medium whitespace-nowrap text-foreground">
-                        {key}
-                      </td>
-                      <td className="px-4 py-2 text-sm text-muted-foreground">
-                        {isComplexValue(value) ? (
-                          <code className="rounded bg-muted px-2 py-1 font-mono text-sm break-all">
-                            {JSON.stringify(value, null, 2)}
-                          </code>
-                        ) : (
-                          String(value)
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <code className="block p-3 text-sm">{"{}"}</code>
-            )}
-          </div>
-        );
-      })}
+    <div className="flex w-full flex-col gap-2">
+      {toolCalls.map((tc, idx) => (
+        <ToolCallCard key={tc.id ?? idx} tc={tc} />
+      ))}
     </div>
+  );
+}
+
+function ToolCallCard({ tc }: { tc: NonNullable<AIMessage["tool_calls"]>[number] }) {
+  const [open, setOpen] = useState(false);
+  const args = (tc.args ?? {}) as Record<string, any>;
+  const entries = Object.entries(args);
+  const hasArgs = entries.length > 0;
+  const brief = entries
+    .slice(0, 2)
+    .map(([k, v]) => `${k}: ${fmt(v).replace(/\s+/g, " ").slice(0, 60)}`)
+    .join(" · ");
+  return (
+    <Card
+      testid="tool-call"
+      icon={<Wrench className="size-3.5" />}
+      title={tc.name}
+      meta={!open ? brief : undefined}
+      open={open}
+      onToggle={hasArgs ? () => setOpen((o) => !o) : undefined}
+    >
+      {open && hasArgs && (
+        <div className="space-y-1.5 px-3 pb-3">
+          {entries.map(([key, value]) => (
+            <div key={key}>
+              <div className="text-ink-tertiary mb-0.5 text-[11px]">{key}</div>
+              <div className={codeBox}>{fmt(value)}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -70,122 +107,41 @@ export function ToolResult({ message }: { message: ToolMessage }) {
 
   let parsedContent: any;
   let isJsonContent = false;
-
   try {
     if (typeof message.content === "string") {
       parsedContent = JSON.parse(message.content);
       isJsonContent = isComplexValue(parsedContent);
     }
   } catch {
-    // Content is not JSON, use as is
     parsedContent = message.content;
   }
 
   const contentStr = isJsonContent
     ? JSON.stringify(parsedContent, null, 2)
-    : String(message.content);
-  const contentLines = contentStr.split("\n");
-  const shouldTruncate = contentLines.length > 4 || contentStr.length > 500;
-  const displayedContent =
+    : typeof message.content === "string"
+      ? message.content
+      : JSON.stringify(message.content, null, 2);
+  const lines = contentStr.split("\n");
+  const shouldTruncate = lines.length > 4 || contentStr.length > 400;
+  const shown =
     shouldTruncate && !isExpanded
-      ? contentStr.length > 500
-        ? contentStr.slice(0, 500) + "..."
-        : contentLines.slice(0, 4).join("\n") + "\n..."
+      ? contentStr.length > 400
+        ? contentStr.slice(0, 400) + "…"
+        : lines.slice(0, 4).join("\n") + "\n…"
       : contentStr;
 
   return (
-    <div className="mx-auto grid max-w-3xl grid-rows-[1fr_auto] gap-2">
-      <div className="overflow-hidden rounded-lg border border-border">
-        <div className="border-b border-border bg-muted px-4 py-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {message.name ? (
-              <h3 className="font-medium text-foreground">
-                Tool Result:{" "}
-                <code className="rounded bg-muted px-2 py-1">
-                  {message.name}
-                </code>
-              </h3>
-            ) : (
-              <h3 className="font-medium text-foreground">Tool Result</h3>
-            )}
-            {message.tool_call_id && (
-              <code className="ml-2 rounded bg-muted px-2 py-1 text-sm">
-                {message.tool_call_id}
-              </code>
-            )}
-          </div>
-        </div>
-        <motion.div
-          className="min-w-full bg-muted"
-          initial={false}
-          animate={{ height: "auto" }}
-          transition={{ duration: 0.3 }}
-        >
-          <div className="p-3">
-            <AnimatePresence
-              mode="wait"
-              initial={false}
-            >
-              <motion.div
-                key={isExpanded ? "expanded" : "collapsed"}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                transition={{ duration: 0.2 }}
-              >
-                {isJsonContent ? (
-                  <table className="min-w-full divide-y divide-border">
-                    <tbody className="divide-y divide-border">
-                      {(Array.isArray(parsedContent)
-                        ? isExpanded
-                          ? parsedContent
-                          : parsedContent.slice(0, 5)
-                        : Object.entries(parsedContent)
-                      ).map((item, argIdx) => {
-                        const [key, value] = Array.isArray(parsedContent)
-                          ? [argIdx, item]
-                          : [item[0], item[1]];
-                        return (
-                          <tr key={argIdx}>
-                            <td className="px-4 py-2 text-sm font-medium whitespace-nowrap text-foreground">
-                              {key}
-                            </td>
-                            <td className="px-4 py-2 text-sm text-muted-foreground">
-                              {isComplexValue(value) ? (
-                                <code className="rounded bg-muted px-2 py-1 font-mono text-sm break-all">
-                                  {JSON.stringify(value, null, 2)}
-                                </code>
-                              ) : (
-                                String(value)
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                ) : (
-                  <code className="block text-sm">{displayedContent}</code>
-                )}
-              </motion.div>
-            </AnimatePresence>
-          </div>
-          {((shouldTruncate && !isJsonContent) ||
-            (isJsonContent &&
-              Array.isArray(parsedContent) &&
-              parsedContent.length > 5)) && (
-            <motion.button
-              onClick={() => setIsExpanded(!isExpanded)}
-              className="flex w-full cursor-pointer items-center justify-center border-t-[1px] border-border py-2 text-muted-foreground transition-all duration-200 ease-in-out hover:bg-muted hover:text-foreground"
-              initial={{ scale: 1 }}
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              {isExpanded ? <ChevronUp /> : <ChevronDown />}
-            </motion.button>
-          )}
-        </motion.div>
+    <Card
+      testid="tool-result"
+      icon={<CornerDownRight className="size-3.5" />}
+      title={message.name ? `${message.name} 的结果` : "工具结果"}
+      meta={message.tool_call_id}
+      open={isExpanded}
+      onToggle={shouldTruncate ? () => setIsExpanded((o) => !o) : undefined}
+    >
+      <div className="px-3 pb-3">
+        <div className={cn(codeBox, !isExpanded && "max-h-40")}>{shown}</div>
       </div>
-    </div>
+    </Card>
   );
 }

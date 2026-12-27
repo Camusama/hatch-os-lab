@@ -163,7 +163,7 @@ export function SettingsPanel() {
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
         <button
-          className="text-muted-foreground hover:text-foreground hover:bg-muted fixed bottom-4 left-4 z-40 flex items-center gap-2 rounded-full border bg-white/80 px-3.5 py-2 text-sm shadow-sm backdrop-blur transition dark:bg-neutral-900/80"
+          className="text-ink-secondary hover:text-ink hover:bg-menu-hover fixed bottom-3 left-2 z-40 flex h-9 w-[224px] items-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors max-lg:w-auto max-lg:bg-menu max-lg:shadow-float"
           aria-label="打开设置"
         >
           <Settings className="h-4 w-4" />

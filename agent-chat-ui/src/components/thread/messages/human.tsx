@@ -76,7 +76,7 @@ export function HumanMessage({
   return (
     <div
       className={cn(
-        "group ml-auto flex items-center gap-2",
+        "group ml-auto flex max-w-[min(35rem,86%)] items-center gap-2",
         isEditing && "w-full max-w-xl",
       )}
     >
@@ -111,7 +111,7 @@ export function HumanMessage({
             )}
             {/* Render text if present, otherwise fallback to file/image name */}
             {contentString ? (
-              <p className="bg-muted ml-auto w-fit rounded-3xl px-4 py-2 text-right whitespace-pre-wrap">
+              <p className="bg-bubble-user text-bubble-user-ink ml-auto w-fit max-w-[min(35rem,100%)] rounded-[18px] px-3.5 py-2.5 text-left text-[15px] leading-[22px] whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {contentString}
               </p>
             ) : null}
@@ -120,7 +120,8 @@ export function HumanMessage({
 
         <div
           className={cn(
-            "ml-auto flex items-center gap-2 transition-opacity",
+            "ml-auto flex items-start gap-2 transition-opacity",
+            !isEditing && "-mt-2 h-0 overflow-visible",
             "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
             isEditing && "opacity-100",
           )}

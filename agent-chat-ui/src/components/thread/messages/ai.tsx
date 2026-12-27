@@ -117,17 +117,15 @@ function SubReportCard({
       data-testid={`sub-report-${report.sub_id}`}
       data-status={report.status}
       className={cn(
-        "mr-auto w-full max-w-2xl rounded-lg border bg-card p-3 text-sm shadow-xs",
-        !ok && "border-red-500/40",
+        "mr-auto w-full max-w-[44rem] rounded-xl bg-card p-3.5 text-sm ring-[0.5px] ring-ink/10",
+        !ok && "ring-danger/50",
       )}
     >
       <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
         <span
           className={cn(
             "rounded-full px-2 py-0.5 font-medium",
-            ok
-              ? "bg-green-500/15 text-green-700 dark:text-green-300"
-              : "bg-red-500/15 text-red-700 dark:text-red-300",
+            ok ? "bg-success/15 text-success" : "bg-danger/15 text-danger",
           )}
         >
           子对话{label}
@@ -219,7 +217,10 @@ export function AssistantMessage({
         ) : (
           <>
             {contentString.length > 0 && (
-              <div className="py-1">
+              <div
+                data-chat-bubble="simple"
+                className="bg-card text-ink w-fit max-w-full min-w-9 rounded-[18px] px-4 py-3 [overflow-wrap:anywhere]"
+              >
                 <MarkdownText>{contentString}</MarkdownText>
               </div>
             )}
@@ -251,7 +252,7 @@ export function AssistantMessage({
             />
             <div
               className={cn(
-                "mr-auto flex items-center gap-2 transition-opacity",
+                "mr-auto -mt-2 flex h-0 items-start gap-2 overflow-visible transition-opacity",
                 "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
               )}
             >
@@ -278,10 +279,10 @@ export function AssistantMessage({
 export function AssistantMessageLoading() {
   return (
     <div className="mr-auto flex items-start gap-2">
-      <div className="bg-muted flex h-8 items-center gap-1 rounded-2xl px-4 py-2">
-        <div className="bg-foreground/50 h-1.5 w-1.5 animate-[pulse_1.5s_ease-in-out_infinite] rounded-full"></div>
-        <div className="bg-foreground/50 h-1.5 w-1.5 animate-[pulse_1.5s_ease-in-out_0.5s_infinite] rounded-full"></div>
-        <div className="bg-foreground/50 h-1.5 w-1.5 animate-[pulse_1.5s_ease-in-out_1s_infinite] rounded-full"></div>
+      <div className="bg-card flex h-9 items-center gap-1 rounded-[18px] px-4 py-2">
+        <div className="bg-ink-tertiary h-1.5 w-1.5 animate-[pulse_1.5s_ease-in-out_infinite] rounded-full"></div>
+        <div className="bg-ink-tertiary h-1.5 w-1.5 animate-[pulse_1.5s_ease-in-out_0.5s_infinite] rounded-full"></div>
+        <div className="bg-ink-tertiary h-1.5 w-1.5 animate-[pulse_1.5s_ease-in-out_1s_infinite] rounded-full"></div>
       </div>
     </div>
   );

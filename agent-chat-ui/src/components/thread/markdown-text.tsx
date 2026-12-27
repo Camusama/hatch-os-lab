@@ -47,8 +47,8 @@ const CodeHeader: FC<CodeHeaderProps> = ({ language, code }) => {
   };
 
   return (
-    <div className="mt-2 flex items-center justify-between gap-4 rounded-t-lg bg-zinc-900 px-4 py-2 text-sm font-semibold text-white">
-      <span className="lowercase [&>span]:text-xs">{language}</span>
+    <div className="text-ink-tertiary flex items-center justify-between gap-4 px-3 py-1 text-[12px]">
+      <span className="font-mono lowercase">{language}</span>
       <TooltipIconButton
         tooltip="Copy"
         onClick={onCopy}
@@ -64,7 +64,7 @@ const defaultComponents: any = {
   h1: ({ className, ...props }: { className?: string }) => (
     <h1
       className={cn(
-        "mb-8 scroll-m-20 text-4xl font-extrabold tracking-tight last:mb-0",
+        "md-heading mt-4 mb-2 text-[20px] leading-7 font-semibold first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -73,7 +73,7 @@ const defaultComponents: any = {
   h2: ({ className, ...props }: { className?: string }) => (
     <h2
       className={cn(
-        "mt-8 mb-4 scroll-m-20 text-3xl font-semibold tracking-tight first:mt-0 last:mb-0",
+        "md-heading mt-4 mb-2 text-[18px] leading-7 font-semibold first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -82,7 +82,7 @@ const defaultComponents: any = {
   h3: ({ className, ...props }: { className?: string }) => (
     <h3
       className={cn(
-        "mt-6 mb-4 scroll-m-20 text-2xl font-semibold tracking-tight first:mt-0 last:mb-0",
+        "md-heading mt-4 mb-1.5 text-[16px] leading-6 font-semibold first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -91,7 +91,7 @@ const defaultComponents: any = {
   h4: ({ className, ...props }: { className?: string }) => (
     <h4
       className={cn(
-        "mt-6 mb-4 scroll-m-20 text-xl font-semibold tracking-tight first:mt-0 last:mb-0",
+        "md-heading mt-3 mb-1.5 text-[15px] leading-6 font-semibold first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -100,7 +100,7 @@ const defaultComponents: any = {
   h5: ({ className, ...props }: { className?: string }) => (
     <h5
       className={cn(
-        "my-4 text-lg font-semibold first:mt-0 last:mb-0",
+        "md-heading my-2 text-[15px] font-semibold first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -108,13 +108,13 @@ const defaultComponents: any = {
   ),
   h6: ({ className, ...props }: { className?: string }) => (
     <h6
-      className={cn("my-4 font-semibold first:mt-0 last:mb-0", className)}
+      className={cn("md-heading my-2 text-[15px] font-semibold first:mt-0 last:mb-0", className)}
       {...props}
     />
   ),
   p: ({ className, ...props }: { className?: string }) => (
     <p
-      className={cn("mt-5 mb-5 leading-7 first:mt-0 last:mb-0", className)}
+      className={cn("my-2 first:mt-0 last:mb-0", className)}
       {...props}
     />
   ),
@@ -129,30 +129,30 @@ const defaultComponents: any = {
   ),
   blockquote: ({ className, ...props }: { className?: string }) => (
     <blockquote
-      className={cn("border-l-2 pl-6 italic", className)}
+      className={cn("border-l-2 border-hairline pl-4 text-ink-secondary", className)}
       {...props}
     />
   ),
   ul: ({ className, ...props }: { className?: string }) => (
     <ul
-      className={cn("my-5 ml-6 list-disc [&>li]:mt-2", className)}
+      className={cn("my-2 ml-5 list-disc [&>li]:mt-1 [&>li]:pl-0.5", className)}
       {...props}
     />
   ),
   ol: ({ className, ...props }: { className?: string }) => (
     <ol
-      className={cn("my-5 ml-6 list-decimal [&>li]:mt-2", className)}
+      className={cn("my-2 ml-5 list-decimal [&>li]:mt-1 [&>li]:pl-0.5", className)}
       {...props}
     />
   ),
   hr: ({ className, ...props }: { className?: string }) => (
     <hr
-      className={cn("my-5 border-b", className)}
+      className={cn("my-4 border-b-[0.5px] border-edge", className)}
       {...props}
     />
   ),
   table: ({ className, ...props }: { className?: string }) => (
-    <div className="my-5 max-w-full overflow-x-auto">
+    <div className="my-3 max-w-full overflow-x-auto rounded-xl ring-[0.5px] ring-ink/10">
       <table
         className={cn("w-full border-separate border-spacing-0", className)}
         {...props}
@@ -162,7 +162,7 @@ const defaultComponents: any = {
   th: ({ className, ...props }: { className?: string }) => (
     <th
       className={cn(
-        "bg-muted px-4 py-2 text-left font-bold first:rounded-tl-lg last:rounded-tr-lg [&[align=center]]:text-center [&[align=right]]:text-right",
+        "bg-ink/[0.05] px-3 py-1.5 text-left text-[13px] font-semibold [&[align=center]]:text-center [&[align=right]]:text-right",
         className,
       )}
       {...props}
@@ -171,7 +171,7 @@ const defaultComponents: any = {
   td: ({ className, ...props }: { className?: string }) => (
     <td
       className={cn(
-        "border-b border-l px-4 py-2 text-left last:border-r [&[align=center]]:text-center [&[align=right]]:text-right",
+        "border-t-[0.5px] border-edge px-3 py-1.5 text-left text-[14px] [&[align=center]]:text-center [&[align=right]]:text-right",
         className,
       )}
       {...props}
@@ -180,7 +180,7 @@ const defaultComponents: any = {
   tr: ({ className, ...props }: { className?: string }) => (
     <tr
       className={cn(
-        "m-0 border-b p-0 first:border-t [&:last-child>td:first-child]:rounded-bl-lg [&:last-child>td:last-child]:rounded-br-lg",
+        "m-0 p-0",
         className,
       )}
       {...props}
@@ -195,7 +195,7 @@ const defaultComponents: any = {
   pre: ({ className, ...props }: { className?: string }) => (
     <pre
       className={cn(
-        "max-w-full overflow-x-auto rounded-lg border bg-zinc-950 p-4 text-sm leading-6 break-words whitespace-pre-wrap text-zinc-50 [&>code]:bg-transparent [&>code]:p-0 [&>code]:font-normal",
+        "bg-code-bg text-ink my-3 max-w-full overflow-x-auto rounded-xl px-4 py-3 font-mono text-[13px] leading-[20px] ring-[0.5px] ring-ink/10 first:mt-0 last:mb-0 [&>code]:bg-transparent [&>code]:p-0 [&>code]:font-normal",
         className,
       )}
       {...props}
@@ -216,7 +216,7 @@ const defaultComponents: any = {
       const code = String(children).replace(/\n$/, "");
 
       return (
-        <>
+        <div className="bg-code-bg not-prose my-3 max-w-full overflow-hidden rounded-xl ring-[0.5px] ring-ink/10 first:mt-0 last:mb-0">
           <CodeHeader
             language={language}
             code={code}
@@ -227,13 +227,13 @@ const defaultComponents: any = {
           >
             {code}
           </SyntaxHighlighter>
-        </>
+        </div>
       );
     }
 
     return (
       <code
-        className={cn("rounded font-semibold", className)}
+        className={cn("rounded-[5px] bg-ink/[0.08] px-[0.35em] py-[0.1em] font-mono text-[0.9em]", className)}
         {...props}
       >
         {children}

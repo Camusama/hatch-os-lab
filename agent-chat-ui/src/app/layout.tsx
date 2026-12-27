@@ -1,19 +1,24 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { Inter } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import React from "react";
 import Script from "next/script";
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 
-const inter = Inter({
+const geist = Geist({
   subsets: ["latin"],
-  preload: true,
+  variable: "--font-geist-sans",
+  display: "swap",
+});
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-geist-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
   title: "Muse · 复刻版",
-  description: "Agent Chat UX by LangChain",
+  description: "Muse",
 };
 
 export default function RootLayout({
@@ -23,7 +28,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={inter.className}>
+      <body className={`${geist.variable} ${geistMono.variable}`}>
         <Script
           id="theme-init"
           strategy="beforeInteractive"

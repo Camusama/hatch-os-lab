@@ -23,8 +23,8 @@ export function ConversationRail() {
       <span
         data-testid={`rail-badge-${tid}`}
         className={cn(
-          "ml-auto rounded-full px-1.5 text-xs",
-          waiting ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-blue-500/15 text-blue-700 dark:text-blue-300",
+          "ml-auto rounded-full px-1.5 text-[11px] leading-[18px] font-medium tabular-nums",
+          waiting ? "bg-warning/15 text-warning" : "bg-brand/15 text-brand",
         )}
       >
         {running}
@@ -38,12 +38,13 @@ export function ConversationRail() {
       data-testid={testid}
       onClick={() => c.thread_id !== pendingSideId && setThreadId(c.thread_id)}
       className={cn(
-        "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-accent",
-        (threadId === c.thread_id || pendingSideId === c.thread_id) && "bg-accent font-medium",
+        "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] text-ink-secondary transition-colors hover:bg-menu-hover hover:text-ink",
+        (threadId === c.thread_id || pendingSideId === c.thread_id) &&
+          "bg-raised text-ink hover:bg-raised",
       )}
     >
       {icon}
-      <span className="truncate">{c.title}</span>
+      <span className="min-w-0 flex-1 truncate">{c.title}</span>
       {badge(c.thread_id)}
     </button>
   );
@@ -51,30 +52,35 @@ export function ConversationRail() {
   return (
     <aside
       data-testid="conversation-rail"
-      className="hidden h-screen w-[220px] shrink-0 flex-col gap-1 border-r bg-background p-2 lg:flex"
+      data-sidebar
+      className="bg-panel hidden h-screen w-[240px] shrink-0 flex-col gap-0.5 border-r-[0.5px] border-edge px-2 pt-3 pb-16 lg:flex"
     >
-      <div className="px-3 pt-2 pb-1 text-xs font-semibold tracking-wide text-muted-foreground">
+      <div className="flex items-center gap-2 px-2.5 pb-3">
+        <span className="bg-ink text-app flex size-6 items-center justify-center rounded-md text-[13px] leading-none font-semibold">
+          M
+        </span>
+        <span className="text-[15px] font-semibold tracking-tight">Muse</span>
+      </div>
+      <div className="px-2.5 pt-1 pb-1 text-[12px] text-ink-tertiary">
         主对话
       </div>
       {main ? item(main, <Star className="size-4 shrink-0" />, "rail-main") : (
-        <div className="px-3 py-2 text-sm text-muted-foreground">加载中…</div>
+        <div className="px-2.5 py-2 text-sm text-ink-tertiary">加载中…</div>
       )}
-      <div className="mt-3 flex items-center justify-between px-3 pb-1">
-        <span className="text-xs font-semibold tracking-wide text-muted-foreground">
-          侧聊
-        </span>
+      <div className="mt-4 flex items-center justify-between px-2.5 pb-1">
+        <span className="text-[12px] text-ink-tertiary">侧聊</span>
         <button
           data-testid="rail-add-side"
           title="新建一条空白侧聊"
           onClick={() => void createSide()}
-          className="rounded p-1 hover:bg-accent"
+          className="text-ink-tertiary hover:bg-menu-hover hover:text-ink rounded-md p-1 transition-colors"
         >
           <Plus className="size-4" />
         </button>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted-foreground/30 [&::-webkit-scrollbar-track]:bg-transparent">
+      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain">
         {sides.length === 0 && (
-          <div className="px-3 py-1 text-xs text-muted-foreground">
+          <div className="px-2.5 py-1 text-[13px] text-ink-tertiary">
             还没有侧聊，点 + 新建
           </div>
         )}
@@ -84,12 +90,12 @@ export function ConversationRail() {
             {s.thread_id === pendingSideId ? null : confirming === s.thread_id ? (
               <div
                 data-testid={`rail-confirm-${s.thread_id}`}
-                className="absolute inset-0 flex items-center justify-end gap-1 rounded-md bg-background px-2 text-xs"
+                className="bg-raised absolute inset-0 flex items-center justify-end gap-1 rounded-lg px-2 text-xs"
               >
-                <span className="mr-auto pl-1 text-muted-foreground">删除？</span>
+                <span className="text-ink-secondary mr-auto pl-1">删除这条侧聊？</span>
                 <button
                   data-testid={`rail-delete-yes-${s.thread_id}`}
-                  className="rounded bg-red-600 px-2 py-0.5 text-white hover:bg-red-700"
+                  className="bg-danger rounded-md px-2 py-1 text-white hover:opacity-90"
                   onClick={async () => {
                     setConfirming(null);
                     await deleteSide(s.thread_id);
@@ -99,7 +105,7 @@ export function ConversationRail() {
                 </button>
                 <button
                   data-testid={`rail-delete-no-${s.thread_id}`}
-                  className="rounded px-2 py-0.5 hover:bg-accent"
+                  className="hover:bg-menu-active rounded-md px-2 py-1"
                   onClick={() => setConfirming(null)}
                 >
                   取消
@@ -110,7 +116,7 @@ export function ConversationRail() {
                 data-testid={`rail-delete-${s.thread_id}`}
                 title="删除这条侧聊"
                 onClick={() => setConfirming(s.thread_id)}
-                className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 opacity-0 hover:bg-background group-hover:opacity-100 focus:opacity-100"
+                className="text-ink-tertiary hover:text-danger hover:bg-menu-active absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 opacity-0 group-hover:opacity-100 focus:opacity-100"
               >
                 <Trash2 className="size-3.5" />
               </button>

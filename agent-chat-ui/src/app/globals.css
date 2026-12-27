@@ -4,78 +4,141 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* ── 配色：移植自 OpenMausBot（Apache-2.0，src/styles.css 的 Daylight / Midnight 皮肤）──
+   浅色 = Daylight：聊天区纯白 #ffffff，侧栏/右栏「地面」#f2f1ee；
+   深色 = Midnight：聊天区 #171717，侧栏/右栏 #0e0e0e。
+   上半部分是 OMB 原名 token；下半部分把 shadcn 的语义 token 映射过去，旧组件自动换肤。 */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.55 0.19 256);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.87 0 0);
+  --app: #ffffff;
+  --panel: #f2f1ee;
+  --raised: #e1e0db;
+  --raised-hover: #d6d5cf;
+  --card-omb: #eeede9;
+  --composer: #ffffff;
+  --composer-ring: #0b0b0c1f;
+  --menu: #ffffff;
+  --menu-hover: #0b0b0c0f;
+  --menu-active: #0b0b0c14;
+  --inset: #e6e5e1;
+  --control: #e0dfda;
+  --hairline: #0b0b0c3d;
+  --edge: #0b0b0c1f;
+  --ink: #0b0b0c;
+  --ink-secondary: #0b0b0ca3;
+  --ink-tertiary: #0b0b0c99;
+  --brand: #126fd4;
+  --brand-ink: #ffffff;
+  --bubble-user: #0b0b0c;
+  --bubble-user-ink: #ffffff;
+  --success: #007a44;
+  --danger: #cd2834;
+  --warning: #9c5b00;
+  --scrollbar: #c6c5c0;
+  --code-bg: #f6f5f2;
+  --omb-shadow-composer: 0 2px 8px -1px rgb(0 0 0 / 0.05), 0 1px 2px rgb(0 0 0 / 0.03), 0 0 0 1px rgb(28 28 28 / 0.04);
+  --omb-shadow-float: 0 4px 12px -1px rgb(28 28 28 / 0.08), 0 2px 4px -2px rgb(28 28 28 / 0.06);
+
+  --background: var(--app);
+  --foreground: var(--ink);
+  --card: var(--card-omb);
+  --card-foreground: var(--ink);
+  --popover: var(--menu);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--app);
+  --secondary: var(--inset);
+  --secondary-foreground: var(--ink);
+  --muted: var(--inset);
+  --muted-foreground: var(--ink-secondary);
+  --accent: var(--menu-active);
+  --accent-foreground: var(--ink);
+  --destructive: var(--danger);
+  --destructive-foreground: #ffffff;
+  --border: var(--edge);
+  --input: var(--hairline);
+  --ring: var(--brand);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --radius: 1rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.87 0 0);
+  --radius: 0.75rem;
+  --sidebar: var(--panel);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--ink);
+  --sidebar-primary-foreground: var(--app);
+  --sidebar-accent: var(--raised);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--edge);
+  --sidebar-ring: var(--brand);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.62 0.17 256);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.235 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.235 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.235 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.396 0.141 25.723);
-  --destructive-foreground: oklch(0.637 0.237 25.331);
-  --border: oklch(0.28 0 0);
-  --input: oklch(0.28 0 0);
-  --ring: oklch(0.439 0 0);
+  --app: #171717;
+  --panel: #0e0e0e;
+  --raised: #202020;
+  --raised-hover: #2c2c2c;
+  --card-omb: #1f1f1f;
+  --composer: #1f1f1f;
+  --composer-ring: #2a2a2a;
+  --menu: #1f1f1f;
+  --menu-hover: #f5f5f50f;
+  --menu-active: #f5f5f514;
+  --inset: #1b1b1b;
+  --control: #282828;
+  --hairline: #383838;
+  --edge: #f5f5f50f;
+  --ink: #f5f5f5;
+  --ink-secondary: #f5f5f5a8;
+  --ink-tertiary: #f5f5f591;
+  --brand: #1084fe;
+  --brand-ink: #ffffff;
+  --bubble-user: #5a5a5a;
+  --bubble-user-ink: #f5f5f5;
+  --success: #38d591;
+  --danger: #ff5667;
+  --warning: #ff9800;
+  --scrollbar: #3d3d3d;
+  --code-bg: #121212;
+  --omb-shadow-composer: 0 2px 8px -1px rgb(0 0 0 / 0.3), 0 0 0 1px rgb(255 255 255 / 0.04);
+  --omb-shadow-float: 0 6px 16px -8px rgb(0 0 0 / 0.5);
+  --destructive-foreground: #ffffff;
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.185 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.235 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(0.28 0 0);
-  --sidebar-ring: oklch(0.439 0 0);
 }
 
 @theme inline {
+  --font-sans: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), "SF Mono", SFMono-Regular, ui-monospace, Menlo, Consolas, monospace;
+  --color-app: var(--app);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-raised-hover: var(--raised-hover);
+  --color-composer: var(--composer);
+  --color-menu: var(--menu);
+  --color-menu-hover: var(--menu-hover);
+  --color-menu-active: var(--menu-active);
+  --color-inset: var(--inset);
+  --color-control: var(--control);
+  --color-hairline: var(--hairline);
+  --color-edge: var(--edge);
+  --color-ink: var(--ink);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-tertiary: var(--ink-tertiary);
+  --color-brand: var(--brand);
+  --color-code-bg: var(--code-bg);
+  --color-brand-ink: var(--brand-ink);
+  --color-bubble-user: var(--bubble-user);
+  --color-bubble-user-ink: var(--bubble-user-ink);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --color-warning: var(--warning);
+  --shadow-composer: var(--omb-shadow-composer);
+  --shadow-float: var(--omb-shadow-float);
+  --radius-menu: 12px;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -100,10 +163,13 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 16px;
+  --radius-4xl: 18px;
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -120,7 +186,12 @@
   }
 
   body {
-    @apply bg-background text-foreground;
+    @apply bg-app text-ink;
+    font-family: var(--font-sans);
+    font-weight: 415;
+    letter-spacing: 0.012em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   :root {
@@ -150,8 +221,11 @@
   }
 }
 
-/* 深色滚动条：避免深色界面里冒出白色滚动轨道 */
-.dark ::-webkit-scrollbar { width: 8px; height: 8px; }
-.dark ::-webkit-scrollbar-thumb { background: oklch(0.38 0 0); border-radius: 8px; }
-.dark ::-webkit-scrollbar-track { background: transparent; }
-.dark { scrollbar-color: oklch(0.38 0 0) transparent; }
+/* 滚动条：用 OMB 的 --scrollbar token，深浅两态一致 */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+* { scrollbar-color: var(--scrollbar) transparent; }
+
+/* 开发态的 Next 角标/浮层不属于产品界面（生产构建里本来就没有） */
+nextjs-portal { display: none !important; }

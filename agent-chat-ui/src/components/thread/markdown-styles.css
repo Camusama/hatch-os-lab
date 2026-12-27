@@ -1,43 +1,20 @@
-/* Base markdown styles */
-.markdown-content code:not(pre code) {
-  background-color: color-mix(in oklab, currentColor 10%, transparent);
-  padding: 0.2em 0.4em;
-  border-radius: 3px;
-  font-size: 0.9em;
+/* 聊天 Markdown：移植自 OpenMausBot 的 .chat-md（15/22，换行宽松，链接用 accent） */
+.markdown-content {
+  font-size: 15px;
+  line-height: 22px;
+  text-wrap: pretty;
 }
-
+.markdown-content :is(strong, b) { font-weight: 600; }
+.markdown-content :is(p, li, h1, h2, h3, h4, blockquote) { overflow-wrap: anywhere; }
+.markdown-content code:not(pre code) { font-family: var(--font-mono); }
 .markdown-content a {
-  color: #0070f3;
-  text-decoration: none;
-}
-
-.markdown-content a:hover {
+  color: var(--brand);
   text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--brand) 40%, transparent);
+  text-underline-offset: 3px;
 }
-
-.markdown-content blockquote {
-  border-left: 4px solid var(--border);
-  padding-left: 1rem;
-  color: var(--muted-foreground);
-}
-
-.markdown-content pre {
-  overflow-x: auto;
-  max-width: 100%;
-}
-
-.markdown-content table {
-  border-collapse: collapse;
-  width: 100%;
-}
-
-.markdown-content th,
-.markdown-content td {
-  border: 1px solid var(--border);
-  padding: 8px;
-}
-
-.markdown-content th {
-  background-color: var(--muted);
-}
-
+.markdown-content a:hover { text-decoration-color: var(--brand); }
+.markdown-content pre { overflow-x: auto; max-width: 100%; }
+.markdown-content pre code { white-space: pre; }
+.markdown-content table { border-collapse: separate; width: 100%; }
+.markdown-content .katex-display { overflow-x: auto; overflow-y: hidden; }

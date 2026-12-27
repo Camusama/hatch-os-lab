@@ -17,13 +17,11 @@ import {
   DO_NOT_RENDER_ID_PREFIX,
   ensureToolCallsHaveResponses,
 } from "@/lib/ensure-tool-responses";
-import { LangGraphLogoSVG } from "../icons/langgraph";
 import { TooltipIconButton } from "./tooltip-icon-button";
 import {
   ArrowDown,
-  LoaderCircle,
-  PanelRightOpen,
-  PanelRightClose,
+  ArrowUp,
+  Square,
   SquarePen,
   XIcon,
   Plus,
@@ -39,13 +37,6 @@ import { getScroll, saveScroll, restoreTop, isAtBottomEl } from "@/lib/scroll-me
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
-import { GitHubSVG } from "../icons/github";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "../ui/tooltip";
 import { useFileUpload } from "@/hooks/use-file-upload";
 import { ContentBlocksPreview } from "./ContentBlocksPreview";
 import {
@@ -161,54 +152,6 @@ function ScrollToBottom(props: { className?: string }) {
       <ArrowDown className="h-4 w-4" />
       <span>Scroll to bottom</span>
     </Button>
-  );
-}
-
-function OpenGitHubRepo() {
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <a
-            href="https://github.com/langchain-ai/agent-chat-ui"
-            target="_blank"
-            className="flex items-center justify-center"
-          >
-            <GitHubSVG
-              width="24"
-              height="24"
-            />
-          </a>
-        </TooltipTrigger>
-        <TooltipContent side="left">
-          <p>Open GitHub repo</p>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
-
-function ConnectedHost({ apiUrl }: { apiUrl: string }) {
-  let host: string;
-  try {
-    host = new URL(apiUrl).host;
-  } catch {
-    host = apiUrl;
-  }
-
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className="text-muted-foreground hidden max-w-40 truncate text-xs sm:inline">
-            {host}
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          <p>Connected to {apiUrl}</p>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
   );
 }
 
@@ -431,6 +374,10 @@ export function Thread() {
   };
 
   const chatStarted = !!threadId || !!messages.length;
+  const convTitle =
+    !threadId || threadId === hub.main?.thread_id
+      ? "主对话"
+      : (hub.sides.find((x) => x.thread_id === threadId)?.title ?? "侧聊");
   const hasNoAIOrToolMessages = !messages.find(
     (m) => m.type === "ai" || m.type === "tool",
   );
@@ -441,7 +388,7 @@ export function Thread() {
 
       <div
         className={cn(
-          "grid min-w-0 flex-1 grid-cols-[1fr_0fr] transition-all duration-500",
+          "grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_0fr] transition-all duration-500",
           artifactOpen && "grid-cols-[3fr_2fr]",
         )}
       >
@@ -465,88 +412,26 @@ export function Thread() {
               : { duration: 0 }
           }
         >
-          {!chatStarted && (
-            <div className="absolute top-0 left-0 z-10 flex w-full items-center justify-between gap-3 p-2 pl-4">
-              <div>
-                {false && (
-                  <Button
-                    className="hover:bg-accent"
-                    variant="ghost"
-                    onClick={() => setChatHistoryOpen((p) => !p)}
-                  >
-                    {chatHistoryOpen ? (
-                      <PanelRightOpen className="size-5" />
-                    ) : (
-                      <PanelRightClose className="size-5" />
-                    )}
-                  </Button>
-                )}
-              </div>
-              <div className="absolute top-2 right-4 flex items-center">
-                <OpenGitHubRepo />
-              </div>
-            </div>
-          )}
-          {chatStarted && (
-            <div className="relative z-10 flex items-center justify-between gap-3 p-2">
-              <div className="relative flex items-center justify-start gap-2">
-                <div className="absolute left-0 z-10">
-                  {false && (
-                    <Button
-                      className="hover:bg-accent"
-                      variant="ghost"
-                      onClick={() => setChatHistoryOpen((p) => !p)}
-                    >
-                      {chatHistoryOpen ? (
-                        <PanelRightOpen className="size-5" />
-                      ) : (
-                        <PanelRightClose className="size-5" />
-                      )}
-                    </Button>
-                  )}
-                </div>
-                <motion.button
-                  className="flex cursor-pointer items-center gap-2"
-                  onClick={() => hub.main && setThreadId(hub.main.thread_id)}
-                  animate={{
-                    marginLeft: !chatHistoryOpen ? 48 : 0,
-                  }}
-                  transition={{
-                    type: "spring",
-                    stiffness: 300,
-                    damping: 30,
-                  }}
-                >
-                  <LangGraphLogoSVG
-                    className="dark:invert"
-                    width={32}
-                    height={32}
-                  />
-                  <span className="text-xl font-semibold tracking-tight">
-                    Muse · 复刻版
-                  </span>
-                </motion.button>
-                <ConnectedHost apiUrl={stream.apiUrl} />
-              </div>
-
-              <div className="flex items-center gap-4">
-                <div className="flex items-center">
-                  <OpenGitHubRepo />
-                </div>
-                <TooltipIconButton
-                  size="lg"
-                  className="p-4"
-                  tooltip="新建空白侧聊"
-                  variant="ghost"
-                  onClick={() => void hub.createSide()}
-                >
-                  <SquarePen className="size-5" />
-                </TooltipIconButton>
-              </div>
-
-              <div className="from-background to-background/0 absolute inset-x-0 top-full h-5 bg-gradient-to-b" />
-            </div>
-          )}
+          <header
+            data-testid="chat-header"
+            className="relative z-10 flex h-[52px] shrink-0 items-center justify-between gap-3 px-4"
+          >
+            <button
+              className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-[15px] font-medium hover:bg-menu-hover"
+              onClick={() => hub.main && setThreadId(hub.main.thread_id)}
+              title="回到主对话"
+            >
+              <span className="truncate">{convTitle}</span>
+            </button>
+            <TooltipIconButton
+              tooltip="新建空白侧聊"
+              variant="ghost"
+              className="text-ink-secondary hover:text-ink size-8 rounded-lg"
+              onClick={() => void hub.createSide()}
+            >
+              <SquarePen className="size-[18px]" />
+            </TooltipIconButton>
+          </header>
 
           <StickToBottom className="relative flex-1 overflow-hidden" initial="instant">
             <ScrollMemory
@@ -557,11 +442,11 @@ export function Thread() {
             <StickyToBottomContent
               className={cn(
                 restoring && "opacity-0",
-                "absolute inset-0 overflow-y-scroll overscroll-contain px-4 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-muted [&::-webkit-scrollbar-track]:bg-transparent",
-                !chatStarted && "mt-[25vh] flex flex-col items-stretch",
-                chatStarted && "grid grid-rows-[1fr_auto]",
+                "absolute inset-0 overflow-y-auto overscroll-contain px-4",
+                !chatStarted && "flex flex-col items-stretch justify-center",
+                chatStarted && "grid grid-cols-[minmax(0,1fr)] grid-rows-[1fr_auto]",
               )}
-              contentClassName="pt-8 pb-16 max-w-3xl mx-auto flex flex-col gap-4 w-full"
+              contentClassName="chat-column pt-4 pb-10 mx-auto flex flex-col gap-6 w-full min-w-0 max-w-[45rem]"
               content={
                 <>
                   {displayMessages
@@ -598,60 +483,61 @@ export function Thread() {
                 </>
               }
               footer={
-                <div className="sticky bottom-0 flex flex-col items-center gap-8 bg-background">
+                <div className="bg-app sticky bottom-0 mx-auto flex w-full min-w-0 flex-col items-center gap-6 pb-5">
                   {!chatStarted && (
-                    <div className="flex items-center gap-3">
-                      <LangGraphLogoSVG className="h-8 flex-shrink-0 dark:invert" />
-                      <h1 className="text-2xl font-semibold tracking-tight">
-                        Muse · 复刻版
-                      </h1>
-                    </div>
+                    <h1 className="text-[26px] font-semibold tracking-tight">
+                      有什么可以帮你？
+                    </h1>
                   )}
 
-                  <ScrollToBottom className="animate-in fade-in-0 zoom-in-95 absolute bottom-full left-1/2 mb-4 -translate-x-1/2" />
+                  <ScrollToBottom className="animate-in fade-in-0 zoom-in-95 bg-menu text-ink-secondary hover:text-ink shadow-float absolute bottom-full left-1/2 mb-4 h-8 -translate-x-1/2 gap-1.5 rounded-full border-0 px-3 text-[13px] ring-[0.5px] ring-ink/10" />
 
                   <div
                     ref={dropRef}
                     className={cn(
-                      "bg-muted relative z-10 mx-auto mb-8 w-full max-w-3xl rounded-2xl shadow-xs transition-all",
+                      "composer-shell bg-composer shadow-composer relative z-10 mx-auto w-full max-w-[47rem] rounded-[22px] p-2 ring-[0.5px] transition-shadow",
                       dragOver
-                        ? "border-primary border-2 border-dotted"
-                        : "border border-solid",
+                        ? "ring-brand ring-2"
+                        : "ring-ink/10 focus-within:ring-ink/20 hover:ring-ink/20",
                     )}
                   >
                     {slashMatches.length > 0 && (
-                      <div className="bg-popover mb-2 max-h-96 overflow-y-auto rounded-2xl border shadow-lg">
+                      <div
+                        data-testid="slash-menu"
+                        className="bg-menu shadow-float absolute right-0 bottom-full left-0 mb-2 max-h-80 overflow-y-auto rounded-xl p-1.5 ring-[0.5px] ring-ink/10"
+                      >
                         {slashMatches.map((c, i) => (
                           <button
                             key={c.name}
                             type="button"
-                            className={`block w-full px-4 py-2.5 text-left ${
+                            className={cn(
+                              "flex w-full items-baseline gap-3 rounded-md px-2.5 py-1.5 text-left text-[14px]",
                               i === Math.min(slashIdx, slashMatches.length - 1)
-                                ? "bg-muted"
-                                : ""
-                            }`}
+                                ? "bg-menu-active"
+                                : "hover:bg-menu-hover",
+                            )}
                             onMouseDown={(e) => {
                               e.preventDefault();
                               setInput(`/${c.name} `);
                             }}
                           >
-                            <span className="font-mono font-medium">
+                            <span className="font-mono text-[13px] font-medium">
                               /{c.name}
                             </span>
-                            <span className="text-muted-foreground ml-3 text-sm">
+                            <span className="text-ink-tertiary min-w-0 truncate text-[13px]">
                               {c.desc}
                               {c.argHint ? ` · 参数：${c.argHint}` : ""}
                             </span>
                           </button>
                         ))}
-                        <div className="text-muted-foreground border-t px-4 py-1.5 text-xs">
+                        <div className="text-ink-tertiary border-t-[0.5px] border-edge mt-1 px-2.5 pt-1.5 pb-0.5 text-xs">
                           斜杠技能在沙箱里真执行，结果写回本线程（不经大模型）
                         </div>
                       </div>
                     )}
                     <form
                       onSubmit={handleSubmit}
-                      className="mx-auto grid max-w-3xl grid-rows-[1fr_auto] gap-2"
+                      className="flex flex-col"
                     >
                       <ContentBlocksPreview
                         blocks={contentBlocks}
@@ -705,33 +591,18 @@ export function Thread() {
                           }
                         }}
                         placeholder="输入消息，或按 / 唤出沙箱技能…"
-                        className="field-sizing-content resize-none border-none bg-transparent p-3.5 pb-0 shadow-none ring-0 outline-none focus:ring-0 focus:outline-none"
+                        rows={1}
+                        className="placeholder:text-ink-tertiary field-sizing-content max-h-52 min-h-[44px] w-full resize-none overflow-y-auto border-none bg-transparent px-3 pt-2.5 pb-1 text-[15px] leading-[22px] shadow-none ring-0 outline-none focus:ring-0 focus:outline-none"
                       />
 
-                      <div className="flex items-center gap-6 p-2 pt-4">
-                        <div>
-                          <div className="flex items-center space-x-2">
-                            <Switch
-                              id="render-tool-calls"
-                              checked={hideToolCalls ?? false}
-                              onCheckedChange={setHideToolCalls}
-                            />
-                            <Label
-                              htmlFor="render-tool-calls"
-                              className="text-sm text-muted-foreground"
-                            >
-                              Hide Tool Calls
-                            </Label>
-                          </div>
-                        </div>
+                      <div className="flex items-center gap-1.5 pt-1">
                         <Label
                           htmlFor="file-input"
-                          className="flex cursor-pointer items-center gap-2"
+                          title="上传 PDF 或图片"
+                          aria-label="上传 PDF 或图片"
+                          className="bg-ink/[0.06] text-ink-tertiary hover:bg-ink/[0.09] hover:text-ink inset-ring-[0.5px] inset-ring-ink/[0.08] flex size-8 cursor-pointer items-center justify-center rounded-full transition-colors"
                         >
-                          <Plus className="size-5 text-muted-foreground" />
-                          <span className="text-sm text-muted-foreground">
-                            Upload PDF or Image
-                          </span>
+                          <Plus className="size-[18px]" />
                         </Label>
                         <input
                           id="file-input"
@@ -741,34 +612,53 @@ export function Thread() {
                           accept="image/jpeg,image/png,image/gif,image/webp,application/pdf"
                           className="hidden"
                         />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="ml-auto"
-                          onClick={() => setVoiceOpen(true)}
-                        >
-                          <Mic className="h-4 w-4" />
-                          语音模式
-                        </Button>
-                        {stream.isLoading ? (
-                          <Button
-                            key="stop"
-                            onClick={() => stream.stop()}
+                        <div className="text-ink-tertiary ml-1 flex items-center gap-2">
+                          <Switch
+                            id="render-tool-calls"
+                            aria-label="Hide Tool Calls"
+                            checked={hideToolCalls ?? false}
+                            onCheckedChange={setHideToolCalls}
+                          />
+                          <Label
+                            htmlFor="render-tool-calls"
+                            className="text-ink-tertiary text-[13px] font-normal"
                           >
-                            <LoaderCircle className="h-4 w-4 animate-spin" />
-                            Cancel
-                          </Button>
+                            隐藏工具调用
+                          </Label>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="语音模式"
+                          title="语音模式"
+                          onClick={() => setVoiceOpen(true)}
+                          className="bg-ink/[0.06] text-ink-tertiary hover:bg-ink/[0.09] hover:text-ink inset-ring-[0.5px] inset-ring-ink/[0.08] ml-auto flex size-8 items-center justify-center rounded-full transition-colors"
+                        >
+                          <Mic className="size-[17px]" />
+                        </button>
+                        {stream.isLoading ? (
+                          <button
+                            key="stop"
+                            type="button"
+                            aria-label="Cancel"
+                            title="停止"
+                            onClick={() => stream.stop()}
+                            className="bg-ink text-app flex size-8 items-center justify-center rounded-full"
+                          >
+                            <Square className="size-3 fill-current" />
+                          </button>
                         ) : (
-                          <Button
+                          <button
                             type="submit"
-                            className="shadow-md transition-all"
+                            aria-label="Send"
+                            title="发送"
+                            className="bg-ink text-app flex size-8 items-center justify-center rounded-full transition-opacity disabled:opacity-25"
                             disabled={
                               isLoading ||
                               (!input.trim() && contentBlocks.length === 0)
                             }
                           >
-                            Send
-                          </Button>
+                            <ArrowUp className="size-[18px]" />
+                          </button>
                         )}
                       </div>
                     </form>
