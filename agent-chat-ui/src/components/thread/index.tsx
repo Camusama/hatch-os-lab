@@ -686,7 +686,14 @@ export function Thread() {
             onClose={() => setVoiceOpen(false)}
           />
         )}
-        <div className="relative flex flex-col border-l">
+        <div
+          className={cn(
+            "relative flex min-w-0 flex-col overflow-hidden",
+            artifactOpen ? "border-l" : "pointer-events-none",
+          )}
+          aria-hidden={!artifactOpen}
+          inert={!artifactOpen}
+        >
           <div className="absolute inset-0 flex min-w-[30vw] flex-col">
             <div className="grid grid-cols-[1fr_auto] border-b p-4">
               <ArtifactTitle className="truncate overflow-hidden" />
