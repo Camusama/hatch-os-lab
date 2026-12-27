@@ -1,0 +1,10 @@
+hatch-authd
+hatch-edge
+hatch-egress
+hatch-hostsvc
+hatch-loginagent
+hatch-peer-alice
+hatch-peer-bob
+hatch-postgres
+hatch-sandbox
+hatch-sentinel

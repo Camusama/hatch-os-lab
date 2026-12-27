@@ -1,0 +1,44 @@
+# hatch 专用 Colima VM：拓扑与运维约定（2026-12-27 起）
+
+## 规格
+| 项 | 值 |
+|---|---|
+| COLIMA_HOME | `~/.colima-hatch`（profile `default`） |
+| docker.sock | `~/.colima-hatch/default/docker.sock` |
+| 规格 | 2 核 / 4 GiB / 30 GB（宿主机 16 GB；VM-A 的 2 GiB 曾把 sandbox/peer/runtime 压出 137） |
+| 类型 | vz + virtiofs + ssh 端口转发；`autoActivate: false`、`sshConfig: false`（不改 docker context、不写 ~/.ssh） |
+| 开机准备 | provision 里 `modprobe nbd`（fileserver 的 R2 活盘需要 NBD） |
+| 配置文件 | `~/.colima-hatch/default/colima.yaml` |
+
+## 三台 VM 的分工
+| VM | COLIMA_HOME | 承载 |
+|---|---|---|
+| **hatch（新）** | `~/.colima-hatch` | **hatch-os-lab 全部服务，独占** |
+| VM-A | `~/.colima` | homelab 的 wg-easy、cadvisor；hatch 容器已停（保留，可回滚） |
+| VM-B | `/Volumes/Homelab/colima` | homelab 全套；hatch 容器已停（保留，可回滚） |
+
+## 宿主机端口归属
+| 端口 | 绑定 | 容器（新 VM） |
+|---|---|---|
+| 18088 | 0.0.0.0 | hatch-edge:8006（唯一对外口） |
+| 18083 | 127.0.0.1 | hatch-fileserver:8499（livedisk-r2 变体） |
+| 18082 | 127.0.0.1 | hatch-loginagent:8008 |
+| 18081 | 127.0.0.1 | hatch-authd:8007 |
+
+## 约定：所有 hatch 命令必须显式指向 ~/.colima-hatch
+裸 `docker` / `colima` 命令作用于「当前 docker context / 默认 COLIMA_HOME」，目前 context 指向 VM-B，裸 `colima start` 会拉起 VM-A——这就是 2026-12-26/27 撕裂事故的根源。因此：
+
+```sh
+export DOCKER_HOST=unix://$HOME/.colima-hatch/default/docker.sock   # docker / docker compose
+COLIMA_HOME=$HOME/.colima-hatch colima status                        # colima 自身
+```
+
+- 不要把 `~/.colima-hatch` 的 context 设成全局默认，也不要 `docker context use`（会影响 homelab 脚本）。
+- 不要对 hatch 栈在 VM-A / VM-B 上执行 `up` / `start`（两边的 hatch 容器仅作回滚备份）。
+- **已知缺口**：`agent-backend/src/agent/vmprovider.py` 里的 `docker` / `docker compose` 子进程是裸调用（唤醒、`docker ps`、fork）。后端进程环境里没有 DOCKER_HOST，因此会打到默认 context（VM-B）；2026-12-27 验收期间它把 VM-B 的 hatch-sandbox 唤醒过一次。修法：给后端进程环境加上述 DOCKER_HOST（或在 vmprovider 的 subprocess 里注入），并重启后端。
+
+## 回滚
+停新 VM 里的 hatch 容器（`docker stop`，别删），再在 VM-A / VM-B 按 `tools/evidence/vm-consolidation-20261227/running-before-{A,B}.txt` 的清单 `docker start`。fileserver 的 R2 活盘租约 90 秒内不能双挂：先停一边，等租约过期再起另一边。
+
+## 迁入的数据（来源）
+VM-A：home_checkpoints、home_staged、checkpoints_data、state_data；VM-B：authd_secrets、sandbox_skills、sandbox_ws、alice_mail。postgres 为空库（后端用 Supabase）。详见 `tools/evidence/vm-consolidation-20261227/REPORT.md`。

@@ -1,0 +1,7 @@
+hatch-authd
+hatch-edge
+hatch-egress
+hatch-hostsvc
+hatch-loginagent
+hatch-runtime
+hatch-sentinel

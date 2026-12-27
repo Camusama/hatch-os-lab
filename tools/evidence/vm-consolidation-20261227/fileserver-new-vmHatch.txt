@@ -1,0 +1,111 @@
+D agents/
+D agents/_default/
+D agents/_default/threads/
+D agents/_default/threads/01a2b11f-ecfa-7713-afba-6d33cfaa669e/
+D agents/_default/threads/01a2b135-0658-7360-957d-5e592c157944/
+D agents/_default/threads/01a2b5c2-6757-735a-a369-2067a1ef3b47/
+D agents/_default/threads/01a2b632-36f7-747c-8987-9bdd7a377894/
+D agents/_default/threads/01a2b634-e8f8-7775-ae7f-d608ed491213/
+D agents/_default/threads/01a2b64f-7353-733e-b480-0c391952b0a0/
+D agents/_default/threads/01a2b651-5da7-76df-a619-a052e9eb7f7c/
+D agents/_default/threads/01a2b651-6a7b-724b-b012-96e43cf5661b/
+D agents/_default/threads/01a2b651-77e8-7493-b919-afb0b2752b21/
+D agents/_default/threads/01a2b67e-d103-7686-b21d-3c0c2cbc2b90/
+D agents/_default/threads/01a2b6b3-2949-7739-952c-661a75eb64c2/
+D agents/_default/threads/01a2b6d1-b3c6-75c3-9f7f-2fdc9216ffe0/
+D agents/_default/threads/01a2b6dc-bc79-739f-86d1-434d1d8cc013/
+D agents/_default/threads/01a2b95b-2d5f-7671-9943-1d8c8d1d8932/
+D agents/researcher/
+D agents/researcher/memory/
+D agents/researcher/skills/
+D agents/researcher/threads/
+D agents/researcher/threads/01a2b11a-3282-764a-bef6-e2158630556a/
+D agents/researcher/threads/01a2b11a-7042-75a9-844d-58f0ccc1fc19/
+D agents/researcher/threads/01a2b11a-a2f7-75e7-a440-d0a85a6d11e1/
+D agents/researcher/threads/01a2b11a-d9a5-715f-a7be-8a76e308ac7f/
+D agents/researcher/threads/01a2b11a-f8de-724b-91f6-b31104a17258/
+D agents/researcher/threads/01a2b11b-3e59-7068-87cd-c7bafd1c143e/
+D agents/researcher/threads/01a2b11e-e02e-73ea-9bc1-1304a64c7a8d/
+D agents/researcher/threads/01a2b11f-3873-71e2-b046-a7afce4027b7/
+D agents/researcher/threads/01a2b11f-a8b6-7459-887b-cd2ef605b4f3/
+D agents/researcher/threads/01a2b168-e898-7245-887d-275acb4a32b0/
+D agents/researcher/threads/01a2b184-ae0a-769e-8939-82360da11018/
+D agents/researcher/threads/01a2b186-0eec-7568-a4a2-3c3ab8445cd8/
+D agents/researcher/threads/01a2b645-b2ba-7386-b7dc-a7515787388d/
+D agents/summarizer/
+D agents/summarizer/memory/
+D agents/summarizer/skills/
+D agents/summarizer/threads/
+D agents/summarizer/threads/01a2b184-9ace-71ca-9c7c-282fd57e9a22/
+D agents/summarizer/threads/01a2b189-6c3e-7100-b279-6465cfbe5977/
+D agents/summarizer/threads/01a2b18c-3da1-7344-b2be-ab76c1d06f88/
+D lost+found/
+D memory/
+D notes/
+D skills/
+D skills/hello/
+D skills/hello/revisions/
+D skills/weather-brief/
+F .vm-alive 0 e3b0c44298fc1c14
+F agents/_default/threads/01a2b11f-ecfa-7713-afba-6d33cfaa669e/summary.md 392 6691999dee9ca3fa
+F agents/_default/threads/01a2b135-0658-7360-957d-5e592c157944/summary.md 271 a66af13ff172fa3d
+F agents/_default/threads/01a2b5c2-6757-735a-a369-2067a1ef3b47/summary.md 388 10a1a92d358635ac
+F agents/_default/threads/01a2b632-36f7-747c-8987-9bdd7a377894/summary.md 319 df0a80e6a0016cf1
+F agents/_default/threads/01a2b634-e8f8-7775-ae7f-d608ed491213/summary.md 308 d930ec8071046cbc
+F agents/_default/threads/01a2b64f-7353-733e-b480-0c391952b0a0/summary.md 709 93fc5ec7fa3eef37
+F agents/_default/threads/01a2b651-5da7-76df-a619-a052e9eb7f7c/summary.md 448 6d150aa818bee0af
+F agents/_default/threads/01a2b651-6a7b-724b-b012-96e43cf5661b/summary.md 443 ed8dcdf1275b996a
+F agents/_default/threads/01a2b651-77e8-7493-b919-afb0b2752b21/summary.md 353 d56a3fc1c07ddca0
+F agents/_default/threads/01a2b67e-d103-7686-b21d-3c0c2cbc2b90/summary.md 296 097d34a9310728b3
+F agents/_default/threads/01a2b6b3-2949-7739-952c-661a75eb64c2/summary.md 294 15092ab7cdca2b8a
+F agents/_default/threads/01a2b6d1-b3c6-75c3-9f7f-2fdc9216ffe0/summary.md 650 0341103bdf560217
+F agents/_default/threads/01a2b6dc-bc79-739f-86d1-434d1d8cc013/summary.md 479 bc98b6363f19789b
+F agents/_default/threads/01a2b95b-2d5f-7671-9943-1d8c8d1d8932/summary.md 1028 9c3ed5fed6910a0d
+F agents/researcher/AGENT.md 405 ecd74222c6cdb2a1
+F agents/researcher/memory/notes.md 750 50bfeb77b957a0e6
+F agents/researcher/skills/.keep 0 e3b0c44298fc1c14
+F agents/researcher/threads/.keep 0 e3b0c44298fc1c14
+F agents/researcher/threads/01a2b11a-3282-764a-bef6-e2158630556a/summary.md 1151 9295a3391b4d0fa0
+F agents/researcher/threads/01a2b11a-7042-75a9-844d-58f0ccc1fc19/summary.md 1373 c80886ea5eb50719
+F agents/researcher/threads/01a2b11a-a2f7-75e7-a440-d0a85a6d11e1/summary.md 455 4cac32f504552279
+F agents/researcher/threads/01a2b11a-d9a5-715f-a7be-8a76e308ac7f/summary.md 1384 472bf72e0f5449bc
+F agents/researcher/threads/01a2b11a-f8de-724b-91f6-b31104a17258/summary.md 502 0cfddc921373926b
+F agents/researcher/threads/01a2b11b-3e59-7068-87cd-c7bafd1c143e/summary.md 1283 02c07c3086550853
+F agents/researcher/threads/01a2b11e-e02e-73ea-9bc1-1304a64c7a8d/summary.md 1164 bea43914309f232b
+F agents/researcher/threads/01a2b11f-3873-71e2-b046-a7afce4027b7/summary.md 1907 9492cca34a5fee23
+F agents/researcher/threads/01a2b11f-a8b6-7459-887b-cd2ef605b4f3/summary.md 688 05aeb56b19326df0
+F agents/researcher/threads/01a2b168-e898-7245-887d-275acb4a32b0/summary.md 1083 0c5a48d98d73e340
+F agents/researcher/threads/01a2b184-ae0a-769e-8939-82360da11018/summary-sub-3e2b7d6d.md 273 db68339b594949a8
+F agents/researcher/threads/01a2b184-ae0a-769e-8939-82360da11018/summary-sub-5f3249a9.md 327 ebb99eafca89b740
+F agents/researcher/threads/01a2b186-0eec-7568-a4a2-3c3ab8445cd8/summary-sub-2212fe0c.md 670 da7f442853f81975
+F agents/researcher/threads/01a2b186-0eec-7568-a4a2-3c3ab8445cd8/summary-sub-4bbd858c.md 666 dacf931c0d4c9f91
+F agents/researcher/threads/01a2b186-0eec-7568-a4a2-3c3ab8445cd8/summary-sub-e0cd1370.md 410 9b659aac4c3bc7fb
+F agents/researcher/threads/01a2b645-b2ba-7386-b7dc-a7515787388d/summary-sub-05a5de90.md 1291 aec46c19e8b126b3
+F agents/researcher/threads/01a2b645-b2ba-7386-b7dc-a7515787388d/summary-sub-3e3eac07.md 1441 9f6bb66131ff109e
+F agents/researcher/threads/01a2b645-b2ba-7386-b7dc-a7515787388d/summary-sub-5cbecb6d.md 1434 da72661373726a33
+F agents/researcher/threads/01a2b645-b2ba-7386-b7dc-a7515787388d/summary-sub-60cbf24e.md 1312 2ad2bc90a3b3987b
+F agents/researcher/threads/01a2b645-b2ba-7386-b7dc-a7515787388d/summary-sub-e552a5e4.md 1257 3a52a8d0f0e8eb56
+F agents/researcher/threads/01a2b645-b2ba-7386-b7dc-a7515787388d/summary-sub-fee81687.md 1259 dcf8289f12b6dc80
+F agents/summarizer/AGENT.md 303 dafbd42d527e21db
+F agents/summarizer/memory/notes.md 121 f325cf32017a53e6
+F agents/summarizer/skills/.keep 0 e3b0c44298fc1c14
+F agents/summarizer/threads/.keep 0 e3b0c44298fc1c14
+F agents/summarizer/threads/01a2b184-9ace-71ca-9c7c-282fd57e9a22/summary-sub-1ec39f3e.md 531 d943d4bdc5ee3550
+F agents/summarizer/threads/01a2b184-9ace-71ca-9c7c-282fd57e9a22/summary-sub-523eda61.md 635 fe3b795db24cd57f
+F agents/summarizer/threads/01a2b184-9ace-71ca-9c7c-282fd57e9a22/summary-sub-b151b3a7.md 574 a49660981adf4ac2
+F agents/summarizer/threads/01a2b189-6c3e-7100-b279-6465cfbe5977/summary-sub-85453b07.md 243 98ebc1994b3f10f6
+F agents/summarizer/threads/01a2b189-6c3e-7100-b279-6465cfbe5977/summary-sub-90c74178.md 135 e763b1e82282d8b3
+F agents/summarizer/threads/01a2b189-6c3e-7100-b279-6465cfbe5977/summary-sub-b04dfc12.md 523 f824182096d2c8b0
+F agents/summarizer/threads/01a2b189-6c3e-7100-b279-6465cfbe5977/summary-sub-bd3c35c1.md 106 940321e4f9547c5b
+F agents/summarizer/threads/01a2b18c-3da1-7344-b2be-ab76c1d06f88/summary-sub-a59ffdbf.md 592 73b6b3565dff93f1
+F inbox.log 770 693ec9d07a5c7e56
+F ld-mig-test.txt 25 9f15338239c7e1ca
+F ld-switch-test.txt 25 4b5a43b5572d24b6
+F memory/notes.md 116 96618b2e541dbaab
+F notes/keepsake.txt 123 1bcc345ebfc9ffc1
+F notes/staged-demo.txt 33 e2d614262fe6edf5
+F skills/hello/current 25 3c661002a4a2f72f
+F skills/hello/revisions/20261225-230418-hello.py 25 3c661002a4a2f72f
+F skills/hello/revisions/20261225-231119-hello.py 25 3c661002a4a2f72f
+F skills/hello/revisions/20261225-231606-hello.py 25 3c661002a4a2f72f
+F skills/weather-brief/SKILL.md 370 29de71d89b4ce436

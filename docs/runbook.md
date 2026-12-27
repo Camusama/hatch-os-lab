@@ -13,6 +13,8 @@
 
 ## 1. VM 层（hatch-os-lab 本体）
 
+> 本机现在跑在专用 VM `~/.colima-hatch` 上，所有 docker 命令必须先 `export DOCKER_HOST=unix://$HOME/.colima-hatch/default/docker.sock`，见 `docs/vm-topology.md`。
+
 ```sh
 cp .env.example .env   # 若无模板：需要 LAB_PG_DSN、HOME_API_TOKEN、
                        # VAULT_ADMIN_TOKEN、MAIN_AGENT_TOKEN 等，见各服务代码
