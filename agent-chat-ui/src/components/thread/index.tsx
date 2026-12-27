@@ -118,20 +118,27 @@ function ScrollMemory(props: {
       active.current = threadId;
       onRestoring(false);
     };
-    const t = setTimeout(() => {
-      if (cancelled || !el) return finish();
-      const saved = getScroll(`chat:${threadId}`);
-      if (saved && !saved.atBottom) {
-        stopScroll();
-        restoreTop(el, saved.top, finish);
-      } else {
+    // 打开/切换对话：始终一步直接置底（instant），内容区在此期间保持隐藏，不出现从顶滚到底的过程
+    const jump = () => {
+      if (el) el.scrollTop = el.scrollHeight;
+    };
+    jump();
+    void scrollToBottom({ animation: "instant", ignoreEscapes: true });
+    let frames = 0;
+    let raf = 0;
+    const settle = () => {
+      if (cancelled) return;
+      jump();
+      if (++frames < 6) raf = requestAnimationFrame(settle);
+      else {
         void scrollToBottom({ animation: "instant", ignoreEscapes: true });
-        setTimeout(finish, 30);
+        finish();
       }
-    }, 120);
+    };
+    raf = requestAnimationFrame(settle);
     return () => {
       cancelled = true;
-      clearTimeout(t);
+      cancelAnimationFrame(raf);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadId, settled]);

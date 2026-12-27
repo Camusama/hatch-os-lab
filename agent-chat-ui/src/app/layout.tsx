@@ -33,7 +33,7 @@ export default function RootLayout({
           id="theme-init"
           strategy="beforeInteractive"
           dangerouslySetInnerHTML={{
-            __html: `try{var m=localStorage.getItem("replica-appearance")||"dark";var d=m==="dark"||(m==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.toggle("dark",d)}catch(e){}`,
+            __html: `try{var l=localStorage;if(l.getItem("replica-appearance-v2")!=="1"){l.setItem("replica-appearance","light");l.setItem("replica-appearance-v2","1")}var d=l.getItem("replica-appearance")==="dark";document.documentElement.classList.toggle("dark",d)}catch(e){}`,
           }}
         />
         <NuqsAdapter>{children}</NuqsAdapter>

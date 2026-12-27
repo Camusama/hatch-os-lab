@@ -121,12 +121,8 @@ export function SettingsPanel() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     // 全站默认深色（对照 Muse 本体的样子）；用户在设置里选过则以其为准
-    const stored = localStorage.getItem("replica-appearance");
-    const mode = stored ?? "dark";
-    const dark =
-      mode === "dark" ||
-      (mode === "system" &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches);
+    // 默认浅色，不跟随系统；只有用户在设置里明确点了「深色」才是深色
+    const dark = localStorage.getItem("replica-appearance") === "dark";
     document.documentElement.classList.toggle("dark", dark);
   }, []);
   const [assistantName, setAssistantName] = useState("复刻版主 agent");
@@ -319,13 +315,12 @@ function EnginePaceCard() {
 
 function GeneralSection({ sys }: { sys: Sys }) {
   const [lang, setLang] = usePref("replica-lang", "简体中文");
-  const [appearance, setAppearanceRaw] = usePref("replica-appearance", "dark");
+  const [appearance, setAppearanceRaw] = usePref("replica-appearance", "light");
   // 只在用户点击时切换（以前 effect 用初始值 "dark" 在挂载时先强制变深色，再被存储值改回，存在竞态）
   const setAppearance = (v: string) => {
     setAppearanceRaw(v);
     const dark =
-      v === "dark" ||
-      (v === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+      v === "dark";
     document.documentElement.classList.toggle("dark", dark);
   };
   return (
@@ -382,7 +377,6 @@ function GeneralSection({ sys }: { sys: Sys }) {
           {[
             ["light", "浅色"],
             ["dark", "深色"],
-            ["system", "跟随系统"],
           ].map(([v, l]) => (
             <Button
               key={v}
