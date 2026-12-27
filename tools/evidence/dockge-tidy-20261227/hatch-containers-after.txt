@@ -1,0 +1,13 @@
+dockge-hatch	Up 8 minutes (healthy)
+hatch-authd	Up 42 minutes
+hatch-edge	Up 42 minutes
+hatch-egress	Up 47 minutes
+hatch-fileserver	Up 44 minutes
+hatch-hostsvc	Up 47 minutes
+hatch-loginagent	Up 41 minutes
+hatch-peer-alice	Up 47 minutes
+hatch-peer-bob	Up 47 minutes
+hatch-postgres	Up 47 minutes (healthy)
+hatch-runtime	Up 43 minutes
+hatch-sandbox	Up 12 seconds
+hatch-sentinel	Up 47 minutes
