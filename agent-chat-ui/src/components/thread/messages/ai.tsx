@@ -14,6 +14,7 @@ import { isAgentInboxInterruptSchema } from "@/lib/agent-inbox-interrupt";
 import { ThreadView } from "../agent-inbox";
 import { useQueryState, parseAsBoolean } from "nuqs";
 import { GenericInterruptView } from "./generic-interrupt";
+import { ApprovalRequestCard, isApprovalRequest } from "./approval-card";
 import { useArtifact } from "../artifact";
 
 function CustomComponent({
@@ -93,7 +94,11 @@ function Interrupt({
       {interrupt &&
       !isAgentInboxInterruptSchema(interrupt) &&
       (isLastMessage || hasNoAIOrToolMessages) ? (
-        <GenericInterruptView interrupt={fallbackValue} />
+        isApprovalRequest(fallbackValue) ? (
+          <ApprovalRequestCard value={fallbackValue} />
+        ) : (
+          <GenericInterruptView interrupt={fallbackValue} />
+        )
       ) : null}
     </>
   );

@@ -1,0 +1,60 @@
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { useStreamContext } from "@/providers/Stream";
+
+/**
+ * 审批卡：后端 interrupt({type:"approval_request", ...}) 的专用视图。
+ * 显示动作、内容（命令/消息原文）、内容哈希、原因，以及批准 / 拒绝两个按钮；
+ * 按钮用 command.resume 把 {decision: "approve"|"reject"} 回给后端，
+ * 后端只认 approve，其余一律当拒绝（见 graph.py _exec_gate）。
+ */
+export function isApprovalRequest(v: any): v is Record<string, any> {
+  return !!v && !Array.isArray(v) && v.type === "approval_request";
+}
+
+export function ApprovalRequestCard({ value }: { value: Record<string, any> }) {
+  const stream = useStreamContext();
+  const [busy, setBusy] = useState(false);
+  const decide = (decision: "approve" | "reject") => {
+    setBusy(true);
+    stream.submit(undefined, {
+      command: { resume: { decision } },
+      streamMode: ["values"],
+      streamSubgraphs: true,
+      streamResumable: true,
+    } as any);
+  };
+  const rows: [string, string][] = [
+    ["动作", String(value.action ?? (value.peer ? `message_peer → ${value.peer}` : "—"))],
+    ["内容", String(value.content ?? "")],
+    ...(value.to ? ([["收件人", String(value.to)]] as [string, string][]) : []),
+    ["原因", String(value.reason ?? "")],
+    ["内容哈希", String(value.hash ?? "")],
+  ];
+  return (
+    <div
+      data-testid="approval-card"
+      className="overflow-hidden rounded-lg border border-border"
+    >
+      <div className="border-b border-border bg-muted px-4 py-2 font-medium">
+        需要你批准
+      </div>
+      <div className="bg-muted/50 p-3 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="flex gap-3 border-b border-border/50 py-1.5 last:border-0">
+            <span className="text-muted-foreground w-16 shrink-0">{k}</span>
+            <span className="font-mono break-all">{v}</span>
+          </div>
+        ))}
+        <div className="mt-3 flex gap-2">
+          <Button size="sm" disabled={busy} onClick={() => decide("approve")}>
+            批准
+          </Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => decide("reject")}>
+            拒绝
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
