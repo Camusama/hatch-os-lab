@@ -248,6 +248,10 @@ def delete_conversation(tid: str) -> bool:
             c.execute("delete from agent_tasks where id = any(%s)", (done_ids,))
             c.execute("delete from subconversations where id = any(%s)", (done_ids,))
         c.execute("delete from conversations where thread_id=%s", (tid,))
+        # 级联：线程自己的审批等级覆盖（approval_levels 的 thread:<id> 行）一并清掉
+        c.execute("delete from approval_levels where subject = any(%s)",
+                  ([f"thread:{t}" for t in [tid] + [s_[1] for s_ in subs
+                    if s_[1] and s_[2] != "running"]],))
         _purge_threads(c, [tid] + [s_[1] for s_ in subs if s_[1] and s_[2] != "running"])
     try:
         _http("DELETE", f"/threads/{tid}", timeout=10)
