@@ -779,9 +779,16 @@ def load_skill(name: str) -> str:
     （执行型技能），这个只是把说明书读进上下文（指令型技能）。"""
     import urllib.parse
     try:
-        return _home_api("/read?path=" + urllib.parse.quote(f"skills/{name}/SKILL.md"))
+        out = _home_api("/read?path=" + urllib.parse.quote(f"skills/{name}/SKILL.md"))
     except Exception as e:
         return f"加载技能失败：{e}"
+    if "not a file" in str(out)[:200]:
+        # 家目录只存指令型技能（skills/<名>/SKILL.md）；weather 这类执行型技能是
+        # 沙箱技能库里的 <名>.py，走 list_skills / run_skill，不在这里。
+        return (f"家目录里没有指令型技能「{name}」（skills/{name}/SKILL.md 不存在）。"
+                f"如果它是执行型技能，请先 list_skills 看技能库，再用 run_skill(name='{name}.py') 执行；"
+                f"技能库里也没有的话，就是该技能不存在，如实告诉用户，不要编造结果。")
+    return out
 
 
 @tool
