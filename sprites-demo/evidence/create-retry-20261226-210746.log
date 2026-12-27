@@ -1,0 +1,70 @@
+== Sat Dec 26 21:07:46 PST 2026 fly sprites create -o marquez-yang hatch-sprites-demo ==
+Error: failed to get a Sprites token for organization marquez-yang: sprites not enabled for this organization. Visit https://fly.io/dashboard/marquez-yang/sprites to review Sprites eligibility and setup. If the issue persists, please email billing@fly.io for help (status 401)
+Check that marquez-yang is one of your organizations with 'fly orgs list'. If it is, run 'fly auth login' to refresh your login.
+
+exit=
+== fly auth whoami ==
+<主人的邮箱>
+== fly orgs list ==
+Name          Slug      Type
+----          ----      ----
+Marquez Yang  personal  PERSONAL
+== fly tokens --help ==
+Create, list, revoke and inspect Fly.io API tokens. Tokens created here are
+limited in scope, for example to deploying one app or reading one organization,
+and are meant for CI and other automation.
+
+Start with `fly tokens create deploy` for an app deploy token, and use
+`fly tokens list` and `fly tokens revoke` to manage existing ones.
+
+Usage:
+  fly tokens [command]
+
+Available Commands:
+  3p          Manage third-party (3P) caveats for Fly.io API tokens
+  attenuate   Restrict a Fly.io API token by adding caveats
+  create      Create Fly.io API tokens
+  debug       Decode and print a Fly.io API token
+  list        List API tokens for an app or organization
+  revoke      Revoke API tokens by ID
+
+Flags:
+  -h, --help[=true|false]   help for tokens
+
+Global Flags:
+  -t, --access-token string    Fly.io API token to use, overriding
+                               FLY_ACCESS_TOKEN, FLY_API_TOKEN and the
+                               saved login
+      --debug[=true|false]     Print additional logs and traces
+      --verbose[=true|false]   Verbose output
+
+Use "fly tokens [command] --help" for more information about a command.
+== fly auth --help ==
+Log in to Fly.io, log out, and check who you're authenticated as.
+
+If you don't have an account, start with `fly auth signup`; otherwise run
+`fly auth login`. Check the current identity with `fly auth whoami`. In
+CI and other places without a browser, set `FLY_API_TOKEN` to a token from
+`fly tokens create` instead of logging in.
+
+Usage:
+  fly auth [command]
+
+Available Commands:
+  docker      Log Docker in to the Fly.io registry
+  login       Log in to Fly.io
+  logout      Log out and revoke the saved access token
+  signup      Create a new Fly.io account
+  whoami      Show the currently authenticated user
+
+Flags:
+  -h, --help[=true|false]   help for auth
+
+== fly sprites list -o personal (read-only) ==
+Error: failed to get a Sprites token for organization marquez-yang: sprites not enabled for this organization. Visit https://fly.io/dashboard/marquez-yang/sprites to review Sprites eligibility and setup. If the issue persists, please email billing@fly.io for help (status 401)
+Check that marquez-yang is one of your organizations with 'fly orgs list'. If it is, run 'fly auth login' to refresh your login.
+
+== fly sprites list -o marquez-yang (read-only) ==
+Error: failed to get a Sprites token for organization marquez-yang: sprites not enabled for this organization. Visit https://fly.io/dashboard/marquez-yang/sprites to review Sprites eligibility and setup. If the issue persists, please email billing@fly.io for help (status 401)
+Check that marquez-yang is one of your organizations with 'fly orgs list'. If it is, run 'fly auth login' to refresh your login.
+
