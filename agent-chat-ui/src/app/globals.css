@@ -74,32 +74,34 @@
 }
 
 .dark {
-  --app: #171717;
-  --panel: #0e0e0e;
-  --raised: #202020;
-  --raised-hover: #2c2c2c;
-  --card-omb: #1f1f1f;
-  --composer: #1f1f1f;
-  --composer-ring: #2a2a2a;
-  --menu: #1f1f1f;
+  /* 拉宽后的中性灰阶梯（偏离 OMB 原版 Midnight 的 #0e0e0e/#171717/#1f1f1f，因原版台阶仅~8级亮度，实测糊成一团）：
+     侧栏/右栏 #111 < 聊天区 #1e1e1e < 气泡/卡片/输入框 #2a2a2a < 悬浮层 #333；代码块 #161616 压暗一级 */
+  --app: #1e1e1e;
+  --panel: #111111;
+  --raised: #303030;
+  --raised-hover: #3a3a3a;
+  --card-omb: #2a2a2a;
+  --composer: #2a2a2a;
+  --composer-ring: #444444;
+  --menu: #333333;
   --menu-hover: #f5f5f50f;
   --menu-active: #f5f5f514;
-  --inset: #1b1b1b;
-  --control: #282828;
-  --hairline: #383838;
-  --edge: #f5f5f50f;
+  --inset: #252525;
+  --control: #383838;
+  --hairline: #4d4d4d;
+  --edge: #f5f5f524;
   --ink: #f5f5f5;
   --ink-secondary: #f5f5f5a8;
   --ink-tertiary: #f5f5f591;
   --brand: #1084fe;
   --brand-ink: #ffffff;
-  --bubble-user: #5a5a5a;
+  --bubble-user: #585858;
   --bubble-user-ink: #f5f5f5;
   --success: #38d591;
   --danger: #ff5667;
   --warning: #ff9800;
-  --scrollbar: #3d3d3d;
-  --code-bg: #121212;
+  --scrollbar: #505050;
+  --code-bg: #161616;
   --omb-shadow-composer: 0 2px 8px -1px rgb(0 0 0 / 0.3), 0 0 0 1px rgb(255 255 255 / 0.04);
   --omb-shadow-float: 0 6px 16px -8px rgb(0 0 0 / 0.5);
   --destructive-foreground: #ffffff;
