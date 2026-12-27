@@ -234,6 +234,48 @@ def t7_level_fail_open():
           lvl == "approve-for-me", f"got {lvl}")
 
 
+def t8_gate_events_and_switch():
+    """新增（对照表 §事件日志 / §开关）：omb 开启时闸门裁决进统一事件日志；开关选对实现。"""
+    import tempfile
+    from pathlib import Path
+    from agent import loop_events
+    loop_events._FILE = Path(tempfile.mkdtemp(prefix="conf-ev-")) / "ev.jsonl"
+    old_on, old_loop = g._EV_ON, g._AGENT_LOOP
+    g._EV_ON, g._AGENT_LOOP = True, "omb"
+    try:
+        BODY.clear()
+        g._effective_level = lambda: "sealed"  # noqa: E731
+        ag = create_react_agent(FakeModel(messages=iter([
+            tc_ai("gated_exec", {"command": "echo hi"}, "c1"), AIMessage(content="f")])),
+            tools=[gated_exec], checkpointer=MemorySaver())
+        ag.invoke({"messages": [{"role": "user", "content": "go"}]},
+                  config={"configurable": {"thread_id": "t8a"}})
+        a = [r for r in loop_events.tail("t8a") if r["kind"] == "tool_gated"]
+        check("T8 sealed 拒绝写入 tool_gated(deny)",
+              len(a) == 1 and a[0]["payload"]["verdict"] == "deny" and a[0]["payload"]["action"] == "sandbox_exec",
+              json.dumps(a[0], ensure_ascii=False)[:150] if a else "")
+        g._effective_level = lambda: "ask"  # noqa: E731
+        g._cmd_approved = lambda sha: False
+        g._cmd_save = lambda sha, action: None
+        ag = create_react_agent(FakeModel(messages=iter([
+            tc_ai("gated_exec", {"command": "echo hi"}, "c1"), AIMessage(content="f")])),
+            tools=[gated_exec], checkpointer=MemorySaver())
+        cfg = {"configurable": {"thread_id": "t8b"}}
+        ag.invoke({"messages": [{"role": "user", "content": "go"}]}, config=cfg)
+        ag.invoke(Command(resume={"decision": "approve"}), config=cfg)
+        vs = [r["payload"]["verdict"] for r in loop_events.tail("t8b") if r["kind"] == "tool_gated"]
+        check("T8 ask 档：先 ask、批准后 allow(owner_approved)，顺序正确", vs[:1] == ["ask"] and vs[-1] == "allow", f"verdicts={vs}")
+        g._AGENT_LOOP = "omb"
+        omb = g._make_agent(FakeModel(messages=iter([AIMessage(content="x")])), [gated_exec], "p")
+        g._AGENT_LOOP = "legacy"
+        old = g._make_agent(FakeModel(messages=iter([AIMessage(content="x")])), [gated_exec], "p")
+        check("T9 AGENT_LOOP 开关：omb 带显式 recursion_limit，legacy 保持旧装配",
+              omb.config.get("recursion_limit") is not None and not (old.config or {}).get("recursion_limit"),
+              f"omb={omb.config.get('recursion_limit')} legacy={(old.config or {}).get('recursion_limit')}")
+    finally:
+        g._EV_ON, g._AGENT_LOOP = old_on, old_loop
+
+
 def main():
     print(f"loop.spec.yaml: version {SPEC['spec']['version']}，"
           f"不变量 {len(SPEC['invariants'])} 条，超时常量 {len(SPEC['policies']['timeouts'])} 项")
@@ -245,6 +287,7 @@ def main():
     t5_message_pairing(state1)
     t6_provider_boundary()
     t7_level_fail_open()
+    t8_gate_events_and_switch()
     failed = [r for r in RESULTS if not r[1]]
     print(f"\n== {len(RESULTS) - len(failed)}/{len(RESULTS)} PASS"
           + (f"，失败：{[f[0] for f in failed]}" if failed else "，全过"))
