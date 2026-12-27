@@ -1,0 +1,14 @@
+== 停机前现网读（runtime NFS）
+4b5a43b5572d24b64abc6442dd75260164743d4a1ce6adbe7185cd2da09325fd  /home/ld-switch-test.txt
+e4e5a2f8417d64fcecda6ced662c6fa941f41a8c79f399cbdead99e2364319c2  /home/inbox.log
+== 停机前 ldfs 直读
+4b5a43b5572d24b64abc6442dd75260164743d4a1ce6adbe7185cd2da09325fd  -
+e4e5a2f8417d64fcecda6ced662c6fa941f41a8c79f399cbdead99e2364319c2  -
+== docker stop hatch-fileserver @ 1798347851.006434
+hatch-fileserver
+== 停机中 ldfs 直读（fileserver 已停）
+4b5a43b5572d24b64abc6442dd75260164743d4a1ce6adbe7185cd2da09325fd  -
+e4e5a2f8417d64fcecda6ced662c6fa941f41a8c79f399cbdead99e2364319c2  -
+== docker start hatch-fileserver
+hatch-fileserver
+fileserver 停机窗口: 12.1 秒
