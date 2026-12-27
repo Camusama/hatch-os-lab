@@ -13,7 +13,7 @@ function ResetButton({ handleReset }: { handleReset: () => void }) {
     <Button
       onClick={handleReset}
       variant="ghost"
-      className="flex items-center justify-center gap-2 text-muted-foreground hover:text-red-500"
+      className="flex items-center justify-center gap-2 text-muted-foreground hover:text-danger"
     >
       <Undo2 className="h-4 w-4" />
       <span>Reset</span>

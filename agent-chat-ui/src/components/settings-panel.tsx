@@ -97,7 +97,7 @@ function Card({
 function Badge({ ok, text }: { ok: boolean; text: string }) {
   return (
     <span
-      className={`inline-block rounded-full px-2 py-0.5 text-xs ${ok ? "bg-green-500/15 text-green-600 dark:text-green-400" : "bg-red-500/15 text-red-600 dark:text-red-400"}`}
+      className={`inline-block rounded-full px-2 py-0.5 text-xs ${ok ? "bg-success/15 text-success" : "bg-danger/15 text-danger"}`}
     >
       {text}
     </span>
@@ -1083,7 +1083,7 @@ function HelpSection() {
             k={label}
             v={
               <a
-                className="text-blue-500 underline"
+                className="text-brand underline"
                 href={url}
                 target="_blank"
                 rel="noreferrer"

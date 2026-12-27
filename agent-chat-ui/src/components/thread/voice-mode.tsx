@@ -323,11 +323,11 @@ export function VoiceMode({
             onClick={handleMainButton}
             className={cn(
               "flex size-24 items-center justify-center rounded-full text-white shadow-lg transition-all",
-              phase === "listening" && "animate-pulse bg-red-500",
-              phase === "speaking" && "bg-blue-500",
+              phase === "listening" && "animate-pulse bg-danger",
+              phase === "speaking" && "bg-brand",
               (phase === "recognizing" || phase === "thinking") &&
                 "bg-muted-foreground",
-              phase === "error" && "bg-amber-500",
+              phase === "error" && "bg-warning",
             )}
             aria-label="麦克风"
           >

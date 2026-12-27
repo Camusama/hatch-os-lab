@@ -449,6 +449,16 @@ export function Thread() {
               contentClassName="chat-column pt-4 pb-10 mx-auto flex flex-col gap-6 w-full min-w-0 max-w-[45rem]"
               content={
                 <>
+                  {chatStarted && displayMessages.length === 0 && !isLoading && (
+                    <div
+                      data-testid="empty-hint"
+                      className="text-ink-tertiary pt-[22vh] text-center text-[15px]"
+                    >
+                      {threadId && threadId !== hub.main?.thread_id
+                        ? "这是一条空白侧聊，随便问点什么"
+                        : "有什么可以帮你？"}
+                    </div>
+                  )}
                   {displayMessages
                     .filter((m) => !m.id?.startsWith(DO_NOT_RENDER_ID_PREFIX))
                     .map((message, index) =>

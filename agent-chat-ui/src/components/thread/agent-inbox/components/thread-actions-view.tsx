@@ -373,8 +373,8 @@ export function ThreadActionsView({
                   "h-2 flex-1 rounded-full border transition-colors",
                   "border-border bg-muted",
                   status === "approve" && "border-emerald-500 bg-emerald-200",
-                  status === "reject" && "border-red-500 bg-red-200",
-                  status === "edit" && "border-amber-500 bg-amber-200",
+                  status === "reject" && "border-danger bg-danger/15",
+                  status === "edit" && "border-warning bg-warning/15",
                   index === currentIndex &&
                     "outline-primary outline-2 outline-offset-2",
                 )}
@@ -440,7 +440,7 @@ export function ThreadActionsView({
       )}
 
       {!hasMultipleActions && streamFinished && (
-        <p className="text-base font-medium text-green-600">
+        <p className="text-base font-medium text-success">
           Successfully finished Graph invocation.
         </p>
       )}

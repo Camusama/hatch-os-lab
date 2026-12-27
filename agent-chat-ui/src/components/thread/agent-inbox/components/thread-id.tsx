@@ -65,7 +65,7 @@ export function ThreadIdCopyable({
             exit={{ opacity: 0, scale: 0.8 }}
             transition={{ duration: 0.15 }}
           >
-            <CopyCheck className="h-3 max-h-3 w-3 max-w-3 text-green-500" />
+            <CopyCheck className="h-3 max-h-3 w-3 max-w-3 text-success" />
           </motion.div>
         ) : (
           <motion.div

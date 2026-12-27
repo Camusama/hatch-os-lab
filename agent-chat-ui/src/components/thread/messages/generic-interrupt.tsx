@@ -29,7 +29,7 @@ function renderInterruptStateItem(value: any): React.ReactNode {
         href={value}
         target="_blank"
         rel="noopener noreferrer"
-        className="break-all text-blue-600 underline hover:text-blue-800"
+        className="break-all text-brand underline hover:opacity-80"
       >
         {value}
       </a>
