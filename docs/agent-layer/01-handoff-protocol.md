@@ -80,8 +80,8 @@
 - 出处（provenance）：每次 spawn 写 {parent_thread_id, agent_name,
   task_sha256, decided_by}，decide 选人时 decided_by 带理由原文。
 - 与 OpenMausBot 的差距仍在：它的 pace 是 250ms/10s/1h 三档
-  自适应，我们的轮询与协调器都是秒级定步；crossed-handoff 已做
-  （见下节），拒收回落未做；子对话执行仍寄生在某个副本的进程内线程上，
+  自适应，我们的协调器已改为三档自适应（2026-12-27，见 docs/adaptive-pace.md）；crossed-handoff 已做
+  （见下节），拒收回落已做（2026-12-27，见 docs/deny-fallback.md）；子对话执行仍寄生在某个副本的进程内线程上，
   副本死掉时靠协调器标 stalled 兜底，不是队列 + 独立 worker。
 
 ### crossed-handoff（2026-12-26，已落地并实测）

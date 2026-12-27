@@ -27,12 +27,12 @@
 
 | 要素 | 状态 | 证据/说明 |
 |---|---|---|
-| Handoff 生命周期 | ◐ 大部分 | 进度/心跳/叫停/wake/出处/协调器都有实测；差 crossed-handoff 与拒收回落（01 篇写明未做），pace 是定步不是 250ms/10s/1h 三档自适应 |
+| Handoff 生命周期 | ◐ 大部分 | 进度/心跳/叫停/wake/出处/协调器都有实测；~~差 crossed-handoff 与拒收回落，pace 是定步~~ → 2026-12-27：crossed-handoff、拒收回落、三档自适应 pace 均已实现（见文末补记与 docs/deny-fallback.md、docs/adaptive-pace.md）；差的是 pace 档位无独立 worker、拒收账本是进程内 |
 | Routines | ◐ | daily-brief 在跑、游标 commit-after-keep 实测；材料只有状态行没正文，检查项只接了 inbox 与子对话两样 |
 | Decision model | ◐ | decide() 两个调用点在产线日志里有数；单供应商（magpie），没有它那种多供应商兜底顺序 |
 | 审批分级 | ◐ | 四档+继承+哈希豁免实测全链；执法点在编排层（见一.3），豁免表是全局作用域（04 篇实现状态已注） |
 | Agent 记忆与连续性 | ◐ | 记忆跨子对话复利实测；差「收尾自动沉淀记忆」的固定动作，技能修订史只镜像了 save_skill 一条路 |
-| **可插拔引擎** | ○ 未做 | 只有 LLM_BASE_URL/LLM_MODEL 换端点换模型；没有它那种 Claude/Codex/Grok/Copilot 多引擎插件层与原生子 agent 继承 |
+| **可插拔引擎** | ◐ 部分（2026-12-27 更新） | ~~○ 未做~~ 已有 Engine 接口 + 两个可互换实现（langgraph / 手写 toolcall），AGENT_ENGINE 切换、设置页可见、同走 `_exec_gate`，见 docs/agent-engines.md；**仍无** Claude/Codex/Grok/Copilot 这类 CLI 原生引擎与原生子 agent 继承。原状：只有 LLM_BASE_URL/LLM_MODEL 换端点换模型；没有它那种 Claude/Codex/Grok/Copilot 多引擎插件层与原生子 agent 继承 |
 
 另外两个它有、我们零实现的产品行为（grep 全仓为零命中）：
 
@@ -140,3 +140,29 @@ agent 行为」的范围里；我们的前端 + 语音管道是等价的
 **补记（2026-12-26，子对话 Fork 独立沙箱）**：可从 sandbox 检查点或当前状态克隆出独立容器 + 独立卷，子对话凭 `sandbox_env` 在里面执行；流量仍走 edge → sentinel（按 forks 表校验 env），已实测 marker 一致、双向隔离、出口白名单、drop 后被拒。fork 不休眠、无数量上限，子对话用哪个环境是软约束，见 docs/super-agent-subconversations.md 第五节。
 
 **补记（2026-12-26，存储收敛 + R2 快照）**：每类状态的唯一权威已定版，本地 postgres 退为 `offline-seed` 夹具、默认不启动；写暂存队列 `.staged` 落卷，重建 fileserver 不再丢；家目录 tar 快照每 24 小时自动上 R2、保留 7 份，上传、恢复、定时、清理均已实测。安全盒条目仍无离机备份。见 docs/persistence-and-recovery.md 与 docs/cloud-deployment.md 末节。
+
+## 补记（2026-12-27：可插拔引擎 / 拒收回落 / 三档 pace，诚实版）
+
+三项已实现并在 localhost:3080 上点过，证据与逐步记录在
+`tools/evidence/engine-deny-pace-20261227/RECORD.md`。本节只写事实，不下“完成”结论。
+
+- **可插拔引擎**：`agent/engines.py`。接口 = name / label / capabilities / build()；两个实现
+  `langgraph`（原有）与 `toolcall`（手写 StateGraph，bind_tools + Send 逐个工具调用，约 100 行）。
+  `AGENT_ENGINE` 在进程启动时读，**换引擎 = 重启编排副本**，没有运行时热切换。
+  `/hub/engine` 与设置页显示当前引擎、能力声明、切换方式。两者的工具都在函数体里过 `_exec_gate`，
+  toolcall 引擎下也实测了 sealed 拒收。**没做**：CLI 型原生引擎、原生子 agent 继承；toolcall 没有上下文压缩。
+  `VM_BACKEND=local|sprites` 是算力层，与本项无关。
+- **拒收回落**：sentinel/闸门拒收后工具返回结构化 JSON `{denied,reason,level,attempt,hint:"换方案…"}`，
+  整轮不失败；同动作同参数再提被短路（不再问闸门）；每轮上限常量 `DENY_MAX_PER_TURN=3`，
+  超限返回 `exhausted:true`，模型收尾向用户说明。账本是**进程内、按线程**的，副本重启或中断续跑会清零；
+  `set_thread_level` 本身没有闸门（模型理论上能给自己提级），只靠提示词约束，未封死。
+  详见 docs/deny-fallback.md（含与 OpenMausBot 的对照）。
+- **三档 pace**：`agent/pace.py`。busy 250ms / parked 10s / idle 1h（`PACE_*` 可配），规则：有在跑的子对话或
+  30 秒内有活动 → busy；否则有线程挂在审批卡 → parked；否则 idle。新活动经 PG NOTIFY 唤醒协调器，
+  idle→busy 实测在约 1 秒内（轮询粒度 1 秒，不是精确测量）。当前档位、切换原因、各档间隔在设置页和 `/hub/pace`。
+  **要点/限制**：协调器仍只有选举出的一个副本在跑；“parked”按 24 小时内处于 interrupted 的线程算（更老的视作遗弃）；
+  busy 档的 250ms 只在有活跃子对话时用，对远程 PG 有持续查询成本，未做压测。
+- **测试开关**：`AGENT_DENY_PROMPT=off` 仅用于验收，去掉系统提示里“被拒收时”一段，否则模型自觉不重提、短路分支触不到。
+
+仍未做：CLI 原生引擎与原生子 agent 继承、引擎运行时热切换、账本跨副本持久化、`set_thread_level` 加闸门、
+pace 的 worker 独立化与压测。

@@ -107,10 +107,21 @@ cell/provider 调用与托管 PG。
 | `run_started` / `message`(user) | 回调 `on_chain_start`（根 run） | `loop_omb.LoopEventHandler` |
 | `step` / `message`(assistant) | 回调 `on_chat_model_start` / `on_llm_end` | 同上 |
 | `tool_proposed` / `tool_executed` | 回调 `on_tool_start` / `on_tool_end/error` | 同上；`tool_executed.output` 只放预览 |
-| `tool_gated` | `graph.py::_exec_gate` 裁决点 | `allow / deny / ask`，带 level、reason、hash 前 16 位 |
+| `tool_gated` | `graph.py::_exec_gate` 裁决点 | `allow / deny / ask`，带 level、reason、hash 前 16 位；2026-12-27 起带 `engine`，被账本短路的拒收带 `short_circuit:true` |
 | `interrupted` | 回调 `on_tool_error`（GraphInterrupt） | |
 | `compaction` | `loop_omb` pre_model_hook | |
 | `step_limit` | hook（phase=wrapup）/ 回调（phase=hit） | |
 | `child_spawned` | `graph.py::spawn_subconversation` | sub_id / task / agent / wake / level / decided_by |
 | `child_finished` | `graph.py::_run_child` 终态（与回音同处） | sub_id / status / echoed |
 | `run_finished` | 回调 `on_chain_end/error` | outcome: succeeded / failed / interrupted / step_limit |
+
+## 五、2026-12-27 增补：引擎 / 拒收回落 / 节奏
+
+| 项 | OpenMausBot | 我们 | 状态 |
+|---|---|---|---|
+| 可插拔引擎 | Claude/Codex/Grok/Copilot 多引擎插件，引擎自带 agent loop | `engines.py`：langgraph 与手写 toolcall 两个实现，`AGENT_ENGINE` 切换，重启生效 | 部分：无 CLI 型引擎、无原生子 agent 继承 |
+| 拒收回落 | 被拒后回传结构化原因，模型换方案（我们读到的是外壳层行为，引擎内细节没读到） | `deny_ledger.py` + `_exec_gate`：结构化 JSON、原样重试短路、`DENY_MAX_PER_TURN=3` | 映射；账本进程内 |
+| 三档 pace | 250ms / 10s / 1h | `pace.py` busy/parked/idle，默认同数值，可配；PG NOTIFY 唤醒 | 映射；单副本协调器 |
+
+事件落点：`tool_gated` 新增 `engine`、`short_circuit` 字段；`run_started` 触发 `pace.wake`。
+对照细节见 docs/deny-fallback.md、docs/agent-engines.md、docs/adaptive-pace.md。
