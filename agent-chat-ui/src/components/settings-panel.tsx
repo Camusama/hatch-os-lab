@@ -240,16 +240,15 @@ export function SettingsPanel() {
 
 function GeneralSection({ sys }: { sys: Sys }) {
   const [lang, setLang] = usePref("replica-lang", "简体中文");
-  const [appearance, setAppearance] = usePref("replica-appearance", "dark");
-  useEffect(() => {
-    if (!appearance) return;
-    const root = document.documentElement;
+  const [appearance, setAppearanceRaw] = usePref("replica-appearance", "dark");
+  // 只在用户点击时切换（以前 effect 用初始值 "dark" 在挂载时先强制变深色，再被存储值改回，存在竞态）
+  const setAppearance = (v: string) => {
+    setAppearanceRaw(v);
     const dark =
-      appearance === "dark" ||
-      (appearance === "system" &&
-        window.matchMedia("(prefers-color-scheme: dark)").matches);
-    root.classList.toggle("dark", dark);
-  }, [appearance]);
+      v === "dark" ||
+      (v === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("dark", dark);
+  };
   return (
     <div>
       <Card title="本地账户">

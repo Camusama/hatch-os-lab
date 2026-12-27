@@ -13,11 +13,11 @@ const LABEL: Record<TaskStatus, string> = {
   failed: "失败",
 };
 const STYLE: Record<TaskStatus, string> = {
-  queued: "bg-slate-100 text-slate-700",
-  working: "bg-blue-100 text-blue-800",
-  waiting_user: "bg-amber-100 text-amber-800",
-  done: "bg-green-100 text-green-800",
-  failed: "bg-red-100 text-red-800",
+  queued: "bg-muted text-muted-foreground",
+  working: "bg-blue-500/15 text-blue-700 dark:text-blue-300",
+  waiting_user: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  done: "bg-green-500/15 text-green-700 dark:text-green-300",
+  failed: "bg-red-500/15 text-red-700 dark:text-red-300",
 };
 const KIND: Record<string, string> = {
   subconversation: "子对话",
@@ -105,7 +105,7 @@ export function TaskPanel() {
       <div className="flex items-center justify-between border-b px-4 py-3">
         <h2 className="text-sm font-semibold">任务</h2>
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
-          <span className={cn("size-2 rounded-full", live ? "bg-green-500" : "bg-slate-300")} />
+          <span className={cn("size-2 rounded-full", live ? "bg-green-500" : "bg-muted-foreground/40")} />
           {live ? "实时" : "重连中"}
         </span>
       </div>

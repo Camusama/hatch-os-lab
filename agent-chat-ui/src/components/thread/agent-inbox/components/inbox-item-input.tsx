@@ -38,7 +38,7 @@ function ArgsRenderer({ args }: { args: Record<string, unknown> }) {
             <p className="text-sm leading-[18px] text-wrap text-muted-foreground">
               {prettifyText(key)}
             </p>
-            <span className="w-full max-w-full rounded-xl bg-zinc-100 p-3 text-[13px] leading-[18px] text-foreground">
+            <span className="w-full max-w-full rounded-xl bg-muted p-3 text-[13px] leading-[18px] text-foreground">
               <MarkdownText>{stringValue}</MarkdownText>
             </span>
           </div>
