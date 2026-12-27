@@ -6,6 +6,23 @@ import { cn } from "@/lib/utils";
 import { useHub, HubTask, TaskStatus } from "@/providers/Hub";
 import { getScroll, saveScroll, restoreTop, isAtBottomEl } from "@/lib/scroll-memory";
 
+/** 预览用纯文本：剥掉常见 markdown 标记符号（不做富文本渲染）。 */
+function stripMarkdown(s: string): string {
+  return s
+    .replace(/```[a-zA-Z0-9_-]*\n?/g, "")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s{0,3}>\s?/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "• ")
+    .replace(/!?\[([^\]]*)\]\(([^)]*)\)/g, "$1")
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")
+    .replace(/(\*|_)(?=\S)(.*?\S)\1/g, "$2")
+    .replace(/~~(.*?)~~/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/^\s*([-*_]){3,}\s*$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 const LABEL: Record<TaskStatus, string> = {
   queued: "排队中",
   working: "进行中",
@@ -158,7 +175,7 @@ function TaskCard({ t, convName }: { t: HubTask; convName: string }) {
             !open && "line-clamp-4",
           )}
         >
-          {t.result}
+          {open ? t.result : stripMarkdown(t.result)}
         </div>
       )}
     </div>
