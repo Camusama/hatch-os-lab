@@ -116,3 +116,14 @@ create table if not exists forks (
 alter table forks enable row level security;
 -- 子对话指定的沙箱环境，空 = 主沙箱
 alter table if exists subconversations add column if not exists sandbox_env text;
+
+-- warden 租约锁（agent-backend/src/agent/warden_lease.py 同一份）
+create table if not exists warden_lease (
+  name text primary key,
+  holder text not null,
+  epoch bigint not null default 1,
+  expires_at timestamptz not null,
+  acquired_at timestamptz not null default now(),
+  renewed_at timestamptz not null default now()
+);
+alter table warden_lease enable row level security;

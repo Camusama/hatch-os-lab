@@ -145,3 +145,15 @@ create table if not exists pace_state (
   last_tick_at timestamptz, history jsonb not null default '[]'::jsonb,
   holder text, updated_at timestamptz not null default now()
 );
+
+-- warden 租约锁（见 src/agent/warden_lease.py）：持有者每 TTL/3 续期，
+-- 过期后别的副本可接管，epoch 每次易主 +1。代码启动时也会 create if not exists。
+create table if not exists warden_lease (
+  name text primary key,
+  holder text not null,
+  epoch bigint not null default 1,
+  expires_at timestamptz not null,
+  acquired_at timestamptz not null default now(),
+  renewed_at timestamptz not null default now()
+);
+alter table warden_lease enable row level security;

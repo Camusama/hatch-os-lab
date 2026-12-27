@@ -1696,29 +1696,51 @@ def _cell_sleep_round():
 
 
 def _warden_loop():
-    """协调器：PG advisory lock 选主，只有一个副本在跑。节奏是三档自适应 pace
-    （pace.py：busy 250ms / parked 10s / idle 1h，可配，状态见 GET /hub/pace），
-    不再是 20 秒定步。每个 tick：观察条件 → 定档；重活按 PACE_SWEEP_MIN_S 节流：
+    """常驻待命循环：每个副本都跑。抢到租约（warden_lease，见 warden_lease.py）就当主，
+    跑 _warden_master；丢了租约（被别的副本接走 / 库长时间连不上）就退回待命，继续抢。
+    持锁副本死了又没人重启时，租约过期后别的副本在一个 TTL 内接班。"""
+    from agent import warden_lease
+    holder = f"pid{os.getpid()}-{_uuid.uuid4().hex[:6]}"
+    lease = warden_lease.Lease(_sub_pg, holder)
+    try:
+        lease.ensure_table()
+    except Exception as exc:
+        _log.warning("warden 租约表建不了，协调器不启动：%s", exc)
+        return
+    while True:
+        try:
+            if lease.try_acquire():
+                _log.warning("warden %s 拿到租约 epoch=%s，开始当主", holder, lease.epoch)
+                try:
+                    _warden_master(lease, holder)
+                except Exception as exc:
+                    _log.warning("warden 主循环异常退出：%s", exc)
+                lease.release()
+                _log.warning("warden %s 退位，回到待命", holder)
+        except Exception as exc:
+            _log.warning("warden 抢租约出错：%s", exc)
+        _time.sleep(max(1.0, lease.ttl / 3))
+
+
+def _warden_master(lease, holder):
+    """当主期间的协调器主体。节奏是三档自适应 pace
+    （pace.py：busy 250ms / parked 10s / idle 1h，可配，状态见 GET /hub/pace）。
+    每个 tick：观察条件 → 定档；重活按 PACE_SWEEP_MIN_S 节流：
     把 15 分钟无心跳的 running 子对话标 stalled、接手到期的 routine
     （游标只在简报成功后推进）。每 60 秒：刷新 cell 活动时间，停掉闲置的 cell。
-    idle 睡眠被最近的 routine 到期 / cell 休眠判定封顶，并可被任一副本的 wake() 打断。"""
-    try:
-        conn = _sub_pg()
-        got = conn.execute("select pg_try_advisory_lock(918273645)").fetchone()[0]
-        if not got:
-            conn.close()
-            return
-    except Exception:
-        return
+    idle 睡眠被最近的 routine 到期 / cell 休眠判定封顶，并可被任一副本的 wake() 打断。
+    每次动手前先看租约还在不在，不在就立刻返回（退位）。"""
     from agent import pace
     try:
         from agent.hub import _interrupted as _hub_interrupted
     except Exception:
         _hub_interrupted = lambda _tid: False   # noqa: E731
-    coord = pace.Coordinator(holder=f"pid{os.getpid()}")
+    coord = pace.Coordinator(holder=holder)
     next_cells = 0.0
     tier = "busy"
     while True:
+        if not lease.held():
+            return
         deadline = None
         try:
             with _sub_pg() as c:
@@ -1755,6 +1777,8 @@ def _warden_loop():
                 tier = coord.update(c, conds)
         except Exception:
             pass
+        if not lease.held():
+            return
         if _time.monotonic() >= next_cells:
             next_cells = _time.monotonic() + 60
             try:
