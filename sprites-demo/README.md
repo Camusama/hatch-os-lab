@@ -7,24 +7,19 @@
 每一步的真实输出和耗时都落在 `evidence/` 里，作为我们自研两条线
 （本地 livedisk、云端 DO+R2）的对照基准。
 
-## 当前状态（2026-12-26）：卡在开通，不是卡在代码
+## 当前状态（2026-12-26 21:21 PT）：已开通，全流程实测跑通
 
-demo 脚本已写好并通过预检门，但**全流程还没跑通**，原因是账号侧未开通：
+用户在 dashboard 处理好开通后，当晚重跑全流程一次通过（evidence/run-20261226-212124.log）：
 
-- 账号：`<主人的邮箱>`，org `marquez-yang`（personal）
-- flyctl：`fly v0.5.42 darwin/arm64`，`fly auth whoami` 正常
-- 账单：Billing status Current、Card on file、Legacy Hobby Plan
-- 报错（`fly sprites list` 和 `fly sprites create` 都是这一条）：
+- 账号：`<主人的邮箱>`（`fly auth whoami`）；创建输出里的组织名为 `ranciere`
+- flyctl：`fly v0.5.42 darwin/arm64`
+- 结果：创建 → 写文件记哈希 → 检查点 v1 → 破坏 → 恢复逐字节验（a/b 哈希一致、c.txt 消失）
+  → stop --cold / start 冷启后文件完好 → Fork 验独立（Fork 机与检查点一致、改动不回流原机）
+  → 两台均销毁，`fly sprites list` 为空，零计费残留
+- 全程 35 秒（21:21:24 → 21:21:59），全部断言 PASS
 
-  > sprites not enabled for this organization. Visit
-  > https://fly.io/dashboard/marquez-yang/sprites to review Sprites
-  > eligibility and setup. (status 401)
-
-- 原始输出见 `evidence/2026-12-26-preflight.log`
-
-开通动作只能在网页 dashboard 完成（CLI 没有 enable 子命令）。
-用户在 https://fly.io/dashboard/marquez-yang/sprites 开通后，
-直接重跑下面的脚本即可，脚本的预检门会自动放行。
+此前两轮卡在 401（org 未开通）的留痕在 evidence/2026-12-26-preflight.log
+和 evidence/create-retry-20261226-210746.log，开通生效后同一脚本未改一行直接跑通。
 
 ## 怎么重跑
 
@@ -55,8 +50,8 @@ SPRITE_NAME=别的名 ./run-demo.sh
 |---|---|---|---|
 | 定位 | 商业成品，租来用 | 本地 Mac 自研复刻 | 云端 API 层自研 |
 | 盘的后端 | Fly 的对象存储（SBD：NBD → ext4） | 自己的 R2 桶，内容寻址块 | R2 存块，DO 管元数据/世代 |
-| 检查点 | 平台原生，官方称约 300ms | manifest 世代 + head CAS | DO 里记世代 |
-| 休眠/唤醒 | 原生：闲置自动停、请求唤醒 | 靠容器启停模拟 | 无常驻进程，API 按需 |
+| 检查点 | 平台原生；实测 CLI 全程 1s（官方称约 300ms） | manifest 世代 + head CAS | DO 里记世代 |
+| 休眠/唤醒 | 原生：闲置自动停、请求唤醒；实测冷停 2s、冷启 3s | 靠容器启停模拟 | 无常驻进程，API 按需 |
 | Fork | 原生 `fork` 子命令 | 子对话 Fork 是另一套实现 | 未做 |
 | 单写者 | 平台保证 | 租约 + flock 自保 | DO 单线程串行，天生解决 |
 | 成本 | 按秒算力 + $0.50/GB·月（醒）等 | 只有 R2 请求/存储费 | Worker/DO/R2 用量费 |
@@ -67,8 +62,17 @@ SPRITE_NAME=别的名 ./run-demo.sh
 
 ## 实测限制（只写跑过的）
 
-- 创建/检查点/恢复/Fork 的耗时：**尚未实测**（卡在开通，见上）。
-  官方口径（文档转述，未验）：检查点约 300ms、warm 唤醒约 1 秒。
+2026-12-26 实测（脚本秒级计时，evidence/run-20261226-212124.log）：
+
+- 创建：CLI 自报 2.7s，脚本计时 3s
+- 检查点 create：脚本计时 1s。官方称约 300ms——脚本是秒级粒度，
+  分辨不到亚秒，只能确认「含网络往返全程约 1s」，300ms 本身未独立验。
+- 恢复 restore：4s，恢复后 a.txt / b.txt 的 sha256 与检查点前逐字节一致，
+  检查点后新建的 c.txt 消失
+- stop --cold：2s；start 冷启动：3s，启动后文件完好。
+  官方口径的 warm 唤醒约 1 秒未验——这次测的是冷停后启动，不是 warm 唤醒。
+- Fork：2s，Fork 机文件与检查点一致，在 Fork 里的改动不回流原机
+- 销毁：原机与 Fork 各 2s，销毁后 list 为空
 - CLI 形态已实测确认：Sprites 已并入 flyctl 的 `fly sprites` 子命令
   （create / exec / checkpoint / restore / fork / stop / start / destroy），
   不必装独立 `sprite` CLI；本机 flyctl v0.5.42 的 `--help` 逐条核过。

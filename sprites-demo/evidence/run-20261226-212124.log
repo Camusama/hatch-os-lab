@@ -1,0 +1,116 @@
+# Sprites demo run — Sat Dec 26 21:21:24 PST 2026 — sprite=hatch-sprites-demo log=/Users/marcusyang/hatch-os-lab/sprites-demo/evidence/run-20261226-212124.log
+
+=== [0] 21:21:24 预检: fly 版本 / 登录账号 / Sprites 是否开通 ===
+fly v0.5.42 darwin/arm64 Commit: 0981b87b488941b0267b29c861ad3d97661267fb BuildDate: 2026-12-24T17:24:46Z
+<主人的邮箱>
+
+=== [1] 21:21:27 创建 Sprite: hatch-sprites-demo ===
++ fly sprites create --skip-console hatch-sprites-demo
+Creating sprite hatch-sprites-demo in organization ranciere...
+✓ Created sprite hatch-sprites-demo in 2.7s
+  URL: https://hatch-sprites-demo-canl2.sprites.app
+--- [create] 耗时 3s exit=0
+Name:            hatch-sprites-demo
+Organization:    ranciere
+ID:              fec8a82a-cd4e-476f-9a18-a1d95e52316a
+Status:          running
+Created:         2026-12-27T05:21:28Z
+Last running:    2026-12-27T05:21:30Z
+URL:             https://hatch-sprites-demo-canl2.sprites.app
+Auth:            sprite
+Spend limit:     none. Set one: fly sprites spend-limit set hatch-sprites-demo <usd>
+
+Services reachable from other sprites:
+  http           8080/http  http://http--hatch-sprites-demo--default.sprite.internal  (authenticated)
+
+May call (outbound service grants):
+  (none)
+
+May be called by (inbound service grants):
+  (none)
+
+Connectors:
+  (none in the organization)
+
+=== [2] 21:21:32 写入带哈希标记的文件, 并跑一个小程序证明是真机 ===
++ sx mkdir -p ~/demo-data && cd ~/demo-data &&
+  printf "sprites-demo file A v1\n" > a.txt &&
+  seq 1 5000 > b.txt &&
+  echo "seeded at $(date -u)" &&
+  uname -a && python3 --version &&
+  python3 -c "print(\"python works:\", sum(range(101)))" &&
+  sha256sum a.txt b.txt
+seeded at Sun Dec 27 05:21:32 UTC 2026
+Linux hatch-sprites-demo 6.1.189-s2 #1 SMP PREEMPT_DYNAMIC Thu Jan  1 00:00:00 UTC 1970 x86_64 GNU/Linux
+Python 3.14.8
+python works: 5050
+3c87e40900cf22bbcdb8b4da6ec08558a98466a64fd523a2513e2b9fb1b466bf  a.txt
+23f90f8b2c3a4b5f3b5e156339994afd5c2718b378aca6f0e17111f80a70d4ec  b.txt
+--- [seed] 耗时 1s exit=0
+记录哈希: a.txt=3c87e40900cf22bbcdb8b4da6ec08558a98466a64fd523a2513e2b9fb1b466bf b.txt=23f90f8b2c3a4b5f3b5e156339994afd5c2718b378aca6f0e17111f80a70d4ec
+
+=== [3] 21:21:34 打检查点 ===
++ fly sprites checkpoint create -s hatch-sprites-demo --comment demo baseline --json
+Creating checkpoint...
+{
+    "sprite": "hatch-sprites-demo",
+    "checkpoint": "v1"
+}
+--- [checkpoint] 耗时 1s exit=0
+检查点版本: v1
+ ID │ CREATED             │ COMMENT       
+ v1 │ 2026-12-27 05:21:35 │ demo baseline 
+
+
+=== [4] 21:21:37 改/删文件 (模拟 agent 把环境搞坏) ===
+total 36
+drwxr-xr-x  2 sprite sprite  4096 Dec 27 05:21 .
+drwxr-x--- 13 sprite sprite  4096 Dec 27 05:21 ..
+-rw-r--r--  1 sprite sprite 23903 Dec 27 05:21 b.txt
+-rw-r--r--  1 sprite sprite    26 Dec 27 05:21 c.txt
+
+=== [5] 21:21:37 恢复检查点 v1 ===
++ fly sprites restore -s hatch-sprites-demo --yes v1
+Restoring checkpoint v1...
+✓ Restored to checkpoint v1
+--- [restore] 耗时 4s exit=0
+
+=== [6] 21:21:41 验证文件回到检查点状态 ===
+恢复后哈希: a.txt=3c87e40900cf22bbcdb8b4da6ec08558a98466a64fd523a2513e2b9fb1b466bf b.txt=23f90f8b2c3a4b5f3b5e156339994afd5c2718b378aca6f0e17111f80a70d4ec
+PASS a.txt 哈希一致
+PASS b.txt 哈希一致
+PASS c.txt (检查点后新建) 已消失
+
+=== [7] 21:21:43 stop (冷) 后 start, 验文件还在 ===
++ fly sprites stop --cold --yes hatch-sprites-demo
+Stopping sprite hatch-sprites-demo...
+  stopping
+✓ Sprite hatch-sprites-demo is stopped
+--- [stop] 耗时 2s exit=0
++ fly sprites start hatch-sprites-demo
+Starting sprite hatch-sprites-demo...
+  booting
+  running
+✓ Sprite hatch-sprites-demo is running (from stopped)
+--- [start] 耗时 3s exit=0
+PASS 冷启动后 a.txt 完好
+
+=== [8] 21:21:48 从检查点 v1 Fork 出 hatch-sprites-demo-fork, 验独立性 ===
++ fly sprites fork hatch-sprites-demo --checkpoint v1 --name hatch-sprites-demo-fork
+Forking sprite hatch-sprites-demo from checkpoint v1...
+✓ Forked hatch-sprites-demo into hatch-sprites-demo-fork (from checkpoint v1)
+--- [fork] 耗时 2s exit=0
+PASS Fork 机 a.txt 与检查点一致
+PASS Fork 里的改动不影响原机
+
+=== [9] 21:21:54 清理 ===
++ fly sprites destroy -s hatch-sprites-demo-fork --yes --wait
+Sprite hatch-sprites-demo-fork is being deleted; waiting for it to finish...
+✓ Sprite hatch-sprites-demo-fork destroyed
+--- [destroy-fork] 耗时 2s exit=0
++ fly sprites destroy -s hatch-sprites-demo --yes --wait
+Sprite hatch-sprites-demo is being deleted; waiting for it to finish...
+✓ Sprite hatch-sprites-demo destroyed
+--- [destroy] 耗时 2s exit=0
+
+# demo 结束 — Sat Dec 26 21:21:59 PST 2026
