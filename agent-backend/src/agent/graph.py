@@ -13,9 +13,11 @@ import json
 import logging
 import os
 import pathlib
+import re
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from langchain_core.messages import AIMessage
@@ -235,24 +237,27 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
 
 
 @tool
-def sandbox_exec(command: str, session: str = "main", **_extra) -> str:
+def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extra) -> str:
     """在 Sandbox 里执行一条 shell 命令（隔离的执行面，独立网络，
     碰不到密钥与家目录）。session 是持久会话：同一 session 里
     cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
-    命令有超时（默认 15 秒），输出过长会截断并存档。"""
-    gate = _exec_gate("sandbox_exec", command)
+    命令有超时（默认 15 秒），输出过长会截断并存档。
+    env 选在哪个沙箱里跑：main 是主沙箱，fork-<id> 是 fork_sandbox 建的独立沙箱。"""
+    env = env or "main"
+    gate = _exec_gate("sandbox_exec", f"[env={env}] {command}")
     if gate:
         return gate
-    asleep = _ensure_cell_awake("sandbox")
+    asleep = _ensure_cell_awake("sandbox") if env == "main" else None
     if asleep:
         return asleep
-    r = _edge("/sandbox/exec", {"cmd": command, "session": session},
+    r = _edge(_env_path("/sandbox/exec", env), {"cmd": command, "session": session},
               main_agent=True)
     if "error" in r and "output" not in r:
         return f"执行失败：{r['error']}"
-    _touch_cell("sandbox")
+    if env == "main":
+        _touch_cell("sandbox")
     return (f"$ {command}\n{r.get('output', '')}"
-            f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session}]")
+            f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session} · env={env}]")
 
 
 @tool
@@ -340,21 +345,25 @@ def save_skill(name: str, content: str) -> str:
 
 
 @tool
-def run_skill(name: str, args: str = "", **_extra) -> str:
-    """在 Sandbox 里运行技能库中的一个技能，args 是命令行参数字符串。"""
-    gate = _exec_gate("run_skill", f"skill {name} {args}")
+def run_skill(name: str, args: str = "", env: str = "main", **_extra) -> str:
+    """在 Sandbox 里运行技能库中的一个技能，args 是命令行参数字符串。
+    env 选在哪个沙箱里跑：main 是主沙箱，fork-<id> 是 fork_sandbox 建的独立沙箱
+    （它有自己的一份技能库，是 fork 那一刻的副本）。"""
+    env = env or "main"
+    gate = _exec_gate("run_skill", f"[env={env}] skill {name} {args}")
     if gate:
         return gate
-    asleep = _ensure_cell_awake("sandbox")
+    asleep = _ensure_cell_awake("sandbox") if env == "main" else None
     if asleep:
         return asleep
-    r = _edge("/sandbox/skills/run", {"name": name, "args": args},
+    r = _edge(_env_path("/sandbox/skills/run", env), {"name": name, "args": args},
               main_agent=True)
     if "error" in r and "output" not in r:
         return f"运行失败：{r['error']}"
-    _touch_cell("sandbox")
+    if env == "main":
+        _touch_cell("sandbox")
     return (f"$ skill {name} {args}\n{r.get('output', '')}"
-            f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms]")
+            f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · env={env}]")
 
 
 @tool
@@ -435,6 +444,187 @@ def restore_checkpoint(target: str, checkpoint_id: str) -> str:
     if "error" in r:
         return f"恢复失败：{r['error']}"
     return f"{target} 已恢复到检查点 {r['restored']}，共 {r['files']} 个文件。"
+
+
+# ---------------- Fork：从检查点克隆出来的独立沙箱 ----------------
+# fork 是动态资源，不进 compose：容器与卷由这里用 docker CLI 管，登记在 forks 表。
+# 流量仍走 edge -> sentinel（?env=fork-<id>），sentinel 只放行 status=running 的行。
+FORK_HEALTH_TIMEOUT = 30
+_CHECKPOINT_ID = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}")
+
+
+def _env_path(path: str, env: str) -> str:
+    return path if env == "main" else f"{path}?env={urllib.parse.quote(env, safe='')}"
+
+
+def _docker(*args: str, timeout: int = 60) -> str:
+    """跑一条 docker 命令，返回 stdout；失败抛 RuntimeError。"""
+    try:
+        p = subprocess.run(["docker", *args], cwd=_COMPOSE_DIR,
+                           capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"docker {args[0]}：{exc}"[:300]) from exc
+    if p.returncode:
+        raise RuntimeError(f"docker {args[0]}：{p.stderr.strip()[-300:]}")
+    return p.stdout
+
+
+def _fork_run_args(cfg: dict, hexid: str, ws: str, skills: str) -> list[str]:
+    """把 compose 里 sandbox 服务的定义翻成 docker run 参数，不另存一份。
+    出现这里不认识的字段就报错：宁可 fork 不成，也不能悄悄少一条隔离设置。"""
+    svc = cfg["services"]["sandbox"]
+    unknown = {k for k, v in svc.items() if v} - {
+        "build", "image", "container_name", "networks", "volumes", "environment",
+        "restart", "read_only", "tmpfs", "cap_drop", "mem_limit", "cpus"}
+    if unknown:
+        raise RuntimeError(f"compose 的 sandbox 定义有 fork 还不支持的字段：{sorted(unknown)}")
+    args = ["run", "-d", "--name", f"hatch-sandbox-{hexid}",
+            "--label", f"hatch.fork=fork-{hexid}",
+            "--network", cfg["networks"]["sandboxzone"]["name"],
+            "--network-alias", f"sandbox-{hexid}",
+            "-v", f"{ws}:/workspace", "-v", f"{skills}:/skills",
+            # 不挂检查点卷：里面是主沙箱的快照。守护进程启动要这个目录，给个空的
+            "--tmpfs", "/checkpoints:size=1m"]
+    for k, v in (svc.get("environment") or {}).items():
+        args += ["-e", f"{k}={v}"]
+    for t in svc.get("tmpfs") or []:
+        args += ["--tmpfs", t]
+    for c in svc.get("cap_drop") or []:
+        args += ["--cap-drop", c]
+    if svc.get("read_only"):
+        args.append("--read-only")
+    for key, flag in (("restart", "--restart"), ("mem_limit", "--memory"), ("cpus", "--cpus")):
+        if svc.get(key):
+            args += [flag, str(svc[key])]
+    return args + [svc["image"]]
+
+
+def _fork_fill(cfg: dict, checkpoint: str, ws: str, skills: str) -> None:
+    """往两个新卷里灌数据：checkpoint 为空取主沙箱两个卷的当前内容，否则取归档。"""
+    vols = cfg["volumes"]
+    if checkpoint:
+        # 用沙箱镜像里的 checkpoints.py，不用 alpine 的 tar：busybox 不认归档里的
+        # PAX 头，中文名和超长文件名会解错
+        _docker("run", "--rm", "--network", "none",
+                "-v", f"{vols['checkpoints_data']['name']}:/checkpoints:ro",
+                "-v", f"{ws}:/workspace", "-v", f"{skills}:/skills",
+                cfg["services"]["sandbox"]["image"], "python3", "-c",
+                "import sys, checkpoints; checkpoints.Store('/checkpoints', 'sbx', 'sandbox', "
+                "{'workspace': '/workspace', 'skills': '/skills'}).restore(sys.argv[1])",
+                checkpoint, timeout=120)
+    else:
+        _docker("run", "--rm", "--network", "none",
+                "-v", f"{vols['sandbox_ws']['name']}:/from/ws:ro",
+                "-v", f"{vols['sandbox_skills']['name']}:/from/skills:ro",
+                "-v", f"{ws}:/to/ws", "-v", f"{skills}:/to/skills",
+                "alpine", "sh", "-c",
+                "set -eo pipefail; for d in ws skills; do "
+                "tar -C /from/$d -cf - . | tar -C /to/$d -xpf -; done", timeout=120)
+
+
+def _fork_remove(container: str, *volumes: str) -> None:
+    """删容器和卷；本来就不存在也算成功，可重复执行。"""
+    _docker("rm", "-f", container)
+    _docker("volume", "rm", "-f", *volumes)
+
+
+@tool
+def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
+    """从沙箱检查点克隆出一套独立的沙箱环境（独立容器 + 独立的 /workspace 与 /skills），
+    与主沙箱互不影响，适合拿来试有风险的改动或给子对话单独用。
+    from_checkpoint 填 list_checkpoints 里 sandbox 的检查点 id；留空 = 主沙箱当前的文件。
+    只复制文件，不复制运行中的进程。返回 fork id，之后把它当 env 参数传给
+    sandbox_exec / run_skill，或当 sandbox_env 传给 spawn_subconversation。
+    用完要 drop_fork，它会一直占着内存和磁盘。"""
+    checkpoint = from_checkpoint.strip().removeprefix("sbx-")
+    if checkpoint and not _CHECKPOINT_ID.fullmatch(checkpoint):
+        return "from_checkpoint 格式不对：从 list_checkpoints 取 sandbox 的检查点 id，或留空。"
+    gate = _exec_gate("fork_sandbox", f"fork_sandbox {name} {checkpoint}")
+    if gate:
+        return gate
+    hexid = _uuid.uuid4().hex[:8]
+    fork_id, container = f"fork-{hexid}", f"hatch-sandbox-{hexid}"
+    ws, skills = f"{fork_id}-ws", f"{fork_id}-skills"
+    t0 = time.monotonic()
+    try:
+        # 先登记再动 docker：半途死掉也查得到有哪些东西要清
+        with _sub_pg() as c:
+            c.execute("insert into forks (id, name, from_checkpoint, container, ws_volume, "
+                      "skills_volume, status, created_by_thread) "
+                      "values (%s, %s, %s, %s, %s, %s, 'creating', %s)",
+                      (fork_id, name[:100], checkpoint or None, container, ws, skills,
+                       _current_thread_id()))
+    except Exception as exc:
+        return f"fork 失败：登记不了 forks 表（{exc}），什么都没创建。"[:400]
+    try:
+        cfg = json.loads(_docker("compose", "config", "--format", "json", "sandbox"))
+        run_args = _fork_run_args(cfg, hexid, ws, skills)
+        for vol in (ws, skills):
+            _docker("volume", "create", "--label", f"hatch.fork={fork_id}", vol)
+        _fork_fill(cfg, checkpoint, ws, skills)
+        _docker(*run_args)
+        with _sub_pg() as c:   # sentinel 只放行 running，探活之前就得改
+            c.execute("update forks set status='running' where id=%s", (fork_id,))
+        deadline = time.monotonic() + FORK_HEALTH_TIMEOUT
+        while True:
+            r = _edge(_env_path("/sandbox/journal", fork_id), None, main_agent=True,
+                      method="GET", timeout=5)
+            if "error" not in r:
+                break
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"{FORK_HEALTH_TIMEOUT} 秒内没有就绪：{r['error']}")
+            time.sleep(0.5)
+    except Exception as exc:
+        left = _drop_fork(fork_id, "failed")
+        return f"fork 失败：{exc}。" + (left or "已清理。")
+    return (f"已建好独立沙箱 {fork_id}（{name}），来源："
+            f"{'检查点 ' + checkpoint if checkpoint else '主沙箱当前状态'}，"
+            f"用时 {time.monotonic() - t0:.1f} 秒。调用 sandbox_exec / run_skill 时传 "
+            f"env=\"{fork_id}\"；用完 drop_fork。")
+
+
+def _drop_fork(fork_id: str, final: str = "dropped") -> str | None:
+    """先断路由再删容器和卷，最后落终态。成功返回 None，失败返回原因（可重试）。"""
+    try:
+        with _sub_pg() as c:
+            row = c.execute("update forks set status='dropping' where id=%s "
+                            "returning container, ws_volume, skills_volume",
+                            (fork_id,)).fetchone()
+        _fork_remove(*row)
+        with _sub_pg() as c:
+            c.execute("update forks set status=%s, dropped_at=now() where id=%s",
+                      (final, fork_id))
+    except Exception as exc:
+        _log.warning("fork %s 清理失败：%s", fork_id, exc)
+        return f"{fork_id} 没有清理干净（{exc}），可以再调一次 drop_fork。"[:400]
+    return None
+
+
+@tool
+def list_forks() -> str:
+    """列出 fork 出来的沙箱（最近 20 个）：id、名字、来源检查点、状态、创建与删除时间。"""
+    with _sub_pg() as c:
+        rows = c.execute("select to_jsonb(f) from forks f "
+                         "order by created_at desc limit 20").fetchall()
+    if not rows:
+        return "没有 fork 过沙箱。"
+    return "\n".join(json.dumps(r[0], ensure_ascii=False) for r in rows)
+
+
+@tool
+def drop_fork(fork_id: str) -> str:
+    """删掉一个 fork 沙箱：容器和它的 /workspace、/skills 全部删除，不能恢复。
+    主沙箱不受影响。"""
+    with _sub_pg() as c:
+        row = c.execute("select dropped_at from forks where id=%s", (fork_id,)).fetchone()
+    if not row:
+        return f"没有 {fork_id} 这个 fork。"
+    if row[0]:
+        return f"{fork_id} 早就删掉了。"
+    gate = _exec_gate("drop_fork", f"drop_fork {fork_id}")
+    if gate:
+        return gate
+    return _drop_fork(fork_id) or f"已删除 {fork_id}：容器和两个卷都没了。"
 
 
 def _home_api(path_qs: str) -> str:
@@ -675,9 +865,10 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
     agent_name = ""
     try:
         with _sub_pg() as c:
-            row = c.execute("select agent_name, wake_parent from subconversations "
+            row = c.execute("select agent_name, sandbox_env from subconversations "
                             "where id=%s", (sub_id,)).fetchone()
             agent_name = (row[0] if row else "") or ""
+            sandbox_env = (row[1] if row else "") or ""
         if teammate_tid:
             child_tid, ready = teammate_tid, False
             try:
@@ -703,6 +894,9 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
                       (child_tid, sub_id))
         content = ((persona + "\n\n") if persona else "") + \
             "任务：" + task + \
+            (f"\n\n本任务的沙箱环境是 env={sandbox_env}，调用 sandbox_exec / run_skill "
+             f"时必须带参数 env=\"{sandbox_env}\"（只对本任务有效）。"
+             if sandbox_env else "") + \
             "\n\n（你是被主对话派出的子对话，独立完成这个任务，" \
             "最后用一段简洁中文汇报结果。不要再派子对话。）"
         msg_id = _uuid.uuid4().hex
@@ -860,7 +1054,8 @@ def _spawn_refusal(c, parent, task_sha, wake):
 
 
 @tool
-def spawn_subconversation(task: str, agent: str = "", wake: bool = False) -> str:
+def spawn_subconversation(task: str, agent: str = "", wake: bool = False,
+                          sandbox_env: str = "") -> str:
     """派出一个子对话去独立、异步地完成一个子任务，子对话有自己
     独立的上下文，能多步调工具。适合可拆分的复合任务：把互相
     独立的子任务并行派出去（可连派多个），主线继续，之后用
@@ -872,14 +1067,24 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = False) -> str
     以前的任务（同一队友的多个任务会排队，一个个做）；默认 agent
     每次都是全新的一次性对话。同一任务正在跑时重复派发会被合并。
     wake=True 时子对话一完成就把回报注入本对话。
+    sandbox_env 填 fork_sandbox 返回的 fork id 时，子对话在那个独立沙箱里干活；
+    留空用主沙箱。
     子对话继承本对话当前的审批等级。"""
     parent = _current_thread_id()
     if not parent:
         return "派子对话失败：拿不到当前对话的 thread。"
     if agent in ("default", "_default"):
         agent = ""
-    task_sha = _hashlib.sha256(task.encode()).hexdigest()
+    if sandbox_env == "main":
+        sandbox_env = ""
+    # 同一任务派进不同的 fork 是并行尝试，不是重复派发，所以环境也算进指纹
+    task_sha = _hashlib.sha256(
+        (task + (f"\n[env={sandbox_env}]" if sandbox_env else "")).encode()).hexdigest()
     with _sub_pg() as c:  # 先查一遍，省掉注定不派的 decide
+        if sandbox_env and not c.execute(
+                "select 1 from forks where id=%s and status='running'",
+                (sandbox_env,)).fetchone():
+            return f"派子对话失败：沙箱环境 {sandbox_env} 不存在或已删除，用 list_forks 看可用的。"
         refusal = _spawn_refusal(c, parent, task_sha, wake)
     if refusal:
         return refusal
@@ -926,17 +1131,18 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = False) -> str
             c.execute("insert into subconversations "
                       "(id, parent_thread_id, child_thread_id, agent_name, "
                       "task, status, wake_parent, level, provenance, "
-                      "created_at, tick_at) values (%s, %s, %s, %s, %s, "
-                      "'running', %s, %s, %s, clock_timestamp(), now())",
+                      "sandbox_env, created_at, tick_at) values (%s, %s, %s, %s, %s, "
+                      "'running', %s, %s, %s, %s, clock_timestamp(), now())",
                       (sub_id, parent, teammate_tid, agent or None, task, wake,
-                       lvl, json.dumps(prov)))
+                       lvl, json.dumps(prov), sandbox_env or None))
     except Exception as e:
         return f"派子对话失败：{e}"[:300]
     _threading.Thread(target=_run_child,
                       args=(sub_id, parent, task, persona, teammate_tid),
                       daemon=True).start()
     return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}，继承等级 {lvl}"
-            f"{'，完成即回报' if wake else ''}）。它独立执行中；"
+            f"{'，完成即回报' if wake else ''}"
+            f"{'，沙箱环境 ' + sandbox_env if sandbox_env else ''}）。它独立执行中；"
             "用 check_subconversations 看进度与回报，stop_subconversation 可叫停。")
 
 
@@ -1412,6 +1618,7 @@ def _build_graph():
         tools = [check_order, ask_peer, message_peer,
                  sandbox_exec, save_skill, run_skill, list_skills, voice_agent,
                  create_checkpoint, list_checkpoints, restore_checkpoint,
+                 fork_sandbox, list_forks, drop_fork,
                  load_skill, read_home_file, write_home_file,
                  spawn_subconversation, check_subconversations,
                  list_custom_agents, stop_subconversation,
@@ -1439,6 +1646,8 @@ def _build_graph():
                 "VM 关着也照常用。"
                 "要给沙箱或家目录存档、回滚时用 create_checkpoint / list_checkpoints / "
                 "restore_checkpoint；恢复会丢掉存档之后的改动，用户明确要求才做。"
+                "要一套不影响主沙箱的独立环境时用 fork_sandbox，之后凭返回的 fork id "
+                "给 sandbox_exec / run_skill 传 env；用户说不再需要时 drop_fork。"
                 + _mcp_prompt(mcp)
             ),
         )

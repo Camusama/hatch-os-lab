@@ -136,3 +136,5 @@ agent 行为」的范围里；我们的前端 + 语音管道是等价的
 **补记（2026-12-26，R2 活盘后端 v1）**：阶段一完成，在独立测试卷上实现了内容寻址块 + 不可变 manifest + head CAS，带检查点回滚、读回校验和防重复挂载，五项演练（kill -9、弃缓存弃容器重挂、回滚、重复挂载被拒、独立校验）全过；未接现网，无 epoch 接管、后台上传、GC、压缩，见 docs/r2-livedisk-v1.md。
 
 **补记（2026-12-26，cell 休眠 / 唤醒）**：peer-bob / peer-alice / sandbox 闲置 15 分钟由 warden 停掉，编排层工具调用时按需叫醒，已实测（调用到结果约 1.3 秒；停机与调用撞上、docker 不可用、30 秒超时三条路径也测过）；runtime-cell 不睡。顺带修了 edge 在 peer 重启后不重新握手、问答一直 502 的旧问题。见 docs/architecture-by-placement.md 1.5。
+
+**补记（2026-12-26，子对话 Fork 独立沙箱）**：可从 sandbox 检查点或当前状态克隆出独立容器 + 独立卷，子对话凭 `sandbox_env` 在里面执行；流量仍走 edge → sentinel（按 forks 表校验 env），已实测 marker 一致、双向隔离、出口白名单、drop 后被拒。fork 不休眠、无数量上限，子对话用哪个环境是软约束，见 docs/super-agent-subconversations.md 第五节。

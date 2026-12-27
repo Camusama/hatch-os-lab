@@ -97,3 +97,22 @@ alter table cell_activity enable row level security;
 insert into cell_activity (cell, last_activity_at) values
   ('peer-bob', now()), ('peer-alice', now()), ('sandbox', now())
   on conflict (cell) do nothing;
+
+-- fork 沙箱登记：id = 路由用的 env 名（fork-<8 位 hex>）。sentinel 只放行
+-- status='running' 的行；容器与卷由编排层用 docker CLI 管，不在 compose 里。
+-- services/postgres/10-init.sql 与 agent-backend/db/schema.sql 各有一份。
+create table if not exists forks (
+  id text primary key,
+  name text,
+  from_checkpoint text,
+  container text,
+  ws_volume text,
+  skills_volume text,
+  status text default 'running',
+  created_by_thread text,
+  created_at timestamptz default now(),
+  dropped_at timestamptz
+);
+alter table forks enable row level security;
+-- 子对话指定的沙箱环境，空 = 主沙箱
+alter table if exists subconversations add column if not exists sandbox_env text;

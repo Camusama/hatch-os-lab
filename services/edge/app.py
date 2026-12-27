@@ -14,6 +14,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -125,6 +126,15 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         return json.loads(self.rfile.read(n) or b"{}")
 
+    def _take_env(self):
+        """/sandbox/* 可带 ?env=fork-<id> 选目标沙箱，不带就是 main。
+        这里只摘出来转交，合不合法由 sentinel 查 forks 表判定。"""
+        self.env = "main"
+        if self.path.startswith("/sandbox/"):
+            self.path, _, qs = self.path.partition("?")
+            self.env = urllib.parse.parse_qs(
+                qs, keep_blank_values=True).get("env", ["main"])[0]
+
     def _checkpoints(self, method, data=None):
         """/sandbox/checkpoints* 与 /home/checkpoints*：主 agent 专属，经
         sentinel 转发。不是这类路径（或方法不对）返回 False，交回原路由。"""
@@ -145,6 +155,7 @@ class H(BaseHTTPRequestHandler):
             self._json(200, call(SENTINEL + "/call",
                                  {"caller": "main-agent",
                                   "action": f"{m[1]}_checkpoint_{verb}",
+                                  "env": self.env,
                                   "payload": payload}, timeout=130))
         except UpstreamDenied as d:
             self._json(d.code, d.body)
@@ -153,10 +164,12 @@ class H(BaseHTTPRequestHandler):
         return True
 
     def do_DELETE(self):
+        self._take_env()
         if not self._checkpoints("DELETE"):
             self._json(404, {"error": "not found"})
 
     def do_GET(self):
+        self._take_env()
         if self._checkpoints("GET"):
             return
         if self.path == "/health":
@@ -173,7 +186,9 @@ class H(BaseHTTPRequestHandler):
             try:
                 self._json(200, call(SENTINEL + "/call",
                                      {"caller": "main-agent", "action": "sandbox_skills",
-                                      "payload": {}}))
+                                      "env": self.env, "payload": {}}))
+            except UpstreamDenied as d:
+                self._json(d.code, d.body)
             except Exception as e:
                 self._json(502, {"error": str(e)})
         elif self.path in ("/sandbox/journal", "/sandbox/sessions", "/sandbox/processes"):
@@ -184,7 +199,9 @@ class H(BaseHTTPRequestHandler):
                 action = "sandbox_" + self.path.rsplit("/", 1)[-1]
                 self._json(200, call(SENTINEL + "/call",
                                      {"caller": "main-agent", "action": action,
-                                      "payload": {}}))
+                                      "env": self.env, "payload": {}}))
+            except UpstreamDenied as d:
+                self._json(d.code, d.body)
             except Exception as e:
                 self._json(502, {"error": str(e)})
         elif self.path == "/loginagent-health":
@@ -215,6 +232,7 @@ class H(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
+        self._take_env()
         data = self._body()
         if self._checkpoints("POST", data):
             return
@@ -257,7 +275,7 @@ class H(BaseHTTPRequestHandler):
                     return
                 self._json(200, call(SENTINEL + "/call",
                                      {"caller": "main-agent", "action": action,
-                                      "payload": data}))
+                                      "env": self.env, "payload": data}))
             elif self.path == "/deliver":
                 # 内部投递：先请 authd 用发送方那条连接的钥匙签名；
                 # 收方（runtime 或另一个 peer）会再向 authd 验一次。

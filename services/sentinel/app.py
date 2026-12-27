@@ -13,8 +13,10 @@
 - 全量审计：每个请求都记一行到 /state/audit.log
 """
 import hashlib
+import ipaddress
 import json
 import os
+import re
 import threading
 import socket
 import time
@@ -27,6 +29,7 @@ HOSTSVC = "http://hostsvc:8003"
 AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
 SANDBOX = "http://sandbox:8009"
+FORK_ENV = re.compile(r"^fork-([0-9a-f]{8})$")
 EDGE = "http://edge:8006"
 HOME_API = "http://fileserver:8499"
 HOME_API_TOKEN = os.environ.get("HOME_API_TOKEN", "")
@@ -130,18 +133,35 @@ def caller_level(caller):
     return lvl if lvl in LEVELS else "sealed"
 
 
-def action_content(action, payload):
+def action_content(action, payload, env="main"):
     """ask 档比对哈希用的动作内容。sandbox_exec / sandbox_skill_run /
     *_checkpoint_restore 必须与编排层 _exec_gate 算哈希的字符串逐字一致，
-    否则批过的也认不出来；
+    否则批过的也认不出来。前两者带 env：在一个环境里批过的命令，
+    换个环境要重新批；
     其余动作没有命令字符串，用「动作名 + 规范化 JSON」。"""
     if action == "sandbox_exec":
-        return str(payload.get("cmd", ""))
+        return f"[env={env}] {payload.get('cmd', '')}"
     if action == "sandbox_skill_run":
-        return f"skill {payload.get('name', '')} {payload.get('args', '')}"
+        return f"[env={env}] skill {payload.get('name', '')} {payload.get('args', '')}"
     if action.endswith("_checkpoint_restore"):
         return f"{action.split('_', 1)[0]} {payload.get('checkpoint_id', '')}"
-    return action + " " + json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    prefix = f"[env={env}] " if action.startswith("sandbox_") else ""
+    return prefix + action + " " + json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def sandbox_base(action, env):
+    """env -> 目标沙箱的地址；不许去的返回 None。每次现查 forks 表，
+    drop 之后的下一个请求就进不去。库连不上会抛出，由调用方 fail-closed。"""
+    if env == "main":
+        return SANDBOX
+    m = FORK_ENV.match(env) if isinstance(env, str) else None
+    # 检查点只属于主沙箱，fork 不挂检查点卷
+    if not m or "_checkpoint_" in action:
+        return None
+    with pg() as c:
+        row = c.execute("select 1 from forks where id = %s and status = 'running'",
+                        (env,)).fetchone()
+    return f"http://sandbox-{m[1]}:8009" if row else None
 
 
 def command_approved(digest):
@@ -163,16 +183,44 @@ def audit(event):
         f.write(json.dumps({"ts": time.time(), **event}, ensure_ascii=False) + "\n")
 
 
+_sandbox_zone = None
+
+
+def _load_sandbox_zone():
+    """沙箱区网段：本机直连网段里包含出口门（或主沙箱）的那一个。
+    沙箱会休眠，出口门常驻，所以先问出口门。"""
+    nets = []
+    with open("/proc/net/route") as f:
+        for line in f.readlines()[1:]:
+            col = line.split()
+            dest, mask = (socket.inet_ntoa(bytes.fromhex(x)[::-1])
+                          for x in (col[1], col[7]))
+            if mask != "0.0.0.0":
+                nets.append(ipaddress.ip_network(f"{dest}/{mask}"))
+    for name in ("egress-gate", "sandbox"):
+        try:
+            ip = ipaddress.ip_address(socket.gethostbyname(name))
+        except OSError:
+            continue
+        for net in nets:
+            if ip in net:
+                return net
+    return None
+
+
 def from_sandbox(handler):
     """sandbox 里跑的是 agent 写的任意代码，它没有资格对 sentinel 说话：
     sentinel 只主动调用它，永不接受它发起的请求（它伪造 caller 字段
     就能冒充别的 cell，这是本实验里最真实的一条攻击面）。
-    教学版做法：按容器 IP 排除；原图靠内核盖章的调用方身份。"""
-    try:
-        import socket
-        return handler.client_address[0] == socket.gethostbyname("sandbox")
-    except Exception:
-        return False
+    教学版做法：按来源网段排除，主沙箱与所有 fork 一视同仁；
+    原图靠内核盖章的调用方身份。网段还没认出来时一律当沙箱拒绝。"""
+    global _sandbox_zone
+    if _sandbox_zone is None:
+        _sandbox_zone = _load_sandbox_zone()
+        if _sandbox_zone is None:
+            print("[sandbox-zone] unknown, refusing (fail-closed)", flush=True)
+            return True
+    return ipaddress.ip_address(handler.client_address[0]) in _sandbox_zone
 
 
 def register_approval(digest, payload, decision, to, caller, decided_by):
@@ -340,15 +388,16 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         return json.loads(self.rfile.read(n) or b"{}")
 
-    def _pg_down(self, caller, action, e):
+    def _pg_down(self, caller, action, e, tag=None):
         # fail-closed：查不了批文就当没有批文，绝不回落到文件
         print(f"[approvals] PG unavailable during {action}: {e}", flush=True)
-        audit({"caller": caller, "action": action, "verdict": "DENY-pg-unavailable"})
+        audit({"caller": caller, "action": action, **(tag or {}),
+               "verdict": "DENY-pg-unavailable"})
         self._json(502, {"error": "approval store (PG) unavailable, refusing (fail-closed)",
                          "reason": "approval_store_unavailable"})
 
-    def _sealed(self, caller, action):
-        audit({"caller": caller, "action": action, "level": "sealed",
+    def _sealed(self, caller, action, tag=None):
+        audit({"caller": caller, "action": action, **(tag or {}), "level": "sealed",
                "verdict": "DENY-level-sealed"})
         self._json(403, {"error": f"caller {caller} is sealed, {action} refused",
                          "reason": "denied_level_sealed"})
@@ -384,31 +433,47 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/call":
             # 通用受控调用：查 scope -> 记审计 -> 转发给 host services
             action = data.get("action", "")
+            env = data.get("env", "main")
+            # 只有 sandbox_* 有环境之分；tag 让这些动作的每条审计都带 env
+            tag = {"env": env} if action.startswith("sandbox_") else {}
             level = caller_level(caller)
             if level == "sealed":
-                self._sealed(caller, action)
+                self._sealed(caller, action, tag)
                 return
             scope = current_policy().get(caller, {"allowed_actions": []})
             if action not in scope["allowed_actions"]:
-                audit({"caller": caller, "action": action, "verdict": "DENY-scope"})
+                audit({"caller": caller, "action": action, **tag, "verdict": "DENY-scope"})
                 self._json(403, {"error": f"scope violation: {caller} may not do {action}"})
                 return
+            if tag:
+                try:
+                    sandbox = sandbox_base(action, env)
+                except Exception as e:
+                    self._pg_down(caller, action, e, tag)
+                    return
+                if sandbox is None:
+                    audit({"caller": caller, "action": action, **tag, "verdict": "DENY-env"})
+                    self._json(403, {"error": f"sandbox env {env} is not available for "
+                                              f"{action} (unknown, dropped or unsupported)",
+                                     "reason": "denied_env"})
+                    return
             if level == "ask" and action not in ASK_EXEMPT_ACTIONS:
                 digest = hashlib.sha256(
-                    action_content(action, data.get("payload", {})).encode()).hexdigest()
+                    action_content(action, data.get("payload", {}), env).encode()).hexdigest()
                 try:
                     approved = command_approved(digest)
                 except Exception as e:
-                    self._pg_down(caller, action, e)
+                    self._pg_down(caller, action, e, tag)
                     return
                 if not approved:
-                    audit({"caller": caller, "action": action, "level": level,
+                    audit({"caller": caller, "action": action, **tag, "level": level,
                            "hash": digest, "verdict": "DENY-level-ask-unapproved"})
                     self._json(403, {"error": f"caller {caller} is at level ask and "
                                               f"this {action} was never approved",
                                      "reason": "level_ask_unapproved", "hash": digest})
                     return
-            audit({"caller": caller, "action": action, "level": level, "verdict": "ALLOW"})
+            audit({"caller": caller, "action": action, **tag, "level": level,
+                   "verdict": "ALLOW"})
             try:
                 if action == "infer":
                     self._json(200, call(HOSTSVC + "/infer", data.get("payload", {})))
@@ -442,10 +507,10 @@ class H(BaseHTTPRequestHandler):
                     }
                     path, is_post = routes[action]
                     if is_post:
-                        self._json(200, call(SANDBOX + path, p))
+                        self._json(200, call(sandbox + path, p))
                     else:
                         import urllib.request as u
-                        with u.urlopen(SANDBOX + path, timeout=10) as r:
+                        with u.urlopen(sandbox + path, timeout=10) as r:
                             self._json(200, json.loads(r.read()))
                 else:
                     self._json(400, {"error": "unknown action"})

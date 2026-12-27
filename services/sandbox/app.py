@@ -11,8 +11,9 @@
 教学简化，如实标注：隔离用容器（独立网络、只读根、cap 全丢、限内存/CPU），
 不是 Firecracker microVM；没有模板快照与 pause/resume，持久性靠卷，
 回到某个时间点靠 /checkpoints（tar 快照，见 checkpoints.py）。
-本服务只在 sandboxzone 网络里，唯一邻居是 sentinel：谁想执行命令，
-都要先过 sentinel 的 scope 与审计（见 sentinel 的 /call 转发）。
+本服务只在 sandboxzone 网络里：谁想执行命令，都要先过 sentinel 的
+scope 与审计（见 sentinel 的 /call 转发）。fork 出来的沙箱也在这张网上，
+所以守护进程只认 sentinel 来的连接，别的沙箱直连一律拒绝。
 """
 import json
 import os
@@ -20,6 +21,7 @@ from collections import deque
 import re
 import select
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -81,6 +83,19 @@ class Activity:
 
 
 ACTIVITY = Activity()
+
+
+def from_sentinel(ip):
+    """只放行 sentinel 与本容器回环。cap 全丢，同网的沙箱伪造不了源地址。
+    每次现解析：sentinel 重建后会换 IP。解析不出来就拒绝。"""
+    if ip == "127.0.0.1":
+        return True
+    for _ in range(3):   # Colima 的容器 DNS 会间歇性失败，重试即好
+        try:
+            return ip in socket.gethostbyname_ex("sentinel")[2]
+        except OSError:
+            time.sleep(0.3)
+    return False
 
 
 def stop_all_processes():
@@ -233,6 +248,15 @@ def clip(result):
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def parse_request(self):
+        # 所有方法的公共入口，路由之前先验来源
+        if not super().parse_request():
+            return False
+        if from_sentinel(self.client_address[0]):
+            return True
+        self._json(403, {"error": "only sentinel may call this sandbox"})
+        return False
 
     def _json(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode()

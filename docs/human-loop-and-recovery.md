@@ -149,6 +149,8 @@ sentinel 的规则：
   一律 hold；full / approve-for-me → 照旧，规则判敏感才 hold。
 - **/call**：sealed → 拒绝一切动作；ask → 动作内容的 sha256 不在
   approved_commands 就拒，理由 `level_ask_unapproved`；其余照旧看 grants。
+  sandbox_exec / run_skill 的内容带环境前缀 `[env=main] `（2026-12-26 起，
+  见 super-agent-subconversations.md 第五节），两道闸算法必须一致。
 - 等级与 grants 同一次 5 秒刷新；approved_commands 每次现查，所以
   编排层刚写入的批准立即有效。表里写了不认识的等级按 sealed 处理。
 - 两层互不知情：只把 caller 设成 ask、thread 仍是 approve-for-me

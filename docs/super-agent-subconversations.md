@@ -109,3 +109,65 @@ failed 并带回中断点；③ fx 技能的数据源域名换代
 队列 + 独立 worker）；Custom Agent 的工具子集目前是人格
 指令层面的约定（软约束），硬隔离要给每个 agent 编译独立
 graph 变体，未做。
+
+## 五、Fork 独立沙箱（2026-12-26）
+
+子对话原先都在同一个主沙箱里干活，会互相踩文件。现在可以从一个
+sandbox 检查点（或主沙箱当前的文件）克隆出一套独立环境，让子对话
+在里面执行。
+
+**用法**：`fork_sandbox(name, from_checkpoint="")` 返回 fork id →
+`sandbox_exec` / `run_skill` 传 `env="fork-<id>"`，或派子对话时传
+`sandbox_env="fork-<id>"` → 用完 `drop_fork(fork_id)`。`list_forks()` 看清单。
+
+**一个 fork 有什么**：容器 `hatch-sandbox-<id>`（网络别名
+`sandbox-<id>`）+ 两个卷 `fork-<id>-ws`、`fork-<id>-skills`。
+
+**边界：compose 只管常驻 fleet，fork 不进 compose。** 它是动态资源，
+由编排层在宿主机上用 docker CLI 起停，登记在 `forks` 表。容器参数在
+建的时候从 `docker compose config sandbox` 读出来翻译，不另存一份；
+compose 里加了翻译不了的字段，fork 会报错，不会悄悄少一条隔离设置。
+两个后果：`docker compose down` 不会带走 fork，还会因为它占着
+sandboxzone 而删不掉这张网，先 drop；重建 sandbox 镜像不影响已有的 fork。
+
+**流量与治理不变**：
+
+```text
+工具 → edge /sandbox/exec?env=fork-<id> → sentinel 查 forks 表 → sandbox-<id>:8009
+```
+
+- 不带 env = main，原有调用方不用改。
+- sentinel 每次现查 forks 表，只放行 `status='running'`；其余 403
+  `denied_env`，审计记 `DENY-env`。库连不上则 502，不放行。
+- `sandbox_*` 的审计行都带 `env` 字段。
+- 审批内容带环境前缀，如 `[env=main] echo hi`：在主沙箱批过的命令，
+  换到 fork 要重新批。**加前缀之前批过的命令会再弹一次卡。**
+- 检查点动作只对主沙箱有效；fork 也不挂检查点卷。
+
+**fork 与主沙箱同在一张网上**，所以隔离还靠两处来源检查：沙箱守护
+进程只接受 sentinel 的连接；sentinel 拒绝整个 sandboxzone 网段发起的
+请求（以前只认主沙箱一个 IP，fork 会漏过去）。
+
+**与 Sprites Fork 的对应**：
+
+| | Sprites | 这里 |
+|---|---|---|
+| 复制什么 | 磁盘 + 配置 | 两个卷的文件 + compose 里的容器定义 |
+| 内存与进程 | 不复制 | 不复制 |
+| 怎么复制 | 块级 | 逐文件全量拷贝，耗时随文件量增长 |
+| 隔离 | 独立 microVM | 独立容器，共用宿主机内核与 sandboxzone 网络 |
+
+**已知限制**：
+
+- fork 不休眠、没有数量上限，忘了 drop 就一直占资源（每个上限 512 MiB 内存）。
+- 子对话用哪个环境是写进它第一条消息的指令，不是硬约束：它漏传 env
+  就会落到主沙箱。
+- 来源检查只保护守护进程。沙箱里的代码自己监听的端口，同网的其他沙箱连得到。
+- 从「当前状态」克隆时主沙箱可能正在写文件，要一致的内容请先停下手头的活，
+  或从检查点 fork。
+
+真实 forks 行（验收时抓取，先 running 后 dropped，此处为终态）：
+
+```json
+{"id":"fork-6e3c07c2","name":"accept-c","from_checkpoint":"20261227-042828-18624f","container":"hatch-sandbox-6e3c07c2","ws_volume":"fork-6e3c07c2-ws","skills_volume":"fork-6e3c07c2-skills","status":"dropped","created_by_thread":"01a2b5c1-b8da-75c5-825e-5a3b1dcf25f0","created_at":"2026-12-27T04:28:35.811319+00:00","dropped_at":"2026-12-27T04:29:18.959429+00:00"}
+```
