@@ -1,0 +1,10 @@
+# Sprites demo run — Sat Dec 26 21:00:29 PST 2026 — sprite=hatch-sprites-demo log=/Users/marcusyang/hatch-os-lab/sprites-demo/evidence/run-20261226-210029.log
+
+=== [0] 21:00:29 预检: fly 版本 / 登录账号 / Sprites 是否开通 ===
+fly v0.5.42 darwin/arm64 Commit: 0981b87b488941b0267b29c861ad3d97661267fb BuildDate: 2026-12-24T17:24:46Z
+<主人的邮箱>
+Error: failed to get a Sprites token for organization marquez-yang: sprites not enabled for this organization. Visit https://fly.io/dashboard/marquez-yang/sprites to review Sprites eligibility and setup. If the issue persists, please email billing@fly.io for help (status 401)
+Check that marquez-yang is one of your organizations with 'fly orgs list'. If it is, run 'fly auth login' to refresh your login.
+
+BLOCKED: 这个 org 还没开通 Sprites。去 dashboard 开通后重跑本脚本:
+  https://fly.io/dashboard/marquez-yang/sprites

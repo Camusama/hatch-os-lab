@@ -1,0 +1,32 @@
+# Sprites demo preflight — Sat Dec 26 20:59:38 PST 2026
+
+## fly version
+fly v0.5.42 darwin/arm64 Commit: 0981b87b488941b0267b29c861ad3d97661267fb BuildDate: 2026-12-24T17:24:46Z
+
+## fly auth whoami
+<主人的邮箱>
+
+## fly orgs list
+Name          Slug      Type
+----          ----      ----
+Marquez Yang  personal  PERSONAL
+
+## fly billing show
+automatically selected personal organization: Marquez Yang
+Organization:      marquez-yang
+Billing status:    Current
+Plan:              Legacy Hobby Plan
+Payment method:    Card on file
+Purchased credit:  $0.00
+This month:        Dec 1 to Jan 1, 2027: usage $0.00, credit used $0.00, due $0.00
+Spend alert:       None. Set one: fly billing alert set <usd> -o marquez-yang
+
+## fly sprites list
+Error: failed to get a Sprites token for organization marquez-yang: sprites not enabled for this organization. Visit https://fly.io/dashboard/marquez-yang/sprites to review Sprites eligibility and setup. If the issue persists, please email billing@fly.io for help (status 401)
+Check that marquez-yang is one of your organizations with 'fly orgs list'. If it is, run 'fly auth login' to refresh your login.
+
+
+## fly sprites create --skip-console hatch-sprites-demo
+Error: failed to get a Sprites token for organization marquez-yang: sprites not enabled for this organization. Visit https://fly.io/dashboard/marquez-yang/sprites to review Sprites eligibility and setup. If the issue persists, please email billing@fly.io for help (status 401)
+Check that marquez-yang is one of your organizations with 'fly orgs list'. If it is, run 'fly auth login' to refresh your login.
+
