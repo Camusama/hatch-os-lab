@@ -28,8 +28,8 @@
   --ink-tertiary: #0b0b0c99;
   --brand: #126fd4;
   --brand-ink: #ffffff;
-  --bubble-user: #0b0b0c;
-  --bubble-user-ink: #ffffff;
+  --bubble-user: color-mix(in srgb, #b3bac4 20%, var(--app));
+  --bubble-user-ink: var(--ink);
   --success: #007a44;
   --danger: #cd2834;
   --warning: #9c5b00;
