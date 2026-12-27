@@ -380,7 +380,10 @@ def build_llm(base_url: str, api_key: str, model: str):
 
 def build_agent(llm, tools, prompt, *, checkpointer=None, summary_llm="same"):
     """create_react_agent + 压缩钩子 + 显式步数上限 + 事件采集。"""
-    from langgraph.prebuilt import create_react_agent
+    from langgraph.prebuilt import ToolNode, create_react_agent
+    # 对照 OMB：工具失败是「结果」，回给模型自己判断，不是整轮崩溃；
+    # 回给模型的只有一行原因，不带 traceback（原始细节在事件日志里）。
+    tools = ToolNode(tools, handle_tool_errors=lambda e: f"工具执行失败（{type(e).__name__}）：{str(e)[:300]}")
     agent = create_react_agent(llm, tools=tools, prompt=prompt, state_schema=OmbState,
                                pre_model_hook=make_pre_model_hook(llm if summary_llm == "same" else summary_llm),
                                checkpointer=checkpointer)

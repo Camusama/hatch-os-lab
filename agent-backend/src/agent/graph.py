@@ -392,12 +392,14 @@ def save_skill(name: str, content: str) -> str:
 
 
 @tool
-def run_skill(name: str, args: str = "", env: str = "main", **_extra) -> str:
-    """在 Sandbox 里运行技能库中的一个技能，args 是命令行参数字符串。
+def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> str:
+    """在 Sandbox 里运行技能库中的一个技能，skill_args 是传给技能脚本的命令行参数字符串（参数名不能叫 args：LangChain 会把它改名成 v__args 导致参数丢失）。
     env 选在哪个沙箱里跑：main 是主沙箱，fork-<id> 是 fork_sandbox 建的独立沙箱
     （它有自己的一份技能库，是 fork 那一刻的副本）。"""
+    if not skill_args and isinstance(_extra.get("v__args"), list):  # 兼容旧调用
+        skill_args = " ".join(str(x) for x in _extra["v__args"])
     env = env or "main"
-    gate = _exec_gate("run_skill", f"[env={env}] skill {name} {args}")
+    gate = _exec_gate("run_skill", f"[env={env}] skill {name} {skill_args}")
     if gate:
         return gate
     if _sprites_target(env) is not None:
@@ -407,13 +409,13 @@ def run_skill(name: str, args: str = "", env: str = "main", **_extra) -> str:
     asleep = _ensure_cell_awake("sandbox") if env == "main" else None
     if asleep:
         return asleep
-    r = _edge(_env_path("/sandbox/skills/run", env), {"name": name, "args": args},
+    r = _edge(_env_path("/sandbox/skills/run", env), {"name": name, "args": skill_args},
               main_agent=True)
     if "error" in r and "output" not in r:
         return f"运行失败：{r['error']}"
     if env == "main":
         _touch_cell("sandbox")
-    return (f"$ skill {name} {args}\n{r.get('output', '')}"
+    return (f"$ skill {name} {skill_args}\n{r.get('output', '')}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · env={env}]")
 
 
