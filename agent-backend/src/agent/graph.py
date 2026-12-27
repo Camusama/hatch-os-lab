@@ -1695,7 +1695,7 @@ def _mcp_prompt(mcp):
 
 # AGENT_LOOP=omb 切到按 OpenMausBot loop 语义重做的实现（agent/loop_omb.py）；
 # 不设或 legacy 为旧实现（create_react_agent 原样）。对照表：docs/loop-omb-mapping.md
-_AGENT_LOOP = os.environ.get("AGENT_LOOP", "legacy").strip().lower()
+_AGENT_LOOP = os.environ.get("AGENT_LOOP", "omb").strip().lower()
 _EV_ON = _AGENT_LOOP == "omb"
 
 
