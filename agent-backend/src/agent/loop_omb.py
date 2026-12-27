@@ -300,6 +300,7 @@ class LoopEventHandler(BaseCallbackHandler):
         try:                                   # 新一轮：拒收账本清零；并唤醒协调器（pace → busy）
             from . import deny_ledger, pace
             deny_ledger.reset(tid)
+            deny_ledger.fork_latch_reset(tid)
             pace.wake("run_started")
         except Exception:
             pass

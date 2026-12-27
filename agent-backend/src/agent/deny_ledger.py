@@ -128,3 +128,42 @@ def snapshot() -> dict:
         return {"max_denials_per_turn": DENY_MAX_PER_TURN,
                 "threads_tracked": len(_ledger),
                 "total_denials_open_turns": sum(e["total"] for e in _ledger.values())}
+
+
+# ---- fork 上限终局闩（2026-12-27）----
+# fork 因数量上限被拒后，本轮内对 fork_sandbox 的任何再次调用（含换名字）一律在
+# 审批闸门之前短路：不弹审批卡、不查库、不创建。只在新一轮开始时清零
+# （set_thread_level 不清，免得模型靠改等级绕开）。
+_fork_latch: dict[str, dict] = {}
+
+
+def fork_latch_reset(thread_id: str | None) -> None:
+    if thread_id:
+        with _lock:
+            _fork_latch.pop(thread_id, None)
+
+
+def fork_latch_set(thread_id: str | None, why: str) -> None:
+    if thread_id:
+        with _lock:
+            _fork_latch[thread_id] = {"why": why, "at": time.time(), "tries": 0}
+
+
+def fork_latch_check(thread_id: str | None) -> str | None:
+    """已闩上 = 返回结构化终局拒绝（JSON），None = 没闩。"""
+    if not thread_id:
+        return None
+    with _lock:
+        e = _fork_latch.get(thread_id)
+        if not e or time.time() - e["at"] > _TTL_S:
+            _fork_latch.pop(thread_id, None)
+            return None
+        e["tries"] += 1
+        why = e["why"]
+    return json.dumps({
+        "denied": True, "final": True, "action": "fork_sandbox", "reason": "fork_cap_reached",
+        "detail": why,
+        "hint": ("fork 数量已达上限，这是本轮的最终结果：本轮不得再调用 fork_sandbox（换名字也不行），"
+                 "也不要再请求审批。现在就用大白话告诉用户：当前已有 fork 在运行、所以新的建不了，"
+                 "用户可以先让你 drop_fork 掉不用的那个，之后再说一次就能建；然后结束本轮。"),
+    }, ensure_ascii=False)

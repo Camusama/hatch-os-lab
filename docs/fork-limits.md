@@ -19,3 +19,11 @@
 - `drop_fork` 同时删除 `cell_activity` 行。
 - 实测发现并修掉的一个坑：协调器在 idle 档长睡，新登记/新唤醒的 cell 不会让它醒，
   首个 fork 超过 200 秒都没被休眠。现在登记与唤醒后都 `pace.wake()`，实测约 54 秒（闲置阈值 30 秒的测试配置）后休眠。
+
+## 上限拒绝是本轮终局（2026-12-27 加）
+- 现象：fork 因上限被拒后，模型换个名字再试，ask 档下每个新名字都弹一张新审批卡，没完没了。
+- 修复（机制层，不靠 prompt）：`deny_ledger.fork_latch_*`。①`fork_sandbox` 在审批闸门**之前**先只读查上限，
+  注定被拒的不弹卡；②一旦因上限被拒就给该 thread 闩上，本轮内再调 `fork_sandbox`（含换名）一律在闸门前
+  短路，返回结构化 `{"denied":true,"final":true,"reason":"fork_cap_reached","hint":…}`，不查库、不弹卡、不创建；
+  ③新一轮开始（loop_omb `on_chain_start`）才清闩；`set_thread_level` 不清，防止靠改等级绕开。
+- 验证：见 `tools/evidence/battery-round3-20261227/`（B8b）。

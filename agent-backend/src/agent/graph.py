@@ -641,9 +641,22 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
         if gate:
             return gate
         return _fork_sandbox_sprites(name, from_checkpoint.strip())
+    from agent import deny_ledger
+    _tid = _current_thread_id()
+    latched = deny_ledger.fork_latch_check(_tid)   # 本轮已因上限被拒：终局，不再过闸门
+    if latched:
+        return latched
     checkpoint = from_checkpoint.strip().removeprefix("sbx-")
     if checkpoint and not _CHECKPOINT_ID.fullmatch(checkpoint):
         return "from_checkpoint 格式不对：从 list_checkpoints 取 sandbox 的检查点 id，或留空。"
+    try:   # 闸门之前先只读查上限：注定被拒的 fork 不该让用户批一张卡
+        with _sub_pg() as c:
+            _l, _r = _fork_counts(c)
+        if _r >= FORK_MAX_RUNNING or _l >= FORK_MAX_LIVE:
+            deny_ledger.fork_latch_set(_tid, f"同时运行 {_r} 个（上限 {FORK_MAX_RUNNING}），在册 {_l} 个（上限 {FORK_MAX_LIVE}）")
+            return deny_ledger.fork_latch_check(_tid)
+    except Exception:
+        pass
     gate = _exec_gate("fork_sandbox", f"fork_sandbox {name} {checkpoint}")
     if gate:
         return gate
@@ -661,6 +674,7 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
                 why = (f"同时运行的 fork 已有 {running} 个，达到上限 {FORK_MAX_RUNNING}"
                        if running >= FORK_MAX_RUNNING else
                        f"在册的 fork 已有 {live} 个，达到总数上限 {FORK_MAX_LIVE}")
+                deny_ledger.fork_latch_set(_tid, why)
                 return (f"fork 被拒：{why}（每个 fork 最多 512MiB，上限按虚拟机内存余量定，"
                         "依据见 docs/fork-limits.md）。什么都没创建。"
                         "请先 list_forks 看看，drop_fork 掉不用的再建。")
