@@ -35,7 +35,7 @@ COLIMA_HOME=$HOME/.colima-hatch colima status                        # colima �
 
 - 不要把 `~/.colima-hatch` 的 context 设成全局默认，也不要 `docker context use`（会影响 homelab 脚本）。
 - 不要对 hatch 栈在 VM-A / VM-B 上执行 `up` / `start`（两边的 hatch 容器仅作回滚备份）。
-- **已知缺口**：`agent-backend/src/agent/vmprovider.py` 里的 `docker` / `docker compose` 子进程是裸调用（唤醒、`docker ps`、fork）。后端进程环境里没有 DOCKER_HOST，因此会打到默认 context（VM-B）；2026-12-27 验收期间它把 VM-B 的 hatch-sandbox 唤醒过一次。修法：给后端进程环境加上述 DOCKER_HOST（或在 vmprovider 的 subprocess 里注入），并重启后端。
+- **后端落点约定（2026-12-27 已落实）**：`agent-backend/src/agent/vmprovider.py` 的所有 docker / docker compose 子进程经唯一配置点 `_docker_env()` 显式带 `DOCKER_HOST`（读环境变量，无则默认 `unix://~/.colima-hatch/default/docker.sock`）；启动路径 `agent-backend/cluster/run-cluster.sh` 与 `agent-backend/.env`（gitignored，本机）同样导出该值，双保险。证据见 `tools/evidence/vmprovider-pin-20261227/REPORT.md`。
 
 ## 回滚
 停新 VM 里的 hatch 容器（`docker stop`，别删），再在 VM-A / VM-B 按 `tools/evidence/vm-consolidation-20261227/running-before-{A,B}.txt` 的清单 `docker start`。fileserver 的 R2 活盘租约 90 秒内不能双挂：先停一边，等租约过期再起另一边。

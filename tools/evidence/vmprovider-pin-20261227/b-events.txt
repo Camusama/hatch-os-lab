@@ -1,0 +1,21 @@
+window 2026-12-27T21:43:39Z .. 2026-12-27T21:49:39Z
+== NEW VM events (container/volume)
+21:48:41 1798408121 container create hatch-sandbox-acaebd89
+21:48:42 1798408122 container start hatch-sandbox-acaebd89
+21:48:47 1798408127 container kill hatch-sandbox-acaebd89
+21:48:47 1798408127 container die hatch-sandbox-acaebd89
+21:48:47 1798408127 container destroy hatch-sandbox-acaebd89
+== VM-B (default ctx) events same window, any hatch*
+1798407924 container exec_create: sh -c ls -la /workspace | head; cat /workspace/probe.txt 2>&1 hatch-sandbox
+1798407924 container exec_start: sh -c ls -la /workspace | head; cat /workspace/probe.txt 2>&1 hatch-sandbox
+1798407924 container exec_die hatch-sandbox
+1798407935 container kill hatch-sandbox
+1798407945 container kill hatch-sandbox
+1798407945 network disconnect hatch-os-lab_sandboxzone
+1798407945 container stop hatch-sandbox
+1798407945 container die hatch-sandbox
+(end VM-B)
+== VM-B state after
+hatch-sandbox Exited (137) 3 minutes ago
+Started=2026-12-27T21:41:25.805768808Z Finished=2026-12-27T21:45:45.505851461Z
+0

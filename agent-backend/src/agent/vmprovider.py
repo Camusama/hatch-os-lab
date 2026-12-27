@@ -60,6 +60,19 @@ import urllib.error
 import urllib.request
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
+
+# hatch 栈的 docker 落点：唯一配置点。读环境变量 DOCKER_HOST，无则默认专用 VM
+# ~/.colima-hatch。所有 docker / docker compose 子进程都经 _docker_env() 显式带上它，
+# 绝不依赖系统默认 docker context（那是 homelab 的日常指向，不许动）。
+_DEFAULT_DOCKER_HOST = "unix://" + str(pathlib.Path.home() / ".colima-hatch/default/docker.sock")
+
+
+def _docker_env() -> dict:
+    env = dict(os.environ)
+    env["DOCKER_HOST"] = os.environ.get("DOCKER_HOST") or _DEFAULT_DOCKER_HOST
+    return env
+
+
 _CHUNK = 6000  # base64 字符数/次 exec：低于本地守护进程 8000 字的截断线
 
 
@@ -182,7 +195,7 @@ class LocalProvider(VMProvider):
         cmd = (["docker", verb, f"hatch-sandbox-{cell.removeprefix('fork-')}"]
                if cell.startswith("fork-") else ["docker", "compose", verb, cell])
         try:
-            p = subprocess.run(cmd, cwd=_REPO_ROOT,
+            p = subprocess.run(cmd, cwd=_REPO_ROOT, env=_docker_env(),
                                capture_output=True, text=True, timeout=60)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return str(exc)
@@ -208,7 +221,7 @@ class LocalProvider(VMProvider):
     def create(self, cell: str) -> dict:
         """命名 cell 是 compose 服务：up -d 即建并启动（幂等）。"""
         try:
-            p = subprocess.run(["docker", "compose", "up", "-d", cell], cwd=_REPO_ROOT,
+            p = subprocess.run(["docker", "compose", "up", "-d", cell], cwd=_REPO_ROOT, env=_docker_env(),
                                capture_output=True, text=True, timeout=120)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RuntimeError(f"compose up {cell}：{exc}") from exc
@@ -222,7 +235,7 @@ class LocalProvider(VMProvider):
 
     def list_cells(self) -> list[str]:
         try:
-            p = subprocess.run(["docker", "ps", "--format", "{{.Names}}"],
+            p = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], env=_docker_env(),
                                capture_output=True, text=True, timeout=30)
             return [ln.strip() for ln in p.stdout.splitlines() if ln.strip()]
         except (OSError, subprocess.TimeoutExpired):
@@ -275,7 +288,7 @@ class LocalProvider(VMProvider):
     def _docker(self, *args: str, timeout: int = 60) -> str:
         """跑一条 docker 命令，返回 stdout；失败抛 RuntimeError。"""
         try:
-            p = subprocess.run(["docker", *args], cwd=_REPO_ROOT,
+            p = subprocess.run(["docker", *args], cwd=_REPO_ROOT, env=_docker_env(),
                                capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RuntimeError(f"docker {args[0]}：{exc}"[:300]) from exc
