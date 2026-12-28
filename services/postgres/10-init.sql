@@ -63,21 +63,34 @@ INSERT INTO grants(caller, action, target) VALUES
   ('bob',   'may_message', 'alice'),
   ('alice', 'may_message', 'user');
 
--- 环境检查点 / 回滚：只给主 agent。grants 没有唯一约束，用 NOT EXISTS 保证可重复执行
+-- 各 caller 允许的动作，与 services/sentinel/policy.json（引导文件）逐条一致：
+-- sentinel 一读到库就以库为准，这里少一条，新库上对应动作就是 403。
+-- grants 没有唯一约束，用 NOT EXISTS 保证可重复执行
 -- （已有的库要手动执行这一段，本文件只在数据目录为空时自动跑）。
 INSERT INTO grants(caller, action, target)
-SELECT 'main-agent', 'allowed_action', v.target FROM (VALUES
-  ('sandbox_checkpoint_create'),
-  ('sandbox_checkpoint_list'),
-  ('sandbox_checkpoint_restore'),
-  ('sandbox_checkpoint_delete'),
-  ('home_checkpoint_create'),
-  ('home_checkpoint_list'),
-  ('home_checkpoint_restore'),
-  ('home_checkpoint_delete')
-) AS v(target)
+SELECT v.caller, 'allowed_action', v.target FROM (VALUES
+  ('bob', 'infer'), ('bob', 'verify_proof'), ('bob', 'verify_ticket'),
+  ('alice', 'infer'), ('alice', 'verify_proof'), ('alice', 'verify_ticket'),
+  ('runtime', 'infer'), ('runtime', 'safety'),
+  ('main-agent', 'sandbox_exec'),
+  ('main-agent', 'sandbox_skills'),
+  ('main-agent', 'sandbox_skill_save'),
+  ('main-agent', 'sandbox_skill_run'),
+  ('main-agent', 'sandbox_files'),
+  ('main-agent', 'sandbox_journal'),
+  ('main-agent', 'sandbox_sessions'),
+  ('main-agent', 'sandbox_processes'),
+  ('main-agent', 'sandbox_checkpoint_create'),
+  ('main-agent', 'sandbox_checkpoint_list'),
+  ('main-agent', 'sandbox_checkpoint_restore'),
+  ('main-agent', 'sandbox_checkpoint_delete'),
+  ('main-agent', 'home_checkpoint_create'),
+  ('main-agent', 'home_checkpoint_list'),
+  ('main-agent', 'home_checkpoint_restore'),
+  ('main-agent', 'home_checkpoint_delete')
+) AS v(caller, target)
 WHERE NOT EXISTS (
-  SELECT 1 FROM grants g WHERE g.caller = 'main-agent'
+  SELECT 1 FROM grants g WHERE g.caller = v.caller
     AND g.action = 'allowed_action' AND g.target = v.target);
 
 INSERT INTO rules(scope, rule) VALUES
