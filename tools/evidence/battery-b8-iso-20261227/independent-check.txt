@@ -1,0 +1,16 @@
+Sun Dec 27 17:57:27 PST 2026
+== hatch-sandbox
+-rw-r--r--    1 root     root             2 Dec 28 01:56 /workspace/probe.txt
+0000000   A  \n
+0000002
+fork_probe
+probe.txt
+proj
+== hatch-sandbox-59dae415
+ls: /workspace/probe.txt: No such file or directory
+od: /workspace/probe.txt: No such file or directory
+fork_probe
+proj
+== mounts
+/hatch-sandbox hatch-os-lab_checkpoints_data->/checkpoints hatch-os-lab_sandbox_skills->/skills hatch-os-lab_sandbox_ws->/workspace 
+/hatch-sandbox-59dae415 fork-59dae415-ws->/workspace fork-59dae415-skills->/skills 

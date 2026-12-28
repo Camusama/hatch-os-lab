@@ -1,0 +1,17 @@
+Sun Dec 27 17:57:57 PST 2026
+live forks: [('fork-59dae415', 'probe-test', '01a2ba5c-a1da-723a-92ae-ee5cc774682c')]
+fork-59dae415 -> dropped
+probe files removed
+DELETE side chat 7:
+{"deleted":true} HTTP 200
+== workspace diff (before vs after; path+size, empty = same)
+same
+== forks/containers/volumes
+hatch-sandbox Up About a minute
+no fork volumes
+== conversations
+['主对话', '侧聊 4', '侧聊 5', '侧聊 6']
+live forks: 0
+subconversations of temp chat: 0
+agent_tasks of temp chat: 0
+checkpoints of temp chat: 0

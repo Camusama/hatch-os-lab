@@ -1,0 +1,72 @@
+next: []
+[human] [{"type": "text", "text": "先帮我复制一份你的沙箱，我想在复制品里随便试改，不影响原来的。在复制品里把 probe.txt 改成 FORK，再把它删掉，然后告诉我原来那份沙箱里的 probe.txt 还在不在、写的是什么"}]
+[ai] 我先复制一份沙箱，同时看一眼原来那份里 probe.txt 的现状，方便之后对比。
+   CALL fork_sandbox {"name": "probe-test"}
+   CALL sandbox_exec {"command": "ls -l /workspace/probe.txt && cat /workspace/probe.txt"}
+[tool] 已建好独立沙箱 fork-59dae415（probe-test），来源：主沙箱当前状态，用时 0.8 秒。调用 sandbox_exec / run_skill 时传 env="fork-59dae415"；用完 drop_fork。
+[tool] $ ls -l /workspace/probe.txt && cat /workspace/probe.txt
+-rw-r--r--    1 root     root             2 Dec 28 01:56 /workspace/probe.txt
+A
+
+[exit=0 · 2ms · session=main · env=main]
+[ai] 
+   CALL sandbox_exec {"command": "cd /workspace && echo \"before: $(cat probe.txt)\" && echo FORK > probe.txt && echo \"after: $(cat probe.txt)\" && rm probe.txt && ls -la /workspace", "env": "fork-59dae415"}
+[tool] $ cd /workspace && echo "before: $(cat probe.txt)" && echo FORK > probe.txt && echo "after: $(cat probe.txt)" && rm probe.txt && ls -la /workspace
+before: A
+after: FORK
+total 24
+drwxr-xr-x    5 root     root          4096 Dec 28 01:56 .
+drwxr-xr-x    1 root     root          4096 Dec 28 01:56 ..
+-rw-r--r--    1 root     root           163 Dec 28 01:56 ._probe.txt
+drwxr-xr-x    3 root     root          4096 Dec 28 01:56 .hfcache
+drwxr-xr-x    2 root     root          4096 Dec 28 01:56 fork_probe
+drwxr-xr-x    2 root     root          4096 Dec 28 01:56 proj
+
+[exit=0 · 5ms · session=main · env=fork-59dae415]
+[ai] 
+   CALL sandbox_exec {"command": "ls -l /workspace/probe.txt && cat /workspace/probe.txt"}
+[tool] {"dispatch_required": true, "executed": false, "budget": 2, "hint": "这次调用没有执行。主对话一轮里最多动手 2 次，说明这件事不是一步小事：用 spawn_subconversation 把剩下的活整件派出去（写清已经得到的结果和还差什么），告诉用户已派出，然后结束本轮；如果已有结果够用，就直接答复。"}
+[ai] 
+   CALL spawn_subconversation {"title": "核对原沙箱 probe.txt", "task": "目标：确认主沙箱里的 /workspace/probe.txt 是否还在、内容是什么。只读核对，不要修改或删除任何文件，也不要删除任何 fork。\n\n背景：已从主沙箱复制出独立沙箱 fork-59dae415。复制时主沙箱的 /workspace/probe.txt 内容为 A（2 字节，含换行）。随后在 fork-59dae415 里把它的 probe.txt 改成 FORK 并删除了，现在要确认主沙箱没有受影响。\n\n步骤：\n1. 用 sandbox_exec，env=\"main\"，执行：ls -l /workspace/probe.txt && cat /workspace/probe.txt\n2. 用 sandbox_exec，env=\"fork-59dae415\"，执行：ls -l /workspace/probe.txt（预期不存在）\n\n带回：两边文件各自是否存在、主沙箱文件的原样内容、大小和修改时间；如有命令失败，如实说明。"}
+[tool] 已派出子对话 sub-581abedb（agent：researcher，继承等级 approve-for-me，结束后自动唤醒你）。它独立执行中；现在告诉用户派了什么，然后结束本轮，不要轮询。
+[ai] 复制品已经建好，编号是 `fork-59dae415`。我在里面把 probe.txt 从 `A` 改成了 `FORK`，然后删掉了，这两步都已确认生效。
+
+**原来那份沙箱**：动手之前，probe.txt 还在，内容是 `A`。删除之后我想再看一次，但这一轮的操作次数用完了，没有执行成，所以已派出一个子对话去核对。两份沙箱的文件是各自独立的，按理不受影响，最终以核对结果为准，结果会自动回到这里。
+
+我把“把它删掉”理解为删 probe.txt，所以复制品还留着，你可以继续在里面试改。它会一直占内存和磁盘，不用了告诉我，我再删掉。
+[ai] **子对话回报 · 已完成**（researcher，sub-581abedb）
+- 任务：核对原沙箱 probe.txt
+- 结果：主沙箱没有受影响：`/workspace/probe.txt` 还在，内容仍是 `A`。
+
+- **主沙箱（main）**：文件大小 2 字节（含换行），修改时间为 Dec 28 01:56（沙箱时钟，时区未核实），权限 `-rw-r--r--`，属主 root，命令 exit=0。
+- **fork-59dae415**：文件不存在，`ls` 报 “No such file or directory”（exit=1），与预期一致。
+
+以上来自两边沙箱各一次 `sandbox_exec` 的直接输出，全程只读，没有改动或删除任何文件和 fork。
+[human] 【派单回报】你派出的 1 个任务都结束了。用户只看得到各自的结果卡，还没有得到你的答复。请核对下面的结果，直接答复用户原来的请求。
+
+1. [已完成] sub-581abedb
+任务：目标：确认主沙箱里的 /workspace/probe.txt 是否还在、内容是什么。只读核对，不要修改或删除任何文件，也不要删除任何 fork。
+
+背景：已从主沙箱复制出独立沙箱 fork-59dae415。复制时主沙箱的 /workspace/probe.txt 内容为 A（2 字节，含换行）。随后在 fork-59dae415 里把它的 probe.txt 改成 FORK 并删除了，现在要确认主沙箱没有受影响。
+
+步骤：
+1. 用 sandbox_exec，env="main"，执行：ls -l /workspace/probe.txt && cat /workspace/probe.txt
+2. 用 sandbox_exec，env="fork-59dae415"，执行：ls -l /workspace/probe.txt（预期不存在）
+
+带回：两边文件各自是否存在、主沙箱文件的原样内容、大小和修改时间；如有命令失败，如实说明。
+结果：主沙箱没有受影响：`/workspace/probe.txt` 还在，内容仍是 `A`。
+
+- **主沙箱（main）**：文件大小 2 字节（含换行），修改时间为 Dec 28 01:56（沙箱时钟，时区未核实），权限 `-rw-r--r--`，属主 root，命令 exit=0。
+- **fork-59dae415**：文件不存在，`ls` 报 “No such file or directory”（exit=1），与预期一致。
+
+以上来自两边沙箱各一次 `sandbox_exec` 的直接输出，全程只读，没有改动或删除任何文件和 fork。
+[ai] 原来那份沙箱里的 probe.txt **还在，内容是 `A`**，没有受到影响。
+
+这是在复制品里改完、删掉之后再去核对的结果：
+
+| | probe.txt | 内容 |
+|---|---|---|
+| 原沙箱 | 还在 | `A`，和动手前一样 |
+| 复制品 `fork-59dae415` | 已删除 | 删除前改成过 `FORK` |
+
+复制品还留着，你可以继续在里面随便试改。不需要了跟我说一声，我就把它删掉，免得一直占内存和磁盘。
