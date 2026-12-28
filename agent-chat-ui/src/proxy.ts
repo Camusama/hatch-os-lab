@@ -2,6 +2,9 @@ import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 import { denialOf, SUPABASE_KEY, SUPABASE_URL } from "@/lib/auth";
 
+/** 400 天是浏览器允许的 cookie 寿命上限 */
+const KEEP_SIGNED_IN = { path: "/", sameSite: "lax", maxAge: 400 * 24 * 60 * 60 } as const;
+
 /**
  * 全站唯一的登录门，也是唯一给请求带 token 的地方：
  *  - 除登录页和静态资源外，每个页面、每个 /api/* 都先过这里；
@@ -51,6 +54,13 @@ export async function proxy(req: NextRequest) {
     const headers = new Headers(req.headers);
     headers.set("authorization", `Bearer ${token}`);
     res = NextResponse.next({ request: { headers } });
+    // 每次打开页面都由服务端把登录 cookie 重新续满：登录时是页面脚本写的，Safari 只留 7 天
+    if (!isApi) {
+      req.cookies
+        .getAll()
+        .filter(({ name }) => /^sb-.+-auth-token(\.\d+)?$/.test(name))
+        .forEach(({ name, value }) => res.cookies.set(name, value, KEEP_SIGNED_IN));
+    }
   }
   refreshed.forEach(({ name, value, options }) => res.cookies.set(name, value, options));
   return res;
