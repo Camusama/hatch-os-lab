@@ -31,6 +31,7 @@ import { useQueryState, parseAsBoolean } from "nuqs";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 import { ConversationRail } from "./conversation-rail";
 import { TaskPanel } from "./task-panel";
+import { getContentString } from "./utils";
 import { useHub } from "@/providers/Hub";
 import { toast } from "sonner";
 import { getScroll, saveScroll, restoreTop, isAtBottomEl } from "@/lib/scroll-memory";
@@ -231,38 +232,32 @@ export function Thread() {
     ? SLASH_COMMANDS.filter((c) => c.name.startsWith(slashTyping[1]))
     : [];
 
-  // ---- 子对话回报：后端在子对话结束时把结果写进本对话的状态，
-  // ---- 这里看到本对话派出的任务进入终态，就重载线程让回报卡出现在时间线里。
-  const finishedKey = hub.tasks
-    .filter(
-      (t) =>
-        t.kind === "subconversation" &&
-        t.conversation_id === threadId &&
-        (t.status === "done" || t.status === "failed"),
-    )
-    .map((t) => t.id)
-    .sort()
-    .join(",");
-  const seenFinished = useRef<{ tid: string | null; key: string | null }>({
+  // ---- 后台写入：子对话的结果卡、以及全部结束后主对话的合成答复，都是后端写进本对话的，
+  // ---- 前端没有在流式接收。版本号变了就重读线程；正在回复或有消息排队时先等它结束，不打断。
+  const rev = threadId ? (hub.revs[threadId] ?? 0) : 0;
+  const queued = stream.queue.entries;
+  const seenRev = useRef<{ tid: string | null; rev: number; live: boolean }>({
     tid: null,
-    key: null,
+    rev: 0,
+    live: false,
   });
   useEffect(() => {
-    const prev = seenFinished.current;
-    seenFinished.current = { tid: threadId, key: finishedKey };
-    // 切换对话时只记录基线，不重载
-    if (prev.key === null || prev.tid !== threadId || prev.key === finishedKey)
+    const prev = seenRev.current;
+    // 切换对话、或任务流刚连上：只记基线，不重读
+    if (prev.tid !== threadId || !prev.live) {
+      if (threadId) seenRev.current = { tid: threadId, rev, live: hub.live };
       return;
+    }
+    if (!threadId || prev.rev === rev || isLoading || queued.length > 0) return;
     const back = threadId;
-    if (!back) return;
-    const reload = () => {
+    const t1 = setTimeout(() => {
+      seenRev.current = { tid: back, rev, live: true };
       setThreadId(null);
       setTimeout(() => setThreadId(back), 80);
-    };
-    const t1 = setTimeout(reload, 1500);
+    }, 300);
     return () => clearTimeout(t1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [finishedKey, threadId]);
+  }, [rev, threadId, isLoading, queued.length, hub.live]);
 
   const lastError = useRef<string | undefined>(undefined);
 
@@ -318,8 +313,8 @@ export function Thread() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if ((input.trim().length === 0 && contentBlocks.length === 0) || isLoading)
-      return;
+    // 正在回复时也能发：SDK 把它排进服务端队列，当前这轮结束后按顺序处理
+    if (input.trim().length === 0 && contentBlocks.length === 0) return;
     if (hub.pendingSideId) return; // 新侧聊还在对齐真实 id，避免发出去落到幽灵线程
     if (input.trim().startsWith("/") && !parseSlash(input.trim())) {
       toast.error("未知技能命令", {
@@ -328,7 +323,7 @@ export function Thread() {
       });
       return;
     }
-    setFirstTokenReceived(false);
+    if (!isLoading) setFirstTokenReceived(false);
 
     const newHumanMessage: Message = {
       id: uuidv4(),
@@ -339,7 +334,10 @@ export function Thread() {
       ] as Message["content"],
     };
 
-    const toolMessages = ensureToolCallsHaveResponses(stream.messages);
+    // 还在跑时工具调用本来就没结果，不能替它补一条假的
+    const toolMessages = isLoading
+      ? []
+      : ensureToolCallsHaveResponses(stream.messages);
 
     const context =
       Object.keys(artifactContext).length > 0 ? artifactContext : undefined;
@@ -552,6 +550,35 @@ export function Thread() {
                         </div>
                       </div>
                     )}
+                    {queued.length > 0 && (
+                      <div
+                        data-testid="queued-messages"
+                        className="text-ink-secondary space-y-1 px-3 pt-1.5 pb-1 text-[13px]"
+                      >
+                        {queued.map((q) => {
+                          const ms = (q.values?.messages ?? []) as Message[];
+                          return (
+                            <div key={q.id} className="flex items-center gap-2">
+                              <span className="bg-ink/[0.07] shrink-0 rounded-full px-2 py-0.5 text-[11px]">
+                                排队中
+                              </span>
+                              <span className="min-w-0 flex-1 truncate">
+                                {getContentString(ms[ms.length - 1]?.content ?? "")}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label="取消这条排队消息"
+                                title="取消这条排队消息"
+                                className="hover:text-ink shrink-0"
+                                onClick={() => void stream.queue.cancel(q.id)}
+                              >
+                                <XIcon className="size-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                     <form
                       onSubmit={handleSubmit}
                       className="flex flex-col"
@@ -652,7 +679,7 @@ export function Thread() {
                         >
                           <Mic className="size-[17px]" />
                         </button>
-                        {stream.isLoading ? (
+                        {stream.isLoading && (
                           <button
                             key="stop"
                             type="button"
@@ -663,15 +690,17 @@ export function Thread() {
                           >
                             <Square className="size-3 fill-current" />
                           </button>
-                        ) : (
+                        )}
+                        {(!stream.isLoading ||
+                          !!input.trim() ||
+                          contentBlocks.length > 0) && (
                           <button
                             type="submit"
                             aria-label="Send"
-                            title="发送"
+                            title={isLoading ? "发送（排队）" : "发送"}
                             className="bg-ink text-app flex size-8 items-center justify-center rounded-full transition-opacity disabled:opacity-25"
                             disabled={
-                              isLoading ||
-                              (!input.trim() && contentBlocks.length === 0)
+                              !input.trim() && contentBlocks.length === 0
                             }
                           >
                             <ArrowUp className="size-[18px]" />

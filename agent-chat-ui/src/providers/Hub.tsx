@@ -45,6 +45,8 @@ type HubCtx = {
   main: Conversation | null;
   sides: Conversation[];
   tasks: HubTask[];
+  /** 每条对话的版本号：后台写入结果卡 / 合成答复时 +1 */
+  revs: Record<string, number>;
   live: boolean;
   /** + 点下后、后端返回真实 id 前，列表里占位那条的临时 id（无则 null） */
   pendingSideId: string | null;
@@ -60,6 +62,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const [main, setMain] = useState<Conversation | null>(null);
   const [sides, setSides] = useState<Conversation[]>([]);
   const [tasks, setTasks] = useState<HubTask[]>([]);
+  const [revs, setRevs] = useState<Record<string, number>>({});
   const [live, setLive] = useState(false);
   const bootRef = useRef(false);
   const [pendingSideId, setPendingSideId] = useState<string | null>(null);
@@ -99,7 +102,9 @@ export function HubProvider({ children }: { children: ReactNode }) {
       es.onopen = () => setLive(true);
       es.addEventListener("tasks", (ev) => {
         try {
-          setTasks(JSON.parse((ev as MessageEvent).data).tasks ?? []);
+          const j = JSON.parse((ev as MessageEvent).data);
+          setTasks(j.tasks ?? []);
+          setRevs(j.revs ?? {});
         } catch {}
       });
       es.onerror = () => {
@@ -193,7 +198,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
   void threadId;
   return (
     <Ctx.Provider
-      value={{ main, sides, tasks, live, pendingSideId, createSide, deleteSide, refreshConversations }}
+      value={{ main, sides, tasks, revs, live, pendingSideId, createSide, deleteSide, refreshConversations }}
     >
       {children}
     </Ctx.Provider>

@@ -157,3 +157,8 @@ create table if not exists warden_lease (
   renewed_at timestamptz not null default now()
 );
 alter table warden_lease enable row level security;
+
+-- 派单模式（docs/dispatch-mode.md；hub.py 首次使用时也会自加）
+alter table if exists conversations add column if not exists rev bigint not null default 0;
+alter table if exists subconversations add column if not exists reported_at timestamptz;
+alter table if exists subconversations add column if not exists woke_at timestamptz;

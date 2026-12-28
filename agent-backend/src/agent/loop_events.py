@@ -36,7 +36,7 @@ from pathlib import Path
 EVENT_KINDS = (
     "run_started", "message", "step", "tool_proposed", "tool_gated",
     "tool_executed", "interrupted", "resumed", "compaction",
-    "child_spawned", "child_finished", "step_limit", "run_finished",
+    "child_spawned", "child_finished", "parent_woken", "dispatch_required", "step_limit", "run_finished",
 )
 
 _FILE = Path(os.environ.get(

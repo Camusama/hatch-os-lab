@@ -25,6 +25,7 @@ HTTP 接口（由 langgraph.json 的 http.app 挂在编排服务上，任一副�
   GET  /hub/tasks/{id}/events        该任务的状态流转
   GET  /hub/tasks/{id}/progress      该任务的真实进度（第几步/当前在做什么/起止时间/步骤时间线）
   POST /hub/conversations/{tid}/ensure  打开对话前确保编排服务里有这条线程（修 thread not found）
+  POST /hub/tasks/{id}/approval      批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision}
   GET  /hub/tasks/stream             SSE：登记表一有变化就推完整快照
 """
 from __future__ import annotations
@@ -76,6 +77,9 @@ create table if not exists agent_task_events (
   at timestamptz not null default now()
 );
 create index if not exists agent_task_events_task on agent_task_events (task_id, id);
+alter table conversations add column if not exists rev bigint not null default 0;
+alter table if exists subconversations add column if not exists reported_at timestamptz;
+alter table if exists subconversations add column if not exists woke_at timestamptz;
 """
 _ready = False
 _ready_lock = threading.Lock()
@@ -401,6 +405,50 @@ def tracked(kind: str, title_fn):
 _SUB_QUEUED = ("排队中",)
 
 
+def bump_rev(tid: str) -> None:
+    """后台往这条对话写了东西（结果卡 / 合成答复）：版本 +1，前端据此重读。"""
+    ensure_schema()
+    with _pg() as c:
+        c.execute("update conversations set rev=rev+1 where thread_id=%s", (tid,))
+
+
+def revs() -> dict[str, int]:
+    with _pg() as c:
+        return dict(c.execute("select thread_id, rev from conversations where rev > 0").fetchall())
+
+
+def _child_approval(child_tid) -> dict | None:
+    """子对话当前挂着的第一张审批卡：{interrupt_id, value}。"""
+    st = _http("GET", f"/threads/{child_tid}/state", timeout=5)
+    its = list(st.get("interrupts") or [])
+    for t in st.get("tasks") or []:
+        its += t.get("interrupts") or []
+    if not its:
+        return None
+    return {"interrupt_id": its[0].get("id") or its[0].get("interrupt_id"),
+            "value": its[0].get("value")}
+
+
+def decide_task(task_id: str, interrupt_id: str, decision: str) -> tuple[dict, int]:
+    """主人在任务面板里批准 / 拒绝一张子对话的审批卡，子对话从原处继续。
+    interrupt_id 必须是当前这张卡：界面上看到的和实际批的不是同一张就拒绝。"""
+    if decision not in ("approve", "reject"):
+        return {"error": "decision 只能是 approve 或 reject"}, 400
+    with _pg() as c:
+        row = c.execute("select child_thread_id from subconversations "
+                        "where id=%s and status='running'", (task_id,)).fetchone()
+    if not row or not row[0]:
+        return {"error": "任务不存在或已结束"}, 404
+    card = _child_approval(row[0])
+    if not card or card["interrupt_id"] != interrupt_id:
+        return {"error": "这张审批卡已经处理过或换了内容，请看最新的"}, 409
+    _http("POST", f"/threads/{row[0]}/runs", {
+        "assistant_id": "agent", "multitask_strategy": "reject",
+        "config": {"configurable": {"subconversation_id": task_id}},
+        "command": {"resume": {interrupt_id: {"decision": decision}}}})
+    return {"ok": True}, 200
+
+
 def _interrupted(child_tid) -> bool:
     try:
         st = _http("GET", f"/threads/{child_tid}/state", timeout=5)
@@ -571,6 +619,8 @@ def _step_label(kind: str, p: dict) -> str:
         return "审批已处理，继续"
     if kind == "compaction":
         return "折叠历史"
+    if kind == "dispatch_required":
+        return "主对话动手次数用完，要求派单"
     if kind == "step_limit":
         return "临近/触达步数上限"
     if kind == "run_finished":
@@ -596,12 +646,17 @@ def task_progress(task_id: str) -> dict | None:
                "started_at": started.isoformat(),
                "finished_at": finished.isoformat() if finished else None,
                "now": now.isoformat(), "round": 0, "step": None, "step_limit": None,
-               "current": None, "steps": [], "source": "task_events"}
+               "current": None, "steps": [], "source": "task_events", "approval": None}
         child = None
         if task["kind"] == "subconversation":
             r = c.execute("select child_thread_id from subconversations where id=%s",
                           (task_id,)).fetchone()
             child = (r[0] if r else None) or task["ref_id"]
+        if child and task["status"] == "waiting_user":
+            try:
+                out["approval"] = _child_approval(child)
+            except Exception:
+                pass
         if child:
             until = (finished + _dt.timedelta(seconds=30)) if finished else now
             rows = c.execute(
@@ -724,6 +779,12 @@ def _build_app():
         conv = req.query_params.get("conversation", "")
         return JSONResponse({"tasks": await _run(list_tasks, conv)})
 
+    async def approval(req: Request):
+        body = await req.json()
+        out, code = await _run(decide_task, req.path_params["id"],
+                               str(body.get("interrupt_id", "")), body.get("decision", ""))
+        return JSONResponse(out, status_code=code)
+
     async def events(req: Request):
         return JSONResponse({"events": await _run(task_events, req.path_params["id"])})
 
@@ -766,12 +827,13 @@ def _build_app():
                     return
                 try:
                     snap = await _run(list_tasks, "")
+                    rv = await _run(revs)
                     digest = hashlib.md5(json.dumps(
                         [(t["id"], t["status"], t["progress"], t["updated_at"])
-                         for t in snap]).encode()).hexdigest()
+                         for t in snap] + [sorted(rv.items())]).encode()).hexdigest()
                     if digest != last:
                         last = digest
-                        yield {"event": "tasks", "data": json.dumps({"tasks": snap})}
+                        yield {"event": "tasks", "data": json.dumps({"tasks": snap, "revs": rv})}
                     else:
                         beat += 1
                         if beat % 15 == 0:
@@ -789,6 +851,7 @@ def _build_app():
         Route("/hub/conversations/{tid}", rename, methods=["PATCH"]),
         Route("/hub/conversations/{tid}", delete, methods=["DELETE"]),
         Route("/hub/tasks/stream", stream, methods=["GET"]),
+        Route("/hub/tasks/{id}/approval", approval, methods=["POST"]),
         Route("/hub/tasks/{id}/events", events, methods=["GET"]),
         Route("/hub/tasks", tasks, methods=["GET"]),
         Route("/hub/engine", engine, methods=["GET"]),

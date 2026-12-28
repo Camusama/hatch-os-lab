@@ -885,6 +885,31 @@ def _current_sub_id():
         return ""
 
 
+def _turn_ref():
+    """(本轮 run 的 id, 连续派单的轮数)：同一轮派出的算一批，一起唤醒主对话。"""
+    try:
+        from langgraph.config import get_config
+        cfg = get_config()
+        conf = cfg.get("configurable") or {}
+        return (str(conf.get("run_id") or cfg.get("run_id") or _uuid.uuid4()),
+                int(conf.get("dispatch_chain") or 0))
+    except Exception:
+        return str(_uuid.uuid4()), 0
+
+
+def _dispatch_scope():
+    """派单护栏管哪些 run：主对话与侧聊本身。子对话、例行简报、API 直连线程返回空。"""
+    tid = _current_thread_id()
+    if not tid or _current_sub_id():
+        return ""
+    try:
+        with _sub_pg() as c:
+            return tid if c.execute("select 1 from conversations where thread_id=%s",
+                                    (tid,)).fetchone() else ""
+    except Exception:
+        return ""
+
+
 def _load_custom_agent(name):
     """读家目录 agents/<name>/AGENT.md，返回 (description, persona) 或 None。"""
     raw = _home_api("/read?path=" + _urlparse.quote(f"agents/{name}/AGENT.md"))
@@ -1032,8 +1057,110 @@ def _post_report(parent_tid, sub_id, agent_name, task, status, summary):
     return False
 
 
+CHILD_POLL_S = 1.5
+CHILD_WORK_LIMIT_S = 600
+CHILD_APPROVAL_WAIT_S = 3 * 24 * 3600   # 与 OpenMausBot 的 inputWaitMs 一致
+PARENT_WAIT_S = 3600
+
+
+def _pending_interrupts(state):
+    out = list(state.get("interrupts") or [])
+    for t in state.get("tasks") or []:
+        out += t.get("interrupts") or []
+    return out
+
+
+def _cancel_run(tid, run_id):
+    try:
+        _sub_http(f"/threads/{tid}/runs/{run_id}/cancel?action=interrupt", {})
+    except Exception:
+        pass
+
+
+_deliver_locks = {}
+_deliver_guard = _threading.Lock()
+
+
+def _wait_parent_free(tid):
+    """等派活的对话空下来：没有 run 在跑或排队，也没有挂着的审批卡
+    （往挂着卡的线程写状态会把那张卡冲掉）。对话没了或等太久返回 False。"""
+    import urllib.error
+    end = _time.monotonic() + PARENT_WAIT_S
+    while _time.monotonic() < end:
+        try:
+            runs = _sub_http_get(f"/threads/{tid}/runs?limit=10")
+            if (not any(r.get("status") in ("pending", "running") for r in runs)
+                    and not _pending_interrupts(_sub_http_get(f"/threads/{tid}/state"))):
+                return True
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return False
+        except Exception:
+            pass
+        _time.sleep(1)
+    return False
+
+
+def _deliver(sub_id, parent_tid, agent_name, task, status, summary, child_tid):
+    """把终态结果送回派活的对话：等它空闲 → 写结果卡 → 同一轮派出的都齐了就唤醒它合成答复。
+    同一父对话串行，保证最后一张卡写完才唤醒，且只唤醒一次。"""
+    from agent import hub
+    with _deliver_guard:
+        lock = _deliver_locks.setdefault(parent_tid, _threading.Lock())
+    try:
+        hub.ensure_schema()
+        with lock:
+            echoed = _wait_parent_free(parent_tid) and _post_report(
+                parent_tid, sub_id, agent_name, task, status, summary)
+            with _sub_pg() as c:
+                c.execute("update subconversations set reported_at=now() where id=%s", (sub_id,))
+            _ev_to(parent_tid, "child_finished", sub_id=sub_id, status=status,
+                   echoed=bool(echoed), child_thread=child_tid)
+            if echoed:
+                hub.bump_rev(parent_tid)
+                _wake_parent(parent_tid, sub_id)
+    except Exception as exc:
+        _log.warning("子对话 %s 的结果没能送回 %s：%s", sub_id, parent_tid, exc)
+
+
+def _wake_parent(parent_tid, sub_id):
+    from agent import dispatch, hub
+    with _sub_pg() as c:
+        c.execute("select pg_advisory_xact_lock(3, hashtext(%s))", (parent_tid,))
+        me = c.execute("select provenance->>'batch', coalesce((provenance->>'chain')::int, 0) "
+                       "from subconversations where id=%s", (sub_id,)).fetchone()
+        if not me or not me[0]:
+            return
+        rows = c.execute(
+            "select id, task, status, result_summary, reported_at is not null, "
+            "woke_at is not null, wake_parent from subconversations "
+            "where parent_thread_id=%s and provenance->>'batch'=%s order by created_at",
+            (parent_tid, me[0])).fetchall()
+        if not dispatch.batch_ready([(r[2], r[4], r[5], r[6]) for r in rows]):
+            return
+        c.execute("update subconversations set woke_at=now() where id = any(%s)",
+                  ([r[0] for r in rows],))
+    # id 前缀让前端不把这条系统消息画成用户气泡
+    run = _sub_http(f"/threads/{parent_tid}/runs", {
+        "assistant_id": "agent", "multitask_strategy": "enqueue",
+        "config": {"configurable": {"dispatch_chain": me[1] + 1}},
+        "input": {"messages": [{"role": "human",
+                                "id": "do-not-render-wake-" + _uuid.uuid4().hex,
+                                "content": dispatch.wake_text([r[:4] for r in rows])}]}})
+    _ev_to(parent_tid, "parent_woken", children=[r[0] for r in rows], run=run["run_id"])
+    for _ in range(600):
+        _time.sleep(1)
+        try:
+            st = _sub_http_get(f"/threads/{parent_tid}/runs/{run['run_id']}").get("status")
+        except Exception:
+            continue
+        if st not in ("pending", "running"):
+            break
+    hub.bump_rev(parent_tid)
+
+
 def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
-    agent_name = ""
+    agent_name, child_tid = "", None
     try:
         with _sub_pg() as c:
             row = c.execute("select agent_name, sandbox_env from subconversations "
@@ -1056,6 +1183,8 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
                     c.execute("update subconversations set status='cancelled', "
                               "result_summary='排队期间被主人叫停，没有开始执行。', "
                               "finished_at=now() where id=%s", (sub_id,))
+                _deliver(sub_id, parent_tid, agent_name, task, "cancelled",
+                         "排队期间被主人叫停，没有开始执行。", None)
                 return
         else:
             child_tid = _new_child_thread(parent_tid)
@@ -1079,42 +1208,38 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
                                                  "content": content}]}})
         run_id = run["run_id"]
         status, final = "done", ""
-        for _ in range(200):  # 最长约 10 分钟
-            _time.sleep(3)
+        worked, waited = 0.0, 0.0   # 干活时间与等主人审批的时间分开计，等人不耗干活的钟
+        while True:
+            _time.sleep(CHILD_POLL_S)
             with _sub_pg() as c:
                 cr = c.execute("select cancel_requested from subconversations "
                                "where id=%s", (sub_id,)).fetchone()
             if cr and cr[0]:
-                try:
-                    _sub_http(f"/threads/{child_tid}/runs/{run_id}/cancel"
-                              "?action=interrupt", {})
-                except Exception:
-                    pass
+                _cancel_run(child_tid, run_id)
                 status, final = "cancelled", "子对话被主人叫停。"
                 break
             try:
+                # 审批后会在同一条线程上起一个新 run 续跑，所以先认最新的 run，再读状态
+                rst = _sub_http_get(f"/threads/{child_tid}/runs?limit=1")[0]
+                run_id = rst["run_id"]
                 state = _sub_http_get(f"/threads/{child_tid}/state")
             except Exception:
-                state = {}
+                rst, state = {}, {}
             msgs = _own_turn((state.get("values") or {}).get("messages") or [],
                              msg_id)
+            pending = _pending_interrupts(state)
             with _sub_pg() as c:
                 c.execute("update subconversations set progress=%s, tick_at=now() "
-                          "where id=%s", (_describe_step(msgs), sub_id))
-            if state.get("interrupts"):
-                final = ("子对话被审批卡挡住，需要主人在主对话里处理："
-                         + json.dumps(state["interrupts"], ensure_ascii=False)[:800])
+                          "where id=%s",
+                          ("等你审批" if pending else _describe_step(msgs), sub_id))
+            if pending:   # 停在审批卡上不算结束：等主人在任务面板里批，批完从原处继续
+                waited += CHILD_POLL_S
+                if waited < CHILD_APPROVAL_WAIT_S:
+                    continue
+                status, final = "failed", "等主人审批超时，子对话没有继续执行。"
                 break
-            try:
-                rst = _sub_http_get(f"/threads/{child_tid}/runs/{run_id}")
-            except Exception:
-                rst = {}
             rs = rst.get("status", "")
             if rs == "success":
-                # 上面那次 state 可能读在 run 收尾之前，重读一次再取回报
-                state = _sub_http_get(f"/threads/{child_tid}/state")
-                msgs = _own_turn((state.get("values") or {}).get("messages")
-                                 or [], msg_id)
                 for m in reversed(msgs):
                     if m.get("type") == "ai" and m.get("content"):
                         final = str(m["content"])
@@ -1129,18 +1254,15 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
                     status = "failed"
                     final = ("子对话未产出文字回报（多半是执行中途出错）。" + tail)[:800]
                 break
-            if rs in ("error", "interrupted"):
+            if rs in ("error", "interrupted", "timeout"):
                 status = "failed"
                 final = f"子对话的 run 以 {rs} 结束，未产出完整回报。"
                 break
-        else:
-            status, final = "failed", "子对话超时（约 10 分钟）未完成。"
-            if teammate_tid:  # 别让超时的 run 占着常驻 thread
-                try:
-                    _sub_http(f"/threads/{child_tid}/runs/{run_id}/cancel"
-                              "?action=interrupt", {})
-                except Exception:
-                    pass
+            worked += CHILD_POLL_S
+            if worked >= CHILD_WORK_LIMIT_S:
+                status, final = "failed", "子对话超时（约 10 分钟）未完成。"
+                _cancel_run(child_tid, run_id)  # 别让超时的 run 继续跑、占着线程
+                break
         summary = final[:2000] or "（子对话没有产出文字结果）"
         agent_dir = agent_name or "_default"
         # 常驻 thread 会跑很多次任务，回报按 sub_id 分文件，不互相覆盖
@@ -1149,29 +1271,20 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
         _home_write(result_path,
                     f"# 子对话回报 {sub_id}\n\n- agent：{agent_name or '默认'}"
                     f"\n- 状态：{status}\n- 任务：{task}\n\n{final}")
-        # 结果必回派发它的那条对话（对照 MausBot 运行时契约：终态必报告一次）：
-        # 在父对话时间线里插一张结构化回报消息，前端据 additional_kwargs 渲染成卡片。
-        _echoed = _post_report(parent_tid, sub_id, agent_name, task, status, summary)
-        if _EV_ON:
-            try:
-                from agent import loop_events
-                loop_events.emit("child_finished", parent_tid, sub_id=sub_id,
-                                 status=status, echoed=bool(_echoed),
-                                 child_thread=child_tid)
-            except Exception:
-                pass
-        with _sub_pg() as c:
+        with _sub_pg() as c:   # 先落终态（面板立刻更新），再送回主对话
             c.execute("update subconversations set status=%s, result_summary=%s, "
                       "result_path=%s, finished_at=now() where id=%s",
                       (status, summary, result_path, sub_id))
     except Exception as e:
+        status, summary = "failed", f"子对话执行失败：{e}"[:500]
         try:
             with _sub_pg() as c:
                 c.execute("update subconversations set status='failed', "
                           "result_summary=%s, finished_at=now() where id=%s",
-                          (f"子对话执行失败：{e}"[:500], sub_id))
+                          (summary, sub_id))
         except Exception:
             pass
+    _deliver(sub_id, parent_tid, agent_name, task, status, summary, child_tid)
 
 
 def _spawn_refusal(c, parent, task_sha, wake):
@@ -1211,25 +1324,32 @@ def _spawn_refusal(c, parent, task_sha, wake):
 
 
 @tool
-def spawn_subconversation(task: str, agent: str = "", wake: bool = False,
+def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
                           sandbox_env: str = "") -> str:
     """派出一个子对话去独立、异步地完成一个子任务，子对话有自己
-    独立的上下文，能多步调工具。适合可拆分的复合任务：把互相
-    独立的子任务并行派出去（可连派多个），主线继续，之后用
-    check_subconversations 收回报（能看到进度、能用
-    stop_subconversation 叫停）。agent 可填家目录里定义的
+    独立的上下文，能多步调工具。实质性工作都用它：两件以上的事、
+    要多次调工具的、耗时的。互相独立的在同一次回复里并行派（可连派多个）。
+    它立刻返回，派完就告诉用户并结束本轮；结果会自动送回来唤醒你，
+    不要轮询（用户问进度时才用 check_subconversations，
+    stop_subconversation 可叫停）。agent 可填家目录里定义的
     Custom Agent 名（先用 list_custom_agents 看有哪些）；
     不填时先由决策模型在名册里选最合适的一个，选不中才用默认。
     具名 agent 是常驻队友：每次都派到它自己的同一条对话里，它记得
     以前的任务（同一队友的多个任务会排队，一个个做）；默认 agent
     每次都是全新的一次性对话。同一任务正在跑时重复派发会被合并。
-    wake=True 时子对话一完成就把回报注入本对话。
+    wake 默认 True：同一轮派出的全部结束后唤醒你合成答复；False 只贴结果卡。
     sandbox_env 填 fork_sandbox 返回的 fork id 时，子对话在那个独立沙箱里干活；
     留空用主沙箱。
     子对话继承本对话当前的审批等级。"""
     parent = _current_thread_id()
     if not parent:
         return "派子对话失败：拿不到当前对话的 thread。"
+    from agent import dispatch, hub
+    hub.ensure_schema()
+    batch, chain = _turn_ref()
+    if chain >= dispatch.MAX_CHAIN:
+        return (f"没有派出：这个请求已经连续派了 {chain} 轮，到上限了。"
+                "用已有结果答复用户，说明还差什么，由用户决定要不要继续。")
     if agent in ("default", "_default"):
         agent = ""
     if sandbox_env == "main":
@@ -1270,7 +1390,8 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = False,
     lvl = _effective_level()
     sub_id = "sub-" + _uuid.uuid4().hex[:8]
     prov = {"parent_thread_id": parent, "agent_name": agent or None,
-            "task_sha256": task_sha, "decided_by": decided_by}
+            "task_sha256": task_sha, "decided_by": decided_by,
+            "batch": batch, "chain": chain}
     teammate_tid = None
     try:
         with _sub_pg() as c:
@@ -1302,9 +1423,9 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = False,
     _ev("child_spawned", sub_id=sub_id, task=task[:200], agent=agent or None,
         wake=wake, level=lvl, decided_by=decided_by)
     return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}，继承等级 {lvl}"
-            f"{'，完成即回报' if wake else ''}"
+            f"{'，结束后自动唤醒你' if wake else ''}"
             f"{'，沙箱环境 ' + sandbox_env if sandbox_env else ''}）。它独立执行中；"
-            "用 check_subconversations 看进度与回报，stop_subconversation 可叫停。")
+            "现在告诉用户派了什么，然后结束本轮，不要轮询。")
 
 
 @tool
@@ -1775,8 +1896,10 @@ def _warden_master(lease, holder):
                         "and tick_at < now() - interval '15 minutes' "
                         "returning id, parent_thread_id, agent_name, task, "
                         "result_summary").fetchall()
+                    c.commit()   # 送达线程要能看到 stalled 状态
                     for sid, ptid, ag, tk, rs in stalled:  # 失败也要回报到派发它的对话
-                        _post_report(ptid, sid, ag or "", tk, "failed", rs)
+                        _threading.Thread(target=_deliver, daemon=True, args=(
+                            sid, ptid, ag or "", tk, "failed", rs, None)).start()
                     due = [r[0] for r in c.execute(
                         "select name from routines where enabled and next_due <= now()"
                     ).fetchall()]
@@ -1868,6 +1991,17 @@ def _ev(kind, **payload):
         pass
 
 
+def _ev_to(tid, kind, **payload):
+    """同 _ev，但写到指定线程（后台线程里没有 run 上下文）。"""
+    if not _EV_ON:
+        return
+    try:
+        from agent import loop_events
+        loop_events.emit(kind, tid, **payload)
+    except Exception:
+        pass
+
+
 def _make_agent(llm, tools, prompt):
     """引擎由 AGENT_ENGINE 选（engines.py：langgraph | toolcall），业务代码不变。"""
     from agent import engines
@@ -1897,9 +2031,14 @@ def _build_graph():
                  list_teammates, reset_teammate,
                  set_thread_level, get_thread_level, run_routine_now]
         mcp = _load_mcp({t.name for t in tools})
+        from agent import dispatch
+        mcp_tools = [t for ts in mcp.values() for t in ts]
+        all_tools = dispatch.guard_tools(
+            tools + mcp_tools, {t.name for t in mcp_tools}, _dispatch_scope,
+            lambda: _ev("dispatch_required", budget=dispatch.BUDGET))
         return _make_agent(
             llm,
-            tools=tools + [t for ts in mcp.values() for t in ts],
+            tools=all_tools,
             prompt=(
                 "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
                 "调用 check_order 工具，site 参数用该站点的域名标签（如 bestbuy.com）。"
@@ -1927,17 +2066,8 @@ def _build_graph():
                 "（如网络不通、参数不对、服务没响应）和你打算怎么办或用户可以怎么做。"
                 "任何情况下回复正文都不能是原始输出转储，更不能贴 traceback / 堆栈 / 命令行报错原文；"
                 "需要时只引用一两个关键词。原始输出已经保存在工具调用详情里，用户可以展开看。"
-                "【派子对话的判断标准】你是主对话，是协调者。遇到下面任一情形，默认用 "
-                "spawn_subconversation 把活派出去，而不是自己一件件做：(1) 请求里有两件以上"
-                "可以拆开、互相不依赖的事（如同时查两件独立的事）——每件各派一个子对话并行，"
-                "wake 传 True；(2) 一件事要多步骤、多次调工具，预计耗时较长；(3) 与当前对话"
-                "其余部分无关、不需要边做边跟用户确认的独立工作。派出后在回复里用一句话说明"
-                "派了什么、为什么（例如：已把「查A」和「查B」分别派给两个子对话并行处理，"
-                "结果出来会回报在这里），然后结束这一轮，不要自己重复做同一件事，也不要轮询；"
-                "子对话完成或失败后会自动把结果回报写进本对话时间线。"
-                "这些情况自己直接做更合适：一两步就能答完的简单问题、需要跟用户来回确认的事、"
-                "后一步依赖前一步结果的串行小任务。"
-                "如果你自己就是被派出的子对话（任务开头会写明），一律自己做完并汇报，不要再派。"
+                + (dispatch.PROMPT if dispatch.MODE == "coordinator" else
+                   "活由你自己干；任务能拆开并行时才用 spawn_subconversation 派子对话。")
                 + ("" if os.environ.get("AGENT_DENY_PROMPT", "on") == "off" else (
                 "【被拒收时】工具若返回 JSON 且含 denied:true，表示审批闸门拒绝了这个动作（不是故障）："
                 "读 reason 与 hint，换一个不需要该动作的办法继续完成用户的目标；"

@@ -44,6 +44,8 @@ const KIND: Record<string, string> = {
   worker: "worker",
 };
 
+type Approval = { interrupt_id: string; value: Record<string, unknown> | null };
+
 type Progress = {
   task_id: string;
   status: TaskStatus;
@@ -55,6 +57,7 @@ type Progress = {
   step_limit: number | null;
   current: string | null;
   source: "loop_events" | "task_events";
+  approval: Approval | null;
   steps: { at: string; kind: string; step: number | null; label: string }[];
 };
 
@@ -63,12 +66,52 @@ const fmtDur = (ms: number) => {
   return s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
 };
 
+/** 子对话停在审批卡上时，在面板里直接批：批完它从原处继续。 */
+function TaskApproval({ taskId, a, onDone }: { taskId: string; a: Approval; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const decide = async (decision: "approve" | "reject") => {
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await fetch(`/api/hub/tasks/${taskId}/approval`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ interrupt_id: a.interrupt_id, decision }),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `HTTP ${r.status}`);
+    } catch (e) {
+      setErr(String((e as Error).message));
+      setBusy(false);
+    }
+    onDone();
+  };
+  const v = a.value ?? {};
+  return (
+    <div data-testid={`task-approval-${taskId}`} className="bg-warning/10 mt-2 space-y-1.5 rounded-lg p-2.5 text-xs">
+      <div className="font-medium">需要你批准：{String(v.action ?? "—")}</div>
+      <pre className="max-h-40 overflow-y-auto font-mono break-all whitespace-pre-wrap">{String(v.content ?? "")}</pre>
+      {!!v.reason && <div className="text-ink-tertiary">{String(v.reason)}</div>}
+      {err && <div className="text-danger">{err}</div>}
+      <div className="flex gap-2 pt-0.5">
+        <button disabled={busy} onClick={() => void decide("approve")} className="bg-ink text-app rounded-md px-2.5 py-1 disabled:opacity-40">
+          批准
+        </button>
+        <button disabled={busy} onClick={() => void decide("reject")} className="ring-ink/20 rounded-md px-2.5 py-1 ring-[0.5px] disabled:opacity-40">
+          拒绝
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** 任务详情：第几步、当前在做什么、已耗时 + 步骤时间线——全部来自后端 /hub/tasks/{id}/progress。 */
 function TaskProgress({ t }: { t: HubTask }) {
   const [p, setP] = useState<Progress | null>(null);
   const [err, setErr] = useState(false);
   const [skew, setSkew] = useState(0); // 服务端时钟 - 本机时钟
   const [, tick] = useState(0);
+  const [again, setAgain] = useState(0);
   const terminal = t.status === "done" || t.status === "failed";
 
   useEffect(() => {
@@ -94,7 +137,7 @@ function TaskProgress({ t }: { t: HubTask }) {
       if (timer) clearTimeout(timer);
     };
     // 状态变化时重取一次（比如刚变成已完成）
-  }, [t.id, t.status, terminal]);
+  }, [t.id, t.status, terminal, again]);
 
   useEffect(() => {
     if (terminal) return;
@@ -124,6 +167,14 @@ function TaskProgress({ t }: { t: HubTask }) {
         {terminal ? "" : "当前："}
         {p.current ?? "暂无"}
       </div>
+      {p.approval && (
+        <TaskApproval
+          key={p.approval.interrupt_id}
+          taskId={t.id}
+          a={p.approval}
+          onDone={() => setAgain((n) => n + 1)}
+        />
+      )}
       {p.steps.length > 0 && (
         <ol className="text-ink-secondary border-edge mt-1.5 max-h-48 space-y-1 overflow-y-auto overscroll-contain border-l-[0.5px] pl-2.5">
           {p.steps.map((e, i) => (
@@ -138,7 +189,9 @@ function TaskProgress({ t }: { t: HubTask }) {
 }
 
 function TaskCard({ t, convName }: { t: HubTask; convName: string }) {
-  const [open, setOpen] = useState(false);
+  // 在跑的任务默认展开，直接看到逐步记录；手动点过以后听用户的
+  const [toggled, setOpen] = useState<boolean | null>(null);
+  const open = toggled ?? (t.status !== "done" && t.status !== "failed");
   return (
     <div
       data-testid={`task-${t.id}`}
@@ -161,7 +214,7 @@ function TaskCard({ t, convName }: { t: HubTask; convName: string }) {
           {convName}
         </span>
       </div>
-      <button className="w-full text-left" onClick={() => setOpen((o) => !o)}>
+      <button className="w-full text-left" onClick={() => setOpen(!open)}>
         <div className={cn("text-ink text-[14px] leading-5 font-medium break-words", !open && "line-clamp-2")}>{t.title}</div>
       </button>
       {!open && t.status !== "done" && t.status !== "failed" && t.progress && (
@@ -238,7 +291,7 @@ export function TaskPanel() {
       >
         {tasks.length === 0 && (
           <div className="text-ink-tertiary text-[13px] leading-5">
-            这条对话还没有派出去的任务。让 agent 派个子对话、问 peer 或 fork 沙箱，这里会实时出现。
+            这条对话还没有派出去的任务。要动手的活会自动派出去，在这里实时显示每一步。
           </div>
         )}
         {active.length > 0 && (

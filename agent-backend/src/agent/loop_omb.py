@@ -312,6 +312,11 @@ class LoopEventHandler(BaseCallbackHandler):
                     break
         except Exception:
             pass
+        try:
+            from . import dispatch
+            dispatch.turn_started(tid, last)
+        except Exception:
+            pass
         ev.emit("run_started", tid, run_id=run_id, input=ev.preview(last))
         if last:
             ev.emit("message", tid, run_id=run_id, role="user", text=ev.preview(last))
