@@ -7,10 +7,13 @@
   runtime 层      graph.py 的 cell 管理：登记（cell_activity / forks 表）、
                   路由、审批门、活动时间、休眠策略。只调本模块的接口，
                   代码里不出现 docker / compose / fly 字样。
-  provider 层     本模块：真正消费 VM 的一层，可插拔、二选一——
+  provider 层     本模块：真正消费 VM 的一层，可插拔、按 VM_BACKEND 选——
                   VM_BACKEND=local   自研 provider：Colima 容器 + compose +
                                      sandbox 守护进程（经 edge/sentinel 调用），
                                      检查点是 /workspace + /skills 的 tar 快照。
+                  VM_BACKEND=vps     同一套自研实现，机器换成远端 VPS
+                                     （docs/vps-deploy.md）：docker 与各端点
+                                     经 SSH 隧道，compose 定义叠 VPS 那层。
                   VM_BACKEND=sprites Fly.io Sprites provider：fly CLI 消费
                                      Sprites 本尊（整机 FS 检查点、fork、
                                      冷停/唤醒都是它原生能力）。
@@ -170,6 +173,9 @@ class LocalProvider(VMProvider):
     def manages(self, cell: str) -> bool:
         return True  # 本地 provider 是兜底：任何 compose cell 都归它管
 
+    def _docker_env(self) -> dict:
+        return _docker_env()
+
     # -- 内部：edge 调用（与 graph._edge 同语义，provider 自己的一份） --
     def _edge(self, path: str, obj: dict | None, main_agent: bool = False,
               method: str = "POST", timeout: int = 15) -> dict:
@@ -195,7 +201,7 @@ class LocalProvider(VMProvider):
         cmd = (["docker", verb, f"hatch-sandbox-{cell.removeprefix('fork-')}"]
                if cell.startswith("fork-") else ["docker", "compose", verb, cell])
         try:
-            p = subprocess.run(cmd, cwd=_REPO_ROOT, env=_docker_env(),
+            p = subprocess.run(cmd, cwd=_REPO_ROOT, env=self._docker_env(),
                                capture_output=True, text=True, timeout=60)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return str(exc)
@@ -221,7 +227,7 @@ class LocalProvider(VMProvider):
     def create(self, cell: str) -> dict:
         """命名 cell 是 compose 服务：up -d 即建并启动（幂等）。"""
         try:
-            p = subprocess.run(["docker", "compose", "up", "-d", cell], cwd=_REPO_ROOT, env=_docker_env(),
+            p = subprocess.run(["docker", "compose", "up", "-d", cell], cwd=_REPO_ROOT, env=self._docker_env(),
                                capture_output=True, text=True, timeout=120)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RuntimeError(f"compose up {cell}：{exc}") from exc
@@ -235,7 +241,7 @@ class LocalProvider(VMProvider):
 
     def list_cells(self) -> list[str]:
         try:
-            p = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], env=_docker_env(),
+            p = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], env=self._docker_env(),
                                capture_output=True, text=True, timeout=30)
             return [ln.strip() for ln in p.stdout.splitlines() if ln.strip()]
         except (OSError, subprocess.TimeoutExpired):
@@ -288,7 +294,7 @@ class LocalProvider(VMProvider):
     def _docker(self, *args: str, timeout: int = 60) -> str:
         """跑一条 docker 命令，返回 stdout；失败抛 RuntimeError。"""
         try:
-            p = subprocess.run(["docker", *args], cwd=_REPO_ROOT, env=_docker_env(),
+            p = subprocess.run(["docker", *args], cwd=_REPO_ROOT, env=self._docker_env(),
                                capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RuntimeError(f"docker {args[0]}：{exc}"[:300]) from exc
@@ -368,6 +374,43 @@ class LocalProvider(VMProvider):
 
     def fork(self, cell: str, new_name: str, from_checkpoint: str = "") -> str:
         raise RuntimeError("本地 fork 要带 forks 表登记，走 fork_machine + runtime 登记")
+
+
+class VpsProvider(LocalProvider):
+    """同一套自研栈，部署在远端 VPS 上（deploy/vps/hatch-vps.sh）。
+    机器动作与 LocalProvider 完全相同，差别只有 docker/compose 指向哪里：
+    DOCKER_HOST 是隧道转发过来的 socket，compose 定义取部署时那份 stack.env。
+    端点（EDGE_URL、HOME_API_URL、LOGINAGENT_URL、DATABASE_URL）沿用既有变量，
+    由 `hatch-vps.sh consume on` 一并写好。
+
+    缺配置就拒绝启动，绝不回落到本机默认值：半套指 VPS、半套指本机时，
+    停机和建 fork 会落到生产栈上。"""
+
+    name = "vps"
+
+    def __init__(self):
+        host = os.environ.get("DOCKER_HOST", "")
+        self._stack_env = os.environ.get("VPS_STACK_ENV", "")
+        if not host or host == _DEFAULT_DOCKER_HOST:
+            raise RuntimeError("VM_BACKEND=vps 但 DOCKER_HOST 没指向 VPS；"
+                               "用 deploy/vps/hatch-vps.sh consume <目标> on 配置")
+        if not os.path.isfile(self._stack_env):
+            raise RuntimeError("VM_BACKEND=vps 但 VPS_STACK_ENV 不是有效文件")
+        missing = [k for k in ("EDGE_URL", "HOME_API_URL", "LOGINAGENT_URL",
+                               "DATABASE_URL") if not os.environ.get(k)]
+        if missing:
+            raise RuntimeError(f"VM_BACKEND=vps 缺配置：{', '.join(missing)}")
+
+    def _docker_env(self) -> dict:
+        env = dict(os.environ)
+        # stack.env 里每个变量都以它为准：compose 里进程环境优先于 env 文件，
+        # 本进程恰好有同名变量时，解析结果会和 VPS 上那份不一致
+        with open(self._stack_env, encoding="utf-8") as f:
+            for line in f:
+                k, eq, v = line.strip().partition("=")
+                if eq and not k.startswith("#"):
+                    env[k] = v[1:-1] if v[:1] == v[-1:] == "'" and len(v) > 1 else v
+        return env
 
 
 # ================= Sprites provider：fly CLI 消费 Sprites 本尊 =================
@@ -555,10 +598,18 @@ _sprites: SpritesProvider | None = None
 _selected: VMProvider | None = None
 
 
+def _backend() -> str:
+    b = os.environ.get("VM_BACKEND", "local").strip().lower()
+    if b not in ("local", "vps", "sprites"):
+        raise RuntimeError(f"不认识的 VM_BACKEND={b}（local / vps / sprites）")
+    return b
+
+
 def local_provider() -> LocalProvider:
+    """自研栈的 provider 单例：本机那套，或 VM_BACKEND=vps 时远端那套。"""
     global _local
     if _local is None:
-        _local = LocalProvider()
+        _local = VpsProvider() if _backend() == "vps" else LocalProvider()
     return _local
 
 
@@ -575,8 +626,7 @@ def get_provider() -> VMProvider:
     """按 VM_BACKEND 选 provider（默认 local）。进程级单例。"""
     global _selected
     if _selected is None:
-        backend = os.environ.get("VM_BACKEND", "local").strip().lower()
-        _selected = sprites_provider() if backend == "sprites" else local_provider()
+        _selected = sprites_provider() if _backend() == "sprites" else local_provider()
     return _selected
 
 
