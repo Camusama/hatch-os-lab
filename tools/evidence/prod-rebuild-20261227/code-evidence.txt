@@ -1,0 +1,48 @@
+HEAD 557ebea1ffc23f22d6adb53c6a16b72197ee6d79
+== 运行容器 /app 与 HEAD 逐文件比对（无输出差异 = 一致）
+hatch-authd <- services/authd: 一致
+hatch-loginagent <- services/loginagent: 一致
+hatch-sentinel <- services/sentinel: 一致
+hatch-hostsvc <- services/hostsvc: 一致
+hatch-runtime <- services/runtime: 一致
+hatch-peer-bob <- services/peer: 一致
+hatch-peer-alice <- services/peer: 一致
+hatch-sandbox <- services/sandbox: 一致
+hatch-edge <- services/edge: 一致
+hatch-egress <- services/egressgate: 一致
+hatch-fileserver <- services/fileserver: Only in services/fileserver: Dockerfile
+Only in services/fileserver: Dockerfile.livedisk
+Only in services/fileserver: ganesha.conf
+Only in services/fileserver: start.sh
+== 出口门
+1766379752d6c826ac94d1515e109a99d91e0979116fffe9cc2d6e8dbf8ccc85  /app/app.py
+1766379752d6c826ac94d1515e109a99d91e0979116fffe9cc2d6e8dbf8ccc85  services/egressgate/app.py
+46:    # 优先 IPv4：容器网络默认没有 IPv6 出口，随手取到 AAAA 就是 Network unreachable
+== 初始化脚本
+9b6e2da412a95f6f0ae1a15ac221c854adb23be88db94ee25a6bad0e77ade151  /docker-entrypoint-initdb.d/10-init.sql
+9b6e2da412a95f6f0ae1a15ac221c854adb23be88db94ee25a6bad0e77ade151  services/postgres/10-init.sql
+64:  ('alice', 'may_message', 'user');
+72:  ('bob', 'infer'), ('bob', 'verify_proof'), ('bob', 'verify_ticket'),
+73:  ('alice', 'infer'), ('alice', 'verify_proof'), ('alice', 'verify_ticket'),
+74:  ('runtime', 'infer'), ('runtime', 'safety'),
+75:  ('main-agent', 'sandbox_exec'),
+76:  ('main-agent', 'sandbox_skills'),
+77:  ('main-agent', 'sandbox_skill_save'),
+78:  ('main-agent', 'sandbox_skill_run'),
+79:  ('main-agent', 'sandbox_files'),
+80:  ('main-agent', 'sandbox_journal'),
+81:  ('main-agent', 'sandbox_sessions'),
+82:  ('main-agent', 'sandbox_processes'),
+83:  ('main-agent', 'sandbox_checkpoint_create'),
+84:  ('main-agent', 'sandbox_checkpoint_list'),
+85:  ('main-agent', 'sandbox_checkpoint_restore'),
+86:  ('main-agent', 'sandbox_checkpoint_delete'),
+98:  ('alice', '敏感内容须经审批卡（内容哈希绑定）后才可送达');
+== sandbox checkpoints.py
+a74a578398540425f51ed1a532a07cc811e9f13687e90faff1a8fb70a426b500  /app/checkpoints.py
+a74a578398540425f51ed1a532a07cc811e9f13687e90faff1a8fb70a426b500  services/sandbox/checkpoints.py
+== 本地 postgres（offline-seed，旧卷不会重跑初始化脚本）
+7
+bob|2
+main-agent|8
+alice|1

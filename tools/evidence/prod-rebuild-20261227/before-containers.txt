@@ -1,0 +1,30 @@
+dockge-hatch|102d1b7805b32c58c5e8c70b8a7bad77d41dcea19d8b5d132142001195f35745|louislam/dockge:1|Up 3 hours (healthy)
+hatch-authd|3bdf1f7740eb74ce98d3c87dfd9755bc1b381e701cf998dcbf853c35d1183bb3|hatchos/authd:2.0|Up 3 hours
+hatch-edge|f525237b00b8caeb88ff0c8c1b0bc781e08e0aa48da0e5b22140805bb8dd87e8|hatchos/edge:1.0|Up 3 hours
+hatch-egress|aa3b213d4f332bdaea6c2aca6ab1857cb0698701e86c2f39b32c6873c9dcabf3|hatchos/egressgate:1.0|Up 4 hours
+hatch-fileserver|01485c189979d298dac0fdb3e58addb8dde80f8653cc6a9db65633a21fe7149d|hatchos/fileserver-livedisk-r2:1.0|Up 3 hours
+hatch-hostsvc|c32c1df377de7e28ff2aaff39069a0ccc9956efcf0638240a8c744ae45740c9d|hatchos/hostsvc:1.0|Up 4 hours
+hatch-loginagent|18642a537c4d6cb77145b278ee3eba7c0f72dfcacf2b18b998fa4e2cb5c3cfad|hatchos/loginagent:1.0|Up 3 hours
+hatch-peer-alice|5f28750565a5748ba181647530046fb518ad165b3e00cf11cf7a647f40a1bd2d|hatchos/peer-cell:1.0|Up 4 hours
+hatch-peer-bob|9758c5a1e3360c1cdbff390c5de417d04a2c63b7eb3f6251a336cd06db659413|hatchos/peer-cell:1.0|Up 4 hours
+hatch-postgres|6b4434064ed43e3a6f47f4adc75460758b2251e51084b4e0c56abafa1ab603d3|hatch-postgres:16|Up 4 hours (healthy)
+hatch-runtime|03d637f8b47fe2c741182297c34d378abaa0d052107421bf0d84a5b2df6530cb|hatchos/runtime-cell:1.0|Up 3 hours
+hatch-sandbox-27e62296|af415cbff7635f92b21a43d4c1e00f4ce6e8989cc85eae823574c066f7eaa252|hatchos/sandbox:1.0|Exited (137) 2 hours ago
+hatch-sandbox-605a47dd|725da1d5edcdbd7f8c7ccc3dcc4e059f29fe8d643d68fd97bca5b7edf2b80d4a|hatchos/sandbox:1.0|Exited (137) 42 minutes ago
+hatch-sandbox|897709a7549c8f277c96db835f2dd6450bcb364cb5fcfe1b5b8b9dfb62661933|hatchos/sandbox:1.0|Exited (137) 11 minutes ago
+hatch-sentinel|a92e6d9c2c5c433367a1e06be2f458d48cb39e4f6b33269d31a1e5fdc43177ca|hatchos/sentinel:1.0|Up 4 hours
+/dockge-hatch image=sha256:335c6368b880ecc203236ed89e6e5232e0d6578e8ef5920e4a502390451502bf created=2026-12-27T22:14:27.080750207Z
+/hatch-authd image=sha256:508f86a9436143a2954f0e027bbd8f76b2aaa2c62d531de331c95c010491ecdc created=2026-12-27T21:35:30.524898201Z
+/hatch-edge image=sha256:8744d7eabed69f03868144ec82b51bfa7e16b6d64544d62c2104f623774d56c8 created=2026-12-27T21:35:30.618589615Z
+/hatch-egress image=sha256:cb3b4ef5e78e5ff2f1112556c472ff6fe67bf3a6c74dd8f16a1ebe935af5466e created=2026-12-27T21:35:30.604274233Z
+/hatch-fileserver image=sha256:09b9e844c23da50dc7aed03859071a753f83b74feccd4942c61bf87f04147d20 created=2026-12-27T21:36:18.235206015Z
+/hatch-hostsvc image=sha256:25eec466e5eaade489e0bf04050ce403b437a83ce67cb1dc9a3b3a173c7085da created=2026-12-27T21:35:30.445995611Z
+/hatch-loginagent image=sha256:05af11b356fc24c647b308c0388818d2a77fe0438ff6b98cb760c06fb2902175 created=2026-12-27T21:35:30.524952996Z
+/hatch-peer-alice image=sha256:436eaa740c7e84f948a13f48527883be26065ab29b66e96cadf0f751282f4ae0 created=2026-12-27T21:35:30.61862945Z
+/hatch-peer-bob image=sha256:436eaa740c7e84f948a13f48527883be26065ab29b66e96cadf0f751282f4ae0 created=2026-12-27T21:35:30.573379224Z
+/hatch-postgres image=sha256:70656154e6c2e977190cbc32827f596ec381b4b89d461991db80b76d9c79ea8b created=2026-12-27T21:35:30.524836698Z
+/hatch-runtime image=sha256:dbb78cd7d5fe31a03bfef5d587e8e58c911cec77d1944398604b83e7202f021f created=2026-12-27T21:39:25.521414718Z
+/hatch-sandbox image=sha256:f33e610a15bc10fcb6468d53faa116a826bb6a4a303c579089752c49326672f3 created=2026-12-27T21:35:30.529456609Z
+/hatch-sandbox-27e62296 image=sha256:f33e610a15bc10fcb6468d53faa116a826bb6a4a303c579089752c49326672f3 created=2026-12-27T23:12:13.483536691Z
+/hatch-sandbox-605a47dd image=sha256:f33e610a15bc10fcb6468d53faa116a826bb6a4a303c579089752c49326672f3 created=2026-12-28T00:10:16.379277884Z
+/hatch-sentinel image=sha256:8727aa49b4f508d064971f26f48f579f0dc09fa6488baf2c07832d86127c8245 created=2026-12-27T21:35:30.618840128Z
