@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
-import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
   SheetContent,
@@ -44,10 +43,10 @@ import {
 type Sys = any;
 type VaultEntry = {
   id: string;
+  kind: string;
   label: string;
   username_hint: string;
   bound_origin: string;
-  status: string;
 };
 
 const SECTIONS = [
@@ -798,22 +797,159 @@ function WalletSection() {
   );
 }
 
-function VaultSection({ active }: { active: boolean }) {
-  const [entries, setEntries] = useState<VaultEntry[]>([]);
-  const [label, setLabel] = useState("");
-  const [origin, setOrigin] = useState("");
+const VAULT_ERRORS: [string, string][] = [
+  ["bound_origin must be", "绑定站点要写成 https://域名，不带路径，例如 https://www.bestbuy.com"],
+  ["required", "有必填项没填"],
+  ["not_found", "这一条已经不在了"],
+  ["builtin", "系统内置条目不能改动"],
+  ["vault_admin_unreachable", "安全盒暂时连不上"],
+];
+
+async function vaultCall(method: string, body?: unknown) {
+  const r = await fetch("/api/vault", {
+    method,
+    cache: "no-store",
+    ...(body
+      ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const code = String(d.error ?? r.status);
+    throw new Error(
+      VAULT_ERRORS.find(([k]) => code.includes(k))?.[1] ?? `操作失败（${code}）`,
+    );
+  }
+  return d;
+}
+
+/** 新增和编辑共用。编辑时账号、密码留空 = 不变；旧值读不出来，所以不预填。 */
+function VaultForm({
+  entry,
+  onDone,
+  onCancel,
+}: {
+  entry?: VaultEntry;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [label, setLabel] = useState(entry?.label ?? "");
+  const [origin, setOrigin] = useState(entry?.bound_origin ?? "");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const uid = React.useId();
+
+  const submit = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    setBusy(true);
+    try {
+      if (entry) {
+        await vaultCall("PATCH", {
+          entry_id: entry.id,
+          label: label.trim(),
+          ...(origin.trim() !== entry.bound_origin && {
+            bound_origin: origin.trim(),
+          }),
+          ...(username.trim() && { username: username.trim() }),
+          ...(password && { password }),
+        });
+      } else {
+        await vaultCall("POST", {
+          label: label.trim(),
+          bound_origin: origin.trim(),
+          username: username.trim(),
+          password,
+        });
+      }
+      toast.success(entry ? "已保存" : "已新增");
+      onDone();
+    } catch (e) {
+      toast.error((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  const ready =
+    label.trim() && origin.trim() && (entry || (username.trim() && password));
+
+  return (
+    <form
+      onSubmit={submit}
+      className="grid gap-3"
+      autoComplete="off"
+      data-testid="vault-form"
+    >
+      <div className="grid gap-1.5">
+        <Label htmlFor={`${uid}-label`}>标签</Label>
+        <Input
+          id={`${uid}-label`}
+          name="vault-label"
+          value={label}
+          onChange={(e) => setLabel(e.target.value)}
+          placeholder="bestbuy.com"
+        />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor={`${uid}-origin`}>绑定站点</Label>
+        <Input
+          id={`${uid}-origin`}
+          name="vault-origin"
+          value={origin}
+          onChange={(e) => setOrigin(e.target.value)}
+          placeholder="https://www.bestbuy.com"
+        />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor={`${uid}-username`}>账号</Label>
+        <Input
+          id={`${uid}-username`}
+          name="vault-username"
+          autoComplete="off"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          placeholder={entry ? `${entry.username_hint}（留空不变）` : ""}
+        />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor={`${uid}-password`}>密码</Label>
+        <PasswordInput
+          id={`${uid}-password`}
+          name="vault-password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder={entry ? "重新输入以覆盖（留空不变）" : ""}
+        />
+      </div>
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" disabled={busy || !ready}>
+          {busy ? "保存中…" : "保存"}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+          取消
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function VaultSection({ active }: { active: boolean }) {
+  const [entries, setEntries] = useState<VaultEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // 正在编辑的条目 id；"new" = 新增
+  const [editing, setEditing] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch("/api/vault");
-      const d = await r.json();
+      const d = await vaultCall("GET");
       setEntries(d.entries ?? []);
-    } catch {
-      setMsg("安全盒暂时连不上");
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
     }
   }, []);
 
@@ -821,107 +957,90 @@ function VaultSection({ active }: { active: boolean }) {
     if (active) load();
   }, [active, load]);
 
-  const add = async () => {
-    setBusy(true);
-    setMsg(null);
-    try {
-      const r = await fetch("/api/vault", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          label,
-          bound_origin: origin,
-          username,
-          password,
-        }),
-      });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error ?? "写入失败");
-      setPassword("");
-      setLabel("");
-      setOrigin("");
-      setUsername("");
-      setMsg("已存入安全盒。密码已从本页内存清除。");
-      load();
-    } catch (e) {
-      setMsg(String(e));
-    } finally {
-      setBusy(false);
-    }
+  const done = () => {
+    setEditing(null);
+    load();
   };
 
-  const revoke = async (id: string) => {
-    await fetch("/api/vault", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "revoke", entry_id: id }),
-    });
+  const remove = async (id: string) => {
+    try {
+      await vaultCall("DELETE", { entry_id: id });
+      toast.success("已删除");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
     load();
   };
 
   return (
     <div>
-      <p className="text-muted-foreground mb-3 text-sm">
-        你本人在这里直写，密码经服务端路由直达 authd 写入面，
-        不经过 agent。盒子没有“读出明文”的接口，列表只有标签和打码账号。
-      </p>
-      {entries.map((e) => (
-        <Card key={e.id}>
-          <div className="flex items-center justify-between">
-            <span className="font-medium">{e.label}</span>
-            <Badge ok={e.status === "active"} text={e.status} />
-          </div>
-          <Row k="账号" v={e.username_hint} />
-          <Row k="绑定站点" v={e.bound_origin} />
-          {e.status === "active" && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="mt-1"
-              onClick={() => revoke(e.id)}
-            >
-              撤销
-            </Button>
-          )}
-        </Card>
-      ))}
-      <Separator className="my-4" />
-      <div className="grid gap-3">
-        <div>
-          <Label>标签（站点域名）</Label>
-          <Input
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            placeholder="bestbuy.com"
-          />
-        </div>
-        <div>
-          <Label>绑定来源（精确 origin）</Label>
-          <Input
-            value={origin}
-            onChange={(e) => setOrigin(e.target.value)}
-            placeholder="https://www.bestbuy.com"
-          />
-        </div>
-        <div>
-          <Label>用户名</Label>
-          <Input
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-          />
-        </div>
-        <div>
-          <Label>密码</Label>
-          <PasswordInput
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </div>
-        <Button onClick={add} disabled={busy || !label || !password}>
-          {busy ? "写入中…" : "存入安全盒"}
+      <div className="mb-3 flex items-start justify-between gap-4">
+        <p className="text-muted-foreground text-sm">
+          密码由你在这里直接存入安全盒，不经过 agent，存入后不再显示。
+        </p>
+        <Button
+          size="sm"
+          className="shrink-0"
+          onClick={() => setEditing("new")}
+          disabled={editing === "new"}
+        >
+          新增
         </Button>
-        {msg && <p className="text-sm">{msg}</p>}
       </div>
+      {editing === "new" && (
+        <Card title="新增条目">
+          <VaultForm onDone={done} onCancel={() => setEditing(null)} />
+        </Card>
+      )}
+      {error && <p className="text-danger mb-3 text-sm">{error}</p>}
+      {entries?.length === 0 && (
+        <p className="text-muted-foreground text-sm">还没有条目。</p>
+      )}
+      {entries?.map((e) => (
+        <div key={e.id} data-testid={`vault-entry-${e.id}`}>
+          <Card>
+            {editing === e.id ? (
+              <VaultForm
+                entry={e}
+                onDone={done}
+                onCancel={() => setEditing(null)}
+              />
+            ) : e.kind !== "password" ? (
+              <>
+                <div className="font-medium">{e.label}</div>
+                <p className="text-muted-foreground mt-1 text-sm">
+                  系统内置的连接密钥，用于 agent 之间的通信，没有账号和绑定站点，不能编辑或删除。
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium break-all">{e.label}</span>
+                  <span className="flex shrink-0 gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setEditing(e.id)}
+                    >
+                      编辑
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-danger hover:text-danger"
+                      onClick={() => remove(e.id)}
+                    >
+                      删除
+                    </Button>
+                  </span>
+                </div>
+                <Row k="账号" v={e.username_hint} />
+                <Row k="绑定站点" v={e.bound_origin} />
+              </>
+            )}
+          </Card>
+        </div>
+      ))}
     </div>
   );
 }

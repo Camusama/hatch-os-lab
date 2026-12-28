@@ -1,0 +1,18 @@
+PASS label only
+PASS origin change
+PASS DEK rotated
+PASS old token dies on origin change
+PASS old origin refused
+PASS credential survives origin change
+PASS password overwritten, username kept
+PASS bad origin 400, unchanged
+PASS empty field 400
+PASS no change 400
+PASS builtin read-only
+PASS delete
+PASS gone from disk
+PASS old token dies on delete
+PASS request after delete
+PASS delete twice 404
+PASS no admin token 403
+PASS audit chain ok, tombstone, no secrets

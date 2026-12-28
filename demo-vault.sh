@@ -1,7 +1,7 @@
 #!/bin/bash
 # 安全盒 v2 验收：逐条验证“只许用，不许读”
 # 用法：docker compose up -d --build 之后，在本目录执行 bash demo-vault.sh
-# 每次运行会新增一条假登录并在最后撤销它；任一项不符，退出码非 0
+# 每次运行会新增一条假登录并在最后删除它；任一项不符，退出码非 0
 set -uo pipefail
 cd "$(dirname "$0")"
 
@@ -79,13 +79,14 @@ check "第二次兑换被拒" "$(post loginagent http://authd:8001/redeem "$BODY
 BODY=$(redeem_body "$(post runtime-cell http://authd:8001/request-use "$USE")")
 check "runtime 自己拿令牌去兑换被拒" "$(post runtime-cell http://authd:8001/redeem "$BODY")" "denied_caller"
 
-echo "== 6. 撤销后立即失效"
-BODY=$(redeem_body "$(post runtime-cell http://authd:8001/request-use "$USE")")   # 撤销前就发出去的令牌
-check "撤销" "$(python3 tools/vault_admin.py revoke "$ID")" '"status": "revoked"'
-check "撤销后再申请被拒" "$(post runtime-cell http://authd:8001/request-use "$USE")" "denied_revoked"
-check "撤销后经登录代理也被拒" \
-  "$(post runtime-cell http://loginagent:8008/fill "{\"entry_id\":\"$ID\",\"origin\":\"$ORIGIN\"}")" "denied_revoked"
-check "撤销前发出的令牌也作废" "$(post loginagent http://authd:8001/redeem "$BODY")" "denied_revoked"
+echo "== 6. 删除后立即失效"
+BODY=$(redeem_body "$(post runtime-cell http://authd:8001/request-use "$USE")")   # 删除前就发出去的令牌
+check "删除" "$(python3 tools/vault_admin.py delete "$ID")" '"deleted": true'
+check "列表里不再有这一条" "$(python3 tools/vault_admin.py list | grep -cF "$ID")" "0"
+check "删除后再申请被拒" "$(post runtime-cell http://authd:8001/request-use "$USE")" "denied_policy"
+check "删除后经登录代理也被拒" \
+  "$(post runtime-cell http://loginagent:8008/fill "{\"entry_id\":\"$ID\",\"origin\":\"$ORIGIN\"}")" "denied_policy"
+check "删除前发出的令牌也作废" "$(post loginagent http://authd:8001/redeem "$BODY")" "denied_revoked"
 
 run_regression() {
   echo "== 8. 回归：demo.sh 六个实验 + agent.py 五步"
@@ -127,7 +128,7 @@ done
 AUDIT=$(python3 tools/vault_admin.py audit)
 grep -F "$ID" <<<"$AUDIT" | sed 's/^/  | /'
 check "审计哈希链" "$AUDIT" "哈希链： 完整"
-for EVENT in entry_created use_requested use_redeemed use_denied revoked; do
+for EVENT in entry_created use_requested use_redeemed use_denied entry_deleted; do
   check "审计里有 $EVENT" "$(grep -F "$ID" <<<"$AUDIT")" "\"event\": \"$EVENT\""
 done
 

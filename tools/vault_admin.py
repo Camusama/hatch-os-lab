@@ -13,7 +13,7 @@ agent 侧没有、也不应该有任何代码调用它。
   python3 tools/vault_admin.py add --label bestbuy.com \\
       --username someone@example.com --origin https://www.bestbuy.com
   python3 tools/vault_admin.py list
-  python3 tools/vault_admin.py revoke <entry_id>
+  python3 tools/vault_admin.py delete <entry_id>
   python3 tools/vault_admin.py audit
 """
 import argparse
@@ -58,7 +58,7 @@ def main():
     add.add_argument("--username", required=True)
     add.add_argument("--origin", required=True, help="精确 origin，如 https://www.bestbuy.com")
     sub.add_parser("list", help="列出条目（只有标签和打码账号）")
-    sub.add_parser("revoke", help="撤销一条，立即生效").add_argument("entry_id")
+    sub.add_parser("delete", help="删除一条，立即生效").add_argument("entry_id")
     sub.add_parser("audit", help="查看审计并校验哈希链")
     args = ap.parse_args()
     if not args.admin_token:
@@ -73,8 +73,8 @@ def main():
         for e in call(args.admin_token, "/admin/entries")["entries"]:
             print(e["id"], e["status"], e["kind"], e["label"],
                   e["username_hint"] or "-", e["bound_origin"] or "-", sep="  ")
-    elif args.cmd == "revoke":
-        print(json.dumps(call(args.admin_token, "/admin/revoke", {"entry_id": args.entry_id})))
+    elif args.cmd == "delete":
+        print(json.dumps(call(args.admin_token, "/admin/entries/delete", {"entry_id": args.entry_id})))
     else:
         result = call(args.admin_token, "/admin/audit")
         for row in result["audit"]:

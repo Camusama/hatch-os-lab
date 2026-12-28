@@ -198,7 +198,7 @@ hatch-os-lab/
 
 authd 已按 docs/secure-vault-spec.md 第 11 节升级：条目化保险库（一條一钥、KEK 包裹）、
 使用面只出标签、一次性令牌 + 登录代理（services/loginagent）填充、写入面只走宿主机
-回环管理口（tools/vault_admin.py 模拟客户端直写）、哈希链审计、撤销即时生效。
+回环管理口（tools/vault_admin.py 模拟客户端直写）、哈希链审计、删除即时生效。
 验收脚本：bash demo-vault.sh（八步，含明文零命中对照实验）。
 
 ### 条目
@@ -209,7 +209,10 @@ authd 的卷 `/secrets` 里有三个文件：`kek`（主密钥）、`entries.jso
 
 首次启动会自动建一条内置条目 `peer-link`，`/sign`、`/verify`、`/info` 用的就是它。从 v1 升级时沿用
 旧的 `peer.key`，指纹不变；确认能从条目里解出同一把密钥后，才删掉那个明文文件。
-`peer-link` 没有轮换接口，撤掉会让投递永久中断，所以不允许撤销。
+`peer-link` 没有轮换接口，动了它会让投递永久中断，所以不允许编辑或删除（控制面的连接隔离/恢复是另一条通道）。
+
+登录条目是普通的增删改查：删除 = 条目连同密文和 DEK 一起从 `entries.json` 消失，不留 revoked 行，只在审计里留墓碑；
+更新 = 标签、绑定站点、账号、密码都可改，密码只能重新输入覆盖；改了后三项就在盒内重新密封并换新 DEK。
 
 ### 两个面
 
@@ -217,7 +220,7 @@ authd 的卷 `/secrets` 里有三个文件：`kek`（主密钥）、`entries.jso
 |---|---|---|
 | 使用面 :8001（不映射到宿主机） | `GET /entries`、`POST /request-use`、`/sign`、`/verify`、`/info`、`/health` | trusted 网内的服务 |
 | | `POST /redeem` | 只有登录代理（请求头 `X-Login-Agent-Token`） |
-| 写入面 :8007（宿主机 `127.0.0.1:18081`） | `GET` / `POST /admin/entries`、`POST /admin/revoke`、`GET /admin/audit` | 用户本人（请求头 `X-Admin-Token`） |
+| 写入面 :8007（宿主机 `127.0.0.1:18081`） | `GET` / `POST /admin/entries`、`POST /admin/entries/update`、`/admin/entries/delete`、`GET /admin/audit` | 用户本人（请求头 `X-Admin-Token`） |
 
 `/request-use` 返回一次性令牌和一个会话标识，兑换时两者都要带上。令牌 120 秒过期；
 身份、会话、时效任一不符，令牌当场作废。
@@ -234,7 +237,7 @@ export VAULT_ADMIN_TOKEN=teaching-only-vault-admin-token   # compose 里的教�
 python3 tools/vault_admin.py add --label bestbuy.com \
     --username someone@example.com --origin https://www.bestbuy.com   # 密码交互输入，不回显
 python3 tools/vault_admin.py list
-python3 tools/vault_admin.py revoke <entry_id>
+python3 tools/vault_admin.py delete <entry_id>
 python3 tools/vault_admin.py audit
 ```
 
@@ -246,13 +249,13 @@ python3 tools/vault_admin.py audit
    因为标准库没有 AEAD。真系统用 AES-256-GCM / XChaCha20-Poly1305。
 2. **登录代理的身份靠共享令牌**：谁拿到 `LOGIN_AGENT_TOKEN`，谁就能冒充它。真系统靠进程身份
    （cgroup / pidfd）或 mTLS。两个令牌都是写在 compose 里的教学占位值，真系统走安全注入。
-3. **撤销没有名单同步**：规格第 11 节第 5 步是 sentinel 缓存撤销名单、定期同步。这里每次申请和兑换
-   都由 authd 本地判断，撤销立即生效，已发出的令牌也作废；相应地，没有演示多个使用点之间的同步延迟。
+3. **删除没有名单同步**：规格第 11 节第 5 步是 sentinel 缓存撤销名单、定期同步。这里每次申请和兑换
+   都由 authd 本地判断，删除立即生效，已发出的令牌也作废；相应地，没有演示多个使用点之间的同步延迟。
 4. **KEK 是卷里的一个文件**：能读整个卷的人就能解密。真系统放 HSM / KMS。
 5. **写入面在容器网内没有隔离**：回环映射只挡宿主机外面，trusted 网里的服务仍连得上 8007，
    只靠管理口令拦。口令写在 compose 里，宿主机上能读这个文件的程序也能拿到。
 6. **服务间是明文 HTTP**：`/redeem` 的响应会经过 trusted 网。真系统走本地 socket 或 mTLS。
 7. **审计没有外部锚点**：哈希链能发现中间被改、被删，但挡不住能改写整个文件的人截掉末尾或重算整条链。
-8. **没做逐次审批、限速告警、改密和删除**：它们不在这次的任务范围里。
+8. **没做逐次审批、限速告警**：它们不在这次的任务范围里。
 
 > **先看位置图**：[docs/architecture-by-placement.md](docs/architecture-by-placement.md) 按部署位置组织全图——哪些在 VM 里、哪些在编排层（K8s 形态）、哪些在两者之外（存储与凭据服务）。

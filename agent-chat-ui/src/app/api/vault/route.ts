@@ -33,25 +33,42 @@ async function callAdmin(path: string, init?: RequestInit) {
   }
 }
 
+const post = (path: string, body: unknown) =>
+  callAdmin(path, { method: "POST", body: JSON.stringify(body) });
+
+const readBody = (req: NextRequest) => req.json().catch(() => ({}));
+
+/** 查：只有标签、打码账号和绑定站点；只列有效条目。 */
 export async function GET() {
-  return callAdmin("/admin/entries");
+  const res = await callAdmin("/admin/entries");
+  if (!res.ok) return res;
+  const { entries = [] } = await res.json();
+  return NextResponse.json({
+    entries: entries.filter((e: { status: string }) => e.status === "active"),
+  });
 }
 
+/** 增 */
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => ({}));
-  if (body?.action === "revoke") {
-    return callAdmin("/admin/revoke", {
-      method: "POST",
-      body: JSON.stringify({ entry_id: body.entry_id }),
-    });
-  }
-  return callAdmin("/admin/entries", {
-    method: "POST",
-    body: JSON.stringify({
-      label: body.label,
-      username: body.username,
-      password: body.password,
-      bound_origin: body.bound_origin,
-    }),
+  const { label, username, password, bound_origin } = await readBody(req);
+  return post("/admin/entries", { label, username, password, bound_origin });
+}
+
+/** 改：没传的字段保持不变；密码只能重新输入覆盖，读不出来。 */
+export async function PATCH(req: NextRequest) {
+  const { entry_id, label, username, password, bound_origin } =
+    await readBody(req);
+  return post("/admin/entries/update", {
+    entry_id,
+    label,
+    username,
+    password,
+    bound_origin,
   });
+}
+
+/** 删：记录直接消失，不留 revoked 行。 */
+export async function DELETE(req: NextRequest) {
+  const { entry_id } = await readBody(req);
+  return post("/admin/entries/delete", { entry_id });
 }

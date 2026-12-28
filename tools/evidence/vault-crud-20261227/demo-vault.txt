@@ -1,0 +1,52 @@
+== 1. 用户在客户端直写一条 bestbuy.com 的假登录
+  通过：只拿回条目 id d2f549c1-58db-46a4-93d1-99ca90b4837c
+== 2. GET /entries 只见标签和打码账号
+  看到的条目： bestbuy.com m***88@e***.com
+  通过：没有密文字段、完整账号或密码
+== 3. 错误 origin 申请使用
+  通过：https://www.bestbuy.com.evil.example 被拒
+  通过：https://bestbuy.com 被拒
+  通过：http://www.bestbuy.com 被拒
+== 4. 正确 origin，runtime 经登录代理填充
+  runtime 收到的全部内容：{"filled": true, "site": "https://www.bestbuy.com", "username_hint": "m***88@e***.com", "receipt": "e41afb677ab70dee2cdf7b2616733fd6f2cd310f628d4d2bd2f393ed59512277"}
+  通过：填充成功
+== 5. 令牌只能兑换一次，且只能由登录代理兑换
+  通过：第一次兑换拿到的正是存进去的密码（此处不打印）
+  通过：第二次兑换被拒
+  通过：runtime 自己拿令牌去兑换被拒
+== 6. 删除后立即失效
+  通过：删除
+  通过：列表里不再有这一条
+  通过：删除后再申请被拒
+  通过：删除后经登录代理也被拒
+  通过：删除前发出的令牌也作废
+== 7. 在日志、卷文件、审计里搜假密码明文
+  通过：对照：日志确实取到了（含 authd 启动行）
+  通过：对照：同样的搜法能在卷里搜到标签
+  通过：全部容器日志（假密码） 零命中
+  通过：authd 卷，含 entries.json 和 audit.log（假密码） 零命中
+  通过：runtime 家目录（假密码） 零命中
+  通过：sentinel 审计（假密码） 零命中
+  通过：全部容器日志（完整账号） 零命中
+  通过：authd 卷，含 entries.json 和 audit.log（完整账号） 零命中
+  通过：runtime 家目录（完整账号） 零命中
+  通过：sentinel 审计（完整账号） 零命中
+  | {"ts": 1798426958.9695156, "event": "entry_created", "entry_id": "d2f549c1-58db-46a4-93d1-99ca90b4837c", "label": "bestbuy.com", "prev_hash": "644b3c1094b4f90b42ef5cdc668fa74a513b033c6d9f554b1b0547eb839936d1", "hash": "968ca4fb044c2fcde302db46fb03d93f4743ba731708779f41deb53ad02130c5"}
+  | {"ts": 1798426960.2090664, "event": "use_requested", "entry_id": "d2f549c1-58db-46a4-93d1-99ca90b4837c", "label": "bestbuy.com", "prev_hash": "968ca4fb044c2fcde302db46fb03d93f4743ba731708779f41deb53ad02130c5", "hash": "d99cb90b96ae7df69f006a34fc1ba585538882e032570dc40d139abb1fe9c5aa"}
+  | {"ts": 1798426960.2115207, "event": "use_redeemed", "entry_id": "d2f549c1-58db-46a4-93d1-99ca90b4837c", "label": "bestbuy.com", "prev_hash": "d99cb90b96ae7df69f006a34fc1ba585538882e032570dc40d139abb1fe9c5aa", "hash": "e41afb677ab70dee2cdf7b2616733fd6f2cd310f628d4d2bd2f393ed59512277"}
+  | {"ts": 1798426960.3294303, "event": "use_requested", "entry_id": "d2f549c1-58db-46a4-93d1-99ca90b4837c", "label": "bestbuy.com", "prev_hash": "e41afb677ab70dee2cdf7b2616733fd6f2cd310f628d4d2bd2f393ed59512277", "hash": "045ca12d414a019f3ef7a1ca08e73c81f35707834c6f9c5227416c4bfb6b64a2"}
+  | {"ts": 1798426960.4789844, "event": "use_redeemed", "entry_id": "d2f549c1-58db-46a4-93d1-99ca90b4837c", "label": "bestbuy.com", "prev_hash": "045ca12d414a019f3ef7a1ca08e73c81f35707834c6f9c5227416c4bfb6b64a2", "hash": "ba9d7362ab2858e529510e8db39bfbfa6ae54e13ab29a0e89d04987c2b7c7924"}
+  | {"ts": 1798426960.5933695, "event": "use_denied", "entry_id": "d2f549c1-58db-46a4-93d1-99ca90b4837c", "label": "bestbuy.com", "reason": "denied_token", "prev_hash": "ba9d7362ab2858e529510e8db39bfbfa6ae54e13ab29a0e89d04987c2b7c7924", "hash": "e3006378ee840e23484b1afcc208cfcecb720aa83b4c19791cd5e09c8cad7e7f"}
+  | {"ts": 1798426960.7093818, "event": "use_requested", "entry_id": "d2f549c1-58db-46a4-93d1-99ca90b4837c", "label": "bestbuy.com", "prev_hash": "e3006378ee840e23484b1afcc208cfcecb720aa83b4c19791cd5e09c8cad7e7f", "hash": "83b234dd0ca6b159134063a0cffb68666499c919ea39b74485a6deb320216a35"}
+  | {"ts": 1798426960.8727908, "event": "use_denied", "entry_id": "d2f549c1-58db-46a4-93d1-99ca90b4837c", "label": "bestbuy.com", "reason": "denied_caller", "prev_hash": "83b234dd0ca6b159134063a0cffb68666499c919ea39b74485a6deb320216a35", "hash": "abebdac6166e54eadc3e6576742866150bef95d3fc1f6ec9b292013ee0a54c12"}
+  | {"ts": 1798426960.962199, "event": "use_requested", "entry_id": "d2f549c1-58db-46a4-93d1-99ca90b4837c", "label": "bestbuy.com", "prev_hash": "abebdac6166e54eadc3e6576742866150bef95d3fc1f6ec9b292013ee0a54c12", "hash": "2a7373219b9eb48b0d2b2dd175366ace2b90eca7872530731318332d8793b353"}
+  | {"ts": 1798426961.0582936, "event": "entry_deleted", "entry_id": "d2f549c1-58db-46a4-93d1-99ca90b4837c", "label": "bestbuy.com", "prev_hash": "2a7373219b9eb48b0d2b2dd175366ace2b90eca7872530731318332d8793b353", "hash": "2259f0d2e7ae161335336049364b147e7d035658cf84a296561eff76b2d27cb2"}
+  | {"ts": 1798426961.5127742, "event": "use_denied", "entry_id": "d2f549c1-58db-46a4-93d1-99ca90b4837c", "label": null, "reason": "denied_revoked", "prev_hash": "6cbf4575fe61e0aaffa833c10901cc3247c7978a4477d7de736dee04ee11591d", "hash": "ffee08783237334893fe24b2e21571106ba542d955e85237d4d4f3faff6e003e"}
+  通过：审计哈希链
+  通过：审计里有 entry_created
+  通过：审计里有 use_requested
+  通过：审计里有 use_redeemed
+  通过：审计里有 use_denied
+  通过：审计里有 entry_deleted
+全部验收通过。
+exit=0

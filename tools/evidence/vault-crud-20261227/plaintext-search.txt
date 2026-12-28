@@ -1,0 +1,4 @@
+test plaintext in container logs: 0
+in authd volume: 0
+in runtime home: 0
+in frontend dev log: 0

@@ -42,7 +42,9 @@ async function vaultCount(): Promise<number | null> {
     });
     if (!r.ok) return null;
     const d = await r.json();
-    return (d.entries ?? []).length;
+    return (d.entries ?? []).filter(
+      (e: { status: string }) => e.status === "active",
+    ).length;
   } catch {
     return null;
   }

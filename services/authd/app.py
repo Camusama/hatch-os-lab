@@ -154,14 +154,15 @@ def redeem(data, agent_token):
         elif (already_spent or time.monotonic() > rec["expires"]
               or not hmac.compare_digest(session.encode(), rec["session"].encode())):
             denied = "denied_token"
-        elif entry["status"] != "active":  # 发令牌之后才撤销的，也要立即生效
+        elif entry is None or entry["status"] != "active":  # 发令牌之后才删除的，也要立即生效
             denied = "denied_revoked"
         elif rec["origin"] != entry["bound_origin"]:
             denied = "denied_origin_mismatch"
         else:
             denied = None
         if denied:
-            AUDIT.append("use_denied", entry, denied)
+            # 条目已删时仍按令牌里的 id 记账，好让这次尝试能对上是哪条
+            AUDIT.append("use_denied", entry or (rec and {"id": rec["entry_id"], "label": None}), denied)
             raise Denied(denied)
 
         login = json.loads(VAULT.open_secret(entry))
@@ -182,19 +183,40 @@ def create_entry(data):
     return {"entry_id": entry["id"]}
 
 
-def revoke(data):
-    entry_id = text(data, "entry_id")
+def password_entry(data):
+    """取一条可由用户管理的登录条目。调用方须持锁。"""
+    entry = VAULT.get(text(data, "entry_id"))
+    if entry is None:
+        raise Denied("not_found", 404)
+    if entry["kind"] != "password":
+        # 内置的连接密钥没有轮换接口，动了它整套投递就永久断了，所以明确拒绝
+        raise Denied("bad_request: builtin entry is read-only", 400)
+    return entry
+
+
+def update_entry(data):
+    fields = ("label", "bound_origin", "username", "password")
+    # 没传 = 不变；传了就必须是非空字符串
+    changes = {k: text(data, k) for k in fields if k in data}
+    if not changes:
+        raise Denied("bad_request: nothing to update", 400)
     with LOCK:
-        entry = VAULT.get(entry_id)
-        if entry is None:
-            raise Denied("not_found", 404)
-        if entry["kind"] != "password":
-            # 内置的 peer-link 没有轮换接口，撤掉它整套投递就永久断了，所以明确拒绝
-            raise Denied("bad_request: builtin entry cannot be revoked", 400)
-        if entry["status"] != "revoked":
-            VAULT.set_status(entry, "revoked")
-            AUDIT.append("revoked", entry)
-    return {"entry_id": entry_id, "status": "revoked"}
+        entry = password_entry(data)
+        try:
+            entry = VAULT.update_password(entry, **changes)
+        except ValueError as e:
+            raise Denied(f"bad_request: {e}", 400)
+        AUDIT.append("entry_updated", entry, "changed: " + ",".join(changes))  # 只记改了哪几项
+    return {"entry_id": entry["id"]}
+
+
+def delete_entry(data):
+    """撤销即删除：条目立即消失，已发出的令牌随之作废，只在审计里留墓碑。"""
+    with LOCK:
+        entry = password_entry(data)
+        VAULT.delete(entry)
+        AUDIT.append("entry_deleted", entry)
+    return {"entry_id": entry["id"], "deleted": True}
 
 
 class Base(BaseHTTPRequestHandler):
@@ -292,8 +314,10 @@ class AdminFace(Base):
         self._auth()
         if self.path == "/admin/entries":
             return create_entry(data)
-        if self.path == "/admin/revoke":
-            return revoke(data)
+        if self.path == "/admin/entries/update":
+            return update_entry(data)
+        if self.path == "/admin/entries/delete":
+            return delete_entry(data)
         if self.path == "/admin/connections/ticket":
             # 控制面（VM 外）经这条管理通道领票，再交给 edge 用
             return mint_ticket(text(data, "connection"))

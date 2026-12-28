@@ -85,14 +85,18 @@ class Vault:
         write_atomic(self.path, json.dumps(entries, ensure_ascii=False, indent=2).encode())
         self.entries = entries
 
+    def _seal_into(self, entry, secret):
+        """给条目换一把新 DEK 并重新密封；AAD 取条目当前的 id + bound_origin。"""
+        dek = os.urandom(32)  # 一条一钥
+        entry["secret_blob"] = seal(dek, b"secret", self._aad(entry), secret)
+        entry["dek_wrapped"] = seal(self.kek, b"dek-wrap", self._aad(entry), dek)
+
     def _add(self, kind, label, username_hint, bound_origin, secret):
         entry = {"id": str(uuid.uuid4()), "kind": kind, "label": label,
                  "username_hint": username_hint, "bound_origin": bound_origin,
                  "status": "active",
                  "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-        dek = os.urandom(32)  # 一条一钥
-        entry["secret_blob"] = seal(dek, b"secret", self._aad(entry), secret)
-        entry["dek_wrapped"] = seal(self.kek, b"dek-wrap", self._aad(entry), dek)
+        self._seal_into(entry, secret)
         self._save(self.entries + [entry])
         return entry
 
@@ -101,6 +105,31 @@ class Vault:
             raise ValueError("bound_origin must be an exact https origin")
         secret = json.dumps({"username": username, "password": password}).encode()
         return self._add("password", label, mask_username(username), bound_origin, secret)
+
+    def update_password(self, entry, label=None, bound_origin=None, username=None, password=None):
+        """改一条登录，None = 不变。站点绑在 AAD 里，所以改站点也要在盒内解开再重新密封；
+        明文只在这个函数的局部变量里，不返回。DEK 一并轮换。"""
+        if bound_origin is not None and not ORIGIN.fullmatch(bound_origin):
+            raise ValueError("bound_origin must be an exact https origin")
+        new = dict(entry)
+        if label is not None:
+            new["label"] = label
+        if bound_origin is not None or username is not None or password is not None:
+            login = json.loads(self.open_secret(entry))
+            if username is not None:
+                login["username"] = username
+                new["username_hint"] = mask_username(username)
+            if password is not None:
+                login["password"] = password
+            if bound_origin is not None:
+                new["bound_origin"] = bound_origin
+            self._seal_into(new, json.dumps(login).encode())
+        self._save([new if e["id"] == entry["id"] else e for e in self.entries])
+        return new
+
+    def delete(self, entry):
+        """整条移除，密文和包好的 DEK 一起消失。"""
+        self._save([e for e in self.entries if e["id"] != entry["id"]])
 
     def open_secret(self, entry):
         """盒内解密。返回值是明文，只许短暂停留在调用方的局部变量里。"""
