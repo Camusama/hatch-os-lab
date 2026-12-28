@@ -23,7 +23,7 @@ sentinel_ok(){ insent http://127.0.0.1:8002/policy | grep -q '"source": "pg"' ||
 authd_ok()   { insent http://authd:8001/health && get -H "X-Admin-Token: $VT" http://127.0.0.1:18081/admin/entries; }
 runtime_ok() { docker exec hatch-runtime sh -c 'grep -q " /home nfs4 " /proc/mounts' || { echo "/home 没有挂上 NFS"; return 1; }; insent http://runtime-cell:8004/health; }
 nfs_ok()     { local f=".vps-check-$$"; docker exec hatch-runtime sh -c "echo ok > /home/$f" && get -H "X-Home-Token: $HT" "http://127.0.0.1:18083/read?path=$f" | grep -q ok; local r=$?; docker exec hatch-runtime rm -f "/home/$f"; return $r; }
-sandbox_ok() { sbx 'echo \$((6*7))' | grep -q 42; }
+sandbox_ok() { sbx 'echo $((6*7))' | grep -q 42; }
 egress_ok()  { docker exec hatch-sandbox python3 -c "import urllib.request as u; u.urlopen('https://pypi.org/simple/pip/',timeout=10).read(1)"; }
 deny_ok()    { ! docker exec hatch-sandbox python3 -c "import urllib.request as u; u.urlopen('https://example.com/',timeout=8)" 2>/dev/null || { echo "白名单外的站点居然通了"; return 1; }; }
 noport_ok()  { ! ss -Hltn | awk '{print $4}' | grep -E ':(18081|18082|18083|18088|18432)$' | grep -v '^127\.0\.0\.1:' || { echo "有端口没绑在回环上"; return 1; }; }
