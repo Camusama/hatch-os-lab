@@ -139,6 +139,7 @@ class Shell:
             ["/bin/sh"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, cwd=WORKSPACE, bufsize=0)
         self.alive = True
+        self.busy = threading.Lock()   # 一个 shell 同时只跑一条命令，否则输出会串
         self.created = time.time()
         self.last_used = time.time()
         self.cwd = WORKSPACE
@@ -209,13 +210,32 @@ def get_session(sid):
         return s
 
 
+SESSION_WAIT = 3   # 会话忙时最多等几秒；要小于 sentinel 多留的 5 秒
+
+
+def run_in_session(cmd, session, timeout):
+    deadline = time.time() + SESSION_WAIT
+    while True:
+        sh = get_session(session)
+        if not sh.busy.acquire(timeout=max(0, deadline - time.time())):
+            return {"error": f"session {session} is busy with another command; "
+                             "this command was NOT run (use another session or retry later)",
+                    "exit": None, "output": ""}
+        try:
+            if not sh.alive:   # 等锁期间上一条超时，shell 已作废：换新的
+                continue
+            r = sh.run(cmd, timeout)
+            sh.note(cmd, r)
+            return r
+        finally:
+            sh.busy.release()
+
+
 def run_command(cmd, session=None, timeout=15, label=None):
     timeout = max(1, min(int(timeout), 60))
     t0 = time.time()
     if session:
-        sh = get_session(session)
-        r = sh.run(cmd, timeout)
-        sh.note(cmd, r)
+        r = run_in_session(cmd, session, timeout)
     else:
         try:
             pr = subprocess.run(["/bin/sh", "-c", cmd], cwd=WORKSPACE,

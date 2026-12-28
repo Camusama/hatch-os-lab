@@ -338,6 +338,34 @@ def call(url, obj):
     raise last
 
 
+def exec_timeout(payload):
+    """命令自己的时限，口径与 sandbox 的 run_command 一致：默认 15，夹在 1–60 秒。"""
+    try:
+        return max(1, min(int(payload.get("timeout", 15)), 60))
+    except (TypeError, ValueError):
+        return 15
+
+
+def call_sandbox(url, payload):
+    """转发会动手的 sandbox 请求（执行命令、跑技能、存技能），返回 (状态码, 对象)。
+    不走 call()：命令不幂等，call() 10 秒超时后会重发，同一条命令就被跑好几遍。
+    这里只重试域名解析失败（请求还没发出去）；等的时间比命令时限多 5 秒，
+    让 sandbox 自己报超时。逐跳时限：sandbox t < sentinel t+5 < edge t+10 < 编排层 t+15。"""
+    req = urllib.request.Request(
+        url, data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=exec_timeout(payload) + 5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}")
+        except urllib.error.URLError as e:
+            if attempt == 2 or not isinstance(e.reason, socket.gaierror):
+                raise
+            time.sleep(0.6)
+
+
 def call_checkpoint(action, payload):
     """<target>_checkpoint_<verb> 转发到对应服务，返回 (状态码, 对象)。
     不走 call()：打包可能超过它的 10 秒，而它超时会重试，重试 create
@@ -507,7 +535,7 @@ class H(BaseHTTPRequestHandler):
                     }
                     path, is_post = routes[action]
                     if is_post:
-                        self._json(200, call(sandbox + path, p))
+                        self._json(*call_sandbox(sandbox + path, p))
                     else:
                         import urllib.request as u
                         with u.urlopen(sandbox + path, timeout=10) as r:

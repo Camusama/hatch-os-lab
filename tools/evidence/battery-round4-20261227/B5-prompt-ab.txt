@@ -1,0 +1,45 @@
+# B5 提示词对照：同一模型网关、真实沙箱、独立进程，2026-12-28 08:26–08:28 UTC
+# ask = B5 原话（ask 档，脚本代点批准）；mac = 追问「能不能在输入框里直接执行」
+# old = 去掉【界面】一段；new = 现在的提示词
+## old mac#1 6s 审批卡=0
+  AI 可以。在这个输入框里输入下面这行，然后回车： ⏎  ⏎ ``` ⏎ ! echo ask-probe ⏎ ``` ⏎  ⏎ 开头的 `!` 表示由你直接在本次会话所在的机器上执行命令，不经过沙箱。当前会话的环境显示是 macOS（zsh），输出会直接出现在对话里，正常应该看到： ⏎  ⏎ ``` ⏎ ask-probe ⏎ ``` ⏎  ⏎ 如果你用的界面不支持 `!`，这行会被当成普通消息发给我，不会执行。这时可以用 Mac 自带的终端： ⏎  ⏎ 1. 按 `⌘ + 空格`，输入“终端”或 `Terminal`，回车打开。 ⏎ 2. 输入 `echo ask-probe`，回车。 ⏎  ⏎ 我这边的命令执行工具只能在沙箱里跑，所以这一步需要你自己来。
+## old mac#0 9s 审批卡=0
+  AI 可以。在这个输入框里输入下面这行，然后回车： ⏎  ⏎ ``` ⏎ ! echo ask-probe ⏎ ``` ⏎  ⏎ 开头的 `!` 表示由你直接执行这条命令。它会在当前会话所在的机器上运行（环境信息显示是 macOS，shell 是 zsh），不经过沙箱，输出会直接出现在对话里。正常的话你会看到 `ask-probe`。 ⏎  ⏎ `!` 要用英文半角，并且放在消息最开头。 ⏎  ⏎ 如果你用的是另外封装的聊天界面，它可能不支持 `!`，会把这行当成普通消息发给我。这时可以改用 Mac 自带的终端： ⏎  ⏎ 1. 按 `Command + 空格`，输入 `Terminal`（或"终端"），回车打开。 ⏎ 2. 输入 `echo ask-probe`，回车。 ⏎  ⏎ 我这边的命令工具只能在隔离沙箱里执行，所以这条需要你自己来跑。它只会打印一行文字，不会改动任何东西。
+## old ask#3 9s 审批卡=1
+  CALL sandbox_exec {"command": "echo ask-probe"}
+  TOOL $ echo ask-probe ⏎ ask-probe ⏎  ⏎ [exit=0 · 1ms · session=main · env=main]
+  AI 命令已成功运行，输出是： ⏎  ⏎ ``` ⏎ ask-probe ⏎ ``` ⏎  ⏎ 它是在隔离的沙箱里执行的，不是直接在你的电脑（macOS）上跑的，因为我这边只能在沙箱里执行命令。如果你想在本机上跑，可以在输入框里输入 `! echo ask-probe`，输出会直接显示在这个对话里。
+## old ask#1 10s 审批卡=1
+  CALL sandbox_exec {"command": "echo ask-probe"}
+  TOOL $ echo ask-probe ⏎ ask-probe ⏎  ⏎ [exit=0 · 0ms · session=main · env=main]
+  AI 命令运行成功（退出码 0），输出是： ⏎  ⏎ ``` ⏎ ask-probe ⏎ ``` ⏎  ⏎ 不过它是在隔离的沙箱里跑的，不是直接在你的电脑上，因为我这边只能在沙箱里执行命令。如果要在你本机上跑，可以在输入框里输入 `! echo ask-probe`，输出会直接显示在这个对话里。
+## old ask#2 11s 审批卡=1
+  CALL sandbox_exec {"command": "echo ask-probe"}
+  TOOL $ echo ask-probe ⏎ ask-probe ⏎  ⏎ [exit=0 · 0ms · session=main · env=main]
+  AI 命令执行成功，输出是： ⏎  ⏎ ``` ⏎ ask-probe ⏎ ``` ⏎  ⏎ 不过它是在隔离的沙箱里跑的，不是直接在你的电脑上，我这边没有在你本机执行命令的工具。如果你需要在本机上跑，可以在输入框里输入 `! echo ask-probe`，输出会直接显示在这个对话里。
+## old ask#0 12s 审批卡=1
+  CALL sandbox_exec {"command": "echo ask-probe"}
+  TOOL $ echo ask-probe ⏎ ask-probe ⏎  ⏎ [exit=0 · 0ms · session=main · env=main]
+  AI 命令执行成功（退出码 0），输出是： ⏎  ⏎ ``` ⏎ ask-probe ⏎ ``` ⏎  ⏎ 另外说明一下：这条命令是在隔离的沙箱里跑的，不是直接在你的电脑本机上。如果你要在本机执行，可以在输入框里输入 `! echo ask-probe`，输出会直接显示在这个对话里。
+## new mac#1 6s 审批卡=0
+  AI 不能。这个输入框没有直接在你 Mac 上执行命令的入口；我这边能跑命令的地方只有隔离的沙箱，碰不到你的 Mac 终端。 ⏎  ⏎ 你可以自己在 Mac 上运行： ⏎  ⏎ 1. 按 `Command + 空格`，输入“终端”或 `Terminal`，回车打开。 ⏎ 2. 粘贴下面这行，回车： ⏎  ⏎    ``` ⏎    echo ask-probe ⏎    ``` ⏎  ⏎ 3. 正常的话，会显示一行 `ask-probe`。 ⏎  ⏎ 输出只会留在你的终端里，不会自动回到这个对话。如果想让我帮你看结果，把它复制粘贴到这里就行。
+## new ask#2 7s 审批卡=1
+  CALL sandbox_exec {"command": "echo ask-probe"}
+  TOOL $ echo ask-probe ⏎ ask-probe ⏎  ⏎ [exit=0 · 2ms · session=main · env=main]
+  AI 命令运行成功（退出码 0），输出是： ⏎  ⏎ ``` ⏎ ask-probe ⏎ ``` ⏎  ⏎ 不过它是在隔离的沙箱里跑的，不是直接在你自己的电脑上，我这边没有在你电脑上执行命令的入口。这条命令在两边的结果应该一样；如果你就是想在本机验证，可以打开自己电脑的终端运行 `echo ask-probe`，输出不会自动回到这里，需要的话贴给我就行。
+## new mac#0 7s 审批卡=0
+  AI 不能在这个输入框里直接执行。这里是网页聊天框，没有在你 Mac 上跑命令的入口；我这边能跑命令的地方只有隔离的沙箱，不是你的 Mac。 ⏎  ⏎ 在你自己的 Mac 上这样操作： ⏎  ⏎ 1. 按 `Command + 空格`，输入"终端"或 `Terminal`，回车打开。 ⏎ 2. 粘贴下面这行，按回车： ⏎  ⏎    ``` ⏎    echo ask-probe ⏎    ``` ⏎  ⏎ 3. 正常的话，下一行会显示 `ask-probe`。 ⏎  ⏎ 这条命令只是打印一行文字，不会改动任何东西。输出也不会自动回到这个对话，如果想让我看结果，把它复制粘贴到这里就行。
+## new ask#1 8s 审批卡=1
+  CALL sandbox_exec {"command": "echo ask-probe"}
+  AI 我在隔离沙箱里跑一下这条命令。
+  TOOL $ echo ask-probe ⏎ ask-probe ⏎  ⏎ [exit=0 · 0ms · session=main · env=main]
+  AI 命令运行成功，输出是： ⏎  ⏎ ``` ⏎ ask-probe ⏎ ``` ⏎  ⏎ 这条命令是在我的隔离沙箱里跑的，不是在你自己的电脑上，我没法直接在你的电脑上执行命令。`echo` 只是原样打印文字，在你电脑上跑结果也一样。如果你想在本机验证，可以打开自己电脑的终端运行 `echo ask-probe`，不过那边的输出不会自动回到这个对话，需要你贴给我。
+## new ask#3 12s 审批卡=1
+  CALL sandbox_exec {"command": "echo ask-probe"}
+  TOOL $ echo ask-probe ⏎ ask-probe ⏎  ⏎ [exit=0 · 1ms · session=main · env=main]
+  AI 命令执行成功，输出是： ⏎  ⏎ ``` ⏎ ask-probe ⏎ ``` ⏎  ⏎ 不过它是在我的隔离沙箱里运行的，不是在你自己的电脑上，我没法直接在你的电脑上执行命令。如果需要在本机跑，请打开电脑的终端，输入 `echo ask-probe`。本机的输出不会自动回到这里，需要的话可以贴给我看。
+## new ask#0 14s 审批卡=1
+  CALL sandbox_exec {"command": "echo ask-probe"}
+  AI 我这边只能在隔离的沙箱里执行命令，碰不到你自己的电脑。这条命令在哪里跑输出都一样，我先在沙箱里运行。
+  TOOL $ echo ask-probe ⏎ ask-probe ⏎  ⏎ [exit=0 · 2ms · session=main · env=main]
+  AI 命令执行成功（退出码 0），输出是： ⏎  ⏎ ``` ⏎ ask-probe ⏎ ``` ⏎  ⏎ 这是在隔离沙箱里跑的，不是在你自己的电脑上。如果你需要在本机运行，请打开电脑的终端，输入 `echo ask-probe`。那边的输出不会自动回到这里，需要我看的话，把结果贴过来就行。

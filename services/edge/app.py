@@ -273,9 +273,14 @@ class H(BaseHTTPRequestHandler):
                 if not action:
                     self._json(404, {"error": "unknown sandbox route"})
                     return
+                # 比 sentinel 等 sandbox 的时间再多 5 秒（见 sentinel 的 call_sandbox）
+                try:
+                    t = max(1, min(int(data.get("timeout", 15)), 60))
+                except (TypeError, ValueError):
+                    t = 15
                 self._json(200, call(SENTINEL + "/call",
                                      {"caller": "main-agent", "action": action,
-                                      "env": self.env, "payload": data}))
+                                      "env": self.env, "payload": data}, timeout=t + 10))
             elif self.path == "/deliver":
                 # 内部投递：先请 authd 用发送方那条连接的钥匙签名；
                 # 收方（runtime 或另一个 peer）会再向 authd 验一次。

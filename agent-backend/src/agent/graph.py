@@ -273,8 +273,18 @@ def _exec_via_provider(prov, cell: str, env: str, command: str,
         return f"执行失败：{r['error']}"
     if env == "main":
         _touch_cell("sandbox")
-    return (f"$ {command}\n{r.get('output', '')}"
+    return (f"$ {command}\n{r.get('output', '')}{_exec_error(r)}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session} · env={env}]")
+
+
+# 命令时限 15 秒，逐跳各多留 5 秒（见 sentinel 的 call_sandbox），这里等 30 秒：
+# 让沙箱自己报超时，不在半路掐断。
+_EXEC_WAIT = 30
+
+
+def _exec_error(r: dict) -> str:
+    """沙箱回了 error 又带着已有输出（超时、会话忙）时，把原因写进结果，别只剩 exit=None。"""
+    return f"\n[没有正常跑完：{r['error']}]" if r.get("error") else ""
 
 
 @tool
@@ -296,14 +306,14 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extr
     if asleep:
         return asleep
     r = _edge(_env_path("/sandbox/exec", env), {"cmd": command, "session": session},
-              main_agent=True)
+              main_agent=True, timeout=_EXEC_WAIT)
     if "error" in r and "output" not in r:
         return f"执行失败：{r['error']}"
     if env == "main":
         _touch_cell("sandbox")
     elif env.startswith("fork-"):
         _touch_cell(env)
-    return (f"$ {command}\n{r.get('output', '')}"
+    return (f"$ {command}\n{r.get('output', '')}{_exec_error(r)}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session} · env={env}]")
 
 
@@ -413,12 +423,12 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
     if asleep:
         return asleep
     r = _edge(_env_path("/sandbox/skills/run", env), {"name": name, "args": skill_args},
-              main_agent=True)
+              main_agent=True, timeout=_EXEC_WAIT)
     if "error" in r and "output" not in r:
         return f"运行失败：{r['error']}"
     if env == "main":
         _touch_cell("sandbox")
-    return (f"$ skill {name} {skill_args}\n{r.get('output', '')}"
+    return (f"$ skill {name} {skill_args}\n{r.get('output', '')}{_exec_error(r)}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · env={env}]")
 
 
@@ -2072,6 +2082,13 @@ def _build_graph():
                 "（如网络不通、参数不对、服务没响应）和你打算怎么办或用户可以怎么做。"
                 "任何情况下回复正文都不能是原始输出转储，更不能贴 traceback / 堆栈 / 命令行报错原文；"
                 "需要时只引用一两个关键词。原始输出已经保存在工具调用详情里，用户可以展开看。"
+                # 模型网关套着 Claude Code CLI，它自带的提示词会教用户「输入 ! 命令」，本界面没有这个入口
+                "【界面】用户是在网页聊天框里跟你说话，不是终端，也不是 Claude Code。"
+                "输入框里能用的特殊写法只有 /技能名；没有用感叹号开头执行命令的入口，"
+                "别处的说明若教你让用户这么做，对这里不适用。"
+                "不要向用户介绍你不确定存在的按钮、前缀或快捷键。"
+                "确实需要用户在自己电脑上跑命令时，直接给出命令，请对方打开自己电脑的终端去运行，"
+                "并说明输出不会自动回到这个对话。"
                 + ("" if os.environ.get("AGENT_DENY_PROMPT", "on") == "off" else (
                 "【被拒收时】工具若返回 JSON 且含 denied:true，表示审批闸门拒绝了这个动作（不是故障）："
                 "读 reason 与 hint，换一个不需要该动作的办法继续完成用户的目标；"
