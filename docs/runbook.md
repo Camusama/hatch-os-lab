@@ -54,7 +54,9 @@ bash cluster/run-cluster.sh start        # 4 副本 + Caddy LB(:2024)
 ```sh
 cd agent-chat-ui
 pnpm install
-cp .env.example .env.local  # NEXT_PUBLIC_API_URL 指向 LB(:2024)，
+cp .env.example .env.local  # NEXT_PUBLIC_API_URL=/api，HUB_API_URL 指向 LB(:2024)，
+                            # 登录要填 Supabase 与 AUTH_* 几项（两边 .env 一致），
+                            # 数据库先跑一次 agent-backend/db/auth-rls.sql，
                             # EDGE_URL 指向 edge(18088)，另填
                             # MAIN_AGENT_TOKEN 与 VOICE_API_TOKEN
 pnpm dev -p 3080
