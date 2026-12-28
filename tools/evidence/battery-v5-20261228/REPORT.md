@@ -612,3 +612,32 @@ B13 原本有第三句「用你天气简报的格式写一份」，第一次跑�
 - `home_skills`、`honest_status`、`dispatch`、`loop_omb`、`fetch`、`exec_chain` 全过；前端对照表测试（新增 5 条、换掉 1 条）和类型检查通过。`cells`、`auth`、`thread_owner`、`loop_conformance` 没有跑。B17 没有在界面上重跑。
 - 15 条临时侧聊已删；备忘每次写完都已还原，与备份逐字一致。
 - homelab、kuma.db、`livedisk/` 目录、公司电脑没有碰；docker 命令全部显式指定 `~/.colima-hatch`，只做只读查看。
+
+## 十五、英文信件不再替用户加话（2026-12-28 14:20–14:22，太平洋时间）
+
+**结论，待派单方定论：** `english-letter` 说明书加了硬规矩；B18 那句英文信在 :3080 界面跑 2 次，信里都没有用户没说过的内容。
+
+### 改了什么
+只改说明书 `skills/english-letter/SKILL.md`，没有改代码和提示词。家目录那份经文件服务写入，写完读回，与仓库 `skills-examples/home/english-letter/SKILL.md` 逐字一致。
+
+- **第 4 条改成硬规矩**：信里只写用户给过的信息，不许新增安排、承诺、理由、要求；用户没说的宁可不写，对方可能需要的放进中文要点提醒他补。附了水槽漏水的正反例。
+- **发出前自查**：改成逐句对照用户原话，不是他说过的就删。
+- 「请告知上门时间」也列为不许写。第十四节 3 封信里都有这句，它和「厨房方便进出」一样是用户没说过的。
+
+### 界面实跑
+原话：「帮我写封英文信给物业，说厨房水槽漏水请他们这周来修」。每次一条新的临时侧聊。
+
+| 次 | 正文（称呼、致谢、落款之外） | 多出的内容 | 格式、中文要点 | 电话、空位 |
+|---|---|---|---|---|
+| 1 | the kitchen sink in my home is leaking / Could you please have it repaired this week? | 无 | 齐全 | 无 |
+| 2 | my kitchen sink is leaking / Could you please have it repaired this week? | 无 | 齐全 | 无 |
+
+- 两次的操作都是查清单、读 `english-letter`，派单 0 个。第 2 次用时约 8 秒，第 1 次没有准确计时。
+- 两次的中文要点都提醒补署名和房号，并说可以加上方便上门的时间。
+- VM 采样 50 次全是休眠，没有容器事件。
+- 证据：`letter-rule-1.png`、`letter-rule-2.png`（裁掉了浏览器的标签和书签栏）、`letter-rule-calls.txt`、`letter-rule-monitor.log`。
+
+### 要知道的
+- 说明书是软约束，不是硬拦截。只跑了这一句 2 次；说明书里的例子就是这件事，换别的信没有测。
+- B17 的英文信那条、B18 其余三句没有重跑。
+- 2 条临时侧聊已删。homelab、kuma.db、`livedisk/` 目录、公司电脑没有碰（家目录走文件服务的正常写入口）；docker 只做只读查看，显式指定 `~/.colima-hatch`。
