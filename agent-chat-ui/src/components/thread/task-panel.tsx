@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryState } from "nuqs";
 import { cn } from "@/lib/utils";
 import { useHub, HubTask, TaskStatus } from "@/providers/Hub";
+import { approvalContent, approvalReason, kindLabel, plainResult, plainStep, taskTitle, toolLabel } from "@/lib/plain-words";
 import { ArchStatus } from "./arch-status";
 import { getScroll, saveScroll, restoreTop, isAtBottomEl } from "@/lib/scroll-memory";
 
@@ -37,12 +38,6 @@ const STYLE: Record<TaskStatus, string> = {
   waiting_user: "bg-warning/15 text-warning",
   done: "bg-success/15 text-success",
   failed: "bg-danger/15 text-danger",
-};
-const KIND: Record<string, string> = {
-  subconversation: "子对话",
-  peer: "peer",
-  fork: "fork",
-  worker: "worker",
 };
 
 type Approval = { interrupt_id: string; value: Record<string, unknown> | null };
@@ -90,9 +85,9 @@ function TaskApproval({ taskId, a, onDone }: { taskId: string; a: Approval; onDo
   const v = a.value ?? {};
   return (
     <div data-testid={`task-approval-${taskId}`} className="bg-warning/10 mt-2 space-y-1.5 rounded-lg p-2.5 text-xs">
-      <div className="font-medium">需要你批准：{String(v.action ?? "—")}</div>
-      <pre className="max-h-40 overflow-y-auto font-mono break-all whitespace-pre-wrap">{String(v.content ?? "")}</pre>
-      {!!v.reason && <div className="text-ink-tertiary">{String(v.reason)}</div>}
+      <div className="font-medium">需要你批准：{toolLabel(v.action as string)}</div>
+      <pre className="max-h-40 overflow-y-auto font-mono break-all whitespace-pre-wrap">{approvalContent(v.action, v.content)}</pre>
+      {!!v.reason && <div className="text-ink-tertiary">{approvalReason(v.reason)}</div>}
       {err && <div className="text-danger">{err}</div>}
       <div className="flex gap-2 pt-0.5">
         <button disabled={busy} onClick={() => void decide("approve")} className="bg-ink text-app rounded-md px-2.5 py-1 disabled:opacity-40">
@@ -154,7 +149,7 @@ function TaskProgress({ t }: { t: HubTask }) {
   const stepText =
     p.source === "loop_events" && p.round > 0
       ? `第 ${p.round} 步` +
-        (p.step != null && p.step_limit ? ` · 已用 ${p.step}/${p.step_limit} 步额度` : "")
+        (p.step != null && p.step_limit ? ` · 已用 ${p.step}/${p.step_limit} 步` : "")
       : "暂无逐步记录";
   return (
     <div data-testid={`task-progress-${t.id}`} className="bg-ink/[0.04] mt-2 space-y-1 rounded-lg p-2.5 text-xs">
@@ -166,7 +161,7 @@ function TaskProgress({ t }: { t: HubTask }) {
       </div>
       <div data-testid="task-current" className="text-ink-secondary break-words">
         {terminal ? "" : "当前："}
-        {p.current ?? "暂无"}
+        {p.current ? plainStep(p.current) : "暂无"}
       </div>
       {p.approval && (
         <TaskApproval
@@ -180,7 +175,7 @@ function TaskProgress({ t }: { t: HubTask }) {
         <ol className="text-ink-secondary border-edge mt-1.5 max-h-48 space-y-1 overflow-y-auto overscroll-contain border-l-[0.5px] pl-2.5">
           {p.steps.map((e, i) => (
             <li key={i} className="break-words">
-              +{fmtDur(new Date(e.at).getTime() - start)} · {e.label}
+              +{fmtDur(new Date(e.at).getTime() - start)} · {plainStep(e.label)}
             </li>
           ))}
         </ol>
@@ -206,7 +201,7 @@ function TaskCard({ t, convName }: { t: HubTask; convName: string }) {
         >
           {LABEL[t.status]}
         </span>
-        <span className="text-ink-tertiary text-[11px]">{KIND[t.kind] ?? t.kind}</span>
+        <span className="text-ink-tertiary text-[11px]">{kindLabel(t.kind)}</span>
         <span
           data-testid={`task-conv-${t.id}`}
           className="text-ink-tertiary ml-auto max-w-[40%] truncate text-[11px]"
@@ -216,10 +211,10 @@ function TaskCard({ t, convName }: { t: HubTask; convName: string }) {
         </span>
       </div>
       <button className="w-full text-left" onClick={() => setOpen(!open)}>
-        <div className={cn("text-ink text-[14px] leading-5 font-medium break-words", !open && "line-clamp-2")}>{t.title}</div>
+        <div className={cn("text-ink text-[14px] leading-5 font-medium break-words", !open && "line-clamp-2")}>{taskTitle(t.kind, t.title)}</div>
       </button>
       {!open && t.status !== "done" && t.status !== "failed" && t.progress && (
-        <div className="text-ink-tertiary mt-1 text-xs">{t.progress}</div>
+        <div className="text-ink-tertiary mt-1 text-xs">{plainStep(t.progress)}</div>
       )}
       {open && <TaskProgress t={t} />}
       {(t.status === "done" || t.status === "failed") && t.result && (
@@ -229,7 +224,7 @@ function TaskCard({ t, convName }: { t: HubTask; convName: string }) {
             !open && "line-clamp-4",
           )}
         >
-          {open ? t.result : stripMarkdown(t.result)}
+          {open ? plainResult(t.result) : stripMarkdown(plainResult(t.result))}
         </div>
       )}
     </div>

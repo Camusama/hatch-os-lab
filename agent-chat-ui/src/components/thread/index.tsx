@@ -158,7 +158,7 @@ function ScrollToBottom(props: { className?: string }) {
       onClick={() => scrollToBottom()}
     >
       <ArrowDown className="h-4 w-4" />
-      <span>Scroll to bottom</span>
+      <span>回到底部</span>
     </Button>
   );
 }
@@ -565,7 +565,7 @@ export function Thread() {
                           </button>
                         ))}
                         <div className="text-ink-tertiary border-t-[0.5px] border-edge mt-1 px-2.5 pt-1.5 pb-0.5 text-xs">
-                          斜杠技能在沙箱里真执行，结果写回本线程（不经大模型）
+                          选一个技能，助手会真的去跑，再把结果告诉你
                         </div>
                       </div>
                     )}
@@ -652,7 +652,7 @@ export function Thread() {
                             form?.requestSubmit();
                           }
                         }}
-                        placeholder="输入消息，或按 / 唤出沙箱技能…"
+                        placeholder="输入消息，或按 / 唤出技能…"
                         rows={1}
                         className="placeholder:text-ink-tertiary field-sizing-content max-h-52 min-h-[44px] w-full resize-none overflow-y-auto border-none bg-transparent px-3 pt-2.5 pb-1 text-[15px] leading-[22px] shadow-none ring-0 outline-none focus:ring-0 focus:outline-none"
                       />
@@ -677,7 +677,7 @@ export function Thread() {
                         <div className="text-ink-tertiary ml-1 flex items-center gap-2">
                           <Switch
                             id="render-tool-calls"
-                            aria-label="Hide Tool Calls"
+                            aria-label="隐藏操作记录"
                             checked={hideToolCalls ?? false}
                             onCheckedChange={setHideToolCalls}
                           />
@@ -685,7 +685,7 @@ export function Thread() {
                             htmlFor="render-tool-calls"
                             className="text-ink-tertiary text-[13px] font-normal"
                           >
-                            隐藏工具调用
+                            隐藏操作记录
                           </Label>
                         </div>
                         <button
@@ -701,7 +701,7 @@ export function Thread() {
                           <button
                             key="stop"
                             type="button"
-                            aria-label="Cancel"
+                            aria-label="停止"
                             title="停止"
                             onClick={() => stream.stop()}
                             className="bg-ink text-app flex size-8 items-center justify-center rounded-full"
@@ -714,7 +714,7 @@ export function Thread() {
                           contentBlocks.length > 0) && (
                           <button
                             type="submit"
-                            aria-label="Send"
+                            aria-label="发送"
                             title={isLoading ? "发送（排队）" : "发送"}
                             className="bg-ink text-app flex size-8 items-center justify-center rounded-full transition-opacity disabled:opacity-25"
                             disabled={

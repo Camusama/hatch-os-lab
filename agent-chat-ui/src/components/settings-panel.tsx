@@ -11,6 +11,17 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import {
+  PACE_TIER,
+  actionLabel,
+  auditVerdict,
+  levelLabel,
+  paceReason,
+  serviceLabel,
+  toolLabel,
+  wakeReason,
+  whoLabel,
+} from "@/lib/plain-words";
 import { toast } from "sonner";
 import {
   Settings,
@@ -41,6 +52,25 @@ import {
  */
 
 type Sys = any;
+/** 后台说明里的状态词 */
+const LEDGER_STATUS: Record<string, string> = { done: "已完成", running: "进行中", failed: "失败" };
+const CONTAINER_STATE: Record<string, string> = { running: "运行中", exited: "已停止", paused: "已暂停", restarting: "重启中", created: "未启动" };
+const ENGINE: Record<string, [string, string]> = {
+  langgraph: ["标准", "聊天太长时会自动整理，步数有上限，每一步都有记录"],
+  toolcall: ["精简", "对照用的简化版，聊天太长时不会自动整理"],
+};
+const CAPABILITY: Record<string, string> = {
+  streaming: "边想边显示",
+  tool_calling: "会动手做事",
+  interrupt_resume: "批准后接着做",
+  shared_exec_gate: "动手前过权限检查",
+  deny_fallback: "被拦下后换办法",
+  native_subagents: "自带帮手",
+  context_compaction: "自动整理长对话",
+  step_cap_wrapup: "到步数上限会收尾",
+  parallel_tool_calls: "同时做几件事",
+  loop_events: "逐步记录",
+};
 type VaultEntry = {
   id: string;
   kind: string;
@@ -124,11 +154,11 @@ export function SettingsPanel() {
     const dark = localStorage.getItem("replica-appearance") === "dark";
     document.documentElement.classList.toggle("dark", dark);
   }, []);
-  const [assistantName, setAssistantName] = useState("复刻版主 agent");
+  const [assistantName, setAssistantName] = useState("主助手");
   useEffect(() => {
     const read = () =>
       setAssistantName(
-        localStorage.getItem("replica-assistant-name") ?? "复刻版主 agent",
+        localStorage.getItem("replica-assistant-name") ?? "主助手",
       );
     read();
     window.addEventListener("replica-name-changed", read);
@@ -173,7 +203,7 @@ export function SettingsPanel() {
           <div className="p-4 pb-2">
             <SheetTitle className="text-lg">设置</SheetTitle>
             <p className="text-muted-foreground mt-1 text-xs">
-              Muse Network 复刻栈 · 本地版
+              Muse 复刻版 · 在你自己的电脑上运行
               <br />
               当前助手：{assistantName}
             </p>
@@ -264,49 +294,49 @@ function EnginePaceCard() {
   const fmt = (ms?: number) =>
     ms == null ? "—" : ms >= 60000 ? `${ms / 60000} 分钟` : ms >= 1000 ? `${ms / 1000} 秒` : `${ms} 毫秒`;
   return (
-    <Card title="引擎与协调器节奏">
+    <Card title="助手的运行方式">
       <div data-testid="engine-card">
-        <Row k="当前引擎" v={<span data-testid="engine-name">{eng?.engine ?? "…"}</span>} />
-        <Row k="引擎说明" v={eng?.label ?? "…"} />
+        <Row k="当前方式" v={<span data-testid="engine-name" data-engine={eng?.engine}>{eng ? (ENGINE[eng.engine]?.[0] ?? eng.engine) : "…"}</span>} />
+        <Row k="说明" v={eng ? (ENGINE[eng.engine]?.[1] ?? eng.label) : "…"} />
         <Row
-          k="可选引擎"
-          v={eng ? eng.available.map((x: any) => x.name).join(" / ") : "…"}
+          k="可选方式"
+          v={eng ? eng.available.map((x: any) => ENGINE[x.name]?.[0] ?? x.name).join(" / ") : "…"}
         />
-        <Row k="切换方式" v={eng?.switch ?? "…"} />
+        <Row k="切换方式" v="需要在后台改配置并重启，这里不能切换" />
         <Row
-          k="能力声明"
+          k="能力"
           v={
             eng
               ? Object.entries(eng.capabilities)
-                  .map(([k, v]) => `${k}=${String(v)}`)
-                  .join("，")
+                  .map(([k, v]) => `${CAPABILITY[k] ?? k}${v ? "" : "（没有）"}`)
+                  .join("、")
               : "…"
           }
         />
       </div>
       <div data-testid="pace-card" className="mt-2 border-t pt-2">
-        <Row k="当前档位" v={<b data-testid="pace-tier">{pace?.tier ?? "…"}</b>} />
-        <Row k="本档起于" v={ago(pace?.since)} />
-        <Row k="上次切换原因" v={pace?.history?.length ? pace.history[pace.history.length - 1].reason : pace?.reason ?? "—"} />
-        <Row k="当前判定依据" v={pace?.reason ?? "—"} />
+        <Row k="后台检查节奏" v={<b data-testid="pace-tier" data-tier={pace?.tier}>{pace ? (PACE_TIER[pace.tier] ?? pace.tier) : "…"}</b>} />
+        <Row k="从何时开始" v={ago(pace?.since)} />
+        <Row k="上次切换原因" v={paceReason(pace?.history?.length ? pace.history[pace.history.length - 1].reason : pace?.reason)} />
+        <Row k="现在的依据" v={paceReason(pace?.reason)} />
         <Row
-          k="各档间隔"
-          v={`busy ${fmt(iv?.busy)} / parked ${fmt(iv?.parked)} / idle ${fmt(iv?.idle)}`}
+          k="多久检查一次"
+          v={`忙时 ${fmt(iv?.busy)} / 等你批准时 ${fmt(iv?.parked)} / 空闲时 ${fmt(iv?.idle)}`}
         />
         <Row
-          k="条件快照"
+          k="眼下情况"
           v={
             pace?.conditions
-              ? `运行中子对话 ${pace.conditions.running_subconversations}（在干活 ${pace.conditions.running_active}，等审批 ${pace.conditions.waiting_on_owner}），距上次活动 ${Math.round(pace.conditions.since_activity_s)} 秒`
+              ? `进行中的任务 ${pace.conditions.running_subconversations} 个（在干活 ${pace.conditions.running_active}），等你批准的对话 ${pace.conditions.waiting_on_owner} 条，距上次活动 ${Math.round(pace.conditions.since_activity_s)} 秒`
               : "—"
           }
         />
         <Row
           k="最近唤醒"
-          v={pace ? `${pace.last_wake_reason ?? "—"}（${ago(pace.last_wake_at)}，共 ${pace.wakes} 次）` : "—"}
+          v={pace ? `${wakeReason(pace.last_wake_reason)}（${ago(pace.last_wake_at)}，共 ${pace.wakes} 次）` : "—"}
         />
-        <Row k="切档次数 / tick 数" v={pace ? `${pace.switches} / ${pace.ticks}` : "—"} />
-        <Row k="规则" v={pace?.rules ? `busy：${pace.rules.busy}；parked：${pace.rules.parked}；idle：${pace.rules.idle}` : "—"} />
+        <Row k="切换次数 / 检查次数" v={pace ? `${pace.switches} / ${pace.ticks}` : "—"} />
+        <Row k="规则" v="有任务在做或刚有活动算忙时；只剩等你批准的算等你批准时；都没有算空闲时" />
       </div>
     </Card>
   );
@@ -325,31 +355,31 @@ function GeneralSection({ sys }: { sys: Sys }) {
   return (
     <div>
       <Card title="本地账户">
-        <Row k="账户" v="Tianbo Yang（本地复刻环境）" />
+        <Row k="账户" v="Tianbo Yang" />
         <Row
           k="方案"
-          v="自托管复刻栈：LangGraph 后端 + hatch-os-lab，无订阅计量"
+          v="在自己的电脑上运行，不按订阅计费"
         />
       </Card>
       <EnginePaceCard />
       <Card title="使用情况（真实计数）">
-        <Row k="会话线程" v={sys ? `${sys.threads.length} 条` : "…"} />
+        <Row k="对话" v={sys ? `${sys.threads.length} 条` : "…"} />
         <Row
-          k="检查点库"
+          k="自动保存的对话进度"
           v={
             sys?.checkpointCount != null
-              ? `${sys.checkpointCount} 个检查点（Supabase，唯一事实源）`
-              : "不可达"
+              ? `${sys.checkpointCount} 份，重启不丢`
+              : "暂时读不到"
           }
         />
-        <Row k="安全盒条目" v={sys?.vaultEntries != null ? `${sys.vaultEntries} 条` : "不可达"} />
+        <Row k="安全盒条目" v={sys?.vaultEntries != null ? `${sys.vaultEntries} 条` : "暂时读不到"} />
         <Row
           k="收件箱消息"
-          v={sys ? `${sys.inbox.total} 条（runtime mailbox）` : "…"}
+          v={sys ? `${sys.inbox.total} 条` : "…"}
         />
         <Row
           k="连接"
-          v={sys?.connections ? `${sys.connections.length} 条（控制面）` : "…"}
+          v={sys?.connections ? `${sys.connections.length} 条` : "…"}
         />
       </Card>
       <Card title="语言">
@@ -367,8 +397,8 @@ function GeneralSection({ sys }: { sys: Sys }) {
         </div>
         <p className="text-muted-foreground mt-2 text-xs">
           这个偏好真实生效于：语音输入的识别语言、声音页的朗读语言。
-          全站界面文字是上游模板的原文，没有做国际化，这里不冒充。
-          主 agent 的对话语言跟随你的消息。
+          界面文字目前只有中文，不会跟着切换。
+          助手说什么语言，跟着你的消息走。
         </p>
       </Card>
       <Card title="外观">
@@ -395,9 +425,9 @@ function GeneralSection({ sys }: { sys: Sys }) {
 function BrowserSection({ sys }: { sys: Sys }) {
   return (
     <div>
-      <Card title="登录填充通道">
+      <Card title="代你登录网站">
         <Row
-          k="登录代理（loginagent 本人）"
+          k="代登录服务"
           v={
             <Badge
               ok={!!sys?.health?.loginagent}
@@ -405,20 +435,21 @@ function BrowserSection({ sys }: { sys: Sys }) {
             />
           }
         />
-        <Row k="原理" v="密码只在安全盒与登录页之间流动，agent 永远拿不到明文" />
+        <Row k="原理" v="密码只在安全盒与登录页之间流动，助手永远看不到密码" />
         <Row
           k="验证方式"
-          v="每次填充返回审计回执哈希，可在安全盒审计链里对上"
+          v="每次代登录都会留下一个核对码，可以和安全盒的记录对上"
         />
       </Card>
       <p className="text-muted-foreground text-sm">
-        对照本体「浏览器」页：这里管的是复刻栈的浏览器登录通道。站点凭证在
-        「安全存储」里由你本人直写，agent 只能请登录代理去填，
-        和本体安全盒的规矩一致。
+        网站的账号密码由你自己在「安全存储」里填写，助手只能请代登录服务去填，
+        自己看不到。
       </p>
     </div>
   );
 }
+
+const connLabel = (id: string) => (/^\w+-link$/.test(id) ? `和 ${id.replace(/-link$/, "")} 的连接` : id);
 
 function ConnectorsSection({
   sys,
@@ -434,15 +465,15 @@ function ConnectorsSection({
       body: JSON.stringify({ action, connection }),
     });
     if (r.ok) {
-      toast.success(`${connection} 已${action === "quarantine" ? "隔离" : "恢复"}`);
+      toast.success(`${connLabel(connection)}已${action === "quarantine" ? "断开" : "恢复"}`);
       refresh();
     } else toast.error("操作失败");
   };
   return (
     <div>
-      <Card title="服务健康">
+      <Card title="各项服务是否正常">
         <Row
-          k="LangGraph 后端"
+          k="助手后台"
           v={
             <Badge
               ok={!!sys?.health?.backend}
@@ -451,7 +482,7 @@ function ConnectorsSection({
           }
         />
         <Row
-          k="Edge（海关）"
+          k="消息进出口"
           v={
             <Badge
               ok={!!sys?.health?.edge}
@@ -460,7 +491,7 @@ function ConnectorsSection({
           }
         />
         <Row
-          k="控制面"
+          k="连接管理"
           v={
             <Badge
               ok={!!sys?.health?.controlPlane}
@@ -469,7 +500,7 @@ function ConnectorsSection({
           }
         />
         <Row
-          k="Sandbox（执行面）"
+          k="VM"
           v={
             <Badge
               ok={!!sys?.health?.sandbox}
@@ -478,18 +509,18 @@ function ConnectorsSection({
           }
         />
       </Card>
-      <div className="mb-2 font-medium">连接（控制面注册表）</div>
+      <div className="mb-2 font-medium">和同伴助手的连接</div>
       {(sys?.connections ?? []).map((c: any) => (
         <Card key={c.id}>
           <div className="flex items-center justify-between">
-            <span className="font-medium">{c.id}</span>
+            <span className="font-medium">{connLabel(c.id)}</span>
             <Badge
               ok={c.status === "active"}
-              text={c.status === "active" ? "生效中" : "已隔离"}
+              text={c.status === "active" ? "生效中" : "已断开"}
             />
           </div>
-          <Row k="对端" v={c.peers.join(" ↔ ")} />
-          <Row k="已发准入票" v={`${c.tickets_issued} 张`} />
+          <Row k="两头" v={c.peers.map(whoLabel).join(" ↔ ")} />
+          <Row k="已发通行证" v={`${c.tickets_issued} 张`} />
           <div className="mt-2">
             {c.status === "active" ? (
               <Button
@@ -497,7 +528,7 @@ function ConnectorsSection({
                 variant="outline"
                 onClick={() => act(c.id, "quarantine")}
               >
-                隔离这条连接
+                断开这条连接
               </Button>
             ) : (
               <Button size="sm" onClick={() => act(c.id, "restore")}>
@@ -508,7 +539,7 @@ function ConnectorsSection({
         </Card>
       ))}
       <p className="text-muted-foreground text-sm">
-        隔离 = 控制面请 authd 撤销该连接的钥匙，整条链即刻失效（M5 已实测）。
+        断开后，这位同伴助手的钥匙立刻作废，不能再收发消息；点「恢复连接」可以重新启用。
       </p>
     </div>
   );
@@ -574,12 +605,12 @@ function ComputerSection({ sys }: { sys: Sys }) {
   const orch = sys?.orchestrator;
   return (
     <div>
-      <Card title="主 agent 的工具（手）">
-        <Row k="check_order" v="经安全盒填充登录、查订单（只回打码账号+回执哈希）" />
-        <Row k="ask_peer" v="经 Peer Transport 加密通道问 bob / alice" />
-        <Row k="message_peer" v="propose → 审查 → 凭哈希发送；扣下时弹审批卡" />
+      <Card title="助手能替你做的事">
+        <Row k={toolLabel("check_order")} v="用安全盒里的密码代你登录；账号打码显示，并给出核对码" />
+        <Row k={toolLabel("ask_peer")} v="通过加密通道问 bob / alice" />
+        <Row k={toolLabel("message_peer")} v="发送前先检查内容；敏感的会先问你批不批准" />
       </Card>
-      <Card title="Sandbox（隔离执行面）">
+      <Card title="VM（助手干活用的电脑）">
         <Row
           k="状态"
           v={
@@ -589,38 +620,38 @@ function ComputerSection({ sys }: { sys: Sys }) {
             />
           }
         />
-        <Row k="工具" v="sandbox_exec（持久会话）/ save_skill / run_skill / list_skills" />
+        <Row k="能做什么" v="运行命令、保存技能、使用技能、查看有哪些技能" />
         <Row
-          k="技能库"
+          k="已有技能"
           v={
             sys?.sandboxSkills
               ? sys.sandboxSkills
-                  .map((x: any) => `${x.name}（${x.bytes}B）`)
+                  .map((x: any) => x.name.replace(/\.\w+$/, ""))
                   .join("、") || "空"
-              : "不可达"
+              : "暂时读不到"
           }
         />
-        <Row k="隔离" v="独立网络，只对 sentinel 开门；跑的代码伪造身份调 sentinel 会被拒" />
+        <Row k="安全" v="和别的服务隔开；里面的程序冒用身份发请求会被拦下" />
         <Row
-          k="内部进程"
+          k="正在运行的程序"
           v={
             sys?.sandboxDetail?.processes
               ? sys.sandboxDetail.processes
                   .map((x: any) => `${x.pid}: ${x.cmd.slice(0, 48)}`)
                   .join(" · ") || "无"
-              : "不可达"
+              : "暂时读不到"
           }
         />
       </Card>
-      <Card title="Sandbox 终端会话（实时）">
+      <Card title="VM 里的命令窗口（实时）">
         {sys?.sandboxDetail?.sessions?.length ? (
           sys.sandboxDetail.sessions.map((ss: any) => (
             <div key={ss.sid} className="mb-3">
               <div className="flex items-center justify-between">
                 <span className="font-mono text-sm">
-                  session “{ss.sid}” · cwd {ss.cwd}
+                  窗口「{ss.sid === "main" ? "主" : ss.sid}」 · 所在文件夹 {ss.cwd}
                 </span>
-                <Badge ok={!!ss.alive} text={ss.alive ? "存活" : "已死"} />
+                <Badge ok={!!ss.alive} text={ss.alive ? "开着" : "已关闭"} />
               </div>
               {ss.terminal ? (
                 <pre className="bg-muted/50 mt-1 max-h-56 overflow-auto rounded p-2 text-[11px] leading-relaxed whitespace-pre-wrap">
@@ -633,25 +664,25 @@ function ComputerSection({ sys }: { sys: Sys }) {
           ))
         ) : (
           <p className="text-muted-foreground text-sm">
-            暂无会话（在对话里让主 agent 用 sandbox_exec 带 session 跑一条命令，这里就会出现一个活终端）
+            现在没有命令窗口。让助手跑一条命令，这里就会出现。
           </p>
         )}
       </Card>
-      <Card title="Sandbox 执行日志（最近）">
+      <Card title="VM 最近的运行记录">
         {sys?.sandboxDetail?.journal?.length ? (
           sys.sandboxDetail.journal.slice(0, 15).map((e: any, i: number) => (
             <div key={i} className="border-border border-b py-1.5 last:border-0">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-xs break-all">{e.label}</span>
                 <span className="shrink-0 text-xs">
-                  <Badge ok={e.exit === 0} text={`exit=${e.exit}`} /> {e.ms}ms
+                  <Badge ok={e.exit === 0} text={e.exit === 0 ? "成功" : `出错（代码 ${e.exit}）`} /> {e.ms} 毫秒
                 </span>
               </div>
               <p className="text-muted-foreground text-[11px]">
                 {new Date(e.ts * 1000).toLocaleTimeString("zh-CN", {
                   hour12: false,
                 })}
-                {e.session ? ` · session=${e.session}` : " · 一次性"}
+                {e.session ? ` · 窗口「${e.session === "main" ? "主" : e.session}」` : " · 单次运行"}
               </p>
               {e.preview ? (
                 <pre className="bg-muted/50 mt-1 max-h-24 overflow-auto rounded p-1.5 text-[11px] whitespace-pre-wrap">
@@ -661,24 +692,24 @@ function ComputerSection({ sys }: { sys: Sys }) {
             </div>
           ))
         ) : (
-          <p className="text-muted-foreground text-sm">暂无执行记录</p>
+          <p className="text-muted-foreground text-sm">还没有运行记录</p>
         )}
       </Card>
-      <Card title="编排层账本（orchestrator）">
+      <Card title="长任务记录">
         {orch ? (
           <>
             <Row k="最近任务" v={orch.task} />
             <Row
               k="状态"
-              v={`${orch.status}，${orch.done_steps.length}/${orch.steps.length} 步`}
+              v={`${LEDGER_STATUS[orch.status] ?? orch.status}，${orch.done_steps.length}/${orch.steps.length} 步`}
             />
             <Row
               k="说明"
-              v="账本在宿主机上，VM 拆了重建也能续跑（M2 已实测）"
+              v="记录不放在 VM 里，VM 重建后也能接着做"
             />
           </>
         ) : (
-          <p className="text-muted-foreground text-sm">账本不可达</p>
+          <p className="text-muted-foreground text-sm">记录暂时读不到</p>
         )}
       </Card>
     </div>
@@ -686,15 +717,19 @@ function ComputerSection({ sys }: { sys: Sys }) {
 }
 
 const VOLUME_INFO: Record<string, [string, string]> = {
-  home_data: ["runtime-cell", "/home（家目录：收件箱、聊天记录）"],
-  authd_secrets: ["authd", "/secrets（只有它能挂）"],
-  state_data: ["sentinel", "/state（审批登记+审计）"],
-  bob_share: ["peer-bob", "/share（只读）"],
-  alice_share: ["peer-alice", "/share（只读）"],
-  bob_mail: ["peer-bob", "/mail（自己的信箱）"],
-  alice_mail: ["peer-alice", "/mail（自己的信箱）"],
-  sandbox_ws: ["sandbox", "/workspace（任务工作区与产物）"],
-  sandbox_skills: ["sandbox", "/skills（技能库）"],
+  home_data: ["你的文件", "收件箱、聊天记录；归收件箱服务用"],
+  home_staged: ["等待写入的文件", "先放在这里，再写进你的文件"],
+  home_checkpoints: ["你的文件的留底", "用来退回到之前的样子"],
+  authd_secrets: ["钥匙", "只有钥匙保管服务能打开"],
+  state_data: ["批准与检查记录", "归权限检查服务用"],
+  bob_share: ["分享给 bob 的文件", "bob 只能看，不能改"],
+  alice_share: ["分享给 alice 的文件", "alice 只能看，不能改"],
+  bob_mail: ["bob 的信箱", "只有 bob 自己用"],
+  alice_mail: ["alice 的信箱", "只有 alice 自己用"],
+  sandbox_ws: ["VM 的工作文件夹", "干活时的文件和成果"],
+  sandbox_skills: ["VM 的技能", "助手保存下来的技能"],
+  checkpoints_data: ["VM 的留底", "用来把 VM 退回到之前的样子"],
+  pg_data: ["本机数据库", "备用的一份"],
 };
 
 function FilesystemSection({ sys }: { sys: Sys }) {
@@ -702,22 +737,23 @@ function FilesystemSection({ sys }: { sys: Sys }) {
   return (
     <div>
       <p className="text-muted-foreground mb-3 text-sm">
-        隔离不靠自觉，靠卷分区：谁挂哪块卷是写死在 compose 里的，
-        peer 碰不到家目录，更碰不到密钥卷。下面每一行都是 docker 里
-        此刻真实存在的卷，对照表只负责解释它归谁、用在哪。
+        文件分开存放，谁能打开哪一块是固定好的：同伴助手碰不到你的文件，
+        更碰不到钥匙。下面是现在真实存在的每一块存储。
       </p>
       {vols.map((full) => {
         const short = full.replace(/^hatch-os-lab_/, "");
         const info = VOLUME_INFO[short];
         return (
           <Card key={full}>
-            <Row k={short} v={info ? `${info[0]} · ${info[1]}` : "未登记用途"} />
-            <Row k="docker 卷名" v={full} />
+            <Row
+              k={info?.[0] ?? (full.startsWith("fork-") ? "复制出来的电脑的文件" : "其他存储")}
+              v={<span title={full}>{info?.[1] ?? `编号 ${short.slice(0, 16)}`}</span>}
+            />
           </Card>
         );
       })}
       {vols.length === 0 && (
-        <p className="text-muted-foreground text-sm">卷列表不可达</p>
+        <p className="text-muted-foreground text-sm">暂时读不到存储列表</p>
       )}
     </div>
   );
@@ -759,7 +795,7 @@ function VoiceInputSection() {
     <div>
       <Card title="语音输入">
         <Row k="识别语言" v="中文（zh-CN）" />
-        <Row k="引擎" v="浏览器自带 Web Speech API（本地设置页演示）" />
+        <Row k="识别方式" v="浏览器自带的语音识别" />
         <div className="mt-3 flex gap-2">
           <Button size="sm" onClick={toggle}>
             {listening ? "停止聆听" : "开始说话"}
@@ -791,7 +827,7 @@ function WalletSection() {
         <Row k="Choice Rewards" v="出国卡，无境外交易费" />
       </Card>
       <p className="text-muted-foreground text-sm">
-        复刻栈本身不处理真实支付；这一页复刻的是本体「钱包」的位置与你的规矩本身。
+        这里不会真的付款，只记着你定的规矩。
       </p>
     </div>
   );
@@ -976,7 +1012,7 @@ function VaultSection({ active }: { active: boolean }) {
     <div>
       <div className="mb-3 flex items-start justify-between gap-4">
         <p className="text-muted-foreground text-sm">
-          密码由你在这里直接存入安全盒，不经过 agent，存入后不再显示。
+          密码由你在这里直接存入安全盒，不经过助手，存入后不再显示。
         </p>
         <Button
           size="sm"
@@ -1009,7 +1045,7 @@ function VaultSection({ active }: { active: boolean }) {
               <>
                 <div className="font-medium">{e.label}</div>
                 <p className="text-muted-foreground mt-1 text-sm">
-                  系统内置的连接密钥，用于 agent 之间的通信，没有账号和绑定站点，不能编辑或删除。
+                  系统自带的钥匙，用于助手之间通信，没有账号和绑定站点，不能编辑或删除。
                 </p>
               </>
             ) : (
@@ -1044,13 +1080,6 @@ function VaultSection({ active }: { active: boolean }) {
     </div>
   );
 }
-
-const LEVEL_LABEL: Record<string, string> = {
-  full: "full · 全放行",
-  "approve-for-me": "approve-for-me · 敏感的扣卡（默认）",
-  ask: "ask · 一切执行都要批准",
-  sealed: "sealed · 一律拒绝",
-};
 
 function ApprovalLevelsCard({ sys }: { sys: Sys }) {
   const [d, setD] = useState<any>(null);
@@ -1091,7 +1120,7 @@ function ApprovalLevelsCard({ sys }: { sys: Sys }) {
       {inherit && <option value="">{inherit}</option>}
       {(d?.levels ?? []).map((l: string) => (
         <option key={l} value={l}>
-          {LEVEL_LABEL[l] ?? l}
+          {levelLabel(l)}
         </option>
       ))}
     </select>
@@ -1104,11 +1133,11 @@ function ApprovalLevelsCard({ sys }: { sys: Sys }) {
       <div key={id} className="flex items-center justify-between gap-2 py-1.5 text-sm" data-testid={`level-row-${id}`}>
         <span className="break-all">
           {id.slice(0, 8)}…
-          {orphan && <span className="text-muted-foreground"> （线程已不存在）</span>}
-          {!own && <span className="text-muted-foreground"> 继承默认：{d.default}</span>}
+          {orphan && <span className="text-muted-foreground"> （对话已删除）</span>}
+          {!own && <span className="text-muted-foreground"> 跟随默认：{levelLabel(d.default)}</span>}
         </span>
         <span className="flex items-center gap-1">
-          {sel(own ?? "", (v) => save(`thread:${id}`, v || null), `对话 ${id.slice(0, 8)} 的审批等级`, `继承默认（${d.default}）`)}
+          {sel(own ?? "", (v) => save(`thread:${id}`, v || null), `对话 ${id.slice(0, 8)} 的审批等级`, `跟随默认（${levelLabel(d.default)}）`)}
           {orphan && (
             <Button size="sm" variant="ghost" onClick={() => save(`thread:${id}`, null)} aria-label="清理该行">
               <Trash2 className="h-4 w-4" />
@@ -1119,13 +1148,13 @@ function ApprovalLevelsCard({ sys }: { sys: Sys }) {
     );
   };
   return (
-    <Card title="审批等级（Supabase · approval_levels）">
-      {err && <div className="text-sm">不可达</div>}
+    <Card title="审批等级">
+      {err && <div className="text-sm">暂时读不到</div>}
       {d && (
         <>
           <Row k="默认等级" v={sel(d.default, (v) => save("default", v), "默认审批等级")} />
           <p className="text-muted-foreground my-2 text-xs">
-            解析顺序：派发登记 → 对话自己的等级 → 派出它的父对话 → 默认。改完下一次工具调用即生效，无需重启。
+            先看对话自己设的，没设就用默认的；另开的任务跟随派出它的那条对话。改完马上生效。
           </p>
           <div className="mb-1 text-sm font-medium">
             对话（{live.length}），其中单独设过的 {live.filter((t) => d.overrides[t]).length} 条
@@ -1133,7 +1162,7 @@ function ApprovalLevelsCard({ sys }: { sys: Sys }) {
           {live.map((t) => row(t))}
           {orphans.length > 0 && (
             <>
-              <div className="mt-2 mb-1 text-sm font-medium">残留的等级行（{orphans.length}）</div>
+              <div className="mt-2 mb-1 text-sm font-medium">已删除对话留下的设置（{orphans.length}）</div>
               {orphans.map((t) => row(t, true))}
             </>
           )}
@@ -1149,24 +1178,23 @@ function PermissionsSection({ sys }: { sys: Sys }) {
     <div>
       <ApprovalLevelsCard sys={sys} />
       <p className="text-muted-foreground mb-3 text-sm">
-        每个 conversation 一份 scope，写死在 sentinel 的 policy 里，
-        越权当场拒绝并记审计。下面是实时读到的原文。
+        每个角色能做什么是固定好的，超出范围的当场拦下并记录。下面是现在的规定。
       </p>
       {Object.entries(policy).map(([caller, scope]: [string, any]) => (
-        <Card key={caller} title={caller}>
-          <Row k="可用动作" v={(scope.allowed_actions ?? []).join("、") || "无"} />
+        <Card key={caller} title={whoLabel(caller)}>
+          <Row k="可用动作" v={(scope.allowed_actions ?? []).map(actionLabel).join("、") || "无"} />
           {scope.may_message && (
-            <Row k="可发消息给" v={scope.may_message.join("、")} />
+            <Row k="可发消息给" v={scope.may_message.map(whoLabel).join("、") || "无"} />
           )}
         </Card>
       ))}
-      <div className="mb-2 font-medium">最近审计（sentinel）</div>
+      <div className="mb-2 font-medium">最近的检查记录</div>
       {(sys?.auditTail ?? []).map((a: any, i: number) => (
         <div key={i} className="py-1 text-sm">
           <span className="text-muted-foreground">
             {new Date(a.ts * 1000).toLocaleTimeString()}
           </span>{" "}
-          {a.caller} · {a.action} · {a.verdict}
+          {whoLabel(a.caller)} · {actionLabel(a.action)} · {auditVerdict(a.verdict)}
         </div>
       ))}
     </div>
@@ -1176,53 +1204,60 @@ function PermissionsSection({ sys }: { sys: Sys }) {
 function ChannelsSection({ sys }: { sys: Sys }) {
   return (
     <div>
-      <Card title="runtime 信箱（user）">
+      <Card title="你的收件箱">
         <Row k="总消息" v={sys ? `${sys.inbox.total} 条` : "…"} />
         {Object.entries(sys?.inbox?.byFrom ?? {}).map(([f, n]: any) => (
-          <Row key={f} k={`来自 ${f}`} v={`${n} 条`} />
+          <Row key={f} k={`来自 ${whoLabel(f)}`} v={`${n} 条`} />
         ))}
       </Card>
       {(["bob", "alice"] as const).map((p) => (
-        <Card key={p} title={`${p} 的信箱（peer 间中转）`}>
+        <Card key={p} title={`${p} 的信箱（同伴助手之间的消息）`}>
           <Row k="收到" v={`${sys?.received?.[p]?.length ?? 0} 条`} />
           {(sys?.received?.[p] ?? [])
             .slice(-3)
             .map((m: any, i: number) => (
               <Row
                 key={i}
-                k={`来自 ${m.from}`}
-                v={`${m.payload}（证明 ${m.proof_ok ? "验过" : "未验"}）`}
+                k={`来自 ${whoLabel(m.from)}`}
+                v={`${m.payload}（${m.proof_ok ? "已确认是本人发的" : "没有确认是谁发的"}）`}
               />
             ))}
         </Card>
       ))}
       <p className="text-muted-foreground text-sm">
-        peer 之间不直连：一切消息经 edge 中转、authd 按连接签名、收方验签。
+        同伴助手之间不直接联系：每条消息都经过统一的进出口，盖章后由收的一方核对。
       </p>
     </div>
   );
 }
 
+/** docker 的 "Up 18 hours (healthy)" → 「已运行 18 小时」；认不出的原样显示 */
+const containerStatus = (s: string) => {
+  const m = /^(Up|Exited \(\d+\)) (?:about |About )?(an?|\d+|Less than a) (second|minute|hour|day|week|month)s?( ago)?/.exec(s ?? "");
+  if (!m) return s;
+  const unit = { second: "秒", minute: "分钟", hour: "小时", day: "天", week: "周", month: "个月" }[m[3]];
+  const n = /^\d+$/.test(m[2]) ? m[2] : m[2].startsWith("Less") ? "不到 1" : "1";
+  return m[1] === "Up" ? `已运行 ${n} ${unit}` : `${n} ${unit}前停止`;
+};
+
 function DevicesSection({ sys }: { sys: Sys }) {
   return (
     <div>
       <p className="text-muted-foreground mb-3 text-sm">
-        这台“VM”就是 compose 里的 9 个 cell，跑在你的 MacBook Air 上；
-        编排层（后端、前端、控制面）在 VM 外的宿主机上。
+        下面这些服务都跑在你自己的电脑上，助手后台和网页界面也是。
       </p>
-      <Card title="宿主机进程日志（VM 之外）">
-        <Row k="后端 LangGraph" v={<LogViewer source="backend" />} />
-        <Row k="前端 Next.js" v={<LogViewer source="frontend" />} />
-        <Row k="固定隧道" v={<LogViewer source="tunnel" />} />
+      <Card title="主要程序的日志">
+        <Row k="助手后台" v={<LogViewer source="backend" />} />
+        <Row k="网页界面" v={<LogViewer source="frontend" />} />
+        <Row k="外网访问通道" v={<LogViewer source="tunnel" />} />
       </Card>
       {(sys?.containers ?? []).map((c: any) => (
         <Card key={c.name}>
           <div className="flex items-center justify-between">
-            <span className="font-medium">{c.name}</span>
-            <Badge ok={c.state === "running"} text={c.state} />
+            <span className="font-medium" title={c.name}>{serviceLabel(c.service)}</span>
+            <Badge ok={c.state === "running"} text={CONTAINER_STATE[c.state] ?? c.state} />
           </div>
-          <Row k="服务" v={c.service} />
-          <Row k="状态" v={c.status} />
+          <Row k="状态" v={containerStatus(c.status)} />
           <LogViewer source={c.name} />
         </Card>
       ))}
@@ -1239,7 +1274,7 @@ function DataSection({ sys, refresh }: { sys: Sys; refresh: () => void }) {
     });
     const d = await r.json();
     if (d.deleted) {
-      toast.success("线程已删除");
+      toast.success("对话已删除");
       refresh();
     } else toast.error("删除失败");
   };
@@ -1255,21 +1290,21 @@ function DataSection({ sys, refresh }: { sys: Sys; refresh: () => void }) {
   };
   return (
     <div>
-      <Card title="会话数据">
+      <Card title="对话数据">
         <Row
-          k="检查点库"
+          k="自动保存的对话进度"
           v={
             sys?.checkpointCount != null
-              ? `${sys.checkpointCount} 个检查点 · Supabase · 重启不丢`
-              : "不可达"
+              ? `${sys.checkpointCount} 份，重启不丢`
+              : "暂时读不到"
           }
         />
         <Button size="sm" variant="outline" onClick={exp}>
           <Download className="mr-1 h-3.5 w-3.5" />
-          导出线程清单（JSON）
+          导出对话清单
         </Button>
       </Card>
-      <div className="mb-2 font-medium">线程（{sys?.threads?.length ?? 0}）</div>
+      <div className="mb-2 font-medium">对话（{sys?.threads?.length ?? 0}）</div>
       {(sys?.threads ?? []).map((t: any) => (
         <div
           key={t.id}
@@ -1285,7 +1320,7 @@ function DataSection({ sys, refresh }: { sys: Sys; refresh: () => void }) {
             size="sm"
             variant="ghost"
             onClick={() => del(t.id)}
-            aria-label="删除线程"
+            aria-label="删除对话"
           >
             <Trash2 className="h-4 w-4" />
           </Button>
@@ -1298,7 +1333,7 @@ function DataSection({ sys, refresh }: { sys: Sys; refresh: () => void }) {
 function VoiceAvatarSection() {
   const [name, setNameRaw] = usePref(
     "replica-assistant-name",
-    "复刻版主 agent",
+    "主助手",
   );
   const setName = (v: string) => {
     setNameRaw(v);
@@ -1315,7 +1350,7 @@ function VoiceAvatarSection() {
   }, []);
   const speak = () => {
     const u = new SpeechSynthesisUtterance(
-      "你好，我是你的主 agent，这是一段试听。",
+      "你好，我是你的助手，这是一段试听。",
     );
     const v = voices.find((x) => x.name === voiceName);
     if (v) u.voice = v;
@@ -1336,10 +1371,10 @@ function VoiceAvatarSection() {
           className="mt-1"
         />
         <p className="text-muted-foreground mt-2 text-xs">
-          本地保存。本体里这位叫木木枭；复刻栈里的主 agent 是 LangGraph 后端。
+          只保存在这个浏览器里。
         </p>
       </Card>
-      <Card title="声音（浏览器 TTS）">
+      <Card title="声音（浏览器自带）">
         <div className="flex flex-wrap gap-2">
           {voices.slice(0, 12).map((v) => (
             <Button
@@ -1368,7 +1403,7 @@ function HelpSection() {
   ];
   return (
     <div>
-      <Card title="复刻工程">
+      <Card title="关于这个项目">
         {links.map(([label, url]) => (
           <Row
             key={url}
@@ -1385,7 +1420,7 @@ function HelpSection() {
             }
           />
         ))}
-        <Row k="路线图" v="hatch-os-lab/docs/replication-roadmap.md（M1–M5 全绿）" />
+        <Row k="路线图" v="代码仓库 docs/replication-roadmap.md" />
         <Row k="架构说明" v="agent-backend/docs/ARCHITECTURE.md" />
         <Row k="蓝本" v="Meta《How We Built Muse Network》" />
       </Card>
@@ -1401,17 +1436,17 @@ function SignoutSection({ close }: { close: () => void }) {
       "replica-assistant-name",
     ])
       localStorage.removeItem(k);
-    toast.success("本地偏好已清除（复刻环境无服务端账户会话）");
+    toast.success("这个浏览器里的偏好已清除");
     close();
   };
   return (
     <div>
       <p className="text-muted-foreground mb-3 text-sm">
-        复刻栈没有服务端账户会话，“退出”只清掉本页存的本地偏好。
+        这里的“退出”只清掉这个浏览器里存的偏好，不会退出登录。
       </p>
       <Button variant="outline" onClick={out}>
         <LogOut className="mr-1 h-4 w-4" />
-        退出并清除本地偏好
+        清除这个浏览器里的偏好
       </Button>
     </div>
   );

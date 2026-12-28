@@ -42,7 +42,7 @@ export const MultimodalPreview: React.FC<MultimodalPreviewProps> = ({
             type="button"
             className="absolute top-1 right-1 z-10 rounded-full bg-muted-foreground/80 text-white hover:bg-muted-foreground"
             onClick={onRemove}
-            aria-label="Remove image"
+            aria-label="移除图片"
           >
             <XIcon className="h-4 w-4" />
           </button>
@@ -81,7 +81,7 @@ export const MultimodalPreview: React.FC<MultimodalPreviewProps> = ({
             type="button"
             className="ml-2 self-start rounded-full bg-muted p-1 text-teal-700 hover:bg-muted"
             onClick={onRemove}
-            aria-label="Remove PDF"
+            aria-label="移除 PDF"
           >
             <XIcon className="h-4 w-4" />
           </button>
@@ -99,13 +99,13 @@ export const MultimodalPreview: React.FC<MultimodalPreviewProps> = ({
       )}
     >
       <File className="h-5 w-5 flex-shrink-0" />
-      <span className="truncate text-xs">Unsupported file type</span>
+      <span className="truncate text-xs">不支持这种文件</span>
       {removable && (
         <button
           type="button"
           className="ml-2 rounded-full bg-muted p-1 text-muted-foreground hover:bg-muted"
           onClick={onRemove}
-          aria-label="Remove file"
+          aria-label="移除文件"
         >
           <XIcon className="h-4 w-4" />
         </button>

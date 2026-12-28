@@ -50,7 +50,7 @@ const CodeHeader: FC<CodeHeaderProps> = ({ language, code }) => {
     <div className="text-ink-tertiary flex items-center justify-between gap-4 px-3 py-1 text-[12px]">
       <span className="font-mono lowercase">{language}</span>
       <TooltipIconButton
-        tooltip="Copy"
+        tooltip="复制"
         onClick={onCopy}
       >
         {!isCopied && <CopyIcon />}

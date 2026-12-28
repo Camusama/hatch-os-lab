@@ -79,7 +79,7 @@ function bufToB64(buf: ArrayBuffer): string {
 const PHASE_TEXT: Record<Phase, string> = {
   listening: "正在听你说话，说完停顿一下就会自动发送",
   recognizing: "正在识别你说的话…",
-  thinking: "Agent 思考中…",
+  thinking: "正在想…",
   speaking: "正在朗读回复，点麦克风可以打断",
   error: "出了点问题，点麦克风重试",
 };

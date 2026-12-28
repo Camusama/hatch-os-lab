@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { approvalContent, approvalReason, toolLabel } from "@/lib/plain-words";
 import { useStreamContext } from "@/providers/Stream";
 
 /**
@@ -25,11 +26,11 @@ export function ApprovalRequestCard({ value }: { value: Record<string, any> }) {
     } as any);
   };
   const rows: [string, string][] = [
-    ["动作", String(value.action ?? (value.peer ? `message_peer → ${value.peer}` : "—"))],
-    ["内容", String(value.content ?? "")],
-    ...(value.to ? ([["收件人", String(value.to)]] as [string, string][]) : []),
-    ["原因", String(value.reason ?? "")],
-    ["内容哈希", String(value.hash ?? "")],
+    ["动作", value.peer ? `请同伴助手 ${value.peer} 发消息` : toolLabel(value.action)],
+    ["内容", approvalContent(value.action, value.content)],
+    ...(value.to ? ([["收件人", value.to === "user" ? "你" : String(value.to)]] as [string, string][]) : []),
+    ["原因", approvalReason(value.reason)],
+    ["核对码", String(value.hash ?? "")],
   ];
   return (
     <div

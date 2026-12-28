@@ -1,6 +1,7 @@
 import { AIMessage, ToolMessage } from "@langchain/langgraph-sdk";
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Wrench, CornerDownRight } from "lucide-react";
+import { plainToolResult, toolLabel } from "@/lib/plain-words";
 import { cn } from "@/lib/utils";
 
 /* 工具调用 / 工具结果：低调的折叠卡片（OMB ActivityRun 的视觉：card 底、0.5px 边、等宽小字）。 */
@@ -70,26 +71,32 @@ export function ToolCalls({
   );
 }
 
+/** 只对后台有意义的参数，收起时不显示 */
+const HIDDEN_ARGS = new Set(["env", "session", "sandbox_env", "fork_id", "sub_id", "checkpoint_id", "from_checkpoint", "wake"]);
+
 function ToolCallCard({ tc }: { tc: NonNullable<AIMessage["tool_calls"]>[number] }) {
   const [open, setOpen] = useState(false);
   const args = (tc.args ?? {}) as Record<string, any>;
   const entries = Object.entries(args);
   const hasArgs = entries.length > 0;
+  // 收起时只给人看内容；工具原名和完整参数展开后都在
   const brief = entries
+    .filter(([k]) => !HIDDEN_ARGS.has(k) && !(k === "task" && args.title))
     .slice(0, 2)
-    .map(([k, v]) => `${k}: ${fmt(v).replace(/\s+/g, " ").slice(0, 60)}`)
+    .map(([, v]) => fmt(v).replace(/\s+/g, " ").slice(0, 60))
     .join(" · ");
   return (
     <Card
       testid="tool-call"
       icon={<Wrench className="size-3.5" />}
-      title={tc.name}
+      title={toolLabel(tc.name)}
       meta={!open ? brief : undefined}
       open={open}
       onToggle={hasArgs ? () => setOpen((o) => !o) : undefined}
     >
       {open && hasArgs && (
         <div className="space-y-1.5 px-3 pb-3">
+          <div className="text-ink-tertiary font-mono text-[11px]">{tc.name}</div>
           {entries.map(([key, value]) => (
             <div key={key}>
               <div className="text-ink-tertiary mb-0.5 text-[11px]">{key}</div>
@@ -121,21 +128,23 @@ export function ToolResult({ message }: { message: ToolMessage }) {
     : typeof message.content === "string"
       ? message.content
       : JSON.stringify(message.content, null, 2);
-  const lines = contentStr.split("\n");
-  const shouldTruncate = lines.length > 4 || contentStr.length > 400;
+  const plain = typeof message.content === "string" ? plainToolResult(message.content) : contentStr;
+  const reworded = plain !== message.content;
+  const brief = reworded ? plain : contentStr;
+  const lines = brief.split("\n");
+  const shouldTruncate = reworded || lines.length > 4 || brief.length > 400;
   const shown =
     shouldTruncate && !isExpanded
-      ? contentStr.length > 400
-        ? contentStr.slice(0, 400) + "…"
-        : lines.slice(0, 4).join("\n") + "\n…"
+      ? brief.length > 400
+        ? brief.slice(0, 400) + "…"
+        : lines.slice(0, 4).join("\n") + (lines.length > 4 ? "\n…" : "")
       : contentStr;
 
   return (
     <Card
       testid="tool-result"
       icon={<CornerDownRight className="size-3.5" />}
-      title={message.name ? `${message.name} 的结果` : "工具结果"}
-      meta={message.tool_call_id}
+      title={`${message.name ? `${toolLabel(message.name)} · ` : ""}${isExpanded ? "原始结果" : "结果"}`}
       open={isExpanded}
       onToggle={shouldTruncate ? () => setIsExpanded((o) => !o) : undefined}
     >

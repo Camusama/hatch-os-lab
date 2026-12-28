@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { ToolCalls, ToolResult } from "./tool-calls";
 import { MessageContentComplex } from "@langchain/core/messages";
 import { Fragment } from "react/jsx-runtime";
+import { plainResult } from "@/lib/plain-words";
 import { isAgentInboxInterruptSchema } from "@/lib/agent-inbox-interrupt";
 import { ThreadView } from "../agent-inbox";
 import { useQueryState, parseAsBoolean } from "nuqs";
@@ -136,10 +137,10 @@ function SubReportCard({
             ok ? "bg-success/15 text-success" : "bg-danger/15 text-danger",
           )}
         >
-          子对话{label}
+          任务{label}
         </span>
-        <span>{report.agent}</span>
-        <span className="ml-auto">{report.sub_id}</span>
+        {report.agent !== "默认" && <span>{report.agent}</span>}
+        <span className="ml-auto" />
         <DebugButton messageId={messageId} />
       </div>
       <div className="mb-1 font-medium break-words">{report.task}</div>
@@ -147,7 +148,7 @@ function SubReportCard({
         {ok ? "结果" : "原因"}
       </div>
       <div className="whitespace-pre-wrap break-words">
-        <MarkdownText>{report.summary}</MarkdownText>
+        <MarkdownText>{plainResult(report.summary)}</MarkdownText>
       </div>
     </div>
   );

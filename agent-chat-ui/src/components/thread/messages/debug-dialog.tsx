@@ -357,7 +357,7 @@ export function DebugButton({ messageId }: { messageId?: string }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
       <TooltipIconButton
-        tooltip="Debug"
+        tooltip="运行记录"
         variant="ghost"
         data-testid="debug-button"
         onClick={() => setOpen(true)}
@@ -372,7 +372,7 @@ export function DebugButton({ messageId }: { messageId?: string }) {
           className="bg-app text-ink ring-ink/10 shadow-float fixed top-1/2 left-1/2 z-50 flex h-[88vh] w-[min(60rem,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl ring-[0.5px] outline-none"
         >
           <div className="border-edge flex shrink-0 items-center justify-between border-b-[0.5px] px-5 py-3">
-            <DialogPrimitive.Title className="text-sm font-semibold">Debug · 这条消息所属的一轮</DialogPrimitive.Title>
+            <DialogPrimitive.Title className="text-sm font-semibold">运行记录 · 这条消息所属的一轮（原始数据）</DialogPrimitive.Title>
             <DialogPrimitive.Close className="text-ink-secondary hover:text-ink rounded-md p-1">
               <XIcon className="size-4" />
               <span className="sr-only">关闭</span>
