@@ -14,11 +14,11 @@ fi
 docker compose build -q
 
 if [ "$HB" = livedisk ] && [ "${LIVEDISK_CREATE:-}" = 1 ]; then
-  # init 是 create-only：卷已存在就失败，走不到 mkfs，不可能格式化已有的卷
+  # init 是 create-only：卷已存在就在这一步失败退出，在跑的 fileserver 一根毫毛不动，也走不到 mkfs
   say "建新活盘卷 $(val LIVEDISK_VOL)"
-  docker compose rm -sf fileserver >/dev/null 2>&1 || true
+  docker compose run --rm --no-deps -T --entrypoint ldctl fileserver "$(val LIVEDISK_VOL)" init 1073741824
+  docker compose rm -sf fileserver >/dev/null 2>&1 || true   # 让出 nbd 设备
   docker compose run --rm --no-deps -T --entrypoint bash fileserver -ec '
-    ldctl "$VOL" init 1073741824
     nbdkit -f -U /run/ld.sock /usr/local/bin/livedisk.so vol="$VOL" cache=/var/cache/livedisk &
     until [ -S /run/ld.sock ]; do kill -0 $! || exit 1; sleep 0.2; done
     nbd-client -unix /run/ld.sock "$DEV" -b 4096 -nonetlink
@@ -35,8 +35,9 @@ fi
 
 say "家目录服务（$HB）"
 force=""
-if docker exec hatch-fileserver test -x /app/prod-inside.sh 2>/dev/null \
-   && docker compose up -d --dry-run fileserver 2>&1 | grep -q 'hatch-fileserver.*Recreate'; then
+# 先存变量再匹配：pipefail 下 grep -q 提前退出会让整条管道算失败
+plan=$(docker compose up -d --dry-run fileserver 2>&1)
+if [[ $plan == *"hatch-fileserver Recreate"* ]] && docker exec hatch-fileserver test -x /app/prod-inside.sh 2>/dev/null; then
   # 活盘容器要被换掉时，先让它落盘并释放租约，否则新容器得等 90 秒租约过期。
   # 换不换只问 compose，不自己比哈希：判断不一致就会卸掉一个没打算换的容器的盘（彩排踩过）。
   # 卸过盘的旧容器已不能用，所以后面必须强制换新
