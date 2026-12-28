@@ -40,7 +40,8 @@ SECRETS=$S/secrets.env STACK=$S/stack.env SOCK=$S/docker.sock CTL=$S/ssh.ctl
 [ -z "$SSHCFG" ] || printf %s "$SSHCFG" >"$S/ssh-config-path"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
 [ ! -s "$S/ssh-config-path" ] || SSH+=(-F "$(cat "$S/ssh-config-path")")
-r() { "${SSH[@]}" "$TARGET" "$@"; }
+# 不复用用户 ssh 配置里的 ControlMaster：旧连接的会话看不到刚加的 docker 组
+r() { "${SSH[@]}" -o ControlMaster=no -o ControlPath=none "$TARGET" "$@"; }
 
 val() { sed -n "s/^$1=//p" "$SECRETS" | tail -1; }
 rnd() { openssl rand -hex 24; }

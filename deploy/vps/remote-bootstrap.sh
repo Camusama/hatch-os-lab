@@ -5,7 +5,7 @@ set -euo pipefail
 WHO=$1; DIR=$2; HOME_BACKEND=$3
 say() { echo "[bootstrap] $*"; }
 . /etc/os-release
-export DEBIAN_FRONTEND=noninteractive
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 apt_() { apt-get -o DPkg::Lock::Timeout=300 -qq "$@" >/dev/null; }
 
 if docker compose version >/dev/null 2>&1; then
