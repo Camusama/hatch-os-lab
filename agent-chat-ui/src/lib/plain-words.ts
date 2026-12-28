@@ -1,7 +1,8 @@
 /**
  * 界面用词：后台的内部词 → 用户看得懂的说法。
  * 只在显示时换，库里的记录、工具名、参数、日志都不动，所以旧记录也一起变好懂。
- * 只认后台固定产出的句式；模型或用户自己写的字一律原样显示。
+ * 只认后台固定产出的句式；模型或用户自己写的字原样显示，
+ * 唯一例外是任务步骤「开始处理：」后面回显的派单正文，见 plainTaskText。
  * 审批档位的说法与 agent-backend graph.py 系统提示词【用词】一致，改一处要改两处。
  */
 
@@ -119,6 +120,54 @@ export function plainToolResult(text: string): string {
     .replace(/\n?\[exit=(-?\d+) · [\d?]+ms · [^\]]*env=[^\]]*\]\s*$/, (_, c) => (c === "0" ? "" : `\n（出错，代码 ${c}）`));
 }
 
+/* 派单正文：主助手写给另开任务的话，会原样回显在任务步骤里。换词与 graph.py【用词】一致。 */
+const BODY: [RegExp, string][] = [
+  [/(?:fork 出来的|fork 的|独立|fork )沙箱/g, "复制出来的那台"],
+  [/主沙箱|沙箱环境|沙箱/g, "工作环境"],
+  [/(?<![\w./=-])sandbox(?![\w./=-])/gi, "工作环境"],
+  [/(?<![\w./-])env=["']?fork-\w*["']?/g, "复制出来的那台"],
+  [/(?<![\w./-])env=["']?main["']?(?!\w)/g, "原来那台"],
+  [/(?<![\w./=-])fork-[0-9a-f]+(?![\w./-])/g, "复制出来的那台"],
+  [/(?<![\w./=-])fork(?![\w./=-])/gi, "复制"],
+  [/被派出的子对话/g, "另开的任务"],
+  [/(?:派出?|另开)子对话/g, "另开任务"],
+  [/子对话/g, "另开的任务"],
+  [/派单/g, "另开任务"],
+  [/(?:子|自定义) ?agent(?!\w)/gi, "帮手"],
+  [/检查点|(?<![\w./=-])checkpoint(?![\w./=-])/gi, "留底"],
+  [/(?:家目录(?:里)?的? ?)?(?<![\w./-])memory\/notes\.md/g, "备忘"],
+  [/家目录/g, "你的文件"],
+  [/(?<![\w./=-])approve-for-me(?![\w./=-])/g, "敏感的先问你"],
+  [/(?<![\w./=-])sealed(?![\w./=-])/g, "一律拒绝"],
+  [/(?<![\w./=-])denied(?![\w./=-])/g, "被拦下"],
+];
+const TOOL_WORD = new RegExp(`(?<![\\w./=-])(?:${Object.keys(TOOL_LABEL).join("|")})(?![\\w./=-])`, "g");
+// 正文里引用的命令：反引号里的，或以常见命令开头的一串英文
+const COMMAND =
+  /(```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|(?<![\w./-])(?:python3?|node|bash|sh|nohup|cat|ls|echo|sleep|curl|grep|git|cd|rm|cp|mv|mkdir)\s[\x20-\x7e]+)/;
+
+function plainWords(s: string): string {
+  let out = s
+    .replace(/(?:用|使用|通过|调用) ?sandbox_exec ?(?=运行|执行|跑)/g, "")
+    .replace(TOOL_WORD, (t) => `「${toolLabel(t)}」`);
+  for (const [re, to] of BODY) out = out.replace(re, to);
+  return out.replace(/ ?(「[^」]*」) ?/g, "$1");
+}
+
+/** 派单正文换成大白话；里面引用的命令一字不动。后台只给前 60 个字，末尾可能是半个工具名。 */
+export function plainTaskText(text: string): string {
+  const s = text.replace(/`(\w+)`/g, (all, w) => (w in TOOL_LABEL ? w : all));
+  return s
+    .split(COMMAND)
+    .map((part, i, all) => {
+      if (i % 2) return part;
+      if (i === all.length - 1)
+        part = part.replace(/(?<![\w./=-])[a-z]+_[a-z_]*$/, (w) => Object.keys(TOOL_LABEL).find((t) => t.startsWith(w)) ?? w);
+      return plainWords(part);
+    })
+    .join("");
+}
+
 const VERDICT: Record<string, string> = { allow: "放行", deny: "拦下了", ask: "要先问你" };
 const tools = (s: string) => s.split(/、|, /).map(toolLabel).join("、");
 
@@ -126,6 +175,7 @@ const STEP: [RegExp, (...m: string[]) => string][] = [
   [/^调用模型（上下文 (\S+) 条消息）$/, (_, n) => `正在思考（已看 ${n} 条消息）`],
   [/^模型决定调用：(.+)$/, (_, t) => `决定动手：${tools(t)}`],
   [/^开始处理：【自定义 agent 身份】[\s\S]*$/, () => "开始处理"],
+  [/^开始处理：([\s\S]+)$/, (_, body) => `开始处理：${plainTaskText(body)}`],
   [/^模型给出回复$/, () => "写出回复"],
   [/^执行工具 (\S+?)：([\s\S]*)$/, (_, t, input) => {
     // 入参是一段字典文本，只取第一个值给人看；完整入参在工具记录里

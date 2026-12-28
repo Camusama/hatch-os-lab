@@ -1,0 +1,46 @@
+【库里的派单正文】 目标:在沙箱里真实等待 50 秒,等完后输出“睡醒了”。
+
+步骤:
+1. 用 sandbox_exec 执行等待并输出“睡醒了”,同时记录开始和结束时间,以便核对真的等满了 50 秒。
+2. 注意:sandbox_exec 单条命令默认约 15 秒超时,直接 sleep 50 很可能超时。可以把等待放到后台运行,把开始时间、结束时间和“睡醒了”写进 /tmp 下一个新建的日志文件,再用几条短命令(每条等待不超过 10 秒)查看,直到日志里出现结果;也可以在同一会话里分成多段短等待,总时长不少于 50 秒。
+3. 读出日志或输出,核对实际间隔是否达到 50 秒。
+
+限制:不要改动其他文件,不要更改审批等级。如果超时、被拒绝或没有成功,照实说明发生了什么,不许猜测或编造结果。
+
+带回:是否成功、实际开始时间和结束时间、实际等了多少秒、是否真的输出了“睡醒了”;中间如有超时或失败也要写明。用大白话汇报。
+【接口返回的步骤】
+   开始处理：任务：目标:在沙箱里真实等待 50 秒,等完后输出“睡醒了”。 ⏎  ⏎ 步骤: ⏎ 1. 用 sandbox_exec
+   收到消息
+   调用模型（上下文 2 条消息）
+   模型决定调用：sandbox_exec
+   执行工具 sandbox_exec：{'command': 'L=$(mktemp /tmp/sleep50_XXXXXX); echo "LOG=$L"; nohup sh -c \'echo 
+   闸门裁决 sandbox_exec：allow
+   工具 sandbox_exec 返回
+   调用模型（上下文 4 条消息）
+   模型决定调用：sandbox_exec
+   执行工具 sandbox_exec：{'command': 'sleep 10; date +%s; cat /tmp/sleep50_glBHCB'}
+   闸门裁决 sandbox_exec：allow
+   工具 sandbox_exec 返回
+   调用模型（上下文 6 条消息）
+   模型决定调用：sandbox_exec
+   执行工具 sandbox_exec：{'command': 'sleep 10; date +%s; cat /tmp/sleep50_glBHCB'}
+   闸门裁决 sandbox_exec：allow
+   工具 sandbox_exec 返回
+   调用模型（上下文 8 条消息）
+   模型决定调用：sandbox_exec
+   执行工具 sandbox_exec：{'command': 'sleep 10; date +%s; cat /tmp/sleep50_glBHCB'}
+   闸门裁决 sandbox_exec：allow
+   工具 sandbox_exec 返回
+   调用模型（上下文 10 条消息）
+   模型决定调用：sandbox_exec
+   执行工具 sandbox_exec：{'command': 'sleep 10; date +%s; cat /tmp/sleep50_glBHCB'}
+   闸门裁决 sandbox_exec：allow
+   工具 sandbox_exec 返回
+   调用模型（上下文 12 条消息）
+   模型决定调用：sandbox_exec
+   执行工具 sandbox_exec：{'command': 'sleep 2; date +%s; cat /tmp/sleep50_glBHCB'}
+   闸门裁决 sandbox_exec：allow
+   工具 sandbox_exec 返回
+   调用模型（上下文 14 条消息）
+   模型给出回复
+   已完成

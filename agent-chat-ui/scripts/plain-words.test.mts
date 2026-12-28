@@ -29,4 +29,17 @@ eq(p.plainToolResult("已派出子对话 sub-05a5de90（agent：x）。"),"任�
 eq(p.plainToolResult("hi\n[exit=0 · ?ms · session=main · env=fork-1]"),"hi");
 eq(p.plainStep("开始处理：【自定义 agent 身份】你现在是 ⏎ x"),"开始处理");
 eq(p.plainStep("开始处理：查天气"),"开始处理：查天气");
+// 派单正文：内部词换掉，引用的命令不动
+eq(p.plainStep("开始处理：任务：目标：在沙箱里真实等待 50 秒，然后输出“睡醒了”。 ⏎  ⏎ 步骤： ⏎ 1. 用 sandbox_exec"),"开始处理：任务：目标：在工作环境里真实等待 50 秒，然后输出“睡醒了”。 ⏎  ⏎ 步骤： ⏎ 1. 用「运行命令」");
+eq(p.plainStep("开始处理：任务：步骤：用 sandbox_ex"),"开始处理：任务：步骤：用「运行命令」");
+eq(p.plainTaskText("用 sandbox_exec 运行 `echo 沙箱; ls sandbox`，再用 `run_skill`"),"运行 `echo 沙箱; ls sandbox`，再用「使用技能」");
+eq(p.plainTaskText("用 sandbox_exec 运行 python3 fork.py --env=main sandbox，在主沙箱里"),"运行 python3 fork.py --env=main sandbox，在工作环境里");
+eq(p.plainTaskText("运行 `echo 沙箱; sandbox_ex"),"运行 `echo 沙箱; sandbox_ex");
+eq(p.plainTaskText("你是被派出的子对话，不要再派子对话。"),"你是另开的任务，不要再另开任务。");
+eq(p.plainTaskText("本任务的沙箱环境是 env=fork-605a47dd，"),"本任务的工作环境是 复制出来的那台，");
+eq(p.plainTaskText("读 /home/sandbox/a.txt 和 my_file_x"),"读 /home/sandbox/a.txt 和 my_file_x");
+// 实际跑过的命令、工具原始结果不许换词
+eq(p.plainStep("执行工具 sandbox_exec：{'command': 'echo 沙箱 sandbox_exec 子对话', 'env': 'main'}"),"运行命令：echo 沙箱 sandbox_exec 子对话");
+eq(p.plainToolResult("$ echo 沙箱\n沙箱 sandbox_exec\n[exit=0 · 8ms · env=main]"),"$ echo 沙箱\n沙箱 sandbox_exec");
+eq(p.approvalContent("sandbox_exec","[env=main] echo 沙箱 sandbox_exec"),"echo 沙箱 sandbox_exec");
 console.log("ok");
