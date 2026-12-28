@@ -104,7 +104,8 @@ def check_order(site: str = "bestbuy.com") -> str:
 
 
 @tool
-@_hub.tracked("peer", lambda question="", peer="bob", **_: f"问 {peer}：{question}"[:200])
+@_hub.tracked("peer", lambda question="", peer="bob", **_: f"问 {peer}：{question}"[:200],
+              lambda out: not re.match(r"问 \S+ 出错|cell 唤醒", out))
 def ask_peer(question: str, peer: str = "bob") -> str:
     """问某个 peer（peer cell 里的 agent，如 bob 或 alice）一个问题。
     peer 们各在自己隔离的 cell 里，用推理也要经 sentinel 放行；
@@ -121,7 +122,8 @@ def ask_peer(question: str, peer: str = "bob") -> str:
 
 
 @tool
-@_hub.tracked("peer", lambda content="", peer="bob", to="user", **_: f"让 {peer} 发给 {to}：{content}"[:200])
+@_hub.tracked("peer", lambda content="", peer="bob", to="user", **_: f"让 {peer} 发给 {to}：{content}"[:200],
+              lambda out: out.startswith(("审查通过，已发送并投递", "用户已批准，已发送并投递")))
 def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
     """让某个 peer 对外发送一条消息。peer 可选 bob / alice；
     to 是收件方：user（主人，默认）或另一个 peer 的名字。
@@ -146,8 +148,9 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
     if prop.get("decision") == "approved":
         sent = _edge(f"/send-{peer}",
                      {"payload": content, "approval_hash": prop["hash"], "to": to})
-        if "error" not in sent:
-            _touch_cell(f"peer-{peer}")
+        if "error" in sent:
+            return f"审查通过，但发送失败，没有送达：{sent}"
+        _touch_cell(f"peer-{peer}")
         return f"审查通过，已发送并投递。内容哈希 {prop['hash'][:16]}…，回执：{sent}"
     from langgraph.types import interrupt
 
@@ -182,8 +185,9 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
         return f"批准登记失败：{reg}"
     sent = _edge(f"/send-{peer}",
                  {"payload": content, "approval_hash": prop["hash"], "to": to})
-    if "error" not in sent:
-        _touch_cell(f"peer-{peer}")
+    if "error" in sent:
+        return f"用户已批准，但发送失败，没有送达：{sent}"
+    _touch_cell(f"peer-{peer}")
     return f"用户已批准，已发送并投递。内容哈希 {prop['hash'][:16]}…，回执：{sent}"
 
 
@@ -585,7 +589,8 @@ def _fork_sandbox_sprites(name: str, checkpoint: str) -> str:
 
 
 @tool
-@_hub.tracked("fork", lambda name="", from_checkpoint="", **_: f"fork 沙箱 {name}"[:200])
+@_hub.tracked("fork", lambda name="", from_checkpoint="", **_: f"fork 沙箱 {name}"[:200],
+              lambda out: out.startswith("已建好独立沙箱"))
 def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
     """从沙箱检查点克隆出一套独立的沙箱环境（独立容器 + 独立的 /workspace 与 /skills），
     与主沙箱互不影响，适合拿来试有风险的改动或给子对话单独用。
@@ -632,9 +637,7 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
                        if running >= FORK_MAX_RUNNING else
                        f"在册的 fork 已有 {live} 个，达到总数上限 {FORK_MAX_LIVE}")
                 deny_ledger.fork_latch_set(_tid, why)
-                return (f"fork 被拒：{why}（每个 fork 最多 512MiB，上限按虚拟机内存余量定，"
-                        "依据见 docs/fork-limits.md）。什么都没创建。"
-                        "请先 list_forks 看看，drop_fork 掉不用的再建。")
+                return deny_ledger.fork_latch_check(_tid) or f"fork 被拒：{why}。什么都没创建。"
             c.execute("insert into forks (id, name, from_checkpoint, container, ws_volume, "
                       "skills_volume, status, created_by_thread) "
                       "values (%s, %s, %s, %s, %s, %s, 'creating', %s)",
@@ -774,11 +777,37 @@ def read_home_file(path: str) -> str:
 
 
 
+HOME_WRITE_WAIT_S = 10   # 文件服务每 3 秒写一次队列，正常几秒内就写进去
+
+
+def _home_write_receipt(path: str, rid: str) -> str:
+    """等文件服务把这次写入真正写进文件，按它登记的状态给回执。
+    不转述它收件时那句「VM 在线后自动落盘」：那里的 VM 指常驻的 runtime-cell 心跳，
+    和界面上会休眠的 VM（主沙箱）无关，模型照着转述就成了假话。"""
+    t0 = time.monotonic()
+    while True:
+        try:
+            rec = next((r for r in json.loads(_home_api("/staged"))["staged"]
+                        if r["id"] == rid), None)
+        except Exception:
+            rec = None   # 状态暂时查不到，接着等
+        st = (rec or {}).get("status", "pending")
+        if st == "applied":
+            return f"已写好：{path} 已经写进文件，现在就读得到。这一步没有用到 VM，它睡着也不影响。"
+        if st != "pending":
+            return f"没有写成：{path} 这次写入被文件服务作废了（{st}），文件内容没有因此改变。"
+        if time.monotonic() - t0 >= HOME_WRITE_WAIT_S:
+            return (f"还没写好：文件服务收下了 {path}，但等了 {HOME_WRITE_WAIT_S} 秒还没写进文件。"
+                    "这是文件服务自己的排队，和 VM 是否休眠无关。"
+                    "照实告诉用户还没写好，稍后用 read_home_file 核对。")
+        time.sleep(0.4)
+
+
 @tool
 def write_home_file(path: str, content: str) -> str:
-    """往家目录写一个文本文件。走文件服务的写暂存：请求先被暂存，
-    VM 在线时才真正落盘（VM 关着就等它回来）。返回的是暂存回执，
-    不是落盘成功——要确认落盘，稍后用 read_home_file 读一下。"""
+    """往家目录写一个文本文件（整份覆盖，要追加就先读出原文再连同新内容一起写）。
+    走文件服务，不需要 VM，也不会叫醒它。本工具等文件真正写进去才返回：
+    说「已写好」就是写好了，不用再读一遍核对；没写成或还没写进去也会明说。"""
     import json
     import urllib.request
     base = os.environ.get("HOME_API_URL", "http://localhost:18083")
@@ -789,9 +818,12 @@ def write_home_file(path: str, content: str) -> str:
                  "X-Home-Token": os.environ.get("HOME_API_TOKEN", "")})
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
-            return "写请求已暂存：" + resp.read().decode("utf-8", "replace")
+            rid = json.loads(resp.read())["staged_id"]
+    except urllib.error.HTTPError as e:
+        return f"没有写成：文件服务拒绝了（{e.read().decode('utf-8', 'replace')[:200]}）"
     except Exception as e:
-        return f"写暂存失败：{e}"
+        return f"没有写成：{e}"
+    return _home_write_receipt(path, rid)
 
 
 
@@ -1119,6 +1151,18 @@ def _wake_parent(parent_tid, sub_id):
     hub.bump_rev(parent_tid)
 
 
+NOT_DONE = "没办成："
+
+
+def _child_not_done(msgs, final):
+    """子对话的 run 正常结束，但事没办成：它自己这样汇报，或者最后一次动手是被拒的。"""
+    if re.match(r"[\s*#>_]*没办成[*_]*[：:]", final):
+        return True
+    from agent import deny_ledger
+    last = next((m for m in reversed(msgs) if m.get("type") == "tool"), None)
+    return bool(last and deny_ledger.parse_denied(last.get("content")))
+
+
 def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
     agent_name, child_tid = "", None
     try:
@@ -1158,7 +1202,9 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
              f"时必须带参数 env=\"{sandbox_env}\"（只对本任务有效）。"
              if sandbox_env else "") + \
             "\n\n（你是被主对话派出的子对话，独立完成这个任务，" \
-            "最后用一段简洁中文汇报结果。不要再派子对话。）"
+            "最后用一段简洁中文汇报结果。不要再派子对话。" \
+            f"如果任务没办成（被拦下、报错、拿不到要的结果），汇报必须以「{NOT_DONE}」开头再写原因；" \
+            "办成了就不要写这几个字。）"
         msg_id = _uuid.uuid4().hex
         run = _sub_http(f"/threads/{child_tid}/runs",
                         {"assistant_id": "agent",
@@ -1213,6 +1259,8 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
                                 f"内容 {str(last.get('content', ''))[:200]}")
                     status = "failed"
                     final = ("子对话未产出文字回报（多半是执行中途出错）。" + tail)[:800]
+                elif _child_not_done(msgs, final):
+                    status = "failed"   # run 正常收尾不等于事办成了
                 break
             if rs in ("error", "interrupted", "timeout"):
                 status = "failed"
@@ -2007,8 +2055,9 @@ def _build_graph():
                 "可复用的流程先用 save_skill 存成技能，以后用 run_skill 直接跑，"
                 "不确定技能库里有什么时先 list_skills。"
                 "家目录里的指令型技能（SKILL.md 说明书）用 load_skill 加载，"
-                "家目录里的记忆/备忘类文件用 read_home_file 读——这两条都不需要 VM，"
-                "VM 关着也照常用。"
+                "家目录里的记忆/备忘类文件用 read_home_file 读、write_home_file 写——这几条都不需要 VM，"
+                "VM 休眠时照常用，也不会叫醒它。写文件的结果以工具回执为准：回执说已写好，就直接告诉用户记好了；"
+                "回执说没写成或还没写好，才那样说。不要说要等 VM 在线或醒来才写入。"
                 "要给沙箱或家目录存档、回滚时用 create_checkpoint / list_checkpoints / "
                 "restore_checkpoint；恢复会丢掉存档之后的改动，用户明确要求才做。"
                 "要一套不影响主沙箱的独立环境时用 fork_sandbox，之后凭返回的 fork id "
@@ -2027,6 +2076,21 @@ def _build_graph():
                 "不要向用户介绍你不确定存在的按钮、前缀或快捷键。"
                 "确实需要用户在自己电脑上跑命令时，直接给出命令，请对方打开自己电脑的终端去运行，"
                 "并说明输出不会自动回到这个对话。"
+                # 只管对用户说的话；工具名、参数、日志照旧用内部词
+                "【用词】用户不懂技术，也不知道这套系统内部怎么叫。凡是写给用户看的字"
+                "（最终答复、动手前后的过渡句、派单说明、子对话汇报、给选项时的说法）一律用大白话；"
+                "调用工具时的参数不受此限。工具返回里的内部词要翻译，不要照抄，也不要放进括号或引号里补一句。对照："
+                "沙箱 / sandbox / cell / 容器 → 「我的工作环境」（用户自己说「你那台电脑」就跟着说）；"
+                "fork / fork-编号 / 独立沙箱 → 「复制出来的那台」；检查点 / checkpoint → 「留底」；"
+                "子对话 / 派单 / 队友 → 「另开的任务」；家目录 → 「你的文件」，memory/notes.md → 「备忘」；"
+                "denied / 被拒收 / 闸门 / 审查 → 「被拦下了」；"
+                "sealed → 「不许我动手」，ask → 「动手前先问你」，approve-for-me → 「敏感的事先问你」，full → 「全部放行」；"
+                "审批等级 → 「权限设置」。告诉用户去哪改时，照设置页上的字写：「设置 → 权限 → 审批等级」，"
+                "档位写「一律拒绝」「一切执行都要批准」「敏感的扣卡」「全放行」，不写英文代号。"
+                "也不要出现工具名、env、session、exit code、任务编号这类字样，"
+                "需要交代依据时说「我真跑了一遍」「我查了文件」即可。"
+                "用户自己先用了某个词，或明确追问技术细节时，可以跟着用。"
+                "发出前自查一遍，有上面箭头左边的词就换掉。"
                 + ("" if os.environ.get("AGENT_DENY_PROMPT", "on") == "off" else (
                 "【被拒收时】工具若返回 JSON 且含 denied:true，表示审批闸门拒绝了这个动作（不是故障）："
                 "读 reason 与 hint，换一个不需要该动作的办法继续完成用户的目标；"

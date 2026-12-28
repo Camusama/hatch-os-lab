@@ -122,6 +122,29 @@ def record_denial(thread_id: str | None, action: str, content: str,
     }, ensure_ascii=False)
 
 
+def parse_denied(text) -> dict | None:
+    """工具结果是不是结构化拒绝（本模块产出的 JSON）。是就返回解析结果，不是返回 None。"""
+    if not isinstance(text, str) or not text.lstrip().startswith("{"):
+        return None
+    try:
+        d = json.loads(text)
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) and d.get("denied") is True else None
+
+
+def plain(d: dict) -> str:
+    """结构化拒绝 → 任务面板上给用户看的一句大白话。"""
+    if d.get("reason") == "fork_cap_reached":
+        return ("没有新建：复制出来的电脑数量已经到上限了。"
+                "先删掉不用的那台，再说一次就能建。")
+    if d.get("reason") == "owner_denied":
+        return "没有执行：你没有批准这个动作。"
+    if d.get("reason") == "sealed":
+        return "没有执行：这条对话的权限设置不许动手。"
+    return "没有执行：被拦下了。"
+
+
 def snapshot() -> dict:
     """状态接口用：当前账本规模（不含内容）。"""
     with _lock:
@@ -164,6 +187,6 @@ def fork_latch_check(thread_id: str | None) -> str | None:
         "denied": True, "final": True, "action": "fork_sandbox", "reason": "fork_cap_reached",
         "detail": why,
         "hint": ("fork 数量已达上限，这是本轮的最终结果：本轮不得再调用 fork_sandbox（换名字也不行），"
-                 "也不要再请求审批。现在就用大白话告诉用户：当前已有 fork 在运行、所以新的建不了，"
-                 "用户可以先让你 drop_fork 掉不用的那个，之后再说一次就能建；然后结束本轮。"),
+                 "也不要再请求审批。现在就用大白话告诉用户：已经有一台复制出来的在用、所以这次没有新建，"
+                 "不用的那台可以让你删掉（drop_fork），之后再说一次就能建；然后结束本轮。"),
     }, ensure_ascii=False)

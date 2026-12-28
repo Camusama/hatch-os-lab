@@ -355,11 +355,20 @@ def task_update(task_id: str, status: str, note: str | None = None,
         _set(c, task_id, status, note, (result or "")[:4000] or None, progress)
 
 
-_FAIL = re.compile(r"^.{0,24}(失败|出错|拒绝|错误|不存在|error)", re.I | re.S)
+def outcome(text: str, succeeded) -> tuple[str, str, str]:
+    """工具返回了 ≠ 事办成了。返回 (状态, 流转备注, 面板上显示的结果)。
+    succeeded(text) 由各工具自己给出；结构化拒绝一律不算完成。
+    以前是在开头 24 个字里找「失败 / 拒绝」等字样、找不到就算完成，
+    「{"denied": true…}」和「fork 被拒」都漏了过去。"""
+    from agent import deny_ledger
+    d = deny_ledger.parse_denied(text)
+    if d:
+        return "failed", "被拒绝，没有执行", deny_ledger.plain(d)
+    return ("done", "完成", text) if succeeded(text) else ("failed", "失败", text)
 
 
-def tracked(kind: str, title_fn):
-    """给同步工具登记任务：进入 working，返回 done/failed，
+def tracked(kind: str, title_fn, succeeded):
+    """给同步工具登记任务：进入 working，返回后按 succeeded 判 done/failed，
     被 interrupt 打断 waiting_user，其它异常 failed。登记本身出错不影响工具。"""
     def deco(fn):
         @functools.wraps(fn)
@@ -391,9 +400,8 @@ def tracked(kind: str, title_fn):
             if tid:
                 try:
                     text = out if isinstance(out, str) else str(out)
-                    bad = bool(_FAIL.search(text))
-                    task_update(tid, "failed" if bad else "done",
-                                "完成" if not bad else "失败", result=text)
+                    status, note, shown = outcome(text, succeeded)
+                    task_update(tid, status, note, result=shown)
                 except Exception:
                     pass
             return out

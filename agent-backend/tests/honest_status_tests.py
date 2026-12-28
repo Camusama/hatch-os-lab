@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""「说的、显示的要和事实一致」的离线测试：写备忘的回执、被拒任务的状态、子任务没办成。
+不连 PG / 模型 / 真实文件服务：
+    cd agent-backend
+    env -i HOME=$HOME PATH=/usr/bin:/bin .venv/bin/python tests/honest_status_tests.py
+"""
+import json
+import os
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+FS = {"mode": "applied", "rid": "r1", "at": 0.0}
+
+
+class FakeFS(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if FS["mode"] == "400":
+            return self._send(400, {"error": "path not allowed"})
+        FS["at"] = time.time()
+        self._send(202, {"staged_id": "r1", "status": "pending",
+                         "note": "VM 在线后自动落盘；落盘前读不到是正常的"})
+
+    def do_GET(self):
+        st = FS["mode"] if time.time() - FS["at"] > 0.8 else "pending"
+        self._send(200, {"staged": [{"id": "r0", "status": "applied"}, {"id": "r1", "status": st}]})
+
+
+srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeFS)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+for k in ("DATABASE_URL", "LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"):
+    os.environ.pop(k, None)
+os.environ["HOME_API_URL"] = f"http://127.0.0.1:{srv.server_port}"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+
+from agent import warden_lease  # noqa: E402
+
+warden_lease.Lease.try_acquire = lambda self: False   # 测试进程不当协调器
+from agent import deny_ledger as L, graph as G, hub as H  # noqa: E402
+
+BAD = 0
+
+
+def check(name, ok, detail=""):
+    global BAD
+    BAD += not ok
+    print(("PASS  " if ok else "FAIL  ") + name + (f"  —— {detail}" if detail and not ok else ""))
+
+
+# ---- 1 写备忘的回执
+def write(mode, wait=10):
+    FS["mode"], G.HOME_WRITE_WAIT_S = mode, wait
+    return G.write_home_file.invoke({"path": "memory/notes.md", "content": "x"})
+
+
+t0 = time.monotonic()
+out = write("applied")
+check("真写进去才返回「已写好」", out.startswith("已写好") and time.monotonic() - t0 > 0.7, out)
+check("不转述「VM 在线后」", "在线" not in out, out)
+out = write("conflict")
+check("被作废 → 没有写成", out.startswith("没有写成"), out)
+out = write("pending", wait=1)
+check("迟迟没写进去 → 还没写好，且不赖 VM", out.startswith("还没写好") and "和 VM 是否休眠无关" in out, out)
+out = write("400")
+check("文件服务拒收 → 没有写成", out.startswith("没有写成") and "not allowed" in out, out)
+
+# ---- 2 同步任务的状态：真的走一遍 tracked
+rows = {}
+H.task_start = lambda kind, title, conv="", **kw: "t"
+H.task_update = lambda tid, status, note=None, result=None, progress=None: rows.update(
+    status=status, note=note, result=result)
+
+
+class _Row:
+    def __init__(self, r): self.r = r
+    def fetchone(self): return self.r
+
+
+class _PG:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def execute(self, *a): return _Row((0,))
+
+
+G._sub_pg = lambda: _PG()
+G._current_thread_id = lambda: "th"
+G._fork_counts = lambda c: (1, 1)
+out = G.fork_sandbox.invoke({"name": "第二台"})
+check("复制到上限 → 工具仍返回结构化拒绝", L.parse_denied(out) and "fork_cap_reached" in out, out)
+check("复制到上限 → 面板是失败，不是已完成", rows["status"] == "failed", rows)
+check("面板上是大白话，不是内部 JSON", rows["result"].startswith("没有新建") and "{" not in rows["result"]
+      and "fork" not in rows["result"], rows)
+seen = iter([(0, 0), (1, 1)])   # 预查时还有空位，登记时已被别人占掉
+L.fork_latch_reset("th")
+G._fork_counts = lambda c: next(seen)
+G._exec_gate = lambda a, c: None
+G.fork_sandbox.invoke({"name": "并发"})
+check("并发抢占时被拒 → 同样是失败", rows["status"] == "failed" and rows["result"].startswith("没有新建"), rows)
+L.fork_latch_reset("th")
+G._fork_counts = lambda c: (0, 0)
+for reason in ("sealed", "owner_denied"):
+    G._exec_gate = lambda a, c, r=reason: L.record_denial("x" + r, a, c, r, r)
+    G.fork_sandbox.invoke({"name": "n"})
+    check(f"{reason} 拒绝 → 失败", rows["status"] == "failed" and rows["result"].startswith("没有执行"), rows)
+G._exec_gate = lambda a, c: None
+G.fork_sandbox.invoke({"name": "n", "from_checkpoint": "乱写"})
+check("参数不对、没建成 → 失败", rows["status"] == "failed", rows)
+
+G._ensure_cell_awake = lambda cell: None
+G._touch_cell = lambda cell: None
+G._edge = lambda path, *a, **k: {"bob_reply": "错误处理要写在最外层。"}
+G.ask_peer.invoke({"question": "q"})
+check("回答里碰巧有「错误」二字，仍是完成", rows["status"] == "done", rows)
+G._edge = lambda path, *a, **k: {"error": "down"}
+G.ask_peer.invoke({"question": "q"})
+check("问不通 → 失败", rows["status"] == "failed", rows)
+send = {"error": "down"}
+G._edge = lambda path, *a, **k: ({"decision": "approved", "hash": "h" * 64} if "propose" in path else send)
+G.message_peer.invoke({"content": "hi"})
+check("审查过了但没送达 → 失败", rows["status"] == "failed" and "没有送达" in rows["result"], rows)
+send = {"ok": True}
+G.message_peer.invoke({"content": "hi"})
+check("真送达 → 完成", rows["status"] == "done", rows)
+
+# ---- 3 子任务：run 正常收尾不等于办成
+deny = {"type": "tool", "content": L.record_denial("c", "sandbox_exec", "x", "sealed", "sealed")}
+good = {"type": "tool", "content": "$ echo 42\n42"}
+check("自己汇报没办成 → 失败", G._child_not_done([good], "**没办成：** 网络不通"))
+check("最后一次动手被拒 → 失败", G._child_not_done([deny], "大概是 42"))
+check("被拒后换办法办成 → 完成", not G._child_not_done([deny, good], "是 42"))
+check("正常办成 → 完成", not G._child_not_done([good], "是 42"))
+check("没用工具的回答 → 完成", not G._child_not_done([], "巴黎"))
+check("普通 JSON 结果不当成拒绝", L.parse_denied('{"denied": false}') is None and L.parse_denied("{坏的") is None)
+sys.exit(1 if BAD else 0)
