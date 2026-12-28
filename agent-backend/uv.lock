@@ -31,6 +31,7 @@ dependencies = [
     { name = "langgraph-checkpoint-sqlite" },
     { name = "mcp" },
     { name = "psycopg", extra = ["binary"] },
+    { name = "pyjwt", extra = ["crypto"] },
     { name = "sse-starlette" },
 ]
 
@@ -44,6 +45,7 @@ requires-dist = [
     { name = "langgraph-checkpoint-sqlite", specifier = ">=2.0" },
     { name = "mcp", specifier = ">=1.30.0,<2" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.11" },
+    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15" },
     { name = "sse-starlette", specifier = "<4" },
 ]
 

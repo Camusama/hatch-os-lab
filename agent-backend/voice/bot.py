@@ -59,6 +59,8 @@ from pipecat.workers.runner import WorkerRunner
 
 FAST_MODEL = os.getenv("FAST_BRAIN_MODEL", "claude/claude-haiku-5-5")
 SLOW_BRAIN_URL = os.getenv("SLOW_BRAIN_URL", "http://localhost:2024").rstrip("/")
+# 慢脑接口要鉴权，本栈进程互调用内部令牌（见 src/agent/auth.py）
+SLOW_BRAIN_AUTH = {"Authorization": f"Internal {os.getenv('INTERNAL_API_TOKEN', '')}"}
 
 FAST_PROMPT = """你是一通电话里的中文语音助理，你是「快脑」：负责即时对话，反应要快、话要短。
 你背后还有一个「慢脑」——能查数据、用工具、做多步推理的主 agent，但它办事需要时间。
@@ -91,7 +93,7 @@ class SlowBrain:
             SLOW_BRAIN_URL + "/threads",
             method="POST",
             data=json.dumps({"metadata": {"graph_id": "agent"}}).encode(),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", **SLOW_BRAIN_AUTH},
         )
         with urllib.request.urlopen(req, timeout=15) as r:
             self._thread_id = json.loads(r.read())["thread_id"]
@@ -115,7 +117,8 @@ class SlowBrain:
         timeout = aiohttp.ClientTimeout(total=240)
         async with aiohttp.ClientSession(timeout=timeout) as sess:
             async with sess.post(
-                f"{SLOW_BRAIN_URL}/threads/{thread_id}/runs/wait", json=payload
+                f"{SLOW_BRAIN_URL}/threads/{thread_id}/runs/wait", json=payload,
+                headers=SLOW_BRAIN_AUTH,
             ) as r:
                 data = await r.json()
         texts = []

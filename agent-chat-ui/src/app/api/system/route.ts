@@ -14,7 +14,7 @@ import path from "path";
  */
 const EDGE = process.env.EDGE_URL ?? "http://localhost:18080";
 const CP = process.env.CONTROLPLANE_URL ?? "http://localhost:19090";
-const LG = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:2024";
+const LG = process.env.HUB_API_URL ?? "http://localhost:2024";
 const LAB = process.env.HATCH_LAB_DIR ?? path.join(os.homedir(), "hatch-os-lab");
 const BACKEND_DIR =
   process.env.AGENT_BACKEND_DIR ?? path.join(os.homedir(), "agent-backend");
@@ -128,10 +128,10 @@ async function pgThreadStats(): Promise<{
   }
 }
 
-async function jpost(url: string, body: unknown) {
+async function jpost(url: string, body: unknown, authorization?: string) {
   const r = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(authorization && { authorization }) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
   });
@@ -154,6 +154,9 @@ async function dockerJson(args: string[]) {
     return null;
   }
 }
+
+/** 登录者的 token，由 src/proxy.ts 验过并写入；只转给编排服务 */
+const bearer = (req: NextRequest) => req.headers.get("authorization") ?? "";
 
 export async function GET(req: NextRequest) {
   const logsSource = req.nextUrl.searchParams.get("logs");
@@ -190,7 +193,7 @@ export async function GET(req: NextRequest) {
     jget(`${CP}/connections`),
     dockerJson(["compose", "ps", "--format", "json"]),
     dockerJson(["volume", "ls", "--format", "{{json .}}"]),
-    jpost(`${LG}/threads/search`, { limit: 50 }).catch(() => null),
+    jpost(`${LG}/threads/search`, { limit: 50 }, bearer(req)).catch(() => null),
     edgeSkills(),
     pgThreadStats(),
     jget(`${EDGE}/loginagent-health`),
@@ -271,7 +274,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(r);
     }
     if (action === "delete-thread") {
-      const r = await fetch(`${LG}/threads/${threadId}`, { method: "DELETE" });
+      const r = await fetch(`${LG}/threads/${threadId}`, {
+        method: "DELETE",
+        headers: { authorization: bearer(req) },
+      });
       // 级联：线程没了，它在 approval_levels 里的覆盖行也一并清掉
       if (r.ok && /^[0-9A-Za-z_-]{1,80}$/.test(String(threadId))) {
         try {

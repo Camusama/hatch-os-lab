@@ -5,10 +5,7 @@ import { NextRequest } from "next/server";
  * 这里转给编排服务的 /hub/*（含 SSE 实时流，原样透传不缓冲）。
  */
 export const dynamic = "force-dynamic";
-const LG =
-  process.env.HUB_API_URL ??
-  process.env.NEXT_PUBLIC_API_URL ??
-  "http://localhost:2024";
+const LG = process.env.HUB_API_URL ?? "http://localhost:2024";
 
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const { path } = await ctx.params;
@@ -17,7 +14,10 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   try {
     const upstream = await fetch(url, {
       method: req.method,
-      headers: { "content-type": req.headers.get("content-type") ?? "application/json" },
+      headers: {
+        "content-type": req.headers.get("content-type") ?? "application/json",
+        authorization: req.headers.get("authorization") ?? "", // 由 src/proxy.ts 验过并写入
+      },
       body: hasBody ? await req.text() : undefined,
       signal: req.signal,
       cache: "no-store",
