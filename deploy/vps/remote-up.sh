@@ -34,18 +34,17 @@ if [[ ",$(val COMPOSE_PROFILES)," == *,offline-seed,* ]]; then
 fi
 
 say "家目录服务（$HB）"
-if docker exec hatch-fileserver test -x /app/prod-inside.sh 2>/dev/null; then
-  # 活盘容器要被换掉时，先让它落盘并释放租约，否则新容器得等 90 秒租约过期
-  want=$(docker compose config --hash fileserver | awk '{print $2}')
-  have=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' hatch-fileserver)
-  img=$(docker image inspect -f '{{.Id}}' "$(docker compose config --images fileserver | grep fileserver)")
-  if [ "$want" != "$have" ] || [ "$img" != "$(docker inspect -f '{{.Image}}' hatch-fileserver)" ]; then
-    say "fileserver 要更换，先优雅卸载活盘"
-    docker stop hatch-runtime >/dev/null 2>&1 || true
-    docker exec hatch-fileserver /app/prod-inside.sh detach || say "优雅卸载没成，新容器会等旧租约过期"
-  fi
+force=""
+if docker exec hatch-fileserver test -x /app/prod-inside.sh 2>/dev/null \
+   && docker compose up -d --dry-run fileserver 2>&1 | grep -q 'hatch-fileserver.*Recreate'; then
+  # 活盘容器要被换掉时，先让它落盘并释放租约，否则新容器得等 90 秒租约过期。
+  # 换不换只问 compose，不自己比哈希：判断不一致就会卸掉一个没打算换的容器的盘（彩排踩过）。
+  # 卸过盘的旧容器已不能用，所以后面必须强制换新
+  say "fileserver 要更换，先优雅卸载活盘"; force=--force-recreate
+  docker stop hatch-runtime >/dev/null 2>&1 || true
+  docker exec hatch-fileserver /app/prod-inside.sh detach || say "优雅卸载没成，新容器会等旧租约过期"
 fi
-docker compose up -d fileserver
+docker compose up -d $force fileserver
 tok=$(val HOME_API_TOKEN)
 for i in $(seq 60); do
   curl -fsS -m 3 -H "X-Home-Token: $tok" "http://127.0.0.1:18083/list?path=" >/dev/null 2>&1 && break
