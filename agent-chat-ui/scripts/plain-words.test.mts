@@ -4,7 +4,12 @@ import assert from "node:assert/strict";
 const eq=(a:any,b:any)=>assert.equal(a,b);
 eq(p.taskTitle("fork","fork 沙箱 试验用"),"复制一台电脑：试验用");
 eq(p.taskTitle("fork","fork 沙箱 "),"复制一台电脑");
-eq(p.taskTitle("subconversation","fork 沙箱 x"),"fork 沙箱 x");
+// 任务标题：早期任务直接拿派单正文当标题，也换词；引用的命令、用户起的副本名不动
+eq(p.taskTitle("subconversation","等50秒后报睡醒了"),"等50秒后报睡醒了");
+eq(p.taskTitle("subconversation","[researcher] 算2^200有几位"),"[researcher] 算2^200有几位");
+eq(p.taskTitle("subconversation",'计算 2 的 20 次方。用 sandbox_exec 运行 `python3 -c "print(2**20)"` 得出结果'),'计算 2 的 20 次方。运行 `python3 -c "print(2**20)"` 得出结果');
+eq(p.taskTitle("subconversation","你是被派出的子对话，请自己完成，不要再派子对话。注意：sandbox_exec 默认超时约 15 秒"),"你是另开的任务，请自己完成，不要再另开任务。注意：「运行命令」默认超时约 15 秒");
+eq(p.taskTitle("fork","fork 沙箱 sandbox_exec"),"复制一台电脑：sandbox_exec");
 eq(p.plainResult('已建好独立沙箱 fork-605a47dd（a（b）c），来源：主沙箱当前状态，用时 1.4 秒。调用 sandbox_exec / run_skill 时传 env="fork-605a47dd"；用完 drop_fork。'),"已复制好一台电脑「a（b）c」，内容和原来那台现在的一样，用了 1.4 秒。两台互不影响，不用了说一声就能删。");
 assert.match(p.plainResult('{"denied": true, "reason": "fork_cap_reached", "hint": "fo'),/^没有新建/);
 assert.match(p.plainResult('{"denied": true, "reason": "sealed"}'),/权限设置/);

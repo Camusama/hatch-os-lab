@@ -1,0 +1,5 @@
+sub-b85b8338 用 sandbox_exec 运行 `sleep 50; echo slept`，然后用中文一句话回报结果。注意：sandbox_exec 默认超时约 15 秒，这条命令要跑约 50 秒，可能会超时；如果超时或失败，如实说明，不要编造结果。
+sub-d5eb6eab 用 sandbox_exec 运行 `python3 -c "print(7*6)"`,用中文一句话回报结果。如果运行失败,如实说明原因,不要编造结果。
+sub-6c529daf 计算 2 的 20 次方。用 sandbox_exec 运行 `python3 -c "print(2**20)"` 得出结果,用中文一句话回报准确数值。
+sub-60cbf24e [researcher] 查询美国华盛顿州西雅图(Seattle, WA)现在的天气和今日预报。注意:run_skill 传参目前不生效(总是返回默认城市 Bellevue),请直接用 sandbox_exec 运行 `python3 /skills/weather.py Seattle`。核对输出里的地名确实是 Seattle,不是就如实说明,不要拿别处的数据代替。用中文简短回报:当前温度、体感温度、天气状况、湿度、风、今日最低/最高温、日出日落时间。如果失败,用大白话说明原因,不要编造数据。
+sub-05a5de90 [researcher] 查询美国华盛顿州西雅图(Seattle, WA)现在的天气和今日预报。用 run_skill 运行技能库里的 weather.py,参数为 ["seattle"]。核对输出里的地名确实是 Seattle;如果不是(例如参数没生效、返回了别的城市),如实说明,不要把别处的数据当成西雅图的。用中文回报:当前温度、体感温度、天气状况、湿度、风、今日最低/最高温、日出日落时间。如果技能报错,附上报错原文,不要编造数据。

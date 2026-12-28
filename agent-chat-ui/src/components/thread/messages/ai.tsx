@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { ToolCalls, ToolResult } from "./tool-calls";
 import { MessageContentComplex } from "@langchain/core/messages";
 import { Fragment } from "react/jsx-runtime";
-import { plainResult } from "@/lib/plain-words";
+import { plainResult, plainTaskText } from "@/lib/plain-words";
 import { isAgentInboxInterruptSchema } from "@/lib/agent-inbox-interrupt";
 import { ThreadView } from "../agent-inbox";
 import { useQueryState, parseAsBoolean } from "nuqs";
@@ -143,7 +143,7 @@ function SubReportCard({
         <span className="ml-auto" />
         <DebugButton messageId={messageId} />
       </div>
-      <div className="mb-1 font-medium break-words">{report.task}</div>
+      <div className="mb-1 font-medium break-words">{plainTaskText(report.task)}</div>
       <div className="text-muted-foreground mb-0.5 text-xs">
         {ok ? "结果" : "原因"}
       </div>

@@ -2,7 +2,7 @@
  * 界面用词：后台的内部词 → 用户看得懂的说法。
  * 只在显示时换，库里的记录、工具名、参数、日志都不动，所以旧记录也一起变好懂。
  * 只认后台固定产出的句式；模型或用户自己写的字原样显示，
- * 唯一例外是任务步骤「开始处理：」后面回显的派单正文，见 plainTaskText。
+ * 例外是派单正文，见 plainTaskText：任务步骤「开始处理：」后面回显的那段，以及任务标题（早期任务直接拿派单正文当标题）。
  * 审批档位的说法与 agent-backend graph.py 系统提示词【用词】一致，改一处要改两处。
  */
 
@@ -56,7 +56,7 @@ const KIND_LABEL: Record<string, string> = {
 export const kindLabel = (kind: string) => KIND_LABEL[kind] ?? kind;
 
 export const taskTitle = (kind: string, title: string) =>
-  kind === "fork" ? title.replace(/^fork 沙箱\s*/, "复制一台电脑：").replace(/：$/, "") : title;
+  kind === "fork" ? title.replace(/^fork 沙箱\s*/, "复制一台电脑：").replace(/：$/, "") : plainTaskText(title);
 
 const DENIED: Record<string, string> = {
   fork_cap_reached: "没有新建：复制出来的电脑数量已经到上限了。先删掉不用的那台，再说一次就能建。",
