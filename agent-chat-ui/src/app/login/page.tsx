@@ -40,6 +40,16 @@ export default function LoginPage() {
   const [ready, setReady] = useState(false);
   const [denied, setDenied] = useState(false);
   const [error, setError] = useState("");
+  // 只显示 Supabase 里真正开启的入口：以后开了 Google，这里自动出现，不用改代码
+  const [enabled, setEnabled] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!SUPABASE_URL) return;
+    fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SUPABASE_KEY } })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d) => setEnabled(d.external ?? {}))
+      .catch(() => setError("暂时连不上登录服务，请刷新重试。"));
+  }, []);
 
   useEffect(() => {
     if (!supabase) {
@@ -103,7 +113,7 @@ export default function LoginPage() {
                 进入
               </Button>
             )}
-            {PROVIDERS.map(({ id, name }) => (
+            {PROVIDERS.filter(({ id }) => enabled[id]).map(({ id, name }) => (
               <Button
                 key={id}
                 size="lg"
