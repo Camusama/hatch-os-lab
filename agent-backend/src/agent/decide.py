@@ -24,8 +24,8 @@ _chain_cache = (0.0, None)
 
 
 def _pg():
-    import psycopg
-    return psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10)
+    from agent import db
+    return db.connect()
 
 
 def _gateway():

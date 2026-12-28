@@ -86,9 +86,8 @@ _ready_lock = threading.Lock()
 
 
 def _pg():
-    import psycopg
-    return psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10,
-                           autocommit=True)
+    from agent import db
+    return db.connect(autocommit=True)
 
 
 def ensure_schema():
@@ -98,14 +97,11 @@ def ensure_schema():
     with _ready_lock:
         if _ready:
             return
-        with _pg() as c:
-            c.execute("select pg_advisory_lock(7, 1)")
-            try:
-                for stmt in _SCHEMA.split(";"):
-                    if stmt.strip():
-                        c.execute(stmt)
-            finally:
-                c.execute("select pg_advisory_unlock(7, 1)")
+        with _pg() as c, c.transaction():
+            c.execute("select pg_advisory_xact_lock(7, 1)")
+            for stmt in _SCHEMA.split(";"):
+                if stmt.strip():
+                    c.execute(stmt)
         _ready = True
 
 

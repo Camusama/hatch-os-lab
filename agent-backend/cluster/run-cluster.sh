@@ -8,6 +8,10 @@ export PATH=/opt/homebrew/bin:$HOME/.local/bin:$PATH
 # 不改系统默认 docker context——那是 homelab 的日常指向。
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
 
+# 每个副本同时能跑几个 run。不写明时实测只有 1（日志 Worker stats 的 max=1）：
+# 派出去的子对话占着唯一的名额，主对话的新消息只能排队等它们跑完。
+JOBS="${AGENT_JOBS_PER_WORKER:-10}"
+
 if [ "$1" = "stop" ]; then
   pkill -f "caddy run --config cluster/Caddyfile" 2>/dev/null
   for p in 2124 2125 2126 2127; do
@@ -38,13 +42,13 @@ fi
 # 必须先起第一个副本、等它把 PG 里的 checkpoint 迁移做完，其余副本再起：
 # 四个一起起会同时写 checkpoint_migrations，三个会撞唯一键当场退出
 # （2026-12-25 实测）。迁移落完之后 setup 是幂等的，谁先谁后无所谓。
-nohup .venv/bin/langgraph dev --port 2124 --host 127.0.0.1 --no-browser \
+nohup .venv/bin/langgraph dev --port 2124 --host 127.0.0.1 --no-browser --n-jobs-per-worker "$JOBS" \
   > /tmp/langgraph-rep0.log 2>&1 &
 echo "replica 0 on :2124 pid $!"
 for i in $(seq 1 40); do curl -s -m 3 http://localhost:2124/ok > /dev/null && break; sleep 2; done
 for i in 1 2 3; do
   port=$((2124 + i))
-  nohup .venv/bin/langgraph dev --port $port --host 127.0.0.1 --no-browser \
+  nohup .venv/bin/langgraph dev --port $port --host 127.0.0.1 --no-browser --n-jobs-per-worker "$JOBS" \
     > /tmp/langgraph-rep$i.log 2>&1 &
   echo "replica $i on :$port pid $!"
 done

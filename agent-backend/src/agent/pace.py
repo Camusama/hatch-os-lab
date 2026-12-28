@@ -74,11 +74,11 @@ def _send_notify(payload: str) -> None:
     url = os.environ.get("DATABASE_URL")
     if not url:
         return
-    import psycopg
+    from agent import db
     with _wlock:
         try:
             if _wconn is None or _wconn.closed:
-                _wconn = psycopg.connect(url, connect_timeout=5, autocommit=True)
+                _wconn = db.connect(autocommit=True, timeout=5, tries=1)
             _wconn.execute("select pg_notify(%s, %s)", (CHANNEL, payload))
         except Exception:
             try:

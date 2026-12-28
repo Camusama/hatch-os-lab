@@ -855,8 +855,8 @@ SUBAGENT_MAX_PARALLEL = 4
 
 
 def _sub_pg():
-    import psycopg
-    return psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10)
+    from agent import db
+    return db.connect()
 
 
 def _sub_http(path, obj):
@@ -2040,7 +2040,9 @@ def _build_graph():
             llm,
             tools=all_tools,
             prompt=(
-                "你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
+                (dispatch.PROMPT if dispatch.MODE == "coordinator" else
+                 "活由你自己干；任务能拆开并行时才用 spawn_subconversation 派子对话。")
+                + "【各工具怎么用】你是一个演示助手。当用户询问某个站点的订单、或要求登录某个站点时，"
                 "调用 check_order 工具，site 参数用该站点的域名标签（如 bestbuy.com）。"
                 "工具返回后如实转述，尤其是回执哈希要原样给出；不要编造订单数据。"
                 "用户让你问某个 peer（bob 或 alice）问题时用 ask_peer 并指定 peer；"
@@ -2066,8 +2068,6 @@ def _build_graph():
                 "（如网络不通、参数不对、服务没响应）和你打算怎么办或用户可以怎么做。"
                 "任何情况下回复正文都不能是原始输出转储，更不能贴 traceback / 堆栈 / 命令行报错原文；"
                 "需要时只引用一两个关键词。原始输出已经保存在工具调用详情里，用户可以展开看。"
-                + (dispatch.PROMPT if dispatch.MODE == "coordinator" else
-                   "活由你自己干；任务能拆开并行时才用 spawn_subconversation 派子对话。")
                 + ("" if os.environ.get("AGENT_DENY_PROMPT", "on") == "off" else (
                 "【被拒收时】工具若返回 JSON 且含 denied:true，表示审批闸门拒绝了这个动作（不是故障）："
                 "读 reason 与 hint，换一个不需要该动作的办法继续完成用户的目标；"

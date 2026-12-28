@@ -235,7 +235,11 @@ export function Thread() {
   // ---- 后台写入：子对话的结果卡、以及全部结束后主对话的合成答复，都是后端写进本对话的，
   // ---- 前端没有在流式接收。版本号变了就重读线程；正在回复或有消息排队时先等它结束，不打断。
   const rev = threadId ? (hub.revs[threadId] ?? 0) : 0;
-  const queued = stream.queue.entries;
+  // 正在回复时发的消息先放在这里，这一轮结束后按顺序发出（SDK 的 React 版没有实现排队）
+  const [outbox, setOutbox] = useState<
+    { tid: string; message: Message; context?: Record<string, unknown> }[]
+  >([]);
+  const queued = outbox.filter((q) => q.tid === threadId);
   const seenRev = useRef<{ tid: string | null; rev: number; live: boolean }>({
     tid: null,
     rev: 0,
@@ -311,9 +315,28 @@ export function Thread() {
     prevMessageLength.current = messages.length;
   }, [messages]);
 
+  const submitHuman = (
+    message: Message,
+    context?: Record<string, unknown>,
+  ) => {
+    const toolMessages = ensureToolCallsHaveResponses(stream.messages);
+    stream.submit(
+      { messages: [...toolMessages, message], context },
+      {
+        streamMode: ["values"],
+        streamSubgraphs: true,
+        streamResumable: true,
+        optimisticValues: (prev) => ({
+          ...prev,
+          context,
+          messages: [...(prev.messages ?? []), ...toolMessages, message],
+        }),
+      },
+    );
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    // 正在回复时也能发：SDK 把它排进服务端队列，当前这轮结束后按顺序处理
     if (input.trim().length === 0 && contentBlocks.length === 0) return;
     if (hub.pendingSideId) return; // 新侧聊还在对齐真实 id，避免发出去落到幽灵线程
     if (input.trim().startsWith("/") && !parseSlash(input.trim())) {
@@ -334,35 +357,31 @@ export function Thread() {
       ] as Message["content"],
     };
 
-    // 还在跑时工具调用本来就没结果，不能替它补一条假的
-    const toolMessages = isLoading
-      ? []
-      : ensureToolCallsHaveResponses(stream.messages);
-
     const context =
       Object.keys(artifactContext).length > 0 ? artifactContext : undefined;
 
-    stream.submit(
-      { messages: [...toolMessages, newHumanMessage], context },
-      {
-        streamMode: ["values"],
-        streamSubgraphs: true,
-        streamResumable: true,
-        optimisticValues: (prev) => ({
-          ...prev,
-          context,
-          messages: [
-            ...(prev.messages ?? []),
-            ...toolMessages,
-            newHumanMessage,
-          ],
-        }),
-      },
-    );
+    // 正在回复时也能发：先排队，不打断当前这轮
+    if (isLoading && threadId)
+      setOutbox((q) => [...q, { tid: threadId, message: newHumanMessage, context }]);
+    else submitHuman(newHumanMessage, context);
 
     setInput("");
     setContentBlocks([]);
   };
+
+  // 轮到排队的消息：本对话空闲、已装载、没有挂着的审批卡，就发最早的一条
+  const nextQueued = queued[0];
+  useEffect(() => {
+    if (!nextQueued || isLoading || stream.interrupt) return;
+    if (stream.loadedThreadId !== threadId) return;
+    const t = setTimeout(() => {
+      setOutbox((q) => q.filter((x) => x !== nextQueued));
+      setFirstTokenReceived(false);
+      submitHuman(nextQueued.message, nextQueued.context);
+    }, 150);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextQueued, isLoading, stream.interrupt, stream.loadedThreadId, threadId]);
 
   const handleRegenerate = (
     parentCheckpoint: Checkpoint | null | undefined,
@@ -556,21 +575,20 @@ export function Thread() {
                         className="text-ink-secondary space-y-1 px-3 pt-1.5 pb-1 text-[13px]"
                       >
                         {queued.map((q) => {
-                          const ms = (q.values?.messages ?? []) as Message[];
                           return (
-                            <div key={q.id} className="flex items-center gap-2">
+                            <div key={q.message.id} className="flex items-center gap-2">
                               <span className="bg-ink/[0.07] shrink-0 rounded-full px-2 py-0.5 text-[11px]">
                                 排队中
                               </span>
                               <span className="min-w-0 flex-1 truncate">
-                                {getContentString(ms[ms.length - 1]?.content ?? "")}
+                                {getContentString(q.message.content)}
                               </span>
                               <button
                                 type="button"
                                 aria-label="取消这条排队消息"
                                 title="取消这条排队消息"
                                 className="hover:text-ink shrink-0"
-                                onClick={() => void stream.queue.cancel(q.id)}
+                                onClick={() => setOutbox((all) => all.filter((x) => x !== q))}
                               >
                                 <XIcon className="size-3.5" />
                               </button>

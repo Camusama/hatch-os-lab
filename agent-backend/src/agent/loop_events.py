@@ -76,9 +76,9 @@ def _pg_insert(row: dict) -> bool:
     if not url or time.time() < _pg_dead_until:
         return False
     try:
-        import psycopg
+        from agent import db
         if _conn is None or _conn.closed:
-            _conn = psycopg.connect(url, connect_timeout=3, autocommit=True)
+            _conn = db.connect(autocommit=True, timeout=3, tries=1)
             _schema_ok = False
         if not _schema_ok:
             for stmt in _SCHEMA.split(";"):
