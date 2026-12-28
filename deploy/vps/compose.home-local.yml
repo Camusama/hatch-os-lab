@@ -1,0 +1,14 @@
+# 家目录 = VPS 本地 docker 卷 home_net。不需要 R2 和 nbd。
+services:
+  fileserver:
+    build: !override
+      context: ./services/fileserver
+      dockerfile: Dockerfile
+    image: hatchos/fileserver-local:1.0
+    environment:
+      R2_ENDPOINT: ""
+      R2_BUCKET: ""
+      R2_ACCESS_KEY_ID: ""
+      R2_SECRET_ACCESS_KEY: ""
+    volumes:
+      - home_net:/export/home
