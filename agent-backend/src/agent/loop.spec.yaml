@@ -65,7 +65,7 @@ policies:
     - {name: edge_http_default_s, value: 15, source: "graph.py _edge(timeout=15)"}
     - {name: checkpoint_api_s, value: 140, source: "graph.py _checkpoint_api(timeout=140)"}
     - {name: subagent_http_s, value: 600, source: "graph.py _sub_http(timeout=600)"}
-    - {name: cell_wake_s, value: 30, source: "graph.py CELL_WAKE_TIMEOUT"}
+    - {name: cell_wake_s, value: 30, source: "cells.py CELL_WAKE_TIMEOUT"}
     - {name: fork_health_s, value: 30, source: "graph.py FORK_HEALTH_TIMEOUT"}
     - {name: child_watch_poll_s, value: 3, source: "graph.py _run_child 轮询间隔"}
     - {name: child_watch_max_rounds, value: 200, source: "graph.py _run_child for range(200)，合计约 10 分钟"}

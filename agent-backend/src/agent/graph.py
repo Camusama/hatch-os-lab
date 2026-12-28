@@ -61,68 +61,15 @@ def _edge(path: str, obj: dict | None, main_agent: bool = False,
 # 是一台同名机器），start 幂等，多副本同时唤醒也只有一份。
 _log = logging.getLogger(__name__)
 _COMPOSE_DIR = pathlib.Path(__file__).resolve().parents[3]
-CELL_WAKE_TIMEOUT = 30
 
 from agent import vmprovider as _vmprovider
 from agent import hub as _hub
 
 
-def _cell_lifecycle(verb: str, cell: str) -> str | None:
-    """经 provider 接口启停一个 cell。成功返回 None，失败返回原因。"""
-    p = _vmprovider.provider_for(cell)
-    return p.start(cell) if verb == "start" else p.stop(cell)
-
-
-def _cell_probe(cell: str) -> dict:
-    """经 provider 接口探一个 cell，返回里没有 error 就是通了。"""
-    return _vmprovider.provider_for(cell).probe(cell)
-
-
-def _touch_cell(cell: str) -> None:
-    """工具调用成功后刷新活动时间；失败静默。"""
-    try:
-        with _sub_pg() as c:
-            c.execute("update cell_activity set last_activity_at=now(), updated_at=now() "
-                      "where cell=%s", (cell,))
-    except Exception:
-        pass
-
-
-def _ensure_cell_awake(cell: str) -> str | None:
-    """调用 edge 前先过这里。返回 None 表示放行，返回字符串是给模型的错误。
-    running 时顺手刷活动时间：这条 update 与 warden 停机抢同一把行锁，
-    所以不会出现「刚查到 running、转眼就被停」。查不到登记也放行。"""
-    try:
-        with _sub_pg() as c:
-            if c.execute("update cell_activity set last_activity_at=now(), updated_at=now() "
-                         "where cell=%s and state='running' returning 1", (cell,)).fetchone():
-                return None
-            row = c.execute("select state from cell_activity where cell=%s",
-                            (cell,)).fetchone()
-    except Exception:
-        return None
-    if not row or row[0] != "sleeping":
-        return None
-    t0 = time.monotonic()
-    err = _cell_lifecycle("start", cell)
-    if err:
-        _log.warning("cell %s 唤醒失败：%s", cell, err)
-        return f"cell 唤醒失败：{cell} 启动不了（{err}），本次操作没有执行。"
-    while "error" in _cell_probe(cell):
-        if time.monotonic() - t0 > CELL_WAKE_TIMEOUT:
-            _log.warning("cell %s 唤醒超时", cell)
-            return f"cell 唤醒超时：{cell} 在 {CELL_WAKE_TIMEOUT} 秒内没有就绪，本次操作没有执行。"
-        time.sleep(0.5)
-    try:
-        with _sub_pg() as c:
-            c.execute("update cell_activity set state='running', last_activity_at=now(), "
-                      "updated_at=now() where cell=%s", (cell,))
-    except Exception as exc:
-        # cell 确实醒了，放行；state 仍是 sleeping，下次调用再走一遍幂等唤醒
-        _log.warning("cell %s 已唤醒但状态没写回：%s", cell, exc)
-    _log.warning("cell %s 已唤醒，用时 %.1f 秒", cell, time.monotonic() - t0)
-    _wake_warden("cell_woken")   # 新醒的 cell 要进休眠判定，协调器按它重算下次检查时间
-    return None
+# 睡与醒的实现在 agent/cells.py（hub 的「架构状态」接口也用它）
+from agent.cells import (  # noqa: E402
+    ensure_awake as _ensure_cell_awake, probe as _cell_probe, sleep_cell as _sleep_cell,
+    touch as _touch_cell)
 
 
 @tool
@@ -1825,8 +1772,7 @@ def _refresh_cell_activity(cells):
 
 
 def _cell_sleep_round():
-    """停掉闲置超过 CELL_IDLE_SLEEP_MINUTES 的 cell。停机期间一直握着该行的锁，
-    此时来的工具调用会等到停完、看见 sleeping 再唤醒，不会打到半停的容器。"""
+    """停掉闲置超过 CELL_IDLE_SLEEP_MINUTES 的 cell。加锁与停机见 cells.sleep_cell。"""
     minutes = float(os.environ.get("CELL_IDLE_SLEEP_MINUTES", "15"))
     with _sub_pg() as c:
         cells = [r[0] for r in c.execute(
@@ -1836,19 +1782,11 @@ def _cell_sleep_round():
     except Exception as exc:
         _log.warning("cell 活动时间刷新失败：%s", exc)
     for cell in cells:
-        with _sub_pg() as c:
-            if not c.execute(
-                    "select 1 from cell_activity where cell=%s and state='running' "
-                    "and now() - last_activity_at > make_interval(secs => %s) "
-                    "for update skip locked", (cell, minutes * 60)).fetchone():
-                continue
-            err = _cell_lifecycle("stop", cell)
-            if err:
-                _log.warning("cell %s 停机失败，下轮重试：%s", cell, err)
-                continue
-            c.execute("update cell_activity set state='sleeping', updated_at=now() "
-                      "where cell=%s", (cell,))
-        _log.warning("cell %s 闲置超过 %g 分钟，已休眠", cell, minutes)
+        slept, err = _sleep_cell(cell, minutes * 60)
+        if err:
+            _log.warning("cell %s 停机失败，下轮重试：%s", cell, err)
+        elif slept:
+            _log.warning("cell %s 闲置超过 %g 分钟，已休眠", cell, minutes)
 
 
 def _warden_loop():

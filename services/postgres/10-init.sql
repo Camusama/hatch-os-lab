@@ -106,6 +106,9 @@ create table if not exists cell_activity (
   state text default 'running',
   updated_at timestamptz default now()
 );
+-- 正在唤醒 / 正在休眠（waking / sleeping），只供界面显示
+alter table cell_activity add column if not exists transition text;
+alter table cell_activity add column if not exists transition_at timestamptz;
 alter table cell_activity enable row level security;
 insert into cell_activity (cell, last_activity_at) values
   ('peer-bob', now()), ('peer-alice', now()), ('sandbox', now())

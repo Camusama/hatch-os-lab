@@ -27,6 +27,8 @@ HTTP 接口（由 langgraph.json 的 http.app 挂在编排服务上，任一副�
   POST /hub/conversations/{tid}/ensure  打开对话前确保编排服务里有这条线程（修 thread not found）
   GET  /hub/conversations/{tid}/messages/{mid}/debug  该消息所属一轮的真实运行记录（只读，见 debug_view.py）
   POST /hub/tasks/{id}/approval      批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision}
+  GET  /hub/arch                     架构状态：VM 睡醒 + 文件层连着没有（实况，见 cells.py）
+  POST /hub/arch/vm/sleep            立刻让 VM 走正式休眠流程；有活在跑时 409
   GET  /hub/tasks/stream             SSE：登记表一有变化就推完整快照
 """
 from __future__ import annotations
@@ -841,6 +843,15 @@ def _build_app():
                               "idle": "无运行/挂起的子对话且活动余温已过；新事件经 NOTIFY 唤醒回 busy"}}
         return JSONResponse(await _run(read))
 
+    async def arch(req: Request):
+        from agent import cells
+        return JSONResponse(await _run(cells.arch_status))
+
+    async def vm_sleep(req: Request):
+        from agent import cells
+        out, code = await _run(cells.hibernate)
+        return JSONResponse(out, status_code=code)
+
     async def stream(req: Request):
         async def gen():
             last = None
@@ -880,6 +891,8 @@ def _build_app():
         Route("/hub/tasks", tasks, methods=["GET"]),
         Route("/hub/engine", engine, methods=["GET"]),
         Route("/hub/pace", pace_state, methods=["GET"]),
+        Route("/hub/arch", arch, methods=["GET"]),
+        Route("/hub/arch/vm/sleep", vm_sleep, methods=["POST"]),
     ])
 
 

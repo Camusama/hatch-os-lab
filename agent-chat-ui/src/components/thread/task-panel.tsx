@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryState } from "nuqs";
 import { cn } from "@/lib/utils";
 import { useHub, HubTask, TaskStatus } from "@/providers/Hub";
+import { ArchStatus } from "./arch-status";
 import { getScroll, saveScroll, restoreTop, isAtBottomEl } from "@/lib/scroll-memory";
 
 /** 预览用纯文本：剥掉常见 markdown 标记符号（不做富文本渲染）。 */
@@ -277,6 +278,7 @@ export function TaskPanel() {
       data-testid="task-panel"
       className="bg-panel border-edge hidden h-screen min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-l-[0.5px] xl:flex"
     >
+      <ArchStatus />
       <div className="flex h-[52px] shrink-0 items-center justify-between px-4">
         <h2 className="text-[15px] font-medium">任务</h2>
         <span className="text-ink-tertiary flex items-center gap-1.5 text-xs">

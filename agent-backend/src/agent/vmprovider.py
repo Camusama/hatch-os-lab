@@ -98,6 +98,10 @@ class VMProvider:
     def probe(self, cell: str) -> dict:
         raise NotImplementedError
 
+    def is_up(self, cell: str) -> bool | None:
+        """机器此刻开着没有，只看不动、不进 cell。None = 查不到。"""
+        raise NotImplementedError
+
     def create(self, cell: str) -> dict:
         raise NotImplementedError
 
@@ -212,6 +216,16 @@ class LocalProvider(VMProvider):
 
     def stop(self, cell: str) -> str | None:
         return self._compose("stop", cell)
+
+    def is_up(self, cell: str) -> bool | None:
+        name = (f"hatch-sandbox-{cell.removeprefix('fork-')}" if cell.startswith("fork-")
+                else f"hatch-{cell}")
+        try:
+            p = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", name],
+                               env=self._docker_env(), capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return p.stdout.strip() == "true" if p.returncode == 0 else None
 
     def probe(self, cell: str) -> dict:
         """经 edge 探一个 cell，返回里没有 error 就是通了。"""
@@ -492,6 +506,13 @@ class SpritesProvider(VMProvider):
         rc, _, err = self._run(["stop", "--cold", "--yes", self.resolve(cell)],
                                timeout=120)
         return None if rc == 0 else err.strip()[-300:] or f"exit {rc}"
+
+    def is_up(self, cell: str) -> bool | None:
+        try:
+            info = self.info(cell)
+        except RuntimeError:
+            return None
+        return None if info is None else info.get("status") == "running"
 
     def probe(self, cell: str) -> dict:
         info = self.info(cell)
