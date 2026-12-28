@@ -18,9 +18,12 @@
 │ docker 参数、compose 服务名、检查点编号格式）只许出现在这层，│
 │ 不得漏到接口以上：runtime 只拿不透明的 cell 名与检查点 id。  │
 │   VM_BACKEND=local   自研 provider（默认）                   │
+│   VM_BACKEND=vps     同一套自研实现，机器在远端 VPS          │
 │   VM_BACKEND=sprites Fly.io Sprites provider                 │
 └─────────────────────────────────────────────────────────────┘
 ```
+
+`vps` 模式的部署与切换见 [vps-deploy.md](vps-deploy.md)。
 
 两个 provider：
 

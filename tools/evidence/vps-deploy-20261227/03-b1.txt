@@ -1,0 +1,10 @@
+thread 01a2ba24-a1b2-74bc-8194-2ece6de15521
+
+[用户] 帮我算一下 2 的 20 次方是多少，别心算，真去算一下，把结果告诉我
+[调用] sandbox_exec {"command": "python3 -c 'print(2**20)' || echo $((1<<20))"}
+[结果] sandbox_exec $ python3 -c 'print(2**20)' || echo $((1<<20))
+1048576
+
+[exit=0 · 10ms · session=main · env=main]
+[模型] 2 的 20 次方是 **1048576**（1,048,576），这是在沙箱里用 Python 实际算出来的结果。
+用时 {'prompt': '帮我算一下 2 的 20 次方是多少，别心算，真去算一下，把结果告诉我', 'secs': 4.2, 'next': []}

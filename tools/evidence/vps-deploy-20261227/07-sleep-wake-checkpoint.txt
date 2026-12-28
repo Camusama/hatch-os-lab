@@ -1,0 +1,11 @@
+warden pid56264-7a0102 拿到租约 epoch=2，开始当主
+cell sandbox 已唤醒，用时 0.7 秒
+provider vps
+stop -> None
+probe while asleep -> {'error': 'edge unreachable: timed out'}
+wake -> None 0.7 s
+exec -> {'exit': 0, 'output': '0952bfd85cc9\nawake\n', 'ms': 2}
+file ok True
+restore {'restored': '20261228-003820-9d7b4c', 'files': 1} t.bin
+
+create (idempotent up -d) -> {'name': 'sandbox', 'status': 'running'}

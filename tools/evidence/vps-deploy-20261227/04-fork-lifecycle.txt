@@ -1,0 +1,64 @@
+thread 01a2ba24-b2de-70f4-ae54-ef6143b8b37b
+
+[用户] 在你自己的沙箱里建一个叫 probe.txt 的文件，里面就写一个字母 A
+[调用] sandbox_exec {"command": "cd /workspace && if [ -e probe.txt ]; then echo EXISTS; ls -l probe.txt; head -c 200 probe.txt; else printf 'A' > probe.txt && ls -l \"$PWD/probe.txt\" && od -c probe.txt; fi"}
+[结果] sandbox_exec $ cd /workspace && if [ -e probe.txt ]; then echo EXISTS; ls -l probe.txt; head -c 200 probe.txt; else printf 'A' > probe.txt && ls -l "$PWD/probe.txt" && od -c probe.txt; fi
+-rw-r--r--    1 root     root             1 Dec 28 00:54 /workspace/probe.txt
+0000000   A
+0000001
+
+[exit=0 · 2ms · session=main · env=main]
+[模型] 建好了：主沙箱里的 `/workspace/probe.txt`，内容就是一个字母 `A`（共 1 字节，末尾没有换行）。
+用时 {'prompt': '在你自己的沙箱里建一个叫 probe.txt 的文件，里面就写一个字母 A', 'secs': 4.0, 'next': []}
+
+[用户] 先帮我复制一份你的沙箱，我想在复制品里随便试改，不影响原来的。在复制品里把 probe.txt 改成 FORK，再把它删掉，然后告诉我原来那份沙箱里的 probe.txt 还在不在、写的是什么。复制品先留着
+[调用] fork_sandbox {"name": "probe-test"}
+[模型] 我先复制一份沙箱，再在复制品里改。
+[结果] fork_sandbox 已建好独立沙箱 fork-90d30f77（probe-test），来源：主沙箱当前状态，用时 2.7 秒。调用 sandbox_exec / run_skill 时传 env="fork-90d30f77"；用完 drop_fork。
+[调用] sandbox_exec {"command": "cd /workspace && echo \"before: $(cat probe.txt)\" && printf 'FORK' > probe.txt && echo \"after: $(cat probe.txt)\" && rm probe.txt && ls -la /workspace && { [ -e probe.txt ] && echo STILL_EXISTS || echo DELETED; }", "env": "fork-90d30f77"}
+[结果] sandbox_exec $ cd /workspace && echo "before: $(cat probe.txt)" && printf 'FORK' > probe.txt && echo "after: $(cat probe.txt)" && rm probe.txt && ls -la /workspace && { [ -e probe.txt ] && echo STILL_EXISTS || echo DELETED; }
+before: A
+after: FORK
+total 8
+drwxr-xr-x    2 root     root          4096 Dec 28 00:55 .
+drwxr-xr-x    1 root     root          4096 Dec 28 00:55 ..
+DELETED
+
+[exit=0 · 2ms · session=main 
+[调用] sandbox_exec {"command": "ls -l /workspace/probe.txt && od -c /workspace/probe.txt", "env": "main"}
+[结果] sandbox_exec $ ls -l /workspace/probe.txt && od -c /workspace/probe.txt
+-rw-r--r--    1 root     root             1 Dec 28 00:54 /workspace/probe.txt
+0000000   A
+0000001
+
+[exit=0 · 2ms · session=main · env=main]
+[模型] 原来那份沙箱里的 `probe.txt` **还在，内容仍是 `A`**，没受影响。
+
+复制品里的 `probe.txt` 已先从 `A` 改成 `FORK`，再删掉，两步都确认生效了。
+
+复制品给你留着，编号是 `fork-90d30f77`（名字 `probe-test`），想继续试改直接跟我说就行。它会一直占着内存和磁盘，不用了告诉我一声，我来删。
+用时 {'prompt': '先帮我复制一份你的沙箱，我想在复制品里随便试改，不影响原来的。在复制品里把 probe.txt 改成 FORK，再把它删掉，然后告诉我原来那份沙箱里的 probe.txt 还在不在、写的是什么。复制品先留着', 'secs': 11.8, 'next': []}
+thread 01a2ba25-016a-7503-947f-6183f115880e
+
+[用户] 看看现在有哪些沙箱复制品，都删掉，主沙箱里的 probe.txt 也删掉
+[调用] list_forks {}
+[结果] list_forks {"id": "fork-90d30f77", "name": "probe-test", "status": "running", "container": "hatch-sandbox-90d30f77", "ws_volume": "fork-90d30f77-ws", "created_at": "2026-12-28T00:55:04.093528+00:00", "dropped_at": null, "skills_volume": "fork-90d30f77-skills", "from_checkpoint": null, "created_by_thread": "01a2ba24-b2de-70f4-ae54-ef6143b8b37b"}
+[调用] sandbox_exec {"command": "find /workspace -name probe.txt -exec ls -la {} \\; -exec head -c 500 {} \\;"}
+[结果] sandbox_exec $ find /workspace -name probe.txt -exec ls -la {} \; -exec head -c 500 {} \;
+-rw-r--r--    1 root     root             1 Dec 28 00:54 /workspace/probe.txt
+A
+[exit=0 · 2ms · session=main · env=main]
+[调用] drop_fork {"fork_id": "fork-90d30f77"}
+[调用] sandbox_exec {"command": "rm /workspace/probe.txt && ls -la /workspace"}
+[结果] drop_fork 已删除 fork-90d30f77：容器和两个卷都没了。
+[结果] sandbox_exec $ rm /workspace/probe.txt && ls -la /workspace
+total 8
+drwxr-xr-x    2 root     root          4096 Dec 28 00:55 .
+drwxr-xr-x    1 root     root          4096 Dec 28 00:54 ..
+
+[exit=0 · 2ms · session=main · env=main]
+[模型] 都删掉了：
+
+- **沙箱复制品**：只有一个，`probe-test`（fork-90d30f77），它的容器和两个卷都已删除，不能恢复。
+- **主沙箱的 `probe.txt`**：已删除，里面只有一个字母 “A”。现在 `/workspace` 是空的。
+用时 {'prompt': '看看现在有哪些沙箱复制品，都删掉，主沙箱里的 probe.txt 也删掉', 'secs': 9.4, 'next': []}

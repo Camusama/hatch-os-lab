@@ -1,0 +1,16 @@
+# 彩排用「新 VPS」：Ubuntu 24.04 官方云镜像，不预装 Docker，不挂宿主目录
+minimumLimaVersion: 2.0.0
+base: template:_images/ubuntu-24.04
+vmType: vz
+cpus: 2
+memory: 3GiB
+disk: 25GiB
+mounts: []
+containerd: {system: false, user: false}
+ssh: {loadDotSSHPubKeys: false, forwardAgent: false}
+# 关掉 Lima 的自动端口转发：真 VPS 没有它，否则彩排会替隧道作弊
+portForwards:
+- guestIP: 0.0.0.0
+  guestIPMustBeZero: false
+  guestPortRange: [1, 65535]
+  ignore: true

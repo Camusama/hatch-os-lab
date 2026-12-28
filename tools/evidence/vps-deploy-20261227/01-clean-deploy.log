@@ -1,0 +1,149 @@
+[hatch-vps] 已新建 /Users/marcusyang/.hatch-vps/rehearsal/secrets.env
+[hatch-vps] 目标 lima-fakevps，版本 9f8706b，库 自带，家目录 local
+[bootstrap] 装 Docker（官方 apt 源）
+[bootstrap] 内存不足 4G 且无 swap，建 2G /swapfile
+[bootstrap] 就绪：Ubuntu 24.04.5 LTS aarch64，Docker version 29.10.2, build 57d3ebd，compose 5.8.1，模块 nfs nfsv4
+[up] 构建镜像（没变的走缓存）
+ Image hatchos/edge:1.0 Building 
+ Image hatchos/hostsvc:1.0 Building 
+ Image hatchos/egressgate:1.0 Building 
+ Image hatchos/sentinel:1.0 Building 
+ Image hatch-postgres:16 Building 
+ Image hatchos/fileserver-local:1.0 Building 
+ Image hatchos/loginagent:1.0 Building 
+ Image hatchos/peer-cell:1.0 Building 
+ Image hatchos/authd:2.0 Building 
+ Image hatchos/runtime-cell:1.0 Building 
+ Image hatchos/sandbox:1.0 Building 
+ Image hatchos/peer-cell:1.0 Built 
+ Image hatchos/egressgate:1.0 Built 
+ Image hatchos/hostsvc:1.0 Built 
+ Image hatchos/loginagent:1.0 Built 
+ Image hatch-postgres:16 Built 
+ Image hatchos/runtime-cell:1.0 Built 
+ Image hatchos/authd:2.0 Built 
+ Image hatchos/fileserver-local:1.0 Built 
+ Image hatchos/edge:1.0 Built 
+ Image hatchos/sandbox:1.0 Built 
+ Image hatchos/sentinel:1.0 Built 
+[up] 自带 postgres
+ Network hatch-os-lab_trusted Creating 
+ Volume hatch-os-lab_pg_data Creating 
+ Volume hatch-os-lab_pg_data Created 
+ Network hatch-os-lab_trusted Created 
+ Container hatch-postgres Creating 
+ Container hatch-postgres Created 
+ Container hatch-postgres Starting 
+ Container hatch-postgres Started 
+ Container hatch-postgres Waiting 
+ Container hatch-postgres Healthy 
+[up] 家目录服务（local）
+ Volume hatch-os-lab_home_checkpoints Creating 
+ Volume hatch-os-lab_home_net Creating 
+ Volume hatch-os-lab_home_staged Creating 
+ Volume hatch-os-lab_home_staged Created 
+ Volume hatch-os-lab_home_checkpoints Created 
+ Volume hatch-os-lab_home_net Created 
+ Container hatch-fileserver Creating 
+ Container hatch-fileserver Created 
+ Container hatch-fileserver Starting 
+ Container hatch-fileserver Started 
+[up] 其余服务
+ Container hatch-postgres Running 
+ Container hatch-fileserver Running 
+ Network hatch-os-lab_hostzone Creating 
+ Network hatch-os-lab_peerzone Creating 
+ Network hatch-os-lab_peerzone2 Creating 
+ Network hatch-os-lab_sandboxzone Creating 
+ Network hatch-os-lab_wan Creating 
+ Volume hatch-os-lab_alice_mail Creating 
+ Volume hatch-os-lab_alice_share Creating 
+ Volume hatch-os-lab_authd_secrets Creating 
+ Volume hatch-os-lab_bob_mail Creating 
+ Volume hatch-os-lab_bob_share Creating 
+ Volume hatch-os-lab_checkpoints_data Creating 
+ Volume hatch-os-lab_sandbox_skills Creating 
+ Volume hatch-os-lab_sandbox_ws Creating 
+ Volume hatch-os-lab_state_data Creating 
+ Container hatch-loginagent Creating 
+ Container hatch-runtime Creating 
+ Volume hatch-os-lab_sandbox_ws Created 
+ Volume hatch-os-lab_checkpoints_data Created 
+ Volume hatch-os-lab_bob_share Created 
+ Volume hatch-os-lab_bob_mail Created 
+ Volume hatch-os-lab_sandbox_skills Created 
+ Volume hatch-os-lab_authd_secrets Created 
+ Container hatch-authd Creating 
+ Volume hatch-os-lab_state_data Created 
+ Volume hatch-os-lab_alice_mail Created 
+ Volume hatch-os-lab_alice_share Created 
+ Network hatch-os-lab_peerzone Created 
+ Container hatch-peer-bob Creating 
+ Network hatch-os-lab_hostzone Created 
+ Container hatch-hostsvc Creating 
+ Container hatch-loginagent Created 
+ Container hatch-runtime Created 
+ Container hatch-authd Created 
+ Container hatch-peer-bob Created 
+ Network hatch-os-lab_wan Created 
+ Network hatch-os-lab_sandboxzone Created 
+ Container hatch-egress Creating 
+ Container hatch-sandbox Creating 
+ Container hatch-hostsvc Created 
+ Network hatch-os-lab_peerzone2 Created 
+ Container hatch-peer-alice Creating 
+ Container hatch-sentinel Creating 
+ Container hatch-edge Creating 
+ Container hatch-sandbox Created 
+ Container hatch-egress Created 
+ Container hatch-edge Created 
+ Container hatch-sentinel Created 
+ Container hatch-peer-alice Created 
+ Container hatch-sentinel Starting 
+ Container hatch-authd Starting 
+ Container hatch-edge Starting 
+ Container hatch-egress Starting 
+ Container hatch-hostsvc Starting 
+ Container hatch-loginagent Starting 
+ Container hatch-peer-alice Starting 
+ Container hatch-peer-bob Starting 
+ Container hatch-runtime Starting 
+ Container hatch-sandbox Starting 
+ Container hatch-sentinel Started 
+ Container hatch-authd Started 
+ Container hatch-edge Started 
+ Container hatch-egress Started 
+ Container hatch-hostsvc Started 
+ Container hatch-loginagent Started 
+ Container hatch-peer-alice Started 
+ Container hatch-peer-bob Started 
+ Container hatch-runtime Started 
+ Container hatch-sandbox Started 
+[hatch-vps] 体检
+通过  postgres     库可读（自带）
+通过  authd        使用面与写入面（口令有效）
+通过  sentinel     策略来自库
+通过  loginagent   /health
+通过  fileserver   家目录 API（local）
+通过  runtime      /home 是 NFS 挂载、本体在答
+通过  nfs          runtime 写的文件，fileserver 读得到
+通过  hostsvc      推理桩端口
+通过  edge         /health
+通过  peer-bob     经 edge 可达
+通过  peer-alice   经 edge 可达
+通过  sandbox      经 edge→sentinel 真执行
+通过  egress       白名单内站点可出网
+通过  egress-deny  白名单外站点被拦
+通过  ports        所有端口只绑回环
+端点（VPS 上只绑 127.0.0.1；本机经隧道访问）
+  服务                  VPS                本机
+  edge                  127.0.0.1:18088    http://127.0.0.1:28088
+  authd 写入面          127.0.0.1:18081    http://127.0.0.1:28081
+  loginagent            127.0.0.1:18082    http://127.0.0.1:28082
+  fileserver            127.0.0.1:18083    http://127.0.0.1:28083
+  postgres（自带库时）  127.0.0.1:18432    127.0.0.1:28432
+  docker                /var/run/docker.sock   /Users/marcusyang/.hatch-vps/rehearsal/docker.sock
+
+real	0m52.415s
+user	0m0.132s
+sys	0m0.103s

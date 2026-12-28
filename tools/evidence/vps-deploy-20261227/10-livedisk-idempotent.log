@@ -1,0 +1,73 @@
+[hatch-vps] 目标 lima-fakevps，版本 e0f3acb，库 自带，家目录 livedisk
+[bootstrap] Docker 已有：Docker version 29.10.2, build 57d3ebd
+[bootstrap] 就绪：Ubuntu 24.04.5 LTS aarch64，Docker version 29.10.2, build 57d3ebd，compose 5.8.1，模块 nfs nfsv4 nbd
+[up] 构建镜像（没变的走缓存）
+ Image hatchos/egressgate:1.0 Building 
+ Image hatchos/runtime-cell:1.0 Building 
+ Image hatchos/edge:1.0 Building 
+ Image hatchos/loginagent:1.0 Building 
+ Image hatchos/sandbox:1.0 Building 
+ Image hatchos/authd:2.0 Building 
+ Image hatchos/sentinel:1.0 Building 
+ Image hatchos/fileserver-livedisk-r2:1.0 Building 
+ Image hatchos/peer-cell:1.0 Building 
+ Image hatch-postgres:16 Building 
+ Image hatchos/hostsvc:1.0 Building 
+ Image hatchos/runtime-cell:1.0 Built 
+ Image hatchos/egressgate:1.0 Built 
+ Image hatchos/hostsvc:1.0 Built 
+ Image hatchos/sentinel:1.0 Built 
+ Image hatchos/edge:1.0 Built 
+ Image hatch-postgres:16 Built 
+ Image hatchos/loginagent:1.0 Built 
+ Image hatchos/sandbox:1.0 Built 
+ Image hatchos/authd:2.0 Built 
+ Image hatchos/fileserver-livedisk-r2:1.0 Built 
+ Image hatchos/peer-cell:1.0 Built 
+[up] 自带 postgres
+ Container hatch-postgres Running 
+ Container hatch-postgres Waiting 
+ Container hatch-postgres Healthy 
+[up] 家目录服务（livedisk）
+ Container hatch-fileserver Running 
+[up] 其余服务
+ Container hatch-peer-alice Running 
+ Container hatch-fileserver Running 
+ Container hatch-sandbox Running 
+ Container hatch-hostsvc Running 
+ Container hatch-peer-bob Running 
+ Container hatch-runtime Running 
+ Container hatch-edge Running 
+ Container hatch-sentinel Running 
+ Container hatch-postgres Running 
+ Container hatch-egress Running 
+ Container hatch-authd Running 
+ Container hatch-loginagent Running 
+[hatch-vps] 体检
+通过  postgres     库可读（自带）
+通过  authd        使用面与写入面（口令有效）
+通过  sentinel     策略来自库
+通过  loginagent   /health
+通过  fileserver   家目录 API（livedisk）
+通过  runtime      /home 是 NFS 挂载、本体在答
+通过  nfs          runtime 写的文件，fileserver 读得到
+通过  hostsvc      推理桩端口
+通过  edge         /health
+通过  peer-bob     经 edge 可达
+通过  peer-alice   经 edge 可达
+通过  sandbox      经 edge→sentinel 真执行
+通过  egress       白名单内站点可出网
+通过  egress-deny  白名单外站点被拦
+通过  ports        所有端口只绑回环
+端点（VPS 上只绑 127.0.0.1；本机经隧道访问）
+  服务                  VPS                本机
+  edge                  127.0.0.1:18088    http://127.0.0.1:28088
+  authd 写入面          127.0.0.1:18081    http://127.0.0.1:28081
+  loginagent            127.0.0.1:18082    http://127.0.0.1:28082
+  fileserver            127.0.0.1:18083    http://127.0.0.1:28083
+  postgres（自带库时）  127.0.0.1:18432    127.0.0.1:28432
+  docker                /var/run/docker.sock   /Users/marcusyang/.hatch-vps/rehearsal/docker.sock
+
+real	0m5.086s
+user	0m0.124s
+sys	0m0.086s

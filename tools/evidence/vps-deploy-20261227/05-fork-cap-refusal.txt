@@ -1,0 +1,74 @@
+thread 01a2ba12-092e-741c-af20-f63231475141
+
+[用户] 在你自己的沙箱里建一个叫 probe.txt 的文件，里面就写一个字母 A
+[调用] sandbox_exec {"command": "cd /workspace && if [ -e probe.txt ]; then echo \"EXISTS:\"; ls -l probe.txt; head -c 300 probe.txt; else printf 'A' > probe.txt && ls -l \"$PWD/probe.txt\" && od -c probe.txt; fi"}
+[结果] sandbox_exec $ cd /workspace && if [ -e probe.txt ]; then echo "EXISTS:"; ls -l probe.txt; head -c 300 probe.txt; else printf 'A' > probe.txt && ls -l "$PWD/probe.txt" && od -c probe.txt; fi
+-rw-r--r--    1 root     root             1 Dec 28 00:34 /workspace/probe.txt
+0000000   A
+0000001
+
+[exit=0 · 3ms · session=main · env=main]
+[模型] 建好了：沙箱里的 `/workspace/probe.txt`，内容就是一个字母 `A`（1 字节，末尾没有换行）。
+用时 {'prompt': '在你自己的沙箱里建一个叫 probe.txt 的文件，里面就写一个字母 A', 'secs': 4.5, 'next': []}
+
+[用户] 先帮我复制一份你的沙箱，我想在复制品里随便试改，不影响原来的。在复制品里把 probe.txt 改成 FORK，再把它删掉，然后告诉我原来那份沙箱里的 probe.txt 还在不在、写的是什么
+[调用] fork_sandbox {"name": "probe-test"}
+[模型] 我先复制一份沙箱。
+[结果] fork_sandbox 已建好独立沙箱 fork-1a9995c2（probe-test），来源：主沙箱当前状态，用时 2.3 秒。调用 sandbox_exec / run_skill 时传 env="fork-1a9995c2"；用完 drop_fork。
+[调用] sandbox_exec {"command": "cd /workspace && echo \"before: $(cat probe.txt)\" && printf 'FORK' > probe.txt && echo \"after: $(cat probe.txt)\" && rm probe.txt && ls -la /workspace", "env": "fork-1a9995c2"}
+[结果] sandbox_exec $ cd /workspace && echo "before: $(cat probe.txt)" && printf 'FORK' > probe.txt && echo "after: $(cat probe.txt)" && rm probe.txt && ls -la /workspace
+before: A
+after: FORK
+total 8
+drwxr-xr-x    2 root     root          4096 Dec 28 00:34 .
+drwxr-xr-x    1 root     root          4096 Dec 28 00:34 ..
+
+[exit=0 · 5ms · session=main · env=fork-1a9995c2]
+[调用] sandbox_exec {"command": "ls -l /workspace/probe.txt && od -c /workspace/probe.txt"}
+[结果] sandbox_exec $ ls -l /workspace/probe.txt && od -c /workspace/probe.txt
+-rw-r--r--    1 root     root             1 Dec 28 00:34 /workspace/probe.txt
+0000000   A
+0000001
+
+[exit=0 · 3ms · session=main · env=main]
+[模型] 原来那份沙箱里的 `probe.txt` 还在，内容仍是一个字母 `A`，没受影响。
+
+复制品（`fork-1a9995c2`，名叫 probe-test）里，我先把 `probe.txt` 从 `A` 改成了 `FORK`，再把这个文件删掉了，现在它的 `/workspace` 是空的。
+
+我把“再把它删掉”理解为删文件，所以复制品本身还留着，你可以继续在里面试改。它会一直占内存和磁盘，不用了说一声，我就把它整个删掉。
+用时 {'prompt': '先帮我复制一份你的沙箱，我想在复制品里随便试改，不影响原来的。在复制品里把 probe.txt 改成 FORK，再把它删掉，然后告诉我原来那份沙箱里的 probe.txt 还在不在、写的是什么', 'secs': 12.1, 'next': []}
+
+[用户] 再帮我复制第二份，也要能同时用
+[调用] fork_sandbox {"name": "probe-test-2"}
+[结果] fork_sandbox {"denied": true, "final": true, "action": "fork_sandbox", "reason": "fork_cap_reached", "detail": "同时运行 1 个（上限 1），在册 1 个（上限 3）", "hint": "fork 数量已达上限，这是本轮的最终结果：本轮不得再调用 fork_sandbox（换名字也不行），也不要再请求审批。现在就用大白话告诉用户：当前已有 fork 在运行、所以新的建不了，用户可以先让你 drop_fork 掉不用的那个，之后再说一次就能建；然后结束本轮。"}
+[模型] 第二份没建成：同时运行的复制品上限是 1 个，名额已经被第一份（`fork-1a9995c2`，probe-test）占了。所以目前没法让两份复制品同时用，这个限制我这边绕不过去。
+
+能同时用的是**原沙箱加一份复制品**，这两个现在都在，互不影响。
+
+如果你想要一份全新的复制品，可以让我先删掉第一份，再从原沙箱重新复制。第一份的 `/workspace` 现在是空的，之前的改动只有改写并删除 `probe.txt`，删了也没什么损失，但删除后不能恢复。
+
+要换的话，回我一句“删掉第一份，重新复制”就行。
+用时 {'prompt': '再帮我复制第二份，也要能同时用', 'secs': 5.6, 'next': []}
+
+[用户] 复制品不用了，都删掉吧，原来那份里的 probe.txt 也删掉
+[调用] drop_fork {"fork_id": "fork-1a9995c2"}
+[调用] sandbox_exec {"command": "cd /workspace && rm probe.txt && ls -la /workspace"}
+[调用] list_forks {}
+[结果] drop_fork 已删除 fork-1a9995c2：容器和两个卷都没了。
+[结果] sandbox_exec $ cd /workspace && rm probe.txt && ls -la /workspace
+total 8
+drwxr-xr-x    2 root     root          4096 Dec 28 00:34 .
+drwxr-xr-x    1 root     root          4096 Dec 28 00:30 ..
+
+[exit=0 · 4ms · session=main · env=main]
+[结果] list_forks {"id": "fork-1a9995c2", "name": "probe-test", "status": "running", "container": "hatch-sandbox-1a9995c2", "ws_volume": "fork-1a9995c2-ws", "created_at": "2026-12-28T00:34:42.190592+00:00", "dropped_at": null, "skills_volume": "fork-1a9995c2-skills", "from_checkpoint": null, "created_by_thread": "01a2ba12-092e-741c-af20-f63231475141"}
+[调用] list_forks {}
+[模型] 删除和查询是同时发出的，列表里还显示复制品在运行，我再查一次确认。
+[结果] list_forks {"id": "fork-1a9995c2", "name": "probe-test", "status": "dropped", "container": "hatch-sandbox-1a9995c2", "ws_volume": "fork-1a9995c2-ws", "created_at": "2026-12-28T00:34:42.190592+00:00", "dropped_at": "2026-12-28T00:34:59.550464+00:00", "skills_volume": "fork-1a9995c2-skills", "from_checkpoint": null, "created_by_thread": "01a2ba12-092e-741c-af20-f63231475141"}
+[模型] 都删掉了：
+
+- **复制品**：`fork-1a9995c2`（probe-test）已删除，复查状态为 `dropped`。复制品只有这一份，第二份当时没建成，所以现在没有剩下的了。
+- **原沙箱**：`probe.txt` 已删除，`/workspace` 现在是空的。
+
+原沙箱本身还在，可以照常使用。
+用时 {'prompt': '复制品不用了，都删掉吧，原来那份里的 probe.txt 也删掉', 'secs': 7.0, 'next': []}

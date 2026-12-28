@@ -1,0 +1,25 @@
+[hatch-vps] 体检
+通过  postgres     库可读（自带）
+通过  authd        使用面与写入面（口令有效）
+通过  sentinel     策略来自库
+通过  loginagent   /health
+通过  fileserver   家目录 API（local）
+通过  runtime      /home 是 NFS 挂载、本体在答
+通过  nfs          runtime 写的文件，fileserver 读得到
+通过  hostsvc      推理桩端口
+通过  edge         /health
+通过  peer-bob     经 edge 可达
+通过  peer-alice   经 edge 可达
+通过  sandbox      经 edge→sentinel 真执行
+通过  egress       白名单内站点可出网
+通过  egress-deny  白名单外站点被拦
+通过  ports        所有端口只绑回环
+端点（VPS 上只绑 127.0.0.1；本机经隧道访问）
+  服务                  VPS                本机
+  edge                  127.0.0.1:18088    http://127.0.0.1:28088
+  authd 写入面          127.0.0.1:18081    http://127.0.0.1:28081
+  loginagent            127.0.0.1:18082    http://127.0.0.1:28082
+  fileserver            127.0.0.1:18083    http://127.0.0.1:28083
+  postgres（自带库时）  127.0.0.1:18432    127.0.0.1:28432
+  docker                /var/run/docker.sock   /Users/marcusyang/.hatch-vps/rehearsal/docker.sock
+deploy/vps/hatch-vps.sh check lima-fakevps --name rehearsal  0.02s user 0.01s system 0% cpu 1:53.59 total
