@@ -43,7 +43,8 @@ def resolve_safe(host):
         if (a.is_private or a.is_loopback or a.is_link_local
                 or a.is_reserved or a.is_multicast or a.is_unspecified):
             return None
-    return ips.pop()
+    # 优先 IPv4：容器网络默认没有 IPv6 出口，随手取到 AAAA 就是 Network unreachable
+    return min(ips, key=lambda ip: (":" in ip, ip))
 
 
 def pipe(a, b):

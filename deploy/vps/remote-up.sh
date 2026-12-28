@@ -7,9 +7,6 @@ val() { sed -n "s/^$1='\(.*\)'\$/\1/p" .env; }
 HB=$(val HOME_BACKEND); say() { echo "[up] $*"; }
 cid() { docker inspect -f '{{.Id}}' hatch-fileserver 2>/dev/null || true; }
 
-# 默认的构建证明带时间戳，会让同样的内容每次得到不同摘要；peer-bob/alice 又共用一个标签，
-# 结果重复部署时它们会被无故重建（彩排实测）
-export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 say "构建镜像（没变的走缓存）"
 if [ "$HB" = livedisk ]; then
   docker build -q -t hatchos/livedisk:v1 livedisk/v1 >/dev/null

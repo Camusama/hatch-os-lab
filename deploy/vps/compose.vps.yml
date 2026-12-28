@@ -20,3 +20,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
     ports:
       - "127.0.0.1:18432:5432"
+  # peer-bob 与 peer-alice 是同一个镜像标签。两边都构建的话，compose 打的服务名标签不同、
+  # 摘要就不同，谁后写完算谁的，重复部署时两个 peer 会被无故重建（彩排实测）。只留 bob 构建
+  peer-alice:
+    build: !reset null
