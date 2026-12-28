@@ -11,7 +11,7 @@ loop 的所有关键事件走这一个出口 emit()，格式见 loop.spec.yaml �
 绝不影响 loop 本身；PG 不可达时只写 JSONL。
 
 kind 全集（EVENT_KINDS）：
-  run_started      一个 run 开始（带用户消息预览）
+  run_started      一个 run 开始（用户消息预览 / 引擎 / loop 模式 / 配置的模型；resume = 审批后续跑）
   message          用户/助手消息（role + 预览 + 助手的 tool_calls 名）
   step             一次模型调用开始（step = langgraph superstep）
   tool_proposed    模型提出工具调用（工具名 + 参数预览）
@@ -23,6 +23,7 @@ kind 全集（EVENT_KINDS）：
   child_spawned    派出子对话（sub_id / task 预览 / wake）
   child_finished   子对话终态（sub_id / status / 回音是否已写入主对话时间线）
   step_limit       步数上限临近/触发（remaining_steps）
+  pace_switch      协调器切档（from / to / reason / conditions；thread_id 固定为 "-"）
   run_finished     终止（outcome: succeeded|failed|interrupted|step_limit，带原因）
 """
 from __future__ import annotations
@@ -37,6 +38,7 @@ EVENT_KINDS = (
     "run_started", "message", "step", "tool_proposed", "tool_gated",
     "tool_executed", "interrupted", "resumed", "compaction",
     "child_spawned", "child_finished", "parent_woken", "dispatch_required", "step_limit", "run_finished",
+    "pace_switch",
 )
 
 _FILE = Path(os.environ.get(

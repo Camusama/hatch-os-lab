@@ -231,6 +231,10 @@ class Coordinator:
             self.switches += 1
             self.history.append({"at": round(self.since, 1), "from": prev, "to": tier,
                                  "reason": reason})
+            # pace_state 只留最近 12 次切换；事件日志里长期留底，Debug 视图按时间对回某一轮
+            from agent import loop_events
+            loop_events.emit("pace_switch", None, **{"from": prev, "to": tier},
+                             reason=reason, conditions=conds)
         try:
             self._write_state(c, tier, reason, conds, force=switched)
         except Exception:

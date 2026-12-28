@@ -16,6 +16,7 @@ import { useQueryState, parseAsBoolean } from "nuqs";
 import { GenericInterruptView } from "./generic-interrupt";
 import { ApprovalRequestCard, isApprovalRequest } from "./approval-card";
 import { useArtifact } from "../artifact";
+import { DebugButton } from "./debug-dialog";
 
 function CustomComponent({
   message,
@@ -106,7 +107,9 @@ function Interrupt({
 
 function SubReportCard({
   report,
+  messageId,
 }: {
+  messageId?: string;
   report: {
     sub_id: string;
     agent: string;
@@ -137,6 +140,7 @@ function SubReportCard({
         </span>
         <span>{report.agent}</span>
         <span className="ml-auto">{report.sub_id}</span>
+        <DebugButton messageId={messageId} />
       </div>
       <div className="mb-1 font-medium break-words">{report.task}</div>
       <div className="text-muted-foreground mb-0.5 text-xs">
@@ -205,7 +209,7 @@ export function AssistantMessage({
         summary: string;
       }
     | undefined;
-  if (report) return <SubReportCard report={report} />;
+  if (report) return <SubReportCard report={report} messageId={message?.id} />;
 
   return (
     <div className="group mr-auto flex w-full items-start gap-2">
@@ -213,6 +217,9 @@ export function AssistantMessage({
         {isToolResult ? (
           <>
             <ToolResult message={message} />
+            <div className="mr-auto -mt-2 flex h-0 overflow-visible opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+              <DebugButton messageId={message.id} />
+            </div>
             <Interrupt
               interrupt={threadInterrupt}
               isLastMessage={isLastMessage}
@@ -269,6 +276,7 @@ export function AssistantMessage({
               />
               <CommandBar
                 content={contentString}
+                messageId={message?.id}
                 isLoading={isLoading}
                 isAiMessage={true}
                 handleRegenerate={() => handleRegenerate(parentCheckpoint)}

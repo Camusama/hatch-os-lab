@@ -135,6 +135,7 @@ export function HumanMessage({
           <CommandBar
             isLoading={isLoading}
             content={contentString}
+            messageId={message.id}
             isEditing={isEditing}
             setIsEditing={(c) => {
               if (c) {

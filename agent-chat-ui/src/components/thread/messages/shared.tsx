@@ -12,6 +12,7 @@ import { TooltipIconButton } from "../tooltip-icon-button";
 import { AnimatePresence, motion } from "framer-motion";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DebugButton } from "./debug-dialog";
 
 function ContentCopyable({
   content,
@@ -117,6 +118,7 @@ export function BranchSwitcher({
 
 export function CommandBar({
   content,
+  messageId,
   isHumanMessage,
   isAiMessage,
   isEditing,
@@ -126,6 +128,7 @@ export function CommandBar({
   isLoading,
 }: {
   content: string;
+  messageId?: string;
   isHumanMessage?: boolean;
   isAiMessage?: boolean;
   isEditing?: boolean;
@@ -216,6 +219,7 @@ export function CommandBar({
           <Pencil />
         </TooltipIconButton>
       )}
+      <DebugButton messageId={messageId} />
     </div>
   );
 }

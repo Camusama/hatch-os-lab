@@ -1,0 +1,33 @@
+== 当前分支逐条
+200 0.26 s human runs ['01a2ba8a-0927'] msgs 4 tools [('sandbox_exec', 651)] []
+200 0.25 s ai runs ['01a2ba8a-0927'] msgs 4 tools [('sandbox_exec', 651)] []
+200 0.26 s tool runs ['01a2ba8a-0927'] msgs 4 tools [('sandbox_exec', 651)] []
+200 0.25 s ai runs ['01a2ba8a-0927'] msgs 4 tools [('sandbox_exec', 651)] []
+200 0.25 s human runs ['01a2ba8a-304d'] msgs 2 tools [] []
+200 0.23 s ai runs ['01a2ba8a-304d'] msgs 2 tools [] []
+200 0.26 s human runs ['01a2ba8a-ae3e', '01a2ba8b-a170'] msgs 6 tools [('set_thread_level', 141), ('get_thread_level', 267)] []
+200 0.28 s ai runs ['01a2ba8a-ae3e', '01a2ba8b-a170'] msgs 6 tools [('set_thread_level', 141), ('get_thread_level', 267)] []
+200 0.29 s tool runs ['01a2ba8a-ae3e', '01a2ba8b-a170'] msgs 6 tools [('set_thread_level', 141), ('get_thread_level', 267)] []
+200 0.26 s ai runs ['01a2ba8a-ae3e', '01a2ba8b-a170'] msgs 6 tools [('set_thread_level', 141), ('get_thread_level', 267)] []
+200 0.26 s tool runs ['01a2ba8a-ae3e', '01a2ba8b-a170'] msgs 6 tools [('set_thread_level', 141), ('get_thread_level', 267)] []
+200 0.27 s ai runs ['01a2ba8a-ae3e', '01a2ba8b-a170'] msgs 6 tools [('set_thread_level', 141), ('get_thread_level', 267)] []
+200 0.29 s human runs ['01a2ba8c-9c44*', '01a2ba8c-ab5f'] msgs 4 tools [('sandbox_exec', 445)] ['interrupt', 'resume']
+200 0.26 s ai runs ['01a2ba8c-9c44*', '01a2ba8c-ab5f'] msgs 4 tools [('sandbox_exec', 445)] ['interrupt', 'resume']
+200 0.26 s tool runs ['01a2ba8c-9c44*', '01a2ba8c-ab5f'] msgs 4 tools [('sandbox_exec', 445)] ['interrupt', 'resume']
+200 0.26 s ai runs ['01a2ba8c-9c44*', '01a2ba8c-ab5f'] msgs 4 tools [('sandbox_exec', 445)] ['interrupt', 'resume']
+== 旧分支上的消息（审批被拒那轮）
+200 0.3
+[('01a2ba8a-dee9-769c-8830-4a8553bd0a1e', True, None), ('01a2ba8b-1beb-70ee-a86c-58fe1b15666e', None, True)] ['interrupt', 'resume'] [('sandbox_exec', 421, 2)]
+== 不存在
+(404, {'error': '这条消息没有落进检查点，查不到运行记录'})
+(404, {'error': '这条消息没有落进检查点，查不到运行记录'})
+== 与库对账：B1 那一轮
+  库 2568 2026-12-28T02:45:38.247000+00:00 run_started 01a2ba8a-0927-73d7-a877-8e0fc1f33ecc {"loop": "omb", "input": "帮我算一下 2 的 20 次方是多少，别心算，真去算一下，把结果告诉我", "model": "claude/claude-opus-5-6", "engine": "langgraph"}
+  库 2569 2026-12-28T02:45:38.390000+00:00 message 01a2ba8a-0927-73d7-a877-8e0fc1f33ecc {"role": "user", "text": "帮我算一下 2 的 20 次方是多少，别心算，真去算一下，把结果告诉我"}
+  库 2572 2026-12-28T02:45:41.527000+00:00 tool_proposed 01a2ba8a-1616-72ea-b43b-784b04be4896 {"tool": "sandbox_exec", "input": "{'command': \"echo $((2**20)) || python3 -c 'print(2**20)'\"}", "tool_call_id": "toolu_01PRehHHbp31J1W6tofSuhHy"}
+  库 2574 2026-12-28T02:45:42.178000+00:00 tool_executed 01a2ba8a-1616-72ea-b43b-784b04be4896 {"ok": true, "bytes": 99, "output": "$ echo $((2**20)) || python3 -c 'print(2**20)' ⏎ 1048576 ⏎  ⏎ [exit=0 · 1ms · session=main · env=main]"}
+  库 2577 2026-12-28T02:45:43.238000+00:00 run_finished 01a2ba8a-0927-73d7-a877-8e0fc1f33ecc {"outcome": "succeeded"}
+  工具耗时 库 651 接口 651
+  run 耗时 库 4991 接口 4991
+  token 合计 库 35423 接口 35423
+  入参 库 {'command': "echo $((2**20)) || python3 -c 'print(2**20)'"} 接口 {'command': "echo $((2**20)) || python3 -c 'print(2**20)'"} True

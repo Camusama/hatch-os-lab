@@ -25,6 +25,7 @@ HTTP 接口（由 langgraph.json 的 http.app 挂在编排服务上，任一副�
   GET  /hub/tasks/{id}/events        该任务的状态流转
   GET  /hub/tasks/{id}/progress      该任务的真实进度（第几步/当前在做什么/起止时间/步骤时间线）
   POST /hub/conversations/{tid}/ensure  打开对话前确保编排服务里有这条线程（修 thread not found）
+  GET  /hub/conversations/{tid}/messages/{mid}/debug  该消息所属一轮的真实运行记录（只读，见 debug_view.py）
   POST /hub/tasks/{id}/approval      批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision}
   GET  /hub/tasks/stream             SSE：登记表一有变化就推完整快照
 """
@@ -787,6 +788,12 @@ def _build_app():
         out = await _run(ensure_conversation, req.path_params["tid"])
         return JSONResponse(out or {"error": "not found"}, status_code=200 if out else 404)
 
+    async def debug(req: Request):
+        from agent import debug_view
+        out = await _run(debug_view.message_debug, req.path_params["tid"], req.path_params["mid"])
+        return JSONResponse(out or {"error": "这条消息没有落进检查点，查不到运行记录"},
+                            status_code=200 if out else 404)
+
     async def progress(req: Request):
         out = await _run(task_progress, req.path_params["id"])
         return JSONResponse(out or {"error": "not found"}, status_code=200 if out else 404)
@@ -863,6 +870,7 @@ def _build_app():
         Route("/hub/conversations", conversations, methods=["GET"]),
         Route("/hub/conversations/side", side, methods=["POST"]),
         Route("/hub/conversations/{tid}/ensure", ensure, methods=["POST"]),
+        Route("/hub/conversations/{tid}/messages/{mid}/debug", debug, methods=["GET"]),
         Route("/hub/tasks/{id}/progress", progress, methods=["GET"]),
         Route("/hub/conversations/{tid}", rename, methods=["PATCH"]),
         Route("/hub/conversations/{tid}", delete, methods=["DELETE"]),

@@ -291,6 +291,17 @@ class LoopEventHandler(BaseCallbackHandler):
     def _tid(meta: dict | None) -> str | None:
         return (meta or {}).get("thread_id")
 
+    @staticmethod
+    def _input_text(inputs) -> str:
+        """经 HTTP 进来的消息是 dict，不是消息对象；只用于事件记录。"""
+        msgs = inputs.get("messages") if isinstance(inputs, dict) else None
+        for m in reversed(msgs if isinstance(msgs, list) else []):
+            if isinstance(m, dict) and (m.get("type") or m.get("role")) in ("human", "user"):
+                c = m.get("content")
+                return c if isinstance(c, str) else " ".join(
+                    b.get("text") or f"[{b.get('type')}]" for b in c or [] if isinstance(b, dict))
+        return ""
+
     def on_chain_start(self, serialized, inputs, *, run_id, parent_run_id=None,
                        metadata=None, **kw):
         if parent_run_id is not None or not (metadata or {}).get("thread_id"):
@@ -317,9 +328,13 @@ class LoopEventHandler(BaseCallbackHandler):
             dispatch.turn_started(tid, last)
         except Exception:
             pass
-        ev.emit("run_started", tid, run_id=run_id, input=ev.preview(last))
-        if last:
-            ev.emit("message", tid, run_id=run_id, role="user", text=ev.preview(last))
+        from . import engines
+        text = last or self._input_text(inputs)
+        extra = {"resume": True} if type(inputs).__name__ == "Command" else {}
+        ev.emit("run_started", tid, run_id=run_id, input=ev.preview(text), engine=engines.ACTIVE,
+                loop=os.environ.get("AGENT_LOOP", "omb"), model=os.environ.get("LLM_MODEL"), **extra)
+        if text:
+            ev.emit("message", tid, run_id=run_id, role="user", text=ev.preview(text))
 
     def on_chat_model_start(self, serialized, messages, *, run_id, metadata=None, **kw):
         self._llm[str(run_id)] = self._tid(metadata)
@@ -342,7 +357,8 @@ class LoopEventHandler(BaseCallbackHandler):
         self._tool[str(run_id)] = self._tid(metadata)
         ev.emit("tool_proposed", self._tid(metadata), step=(metadata or {}).get("langgraph_step"),
                 run_id=run_id, tool=(serialized or {}).get("name") or kw.get("name"),
-                input=ev.preview(input_str))
+                input=ev.preview(input_str),
+                **({"tool_call_id": kw["tool_call_id"]} if kw.get("tool_call_id") else {}))
 
     def on_tool_end(self, output, *, run_id, **kw):
         tid = self._tool.pop(str(run_id), None)
