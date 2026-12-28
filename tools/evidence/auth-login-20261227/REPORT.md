@@ -54,3 +54,19 @@
 
 ## 其他
 - `pnpm audit`：Next 16.4.3 有多条中危公告，16.4.5 修复；其中一条涉及「自托管并转发上游响应」，与这里的用法相近。本次未升级。
+
+## 下半程核实（2026-12-27 23:00 后）：Google 未生效，按派单要求停下
+派单说 GitHub、Google 都已建好并填进 Supabase。直接查 Supabase 线上状态的结果：
+
+| 项 | GitHub | Google |
+|---|---|---|
+| `/auth/v1/settings` 开关 | `true` | **`false`** |
+| `/auth/v1/authorize` | 302 到 GitHub，回调是本项目的 `/auth/v1/callback` | **400 `provider is not enabled`** |
+| 绑定到主人 UID | 已绑定 | 没有 |
+| 登录页 | 有入口 | 无入口（`3-login-page-google-off.png`） |
+
+- 邮箱白名单：前后端一致，只有用户那两个邮箱。库里只有主人一个账号。
+- **差在哪**：Supabase 的 Google provider 没有处于开启状态。公开接口看不到 Client ID / secret 是否填过，所以不能断定是没填，还是填了没开或没保存。Google 那边的回调地址也要等开启后才能验证。
+- Redirect URLs 白名单这次没有重新读取，沿用上文记录。
+- 开启后还要用户本人做一次：先用 GitHub 登录，再在 `/login` 点「绑定 Google」，两个入口才会落到同一个 UID。
+- 验收电池第四轮**没有开始**，因此没有 `battery-round4-20261227/REPORT.md`。没有开过临时白名单或测试用户，没有改代码和配置。
