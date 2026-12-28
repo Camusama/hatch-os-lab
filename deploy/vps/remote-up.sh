@@ -5,7 +5,6 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 val() { sed -n "s/^$1='\(.*\)'\$/\1/p" .env; }
 HB=$(val HOME_BACKEND); say() { echo "[up] $*"; }
-cid() { docker inspect -f '{{.Id}}' hatch-fileserver 2>/dev/null || true; }
 
 say "构建镜像（没变的走缓存）"
 if [ "$HB" = livedisk ]; then
@@ -35,8 +34,7 @@ if [[ ",$(val COMPOSE_PROFILES)," == *,offline-seed,* ]]; then
 fi
 
 say "家目录服务（$HB）"
-before=$(cid)
-if [ -n "$before" ] && docker exec hatch-fileserver test -x /app/prod-inside.sh 2>/dev/null; then
+if docker exec hatch-fileserver test -x /app/prod-inside.sh 2>/dev/null; then
   # 活盘容器要被换掉时，先让它落盘并释放租约，否则新容器得等 90 秒租约过期
   want=$(docker compose config --hash fileserver | awk '{print $2}')
   have=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.config-hash"}}' hatch-fileserver)
@@ -56,10 +54,9 @@ for i in $(seq 60); do
 done
 
 say "其余服务"
-rt=$(docker inspect -f '{{.State.StartedAt}}' hatch-runtime 2>/dev/null || true)
 docker compose up -d
-# NFS 是 hard 挂载：fileserver 换了容器，没被重启过的 runtime 手里是旧挂载，会一直卡住
-if [ -n "$before" ] && [ "$before" != "$(cid)" ] && [ "$rt" = "$(docker inspect -f '{{.State.StartedAt}}' hatch-runtime)" ]; then
+# NFS 是 hard 挂载：fileserver 换了容器后，更早启动的 runtime 手里是旧挂载，会报 stale 或卡住
+if [[ "$(docker inspect -f '{{.Created}}' hatch-fileserver)" > "$(docker inspect -f '{{.State.StartedAt}}' hatch-runtime)" ]]; then
   say "fileserver 换过，重启 runtime-cell 重挂家目录"; docker restart hatch-runtime >/dev/null
 fi
 docker image prune -f >/dev/null
