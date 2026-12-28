@@ -121,7 +121,9 @@ def emit(kind: str, thread_id: str | None, step: int | None = None,
             _pg_insert(row)
             _FILE.parent.mkdir(parents=True, exist_ok=True)
             with _FILE.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+                # PG 那份的 owner_uid 由列默认值填；文件这份写在行里
+                f.write(json.dumps({**row, "owner_uid": os.environ.get("AUTH_OWNER_UID")},
+                                   ensure_ascii=False, default=str) + "\n")
         return row
     except Exception:
         return None

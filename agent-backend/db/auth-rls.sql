@@ -55,11 +55,17 @@ begin
     execute format('grant select, insert, update, delete on %I to app_user', t);
   end loop;
 
-  -- 整套系统共用的运行状态，不含对话内容，没有主人：请求内只读
+  -- 运行状态（协调器节奏、沙箱醒睡）：同样归 UID，由后台写，请求内只读自己的
   foreach t in array array['pace_state', 'cell_activity'] loop
+    execute format('alter table %I add column if not exists owner_uid uuid', t);
+    execute format('alter table %I alter column owner_uid set default public.app_default_owner()', t);
+    execute format('update %I set owner_uid = (select uid from app_owner) where owner_uid is null', t);
+    execute format('alter table %I alter column owner_uid set not null', t);
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists shared_read on %I', t);
-    execute format('create policy shared_read on %I for select to app_user using (true)', t);
+    execute format('drop policy if exists owner_only on %I', t);
+    execute format('create policy owner_only on %I for select to app_user '
+                   'using (owner_uid = (select auth.uid()))', t);
     execute format('grant select on %I to app_user', t);
   end loop;
 end $$;

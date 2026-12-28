@@ -132,6 +132,18 @@ check("请求里新建的行归主人", rows(OWNER, CONV, side["thread_id"]), [(
 check("换个 UID 看不到", rows(OTHER, CONV, side["thread_id"]), [])
 for t in ("conversations", "checkpoints", "checkpoint_blobs", "loop_events", "subconversations", "agent_tasks"):
     check(f"换个 UID 看 {t}", rows(OTHER, f"select count(*) from {t}"), [(0,)])
+# 运行状态：主人看得到自己的，换个 UID 一行也没有，请求内谁都不能写
+rows(None, "insert into pace_state (id, tier) values (1,'idle') on conflict (id) do update set tier='idle' returning 1")
+for t in ("pace_state", "cell_activity"):
+    check(f"主人看 {t}", rows(OWNER, f"select count(*) > 0 from {t}"), [(True,)])
+    check(f"换个 UID 看 {t}", rows(OTHER, f"select count(*) from {t}"), [(0,)])
+    check(f"{t} 全归主人", rows(None, f"select distinct owner_uid::text from {t}"), [(OWNER,)])
+    try:
+        rows(OWNER, f"update {t} set updated_at=now() returning 1")
+        check(f"请求内不能写 {t}", "写进去了", "拒绝")
+    except Exception as e:
+        check(f"请求内不能写 {t}", type(e).__name__, "InsufficientPrivilege")
+check("主人 /hub/pace 有档位", get("/hub/pace", token()).json()["tier"], "idle")
 check("换个 UID 改不动", rows(OTHER, "update conversations set title='x' returning 1"), [])
 try:
     rows(OTHER, "insert into conversations (thread_id, kind, owner_uid) values ('z','side',%s) returning 1", OWNER)

@@ -1,0 +1,21 @@
+线上库，只读。表 | 总行数 | 主人可见 | 另一个 UID 可见
+agent_task_events | 54 | 54 | 0
+agent_tasks | 21 | 21 | 0
+approval_levels | 6 | 6 | 0
+approvals | 5 | 5 | 0
+approved_commands | 9 | 9 | 0
+cell_activity | 3 | 3 | 0
+checkpoint_blobs | 576 | 576 | 0
+checkpoint_writes | 694 | 694 | 0
+checkpoints | 409 | 409 | 0
+conversations | 4 | 4 | 0
+decide_log | 89 | 89 | 0
+forks | 16 | 16 | 0
+loop_events | 548 | 548 | 0
+pace_state | 1 | 1 | 0
+routine_state | 2 | 2 | 0
+routines | 1 | 1 | 0
+subconversations | 6 | 6 | 0
+teammates | 2 | 2 | 0
+另一个 UID 全为 0: True | 主人可见=总数: True
+LangGraph 线程: 80 条，owner_uid 全是主人: True

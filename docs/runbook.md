@@ -46,6 +46,9 @@ bash cluster/run-cluster.sh start        # 4 副本 + Caddy LB(:2024)
   写；可用环境变量 `MCP_CONFIG` 另指文件），见 [mcp-support.md](mcp-support.md)。
 - Custom Agent 种子在 `seeds/agents/`，按其中 README 装进
   家目录后，主 agent 的 list_custom_agents 才看得到它们。
+- LangGraph 线程库按 UID 过滤（`src/agent/thread_owner.py`）。从没有归属的旧版本升级时，
+  先停集群，给 `.langgraph_api/core.sqlite` 里 `thread.metadata` 补上 `owner_uid`（= `AUTH_OWNER_UID`），
+  否则旧对话会打不开。
 - 沙箱技能在仓库根 `skills-examples/`，经 edge 的
   POST /sandbox/skills 装进沙箱卷（文件名带 .py）。
 

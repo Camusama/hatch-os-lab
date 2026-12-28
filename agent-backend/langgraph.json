@@ -1,1 +1,1 @@
-{"checkpointer": {"path": "./src/agent/checkpointer.py:generate_checkpointer"}, "dependencies": ["."], "env": ".env", "http": {"disable_mcp": true, "app": "./src/agent/auth.py:app"}, "graphs": {"agent": "./src/agent/graph.py:graph"}}
+{"checkpointer": {"path": "./src/agent/checkpointer.py:generate_checkpointer"}, "dependencies": ["."], "env": ".env", "auth": {"path": "./src/agent/thread_owner.py:auth", "disable_studio_auth": true}, "http": {"disable_mcp": true, "app": "./src/agent/auth.py:app"}, "graphs": {"agent": "./src/agent/graph.py:graph"}}
