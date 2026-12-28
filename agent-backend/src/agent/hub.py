@@ -463,10 +463,11 @@ def sync_subconversations():
             return
         subs = c.execute(
             "select id, parent_thread_id, child_thread_id, agent_name, task, status, "
-            "result_summary, progress, created_at, finished_at, cancel_requested "
+            "result_summary, progress, created_at, finished_at, cancel_requested, "
+            "provenance->>'title' "
             "from subconversations where parent_thread_id = any(%s) "
             "order by created_at desc limit 200", (list(convs),)).fetchall()
-        for (sid, parent, child, agent, task, st, res, prog, created, fin, cancel) in subs:
+        for (sid, parent, child, agent, task, st, res, prog, created, fin, cancel, name) in subs:
             row = c.execute("select status from agent_tasks where id=%s", (sid,)).fetchone()
             if st == "running":
                 if prog is None or prog.startswith(_SUB_QUEUED):
@@ -481,7 +482,7 @@ def sync_subconversations():
                 new = "failed"
             note = {"done": "子对话完成", "failed": "已叫停" if st == "cancelled" or cancel
                     else "子对话失败"}.get(new, prog)
-            title = (f"[{agent}] " if agent else "") + task
+            title = (f"[{agent}] " if agent else "") + (name or task)
             if not row:
                 c.execute("insert into agent_tasks (id, kind, conversation_id, title, "
                           "status, progress, result, ref_id, created_at, finished_at) "
@@ -635,7 +636,7 @@ def task_progress(task_id: str) -> dict | None:
         if not t:
             return None
         task = _task_row(t)
-        started = t[8]
+        started = begin = t[8]
         finished = t[10]
         now = _dt.datetime.now(_dt.timezone.utc)
         out = {"task_id": task_id, "status": task["status"], "kind": task["kind"],
@@ -648,6 +649,14 @@ def task_progress(task_id: str) -> dict | None:
             r = c.execute("select child_thread_id from subconversations where id=%s",
                           (task_id,)).fetchone()
             child = (r[0] if r else None) or task["ref_id"]
+            if task["status"] == "queued":
+                child = None   # 还没轮到：线程上现在跑的是同一队友的上一个任务
+            elif child:        # 队友线程多个任务共用：从上一个任务结束处数起
+                r = c.execute(
+                    "select max(p.finished_at) from subconversations p join subconversations me "
+                    "on me.child_thread_id=p.child_thread_id and p.created_at < me.created_at "
+                    "where me.id=%s", (task_id,)).fetchone()
+                begin = max(started, r[0]) if r and r[0] else started
         if child and task["status"] == "waiting_user":
             try:
                 out["approval"] = _child_approval(child)
@@ -658,15 +667,26 @@ def task_progress(task_id: str) -> dict | None:
             rows = c.execute(
                 "select id, ts, kind, step, run_id, payload from loop_events "
                 "where thread_id=%s and ts >= %s and ts <= %s order by id",
-                (child, started - _dt.timedelta(seconds=1), until)).fetchall()
+                (child, begin - _dt.timedelta(seconds=1 if begin == started else 0), until)).fetchall()
             if rows:
                 out["source"] = "loop_events"
                 tool_name = {}
                 steps = []
+                asking = False
+                base = None   # 常驻队友的线程步数是历次累计的，只数本次任务用掉的
                 for (_i, ts, kind, st, run_id, p) in rows:
+                    if st is not None:
+                        base = st - 1 if base is None else base
+                        st = st - base
                     if kind == "tool_proposed":
                         tool_name[run_id] = p.get("tool")
                     label = _step_label(kind, p)
+                    if kind == "tool_gated":
+                        asking = p.get("verdict") == "ask"
+                    elif kind in ("step", "tool_executed"):
+                        asking = False
+                    elif kind == "run_finished" and asking:
+                        label = "停下等你审批"   # 挂在审批卡上的 run 也以 succeeded 收尾
                     if kind == "tool_executed" and tool_name.get(run_id):
                         label = f"工具 {tool_name[run_id]} 返回" + ("" if p.get("ok", True) else "（失败）")
                     if kind == "step":

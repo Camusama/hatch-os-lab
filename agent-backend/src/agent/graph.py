@@ -1110,8 +1110,11 @@ def _deliver(sub_id, parent_tid, agent_name, task, status, summary, child_tid):
     try:
         hub.ensure_schema()
         with lock:
+            with _sub_pg() as c:   # 结果卡用面板上的短名字，没有才用任务全文
+                row = c.execute("select nullif(provenance->>'title', '') "
+                                "from subconversations where id=%s", (sub_id,)).fetchone()
             echoed = _wait_parent_free(parent_tid) and _post_report(
-                parent_tid, sub_id, agent_name, task, status, summary)
+                parent_tid, sub_id, agent_name, (row and row[0]) or task, status, summary)
             with _sub_pg() as c:
                 c.execute("update subconversations set reported_at=now() where id=%s", (sub_id,))
             _ev_to(parent_tid, "child_finished", sub_id=sub_id, status=status,
@@ -1325,7 +1328,7 @@ def _spawn_refusal(c, parent, task_sha, wake):
 
 @tool
 def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
-                          sandbox_env: str = "") -> str:
+                          sandbox_env: str = "", title: str = "") -> str:
     """派出一个子对话去独立、异步地完成一个子任务，子对话有自己
     独立的上下文，能多步调工具。实质性工作都用它：两件以上的事、
     要多次调工具的、耗时的。互相独立的在同一次回复里并行派（可连派多个）。
@@ -1337,6 +1340,7 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
     具名 agent 是常驻队友：每次都派到它自己的同一条对话里，它记得
     以前的任务（同一队友的多个任务会排队，一个个做）；默认 agent
     每次都是全新的一次性对话。同一任务正在跑时重复派发会被合并。
+    title 必填：任务面板里显示的短名字，20 字以内（如「查西雅图天气」）。
     wake 默认 True：同一轮派出的全部结束后唤醒你合成答复；False 只贴结果卡。
     sandbox_env 填 fork_sandbox 返回的 fork id 时，子对话在那个独立沙箱里干活；
     留空用主沙箱。
@@ -1391,7 +1395,7 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
     sub_id = "sub-" + _uuid.uuid4().hex[:8]
     prov = {"parent_thread_id": parent, "agent_name": agent or None,
             "task_sha256": task_sha, "decided_by": decided_by,
-            "batch": batch, "chain": chain}
+            "batch": batch, "chain": chain, "title": title.strip()[:60]}
     teammate_tid = None
     try:
         with _sub_pg() as c:
