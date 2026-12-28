@@ -1,0 +1,19 @@
+用户： 给我来一份天气简报
+操作： list_home_skills {}
+操作： load_skill {"name": "weather-brief"}
+操作： read_home_file {"path": "memory/notes.md"}
+操作： fetch_url {"url": "https://api.open-meteo.com/v1/forecast?latitude=47.6062&longitude=-122.3321&current=temperature_2m,apparent_temperature,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&temperature_unit=fahrenheit&timezone=auto&forecast_days=1"}
+取数： 已取到（2026-12-28 13:52:38 -0800）
+简报：
+天气简报：阴，现在气温 48.9°F，今天最高 48.9°F，最低 41.6°F，降雨概率 64%
+
+西雅图，体感温度 41.4°F（数据时间 2026-12-28T13:45 当地时间，来自 Open-Meteo）
+
+洗车指数请结合降雨概率判断。
+
+对得上 现在 简报 48.9 API 48.9
+对得上 体感 简报 41.4 API 41.4
+对得上 最高 简报 48.9 API 48.9
+对得上 最低 简报 41.6 API 41.6
+对得上 降雨概率 简报 64 API 64
+多出来的数字： 无 | 数据时间对得上： True | 三行格式： True | weather_code： 3

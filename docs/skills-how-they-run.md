@@ -29,6 +29,10 @@ runtime-cell、sandbox、fileserver、sentinel、edge、peer 各是
 Muse 加载 skill 的方式（指令注入），也是 OpenMausBot 里 bot
 读自己 memory/skills 的形态。
 
+> 2026-12-28 起，家目录里的 `weather-brief` 已改成取真实天气：由后端进程用 `fetch_url` 直接取，
+> 仍然不进 box、不启 VM。现在的原文见 `tools/evidence/battery-v5-20261228/b16-SKILL-after.md`；
+> 下面是 2026-12-25 的旧版，留作当时实测的记录。
+
 家目录里的真实实例（`skills/weather-brief/SKILL.md`）：
 
 ```markdown

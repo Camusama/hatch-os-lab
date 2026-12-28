@@ -20,6 +20,7 @@ const TOOL_LABEL: Record<string, string> = {
   list_skills: "查看有哪些技能",
   list_home_skills: "查看技能清单",
   load_skill: "查看技能说明",
+  fetch_url: "上网取数据",
   fork_sandbox: "复制一台电脑",
   list_forks: "查看复制出来的电脑",
   drop_fork: "删掉复制出来的电脑",
