@@ -18,6 +18,7 @@ const TOOL_LABEL: Record<string, string> = {
   run_skill: "使用技能",
   save_skill: "保存技能",
   list_skills: "查看有哪些技能",
+  list_home_skills: "查看技能清单",
   load_skill: "查看技能说明",
   fork_sandbox: "复制一台电脑",
   list_forks: "查看复制出来的电脑",

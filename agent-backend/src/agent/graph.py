@@ -385,7 +385,8 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
 
 @tool
 def list_skills() -> str:
-    """列出技能库里已保存的技能。"""
+    """列出 VM 技能库里已保存的脚本型技能（<名>.py）。技能库在 VM 里，这一步会叫醒 VM。
+    找技能先用 list_home_skills（不需要 VM），那里没有对得上的、又确实要跑脚本时才用这个。"""
     if _vmprovider.get_provider().name == "sprites":
         return ("sprites 后端下技能库还没接入 provider 层（仍在本地沙箱，"
                 "见 docs/vm-provider-layer.md）；切回 VM_BACKEND=local 再列技能。")
@@ -745,10 +746,89 @@ def _home_api(path_qs: str) -> str:
         return f"家目录 API 出错：{e}"
 
 
+SKILL_PURPOSE_MAX = 120
+
+
+def _skill_purpose(text: str) -> str:
+    """从说明书里取一句话用途。开头有 --- 元数据且写了 description 就用它；
+    没有就用标题加正文第一段的头一句，所以现有的说明书不用改格式。"""
+    lines = text.lstrip("\ufeff").splitlines()
+    if lines and lines[0].strip() == "---":
+        end = next((i for i, ln in enumerate(lines[1:], 1) if ln.strip() == "---"), None)
+        if end:
+            for i, ln in enumerate(lines[1:end], 1):
+                if ln.lower().startswith("description:"):
+                    d = ln.split(":", 1)[1].strip()
+                    if d in ("", "|", ">", "|-", ">-"):   # 多行写法：取后面缩进的几行
+                        more = []
+                        for nxt in lines[i + 1:end]:
+                            if not nxt.startswith((" ", "\t")):
+                                break
+                            more.append(nxt.strip())
+                        d = " ".join(more)
+                    d = d.strip("\"' ")
+                    if d:
+                        return d[:SKILL_PURPOSE_MAX]
+            lines = lines[end + 1:]
+    title, para = "", []
+    for ln in lines:
+        s = ln.strip()
+        if s.startswith("#"):
+            if para:
+                break
+            title = title or s.lstrip("#").strip()
+        elif s:
+            para.append(s)
+        elif para:
+            break
+    first = re.split(r"(?<=[。！？；])", "".join(para))[0]
+    return ("：".join(x for x in (title, first) if x) or "（说明书没写用途）")[:SKILL_PURPOSE_MAX]
+
+
+def _home_skills() -> list[tuple[str, str]]:
+    """扫家目录 skills/，返回有说明书（SKILL.md）的技能 [(名字, 一句话用途)]。
+    每次现读、不缓存：增删改说明书立刻生效。文件服务出错时抛异常，不当成「没有技能」。"""
+    import urllib.parse
+    raw = _home_api("/list?path=skills")
+    try:
+        entries = json.loads(raw)["entries"]
+    except Exception:
+        if "not a directory" in raw[:200]:
+            return []   # 还没有 skills/ 这个文件夹
+        raise RuntimeError(raw[:200])
+    out = []
+    for e in entries:
+        if not e.endswith("/") or e.startswith((".", "_")):
+            continue
+        name = e.rstrip("/")
+        text = _home_api("/read?path=" + urllib.parse.quote(f"skills/{name}/SKILL.md"))
+        if text.startswith('{"error": "not a file"'):
+            continue   # 只有脚本、没有说明书的，不归这里管
+        if text.startswith(('{"error"', "家目录 API 出错")):
+            raise RuntimeError(text[:200])
+        out.append((name, _skill_purpose(text)))
+    return out
+
+
+@tool
+def list_home_skills() -> str:
+    """列出家目录里的说明书型技能：名字 + 一句话用途。走文件服务，不需要 VM，
+    也不会叫醒它。用户的话可能对应某个技能时（用户通常不知道准确名字，
+    比如把 weather-brief 说成「天气简报」），先用这个看清单，按用途对上号，再用 load_skill 读说明书照着做。"""
+    try:
+        found = _home_skills()
+    except Exception as e:
+        return f"技能清单没有读到：文件服务出错（{e}）。这不等于没有技能，照实告诉用户暂时查不了。"
+    if not found:
+        return "家目录里还没有说明书型技能。"
+    return "你的文件里现有的技能说明书：\n" + "\n".join(
+        f"- {n}：{d}" for n, d in found)
+
+
 @tool
 def load_skill(name: str) -> str:
     """加载一个指令型技能：直接从家目录读 skills/<name>/SKILL.md 的内容，
-    读到后按里面的说明行事。这条路走文件服务的只读 API，不经过用户的 VM，
+    读到后按里面的说明行事。name 用 list_home_skills 清单里的准确名字。这条路走文件服务的只读 API，不经过用户的 VM，
     VM 关着也能加载。与 run_skill 的区别：那是把脚本送进 Sandbox 执行
     （执行型技能），这个只是把说明书读进上下文（指令型技能）。"""
     import urllib.parse
@@ -759,8 +839,9 @@ def load_skill(name: str) -> str:
     if "not a file" in str(out)[:200]:
         # 家目录只存指令型技能（skills/<名>/SKILL.md）；weather 这类执行型技能是
         # 沙箱技能库里的 <名>.py，走 list_skills / run_skill，不在这里。
-        return (f"家目录里没有指令型技能「{name}」（skills/{name}/SKILL.md 不存在）。"
-                f"如果它是执行型技能，请先 list_skills 看技能库，再用 run_skill(name='{name}.py') 执行；"
+        return (f"家目录里没有指令型技能「{name}」（skills/{name}/SKILL.md 不存在）。\n"
+                f"{list_home_skills.func()}\n"
+                f"上面有对得上的，就用那个名字再读一次。都对不上、而它可能是执行型技能时，请先 list_skills 看技能库，再用 run_skill(name='{name}.py') 执行；"
                 f"技能库里也没有的话，就是该技能不存在，如实告诉用户，不要编造结果。")
     return out
 
@@ -2025,7 +2106,7 @@ def _build_graph():
                  sandbox_exec, save_skill, run_skill, list_skills, voice_agent,
                  create_checkpoint, list_checkpoints, restore_checkpoint,
                  fork_sandbox, list_forks, drop_fork,
-                 load_skill, read_home_file, write_home_file,
+                 list_home_skills, load_skill, read_home_file, write_home_file,
                  spawn_subconversation, check_subconversations,
                  list_custom_agents, stop_subconversation,
                  list_teammates, reset_teammate,
@@ -2053,9 +2134,15 @@ def _build_graph():
                 "需要跑命令、算数据、处理文件时用 sandbox_exec 在 Sandbox 里执行"
                 "（那是隔离的执行面，放心跑，但它够不着密钥和家目录）；"
                 "可复用的流程先用 save_skill 存成技能，以后用 run_skill 直接跑，"
-                "不确定技能库里有什么时先 list_skills。"
-                "家目录里的指令型技能（SKILL.md 说明书）用 load_skill 加载，"
-                "家目录里的记忆/备忘类文件用 read_home_file 读、write_home_file 写——这几条都不需要 VM，"
+                "【找技能的顺序】用户要的东西像是有现成做法的（点名某种简报、报告、固定格式，或问有没有某个技能），"
+                "先用 list_home_skills 看文件层的清单，按用途对上号（用户说的是大白话，不会说准确名字），"
+                "再用 load_skill 读说明书，照着做。看清单、读说明书、读写文件、整理信息、按格式写答复都在本对话里直接做，"
+                "不派单，也不许为它们动用 VM；说明书里写明不要取数的，就不要去取。"
+                "说明书要求分行的，每行之间空一行，界面才会真的分行显示。"
+                "只有说明书的某一步真要跑命令或跑脚本，才在那一步用 sandbox_exec / run_skill（这时才会叫醒 VM）。"
+                "清单里没有对得上的，再判断任务本身要不要 VM：要跑现成脚本才用 list_skills 看 VM 里的脚本技能库；"
+                "不要为了找说明书去翻 VM，两边都没看过之前不要说找不到这个技能。"
+                "家目录里的记忆/备忘类文件用 read_home_file 读、write_home_file 写——以上读清单、读说明书、读写文件都不需要 VM，"
                 "VM 休眠时照常用，也不会叫醒它。写文件的结果以工具回执为准：回执说已写好，就直接告诉用户记好了；"
                 "回执说没写成或还没写好，才那样说。不要说要等 VM 在线或醒来才写入。"
                 "要给沙箱或家目录存档、回滚时用 create_checkpoint / list_checkpoints / "

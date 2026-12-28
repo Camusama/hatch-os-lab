@@ -70,8 +70,11 @@ VM 里只有 cell，所以「直读」是结构上自然的结果；OpenMausBot 
   127.0.0.1:18083，token 鉴权，只读、路径不得越出家目录）：
   给编排层的脸。
 
-主 agent（agent-backend）新增两个工具：
+主 agent（agent-backend）的只读工具：
 
+- `list_home_skills()`：扫 `skills/*/SKILL.md`，给出名字和一句话用途（2026-12-28 加）。
+  每次现读、不缓存；只有脚本没有说明书的不列。顺序是先看这份清单、对上号、
+  再读说明书，某一步真要跑程序才叫醒 VM；
 - `load_skill(name)`：读 `skills/<name>/SKILL.md` 进上下文（指令型）；
 - `read_home_file(path)`：直读家目录任意文件（如 `memory/notes.md`）。
 
