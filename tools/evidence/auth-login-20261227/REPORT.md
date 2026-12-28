@@ -1,0 +1,50 @@
+# 复刻版登录（Supabase Auth）：报告（2026-12-27）
+
+**状态：GitHub 登录门已在 :3080 上线。本人真实登录和登录态下的 B1 待补。Google 按用户决定本次不接。**
+
+## 改动面
+| 面 | 文件 |
+|---|---|
+| 前端 | `src/app/login/page.tsx`（登录页）、`src/proxy.ts`（唯一的门，验 token 并给转发请求带上）、`src/lib/auth.ts`（规则） |
+| 后端 | `src/agent/auth.py`（唯一的鉴权中间件，`langgraph.json` 改指向它） |
+| 数据层 | `db/auth-rls.sql`（owner 列、RLS、回填）、`src/agent/db.py`（请求内切到受限角色） |
+
+三处之外不得不动的：`api/hub`、`api/[..._path]`、`api/system` 三个转发路由要带 token；`resolve-api-url.ts` 支持同源地址；
+`next.config.mjs` 放宽经过门的请求体上限；`voice/bot.py` 带内部令牌。界面业务组件和 `hub.py`、`graph.py` 没有改，也没有手写归属过滤。
+
+## 哪些入口有门
+| 入口 | 状态 |
+|---|---|
+| :3080 / 公网 replica 的页面 | 未登录跳 `/login`；静态资源（`/_next/`、favicon）和登录页公开 |
+| :3080 的全部 `/api/*`（含安全存储） | 无 token 401，名单外 403 |
+| LangGraph :2024、四个副本、公网 api 域名 | 可以直连，但同样要 token：401 / 403。只有 `GET /ok` 和 CORS 预检放行 |
+| 本栈进程互调 | 走 `Internal` 令牌，只在 `.env` |
+| 语音 callserver | 不归这道门管，用它自己的 `VOICE_API_TOKEN` |
+| 语音 bot :7860、控制面 :19090、authd 写入面 :18081 | 没接这道门。前两个本机回环可直连；:18081 只在回环，另有管理口令 |
+| edge :18088 | 没接这道门，监听所有网卡：`/policy`、`/audit`、`/inbox` 无凭证可读；sandbox 通道要主 agent 口令 |
+| 旧前端 :3081 | 没接这道门，处置待用户决定 |
+
+## provider 配置
+- GitHub：已开启，回调正确；secret 只在 Supabase。Google：未开启；登录页按 Supabase 的开关显示入口，以后开启会自动出现。
+- Site URL 为公网 replica；Redirect URLs 含 `http://localhost:3080/**` 和公网 replica。
+- 自助注册关闭，邮箱登录关闭，允许手动绑定身份。
+
+## UID 归属
+- 主人账号只有一个，预先用白名单内、也是 GitHub 已验证主邮箱的那个地址建好；GitHub 首次登录应按邮箱自动并入（待本人登录后核实）。
+- 将来的 Google 用另一个白名单邮箱，不会自动并入：要先用 GitHub 登录，再在 `/login` 点「绑定 Google」。没绑定前会被拒，不会另起一份数据。
+- 16 张业务表加了 `owner_uid` 和 RLS，存量全部回填到主人；public 下所有表都开了 RLS，anon / authenticated 的表权限已收回。
+- **安全存储条目不在 Supabase**，在 authd 的加密文件里，没有 owner 列，只靠登录门保护。
+- RLS 覆盖 `/hub/*` 请求；后台进程、LangGraph 自身的检查点读写、设置页的两个 Python 脚本用原连接角色，不受 RLS 约束，靠门拦住非主人。
+
+## 验收
+| 项 | 结果 | 证据 |
+|---|---|---|
+| 未登录跳登录页、接口 401 | 过 | `1-login-page.png`、`no-token.txt` |
+| 登录页有 GitHub 入口 | 过；Google 本次不接 | `1-login-page.png` |
+| 名单外邮箱被拒 | 过 | `2-email-denied.png`、`stranger.txt` |
+| 中间件 + RLS 测试（本地一次性库） | 43 项全过 | `agent-backend/tests/auth_tests.py` |
+| 本人 GitHub 登录 | 待用户 | 打开 :3080，点「使用 GitHub 登录」并授权，应直接进入主对话，原有对话都在 |
+| B1（登录态） | 待登录后跑 | |
+
+## 其他
+- `pnpm audit`：Next 16.4.3 有多条中危公告，16.4.5 修复；其中一条涉及「自托管并转发上游响应」，与这里的用法相近。本次未升级。

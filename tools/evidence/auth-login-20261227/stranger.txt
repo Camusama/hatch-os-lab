@@ -1,0 +1,5 @@
+# 名单外测试账号（*@example.com，测完已删除），Supabase 真实签发的 token
+自助注册                         -> 422 signup_disabled
+:3080 与公网 replica  GET /        -> 307 /login?denied=email_not_allowed
+:3080 与公网 replica  /api/vault、/api/hub/conversations、/api/system -> 403 email_not_allowed
+:2024 /hub/conversations、/info   -> 403 email_not_allowed
