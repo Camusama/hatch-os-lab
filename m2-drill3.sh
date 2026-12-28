@@ -5,6 +5,8 @@
 #  先拆后启是确定性的，不靠抢时序。）
 cd ~/hatch-os-lab || exit 1
 export PATH=/opt/homebrew/bin:$PATH
+# docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
+export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
 EV=/tmp/m2-evidence3.log
 : > "$EV"
 say() { echo "[$(date +%T)] $*" >> "$EV"; }

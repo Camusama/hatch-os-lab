@@ -4,6 +4,8 @@
 # 每次运行会新增一条假登录并在最后删除它；任一项不符，退出码非 0
 set -uo pipefail
 cd "$(dirname "$0")"
+# docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
+export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
 
 # 与 docker-compose.yml 里的教学占位值一致
 export VAULT_ADMIN_TOKEN="${VAULT_ADMIN_TOKEN:-teaching-only-vault-admin-token}"

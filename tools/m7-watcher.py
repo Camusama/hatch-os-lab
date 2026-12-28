@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 import time
@@ -8,6 +9,8 @@ TAG = sys.argv[1]
 FREEZE_AT = int(sys.argv[2])
 LANDED = "/tmp/m7-landed.txt"
 ENV = {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin", "HOME": "/Users/marcusyang"}
+# docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
+ENV["DOCKER_HOST"] = os.environ.get("DOCKER_HOST") or "unix:///Users/marcusyang/.colima-hatch/default/docker.sock"
 
 seen = []
 deadline = time.time() + 180

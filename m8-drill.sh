@@ -5,6 +5,8 @@
 # 数据完好；文件服务与 VM 生命周期互相独立。
 cd ~/hatch-os-lab || exit 1
 export PATH=/opt/homebrew/bin:$PATH
+# docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
+export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
 EV=/tmp/m8-evidence.log
 : > "$EV"
 say() { echo "[$(date +%T)] $*" | tee -a "$EV"; }

@@ -1,0 +1,44 @@
+# 1. 假默认 context 对照（pin-ab.py）
+改前：不带落点 | docker compose ps | 退出码 1 | 输出 0 行 | 碰默认 context 5 次
+改前：不带落点 | docker volume ls | 退出码 1 | 输出 0 行 | 碰默认 context 5 次
+改前：不带落点 | docker logs --tail | 退出码 1 | 输出 0 行 | 碰默认 context 5 次
+改后：带 route.ts 里的落点 | docker compose ps | 退出码 0 | 输出 11 行 | 碰默认 context 0 次
+改后：带 route.ts 里的落点 | docker volume ls | 退出码 0 | 输出 13 行 | 碰默认 context 0 次
+改后：带 route.ts 里的落点 | docker logs --tail | 退出码 0 | 输出 1 行 | 碰默认 context 0 次
+
+# 2. 打开设置页时，:3080 开发服务器（pid 97301）派生的 docker 进程实际落点
+11:49:32 ppid 97301 docker compose ps --format json | DOCKER_HOST = unix:///Users/marcusyang/.colima-hatch/default/docker.sock
+11:49:33 ppid 97301 docker compose ps --format json | DOCKER_HOST = unix:///Users/marcusyang/.colima-hatch/default/docker.sock
+11:49:45 ppid 97301 docker compose ps --format json | DOCKER_HOST = unix:///Users/marcusyang/.colima-hatch/default/docker.sock
+11:49:45 ppid 91243 /opt/homebrew/lib/docker/cli-plugins/docker-compose compose  | DOCKER_HOST = unix:///Users/marcusyang/.colima-hatch/default/docker.sock
+11:51:05 ppid 97301 docker compose ps --format json | DOCKER_HOST = unix:///Users/marcusyang/.colima-hatch/default/docker.sock
+11:51:05 ppid 92835 /opt/homebrew/lib/docker/cli-plugins/docker-compose compose  | DOCKER_HOST = unix:///Users/marcusyang/.colima-hatch/default/docker.sock
+共 6 个 docker 进程
+
+# 3. hatch 虚拟机直查（显式 DOCKER_HOST）
+虚拟机 colima-hatch
+authd	hatch-authd	Up 17 hours
+edge	hatch-edge	Up 11 hours
+egress-gate	hatch-egress	Up 19 hours
+fileserver	hatch-fileserver	Up 19 hours
+hostsvc	hatch-hostsvc	Up 19 hours
+loginagent	hatch-loginagent	Up 19 hours
+peer-alice	hatch-peer-alice	Up 19 hours
+peer-bob	hatch-peer-bob	Up 19 hours
+postgres	hatch-postgres	Up 19 hours (healthy)
+runtime-cell	hatch-runtime	Up 19 hours
+sentinel	hatch-sentinel	Up 11 hours
+存储 13 块
+167edc8c36d89d69503afb850c92b2e859579fca50e54ff1b0555bee7b70b034
+hatch-os-lab_alice_mail
+hatch-os-lab_alice_share
+hatch-os-lab_authd_secrets
+hatch-os-lab_bob_mail
+hatch-os-lab_bob_share
+hatch-os-lab_checkpoints_data
+hatch-os-lab_home_checkpoints
+hatch-os-lab_home_staged
+hatch-os-lab_pg_data
+hatch-os-lab_sandbox_skills
+hatch-os-lab_sandbox_ws
+hatch-os-lab_state_data

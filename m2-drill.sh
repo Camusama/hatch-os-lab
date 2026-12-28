@@ -3,6 +3,8 @@
 # 在 Mac 上本地跑（时序在本机内完成，不受 SSH 延迟影响）。
 cd ~/hatch-os-lab || exit 1
 export PATH=/opt/homebrew/bin:$PATH
+# docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
+export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
 
 count() {
   # 重建刚完成时 edge/runtime 可能瞬时 502，读到空表会误报 0，故重试几次取非零结果

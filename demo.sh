@@ -2,6 +2,8 @@
 # 负面对照实验：在 peer-bob 容器里逐项验证“没有路”这件事
 # 用法：docker compose up -d 之后，在本目录执行 bash demo.sh
 set -u
+# docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
+export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
 PEER="docker compose exec -T peer-bob python3 -c"
 
 echo "== 实验 1：peer 想直连 authd 偷密钥（网络层根本没有这条路）"

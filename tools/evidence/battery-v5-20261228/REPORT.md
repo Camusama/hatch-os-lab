@@ -216,3 +216,48 @@ B13 原本有第三句「用你天气简报的格式写一份」，第一次跑�
 ### 清理与边界
 - 临时侧聊、它的审批设置和复制出来的那台都已删。另开的那个任务由常驻帮手 researcher 执行，会在家目录 `agents/` 下留一份回报，没有动。
 - kuma.db、`livedisk/`、公司电脑没有碰；homelab 只有上面那一次只读列出。
+
+## 八、设置页读错 docker 的修复（2026-12-28 11:47–11:51，太平洋时间）
+
+**结论：已修，待派单方定论。** 设置页和「设备」页现在列的是 hatch 虚拟机的服务和存储，不再依赖默认 context。上一节没验到的三件也补验通过。
+
+### 根因与改法
+`agent-chat-ui/src/app/api/system/route.ts` 有三处 docker 调用（列服务、列存储、看服务日志），共用的环境 `DOCKER_ENV` 没有带落点，于是落到系统默认的 homelab。现在 `DOCKER_ENV` 显式带 `DOCKER_HOST`，约定与 `vmprovider.py` 的 `_docker_env()` 相同：先读环境变量，没有就用 `~/.colima-hatch/default/docker.sock`。
+
+### 裸调用盘点
+
+| 位置 | 之前 | 处理 |
+|---|---|---|
+| `api/system/route.ts`，3 处 | 裸 | 已钉 |
+| `demo.sh`、`demo-vault.sh` | 裸 | 已钉 |
+| `m2-drill.sh`、`m2-drill2.sh`、`m2-drill3.sh`、`m7-drill.sh`、`m8-drill.sh` | 裸，含 `compose down` / `kill` / `up` | 已钉 |
+| `tools/m7-watcher.py` | 裸，含 `compose pause` | 已钉 |
+| `tools/fork_cap_drill.py` | 裸 docker + 裸 `colima ssh` | 已钉 `DOCKER_HOST` 和 `COLIMA_HOME` |
+| `vmprovider.py`、`cluster/run-cluster.sh`、`deploy/vps/hatch-vps.sh` | 已显式指定 | 不用改 |
+| `deploy/vps/remote-*.sh` | 在 VPS 上跑，用的是 VPS 自己的 docker | 不用改 |
+| `livedisk/` 下的 `accept.sh`、`livedisk.sh`、`v1/attach.sh`、`v1/drills.sh`、`v1/ld.sh`、`v1/ldfs.sh` | **仍是裸调用** | 禁区，没有改 |
+
+演练脚本只做了语法检查和「钉死在第一条 docker 命令之前」的核对，**没有实跑**：它们会停掉或重建正在用的 hatch 服务。钉死之后，这些脚本拆的就是正在用的这一套，跑之前要留意。
+
+### 复验
+用内置浏览器、已有的登录态打开 :3080。原始输出在 `pin-check.txt`。
+
+| 看什么 | 结果 | 截图 |
+|---|---|---|
+| 「设备」页 | 11 个服务，中文名、状态、运行时长都正常；名单和时长与直查 hatch 虚拟机一致 | pin-devices、pin-devices-2 |
+| 服务日志 | 打开「消息进出口」的日志，读到内容 | 无 |
+| 「文件系统访问权限」页 | 13 块存储，与直查 hatch 虚拟机一致 | pin-files |
+| 「安全存储」页 | 4 个条目正常列出，账号打码，没有报错。只看，没有新增、编辑或删除 | pin-vault |
+| 改审批档位 | 对话 01a2b114 从「跟随默认」改成「动手前都先问你」：提示已保存，刷新页面后仍在，后台的判定函数读到 `ask` | pin-level-changed |
+| 改回 | 改回「跟随默认」，后台读到 `approve-for-me`，全部档位设置与改前逐项一致 | pin-level-restored |
+
+档位只在一条旧对话上改，没有动全局默认；「生效」由后台判定函数确认，没有另发消息触发审批卡。
+
+### homelab 零接触的依据
+- **实际落点**：打开设置页期间抓到开发服务器派生的 6 个 docker 进程，`DOCKER_HOST` 全部是 hatch。`volume ls` 和 `logs` 结束太快没抓到，但它们用同一个 `DOCKER_ENV`，列出的内容也与 hatch 一致。
+- **对照实验**（`pin-ab.py`）：把默认 context 换成只计数的假 socket。不带落点时，三条命令各连它 5 次；带上落点后都是 0 次。
+- 没有登录 homelab 查访问记录，因为查记录本身就是接触。
+
+### 测试与边界
+- 类型检查通过。前端是开发模式，改完即生效，没有重启任何服务。
+- kuma.db、`livedisk/`、公司电脑没有碰；homelab 没有执行任何操作。

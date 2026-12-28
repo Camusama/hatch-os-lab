@@ -5,6 +5,9 @@ sys.path.insert(0, os.path.expanduser("~/hatch-os-lab/agent-backend/src"))
 os.chdir(os.path.expanduser("~/hatch-os-lab/agent-backend"))
 from dotenv import load_dotenv; load_dotenv(".env")
 from agent import graph as g
+# docker / colima 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
+os.environ["DOCKER_HOST"] = os.environ.get("DOCKER_HOST") or "unix://" + os.path.expanduser("~/.colima-hatch/default/docker.sock")
+os.environ["COLIMA_HOME"] = os.path.expanduser("~/.colima-hatch")
 
 def t(): return time.strftime("%H:%M:%S")
 def say(*a): print(t(), *a, flush=True)

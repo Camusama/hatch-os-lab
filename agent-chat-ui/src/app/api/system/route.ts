@@ -19,9 +19,15 @@ const LAB = process.env.HATCH_LAB_DIR ?? path.join(os.homedir(), "hatch-os-lab")
 const BACKEND_DIR =
   process.env.AGENT_BACKEND_DIR ?? path.join(os.homedir(), "agent-backend");
 const run = promisify(execFile);
+// hatch 栈的 docker 落点，与 vmprovider.py 的 _docker_env() 同一约定：读 DOCKER_HOST，
+// 无则专用 VM ~/.colima-hatch。绝不依赖系统默认 docker context（那是 homelab）。
+// 本文件所有 docker 子进程都必须带 DOCKER_ENV。
 const DOCKER_ENV = {
   ...process.env,
   PATH: `/opt/homebrew/bin:${process.env.PATH ?? ""}`,
+  DOCKER_HOST:
+    process.env.DOCKER_HOST ||
+    `unix://${path.join(os.homedir(), ".colima-hatch/default/docker.sock")}`,
 };
 
 async function jget(url: string) {
