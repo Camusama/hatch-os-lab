@@ -1,0 +1,36 @@
+07:54:05 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=72
+07:54:35 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=102
+07:55:06 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=133
+07:55:36 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=163
+07:56:06 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=193
+07:56:36 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=223
+07:57:07 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=254
+07:57:37 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=284
+07:58:08 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=315
+# monitor interrupted 07:58:08Z, resumed 08:00:03Z; idle timer unaffected
+08:00:04 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=431
+08:00:34 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=461
+08:01:04 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=491
+08:01:34 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=521
+08:02:04 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=551
+08:02:35 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=582
+08:03:05 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=612
+08:03:35 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=642
+08:04:05 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=672
+08:04:36 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=703
+08:05:06 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=733
+08:05:36 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=763
+08:06:06 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=793
+08:06:37 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=824
+08:07:07 running exit=0 fin=2026-12-28T07:14:34.395800849Z start=2026-12-28T07:37:32.469294078Z | pace=idle wakes=54 switches=20 last_wake=run_started | cell=running idle_s=854
+# monitor stopped 08:07:3xZ (person interrupted); sleep confirmed by one-off check:
+08:08:18Z
+exited exit=137 fin=2026-12-28T08:08:05.541028741Z
+-- select tier,since,wakes,switches,last_wake_reason from pace_state
+{'tier': 'idle', 'since': '2026-12-28 07:53:19.951098+00:00', 'wakes': '54', 'switches': '20', 'last_wake_reason': 'run_started'}
+-- select state,last_activity_at,updated_at from cell_activity where cell='sandbox'
+{'state': 'sleeping', 'last_activity_at': '2026-12-28 07:52:53.492897+00:00', 'updated_at': '2026-12-28 08:07:55.241884+00:00'}
+08:08:29 界面发送 echo woke-$((6*7))；约 4.9 秒后界面出现 woke-42，exit=0
+--- 快速版 tools/cell_sleep_drill.py ---
+08:08:54 启动；08:09:04 pace=idle，开始 10 秒阈值；08:09:15 state=sleeping，容器 Exited 137（FinishedAt 08:09:15），总用时 20.8 秒
+08:09:25 界面发送 echo fast-$((6*9))；约 4.2 秒后界面出现 fast-54，exit=0
