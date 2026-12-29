@@ -60,7 +60,7 @@ pnpm install
 cp .env.example .env.local  # NEXT_PUBLIC_API_URL=/api，HUB_API_URL 指向 LB(:2024)，
                             # 登录要填 Supabase 与 AUTH_* 几项（两边 .env 一致），
                             # 另填 VOICE_API_TOKEN、VAULT_ADMIN_TOKEN（主 agent 口令不在前端）
-pnpm dev -p 3080
+pnpm dev -H 127.0.0.1 -p 3080   # 只听本机；不写 -H 会对整个局域网开放
 ```
 
 ## 4. 语音（可选，agent-backend/voice）
