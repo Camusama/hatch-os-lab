@@ -24,7 +24,7 @@ Mac 上 `~/hatch-os-lab` 工作区当时的 `agent-backend/src/agent/graph.py`
 | C-06 | SM-02 受闸动作清单 | `_exec_gate` 调用点：sandbox_exec / run_skill / message_peer / restore_checkpoint / fork_sandbox / drop_fork；MCP 在 mcp_tools.py `_guard` | 符合 | 清单与 spec §2 一致；MCP 免闸规则（readOnlyHint 且非 openWorldHint）在加载期决定，spec 已收录 |
 | C-07 | SM-02 ask 豁免：sha256(content) 落 approved_commands、同内容免问 | `_cmd_approved`（1339）/ `_cmd_save`（1348） | 符合 | 测试 T2 实证 resume 后同 hash 恰好落库一次；「content 带 env 前缀」这条隐性行为已补进 spec |
 | C-08 | SM-02 INV-03 tool_call 与 ToolMessage 恰好成对 | `_settle_thread`（873） | 符合 | 主 run 由框架保证；常驻 thread 中途叫停会留悬空调用，`_settle_thread` 在下一轮派发前补占位结果——这条修复逻辑就是不变量的执法点。测试 T5 验主 run 侧 |
-| C-09 | SM-02 唤醒前置：sleeping 才唤醒、30 秒上限、失败不执行 | `_ensure_cell_awake`（90）/ CELL_WAKE_TIMEOUT=30（64） | 部分 | 语义符合；但 PG 异常时**fail-open 直接放行**（查不到登记也放行）——见 C-22 |
+| C-09 | SM-02 唤醒前置：sleeping 才唤醒、30 秒上限、失败不执行 | `_ensure_cell_awake`（90）/ CELL_WAKE_TIMEOUT=30（64） | 符合 | 2026-12-29 起查不到登记也拒绝——见 C-22 |
 | C-10 | SM-03 终止 1：无 tool_calls 即 succeeded | create_react_agent 框架行为 | 符合 | 测试 T3 实证 |
 | C-11 | SM-03 终止 2 / POL 步数上限必须显式 | 无——`_build_graph`（1660）未设 recursion_limit，langgraph.json 也没有 | **缺失** | **G-01**：框架默认 10007（langgraph 1.3.6 `LANGGRAPH_DEFAULT_RECURSION_LIMIT`，venv 源码实查），等于没有业务上限。测试 T4 证明显式传上限时 GraphRecursionError 正常触发（limit=9 → 工具执行 4 次后终止） |
 | C-12 | SM-03 子对话监视环约 10 分钟超时落 failed | `_run_child` 的 `for _ in range(200)` + 3 秒 sleep | 符合 | 常量以代码注释形态存在（「最长约 10 分钟」），已收进 spec 的超时表 |
@@ -37,7 +37,7 @@ Mac 上 `~/hatch-os-lab` 工作区当时的 `agent-backend/src/agent/graph.py`
 | C-19 | CTX-01 截断与轮换：1500 / 800 / 2000 字、队友 80 条 | `_load_custom_agent`（793，memory 1500 字）/ `_run_child`（summary 2000、注入 800）/ TEAMMATE_MAX_MESSAGES=80（816） | 符合 | 四个数字全部在代码里是显式常量或字面量，已收进 spec |
 | C-20 | CTX-01 凭证明文不进 prompt | check_order 安全盒链；全图核查 | 部分 | 主干符合；例外是 voice_agent 直读 `~/agent-backend/voice/.env` 取 VOICE_API_TOKEN（进程内使用、不进 prompt）——凭证路径绕开了安全盒，见 C-24 |
 | C-21 | BND 向下：VM 只经 vmprovider 接口 | vmprovider.py 注册表 + graph.py 的 `_cell_lifecycle/_cell_probe/_exec_via_provider`（259） | 部分 | **G-05**：graph.py 仍按 `provider.name == "sprites"` 分支 6 处（save_skill / list_skills / run_skill / fork_sandbox / `_checkpoint_api` / `_sprites_target`），且 fork 走接口外的 `local_provider().fork_machine/destroy_fork`；sprites 下技能库类工具是「明确拒绝并指路」而不是经接口降级。接口已立、runtime 未完全收口 |
-| C-22 | BND/安全 查不到时怎么办 | `cells.ensure_awake` PG 异常放行（cell 真睡着时下一步会报连不上）；`policy/gate.py` 查不到等级或批文就拒绝 | 符合 | 2026-12-28 起等级解析改为 fail-closed（INV-06），测试 T7 与 `tests/contract_tests.py` 固化 |
+| C-22 | BND/安全 查不到时怎么办 | `cells.ensure_awake` 与 `forks.awake` 查不到睡醒登记就拒绝（2026-12-29 起；云端副本自己管睡醒、不登记，除外）；`policy/gate.py` 查不到等级或批文就拒绝 | 符合 | 2026-12-28 起等级解析改为 fail-closed（INV-06），测试 T7、`tests/contract_tests.py`、`tests/cells_tests.py` 固化 |
 | C-23 | EVT-01 统一结构化事件日志 | 无统一实现；事实来源四处（见 spec §6） | **缺失** | **G-04**：目标信封 schema 已立（loop.spec.yaml 的 loop_event）；现状最接近的是 sentinel 审计日志（独立服务），子对话 progress 是自然语言字符串（`_describe_step`，1433），没有结构化 step 事件 |
 | C-24 | 实现私货（不进 spec、但记录在案） | graph.py 多处 | — | ① `_COMPOSE_DIR`（约 62 行）是 provider 拆分后留下的死变量；② `create_react_agent` 在 langgraph 1.3.6 已打 deprecated 警告（迁往 langchain.agents.create_agent），本轮实测输出里可见；③ voice_agent 直读 voice/.env 取令牌（C-20）；④ `_describe_step` 的文案格式是事实标准、spec 只要求 progress 字段存在 + tick 心跳，不钉文案 |
 | C-25 | SM-01 等级解析顺序（五级回落） | `_effective_level`（1310） | 符合 | 顺序与 spec §1.4 逐项一致，包括「被派出的 run 只认自己那行」的防串用注释 |
