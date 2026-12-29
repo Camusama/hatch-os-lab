@@ -9,12 +9,10 @@ SECS = float(sys.argv[1]) if len(sys.argv) > 1 else 10.0
 sys.path.insert(0, str(ROOT / "agent-backend/src")); os.chdir(ROOT / "agent-backend")
 from dotenv import load_dotenv; load_dotenv(".env")
 os.environ["CELL_IDLE_SLEEP_MINUTES"] = str(SECS / 60)
-from agent import warden_lease
-warden_lease.Lease.try_acquire = lambda self: False   # 本进程绝不当主，免得短阈值被拿去跑正式协调
-from agent import graph as g
+from agent import db, graph as g   # import 不会起协调器，短阈值只在本进程里用
 
 def q(sql):
-    with g._sub_pg() as c: return c.execute(sql).fetchall()
+    with db.connect() as c: return c.execute(sql).fetchall()
 def say(*a): print(time.strftime("%H:%M:%S"), *a, flush=True)
 def done(code, *msg): say(*msg); os._exit(code)
 

@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SVC = ROOT / "services"
 sys.path.insert(0, str(ROOT / "agent-backend/src"))
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
-from agent import graph as g, runctx  # noqa: E402
+from agent import edge_client, graph as g, home_client, runctx  # noqa: E402
 from agent.policy import approval as P, gate  # noqa: E402
 from agent.tools import spec  # noqa: E402
 
@@ -84,8 +84,8 @@ sent = []
 g._ensure_cell_awake = g._wake_fork = lambda *_a: None
 g._sprites_target = lambda env: None
 g._touch_cell = lambda *_a: None
-g._home_write = lambda *_a: None
-g._edge = lambda path, obj, **k: sent.append((path, obj)) or {"output": "", "saved": 1, "restored": "c", "files": 1}
+home_client.archive = lambda *_a: None
+edge_client.request = lambda path, obj, **k: sent.append((path, obj)) or {"output": "", "saved": 1, "restored": "c", "files": 1}
 for name, a, action, env in (
         ("sandbox_exec", {"command": "echo '中文'  x"}, "sandbox_exec", "main"),
         ("sandbox_exec", {"command": "ls", "env": "fork-12345678"}, "sandbox_exec", "fork-12345678"),

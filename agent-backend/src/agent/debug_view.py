@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 import urllib.error
 
+from agent import db, lg_client, schema
+
 _SIGNAL_CHANNELS = ("__interrupt__", "__resume__", "__error__")
 _NULL_TASK = "00000000-0000-0000-0000-000000000000"
 
@@ -31,10 +33,9 @@ def _jsonable(v):
 
 
 def _state(tid: str, checkpoint_id: str | None = None) -> list[dict]:
-    from agent import hub
     path = f"/threads/{tid}/state" + (f"/{checkpoint_id}" if checkpoint_id else "")
     try:
-        st = hub._http("GET", path, timeout=20) or {}
+        st = lg_client.get(path, timeout=20) or {}
     except urllib.error.HTTPError as e:
         if e.code in (404, 422):      # 线程不存在 / id 不合法
             return []
@@ -109,9 +110,8 @@ def _events(c, tid: str, run_ids: list[str]) -> tuple[list[str], list[tuple]]:
 
 
 def _run_api(tid: str, rid: str) -> dict | None:
-    from agent import hub
     try:
-        r = hub._http("GET", f"/threads/{tid}/runs/{rid}", timeout=5)
+        r = lg_client.get(f"/threads/{tid}/runs/{rid}", timeout=5)
     except (urllib.error.URLError, OSError, ValueError):
         return None      # 编排服务已不保留这个 run
     conf = ((r.get("kwargs") or {}).get("config") or {}).get("configurable")
@@ -168,9 +168,8 @@ def _pace(c, first, last) -> list[dict]:
 
 
 def message_debug(tid: str, mid: str) -> dict | None:
-    from agent import hub
-    hub.ensure_schema()
-    with hub._pg() as c:
+    schema.ensure()
+    with db.connect(autocommit=True) as c:
         msgs = _find_messages(c, tid, mid)
         turn = _turn(msgs, mid)
         if not turn:

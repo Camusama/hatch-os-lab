@@ -1,6 +1,6 @@
 """统一鉴权中间件：编排服务（:2024 / 各副本）唯一的一道门。
 
-langgraph.json 的 http.app 指向这里的 app（= hub.app 套上中间件），LangGraph 把它挂在
+langgraph.json 的 http.app 指向 server.py 的 app（= hub.app 套上这里的中间件），LangGraph 把它挂在
 最外层，所以 /hub/*、/threads、/runs、/docs、/info 等全部端点都先过这里；业务代码不改。
 只放行 GET /ok（存活探测，只回 {"ok":true}）和 CORS 预检（OPTIONS，不执行任何处理函数）。
 
@@ -8,7 +8,8 @@ langgraph.json 的 http.app 指向这里的 app（= hub.app 套上中间件）�
   Authorization: Bearer <Supabase JWT>  用户。验签（项目公钥 JWKS）、验 iss/aud/exp，
       再查邮箱白名单和主人 UID，通过后把 UID 放进 db.current_uid，数据层据此走 RLS。
   Authorization: Internal <令牌>        本栈自己的进程互调（派子对话、补登记线程、语音慢脑），
-      不带 UID，数据层按后台身份执行。令牌只在 .env 里。
+      不带 UID，数据层按后台身份执行。令牌只在 .env 里，
+      由 lg_client.py 显式带上；别处发出的请求不会带。
 
 配置缺失一律拒绝，不回落成放行。凭证验完就从请求头里摘掉，不进 run 配置、检查点和日志。
 """
@@ -19,8 +20,6 @@ import functools
 import hmac
 import json
 import os
-import urllib.request
-from urllib.parse import urlsplit
 
 import jwt
 
@@ -114,23 +113,3 @@ async def _reject(scope, send, e: Denied):
                 "headers": [(b"content-type", b"application/json"),
                             (b"cache-control", b"no-store")]})
     await send({"type": "http.response.body", "body": body})
-
-
-# ---------------------------------------------------------------- 本进程发出的内部调用
-
-class _InternalCalls(urllib.request.BaseHandler):
-    """hub / graph 用 urllib 回调编排服务自己；只对这一个地址自动带内部令牌。"""
-
-    def http_request(self, req):
-        base = urlsplit(os.environ.get("SUBAGENT_BASE_URL", "http://localhost:2024"))
-        if req.host == base.netloc and not req.has_header("Authorization"):
-            # unredirected：跳转到别处时不会带过去
-            req.add_unredirected_header("Authorization", f"Internal {_env('INTERNAL_API_TOKEN')}")
-        return req
-
-
-urllib.request.install_opener(urllib.request.build_opener(_InternalCalls))
-
-from agent.hub import app  # noqa: E402
-
-app.add_middleware(AuthMiddleware)

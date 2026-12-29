@@ -59,8 +59,8 @@ import shlex
 import shutil
 import subprocess
 import time
-import urllib.error
-import urllib.request
+
+from agent import edge_client
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 
@@ -192,24 +192,6 @@ class LocalProvider(VMProvider):
     def _docker_env(self) -> dict:
         return _docker_env()
 
-    # -- 内部：edge 调用（与 graph._edge 同语义，provider 自己的一份） --
-    def _edge(self, path: str, obj: dict | None, main_agent: bool = False,
-              method: str = "POST", timeout: int = 15) -> dict:
-        headers = {"Content-Type": "application/json"}
-        if main_agent:
-            headers["X-Main-Agent-Token"] = os.environ.get("MAIN_AGENT_TOKEN", "")
-        req = urllib.request.Request(
-            os.environ.get("EDGE_URL", "http://localhost:18088") + path,
-            data=None if obj is None else json.dumps(obj).encode(),
-            headers=headers, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                return json.loads(resp.read())
-        except urllib.error.HTTPError as exc:
-            return {"error": exc.read().decode()[:200], "status": exc.code}
-        except Exception as exc:
-            return {"error": f"edge unreachable: {exc}"}
-
     def _compose(self, verb: str, cell: str) -> str | None:
         """docker compose stop/start 一个 cell。成功返回 None，失败返回原因。
         fork-<hexid> 不在 compose 里，是 docker 动态容器 hatch-sandbox-<hexid>，
@@ -276,12 +258,12 @@ class LocalProvider(VMProvider):
     def probe(self, cell: str) -> dict:
         """经 edge 探一个 cell，返回里没有 error 就是通了。"""
         if cell == "sandbox":
-            return self._edge("/sandbox/journal", None, main_agent=True,
+            return edge_client.request("/sandbox/journal", None, main_agent=True,
                               method="GET", timeout=5)
         if cell.startswith("fork-"):
-            return self._edge(f"/sandbox/journal?env={cell}", None, main_agent=True,
+            return edge_client.request(f"/sandbox/journal?env={cell}", None, main_agent=True,
                               method="GET", timeout=5)
-        return self._edge(f"/received-{cell.removeprefix('peer-')}", None,
+        return edge_client.request(f"/received-{cell.removeprefix('peer-')}", None,
                           method="GET", timeout=5)
 
     def create(self, cell: str) -> dict:
@@ -316,13 +298,13 @@ class LocalProvider(VMProvider):
              timeout: int = 15) -> dict:
         env = self._env_of(cell)
         path = "/sandbox/exec" if env == "main" else f"/sandbox/exec?env={env}"
-        r = self._edge(path, {"cmd": cmd, "session": session, "timeout": timeout},
+        r = edge_client.request(path, {"cmd": cmd, "session": session, "timeout": timeout},
                        main_agent=True, timeout=timeout + 30)
         return r
 
     # -- 检查点：只有主沙箱有检查点存储（fork 的守护进程挂的是空 tmpfs） --
     def _checkpoints_edge(self, suffix: str = "", obj: dict | None = None) -> dict:
-        return self._edge(f"/sandbox/checkpoints{suffix}", obj, main_agent=True,
+        return edge_client.request(f"/sandbox/checkpoints{suffix}", obj, main_agent=True,
                           method="GET" if obj is None else "POST", timeout=140)
 
     def checkpoint(self, cell: str, name: str = "") -> dict:

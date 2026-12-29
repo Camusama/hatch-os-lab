@@ -11,9 +11,9 @@ spec 自带的真实实例（T0）与运行时现抓的 interrupt 负载（T2）
     env -i HOME=$HOME PATH=/usr/bin:/bin .venv/bin/python tests/loop_conformance.py
 
 环境处理：import agent.graph 之前先摘掉 DATABASE_URL / LLM_* / VM_BACKEND，
-让 graph 走回退图构建、_sub_pg 快速失败——这同时让 T7 能验
-「登记库不可达时等级回落 approve-for-me」这条现状行为。
-结束时用 os._exit 收尾：graph.py import 会起 warden 守护线程，
+让查库快速失败——这同时让 T7 能验
+「登记库不可达时写动作一律拒绝」。
+结束时用 os._exit 收尾：
 正常退出时它会让解释器收尾刷屏，与检查结果无关。
 """
 import hashlib

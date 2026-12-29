@@ -175,9 +175,9 @@ class Coordinator:
         n = 0
         try:
             import datetime as _dt
-            from agent import hub
-            rows = hub._http("POST", "/threads/search",
-                             {"status": "interrupted", "limit": 50}, timeout=5)
+            from agent import lg_client
+            rows = lg_client.post("/threads/search",
+                                  {"status": "interrupted", "limit": 50}, timeout=5)
             cutoff = _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(
                 hours=_f("PACE_PARKED_MAX_AGE_H", 24))
             seen = set()

@@ -46,10 +46,7 @@ os.environ["HOME_API_URL"] = f"http://127.0.0.1:{srv.server_port}"
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull   # 别把模拟动作写进真的事件日志
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from agent import warden_lease  # noqa: E402
-
-warden_lease.Lease.try_acquire = lambda self: False   # 测试进程不当协调器
-from agent import deny_ledger as L, graph as G, hub as H, runctx  # noqa: E402
+from agent import db, deny_ledger as L, edge_client, graph as G, hub as H, runctx  # noqa: E402
 from agent.policy import gate  # noqa: E402
 
 BAD = 0
@@ -99,7 +96,7 @@ class _PG:
     def execute(self, *a): return _Row((0,))
 
 
-G._sub_pg = lambda: _PG()
+db.connect = lambda *a, **k: _PG()
 runctx.thread_id = lambda: "th"
 G._fork_counts = lambda c: (1, 1)
 out = G.fork_sandbox.invoke({"name": "第二台"})
@@ -125,14 +122,14 @@ check("参数不对、没建成 → 失败", rows["status"] == "failed", rows)
 
 G._ensure_cell_awake = lambda cell: None
 G._touch_cell = lambda cell: None
-G._edge = lambda path, *a, **k: {"bob_reply": "错误处理要写在最外层。"}
+edge_client.request = lambda path, *a, **k: {"bob_reply": "错误处理要写在最外层。"}
 G.ask_peer.invoke({"question": "q"})
 check("回答里碰巧有「错误」二字，仍是完成", rows["status"] == "done", rows)
-G._edge = lambda path, *a, **k: {"error": "down"}
+edge_client.request = lambda path, *a, **k: {"error": "down"}
 G.ask_peer.invoke({"question": "q"})
 check("问不通 → 失败", rows["status"] == "failed", rows)
 send = {"error": "down"}
-G._edge = lambda path, *a, **k: ({"decision": "approved", "hash": "h" * 64} if "propose" in path else send)
+edge_client.request = lambda path, *a, **k: ({"decision": "approved", "hash": "h" * 64} if "propose" in path else send)
 G.message_peer.invoke({"content": "hi"})
 check("审查过了但没送达 → 失败", rows["status"] == "failed" and "没有送达" in rows["result"], rows)
 send = {"ok": True}

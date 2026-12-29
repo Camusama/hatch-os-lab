@@ -39,87 +39,13 @@ import functools
 import hashlib
 import ast
 import json
-import os
 import re
-import threading
-import urllib.request
 import uuid
+
+from agent import db, lg_client, schema
 
 STATUSES = ("queued", "working", "waiting_user", "done", "failed")
 TERMINAL = ("done", "failed")
-BASE = os.environ.get("SUBAGENT_BASE_URL", "http://localhost:2024")
-
-_SCHEMA = """
-create table if not exists conversations (
-  thread_id text primary key,
-  kind text not null check (kind in ('main','side')),
-  parent_thread_id text,
-  title text not null default '',
-  created_at timestamptz not null default now()
-);
-create unique index if not exists conversations_one_main
-  on conversations (kind) where kind = 'main';
-create table if not exists agent_tasks (
-  id text primary key,
-  kind text not null,
-  conversation_id text,
-  title text not null default '',
-  status text not null default 'queued',
-  progress text,
-  result text,
-  ref_id text,
-  waiting_key text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  finished_at timestamptz
-);
-create index if not exists agent_tasks_conv on agent_tasks (conversation_id, created_at desc);
-create table if not exists agent_task_events (
-  id bigserial primary key,
-  task_id text not null,
-  status text not null,
-  note text,
-  at timestamptz not null default now()
-);
-create index if not exists agent_task_events_task on agent_task_events (task_id, id);
-alter table conversations add column if not exists rev bigint not null default 0;
-alter table if exists subconversations add column if not exists reported_at timestamptz;
-alter table if exists subconversations add column if not exists woke_at timestamptz;
-"""
-_ready = False
-_ready_lock = threading.Lock()
-
-
-def _pg():
-    from agent import db
-    return db.connect(autocommit=True)
-
-
-def ensure_schema():
-    global _ready
-    if _ready:
-        return
-    with _ready_lock:
-        if _ready:
-            return
-        with _pg() as c, c.transaction():
-            c.execute("select pg_advisory_xact_lock(7, 1)")
-            for stmt in _SCHEMA.split(";"):
-                if stmt.strip():
-                    c.execute(stmt)
-        _ready = True
-
-
-def _http(method, path, obj=None, timeout=30):
-    req = urllib.request.Request(
-        BASE + path, method=method,
-        data=None if obj is None else json.dumps(obj).encode(),
-        headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        raw = r.read()
-        return json.loads(raw) if raw else {}
-
-
 # ---------------------------------------------------------------- 对话
 
 def _conv_row(r):
@@ -132,13 +58,13 @@ _CONV_COLS = "thread_id, kind, parent_thread_id, title, created_at"
 
 def ensure_main() -> dict:
     """主对话只有一条；没有就建（并发安全：唯一索引兜底）。"""
-    ensure_schema()
-    with _pg() as c:
+    schema.ensure()
+    with db.connect(autocommit=True) as c:
         row = c.execute(f"select {_CONV_COLS} from conversations "
                         "where kind='main'").fetchone()
         if row:
             return _conv_row(row)
-        tid = _http("POST", "/threads", {"metadata": {
+        tid = lg_client.request("POST", "/threads", {"metadata": {
             "graph_id": "agent", "hub_kind": "main"}})["thread_id"]
         c.execute("insert into conversations (thread_id, kind, title) "
                   "values (%s, 'main', '主对话') on conflict do nothing", (tid,))
@@ -153,9 +79,7 @@ def _reregister(conv: dict):
     if conv.get("parent_thread_id"):
         meta["parent_thread_id"] = conv["parent_thread_id"]
     try:
-        _http("POST", "/threads", {"thread_id": conv["thread_id"],
-                                   "if_exists": "do_nothing", "metadata": meta},
-              timeout=5)
+        lg_client.ensure_thread(conv["thread_id"], meta, timeout=5)
     except Exception:
         pass
 
@@ -166,7 +90,7 @@ _ROUTINE_TITLES = {"daily-brief": "每日简报"}
 def routine_conversations() -> list[dict]:
     """定时任务自己写的对话（每日简报）。直接读 routines 表，不进 conversations：
     那张表里的对话能删、能改名，还受主对话的派单护栏管，都会影响定时写入。"""
-    with _pg() as c:
+    with db.connect(autocommit=True) as c:
         rows = c.execute("select brief_thread_id, name from routines "
                          "where brief_thread_id is not null order by name").fetchall()
     return [{"thread_id": tid, "kind": "routine", "parent_thread_id": None,
@@ -177,7 +101,7 @@ def routine_conversations() -> list[dict]:
 def list_conversations() -> dict:
     main = ensure_main()
     routines = routine_conversations()
-    with _pg() as c:
+    with db.connect(autocommit=True) as c:
         rows = c.execute(f"select {_CONV_COLS} from conversations "
                          "where kind='side' order by created_at").fetchall()
     sides = [_conv_row(r) for r in rows]
@@ -189,8 +113,8 @@ def list_conversations() -> dict:
 def ensure_conversation(tid: str) -> dict | None:
     """打开一条对话前调用：确保编排服务里有这条线程（线程登记会因副本重启/清库丢失，
     而对话行与 checkpoint 在 PG 里）。返回对话行；对话已不存在返回 None。"""
-    ensure_schema()
-    with _pg() as c:
+    schema.ensure()
+    with db.connect(autocommit=True) as c:
         row = c.execute(f"select {_CONV_COLS} from conversations where thread_id=%s",
                         (tid,)).fetchone()
     conv = _conv_row(row) if row else next(
@@ -202,7 +126,7 @@ def ensure_conversation(tid: str) -> dict | None:
 
 def _next_side_title() -> str:
     """侧聊 N：取现有最大序号 +1（不再用条数+1，删过之后会撞出两个「侧聊 5」）。"""
-    with _pg() as c:
+    with db.connect(autocommit=True) as c:
         titles = [r[0] for r in c.execute(
             "select title from conversations where kind='side'").fetchall()]
     nums = [int(m.group(1)) for t in titles if (m := re.fullmatch(r"侧聊 (\d+)", t))]
@@ -216,10 +140,10 @@ def create_side(title: str = "", branch: bool = False) -> dict:
     """
     main = ensure_main()
     title = (title or "").strip()[:80] or _next_side_title()
-    tid = _http("POST", "/threads", {"metadata": {
+    tid = lg_client.request("POST", "/threads", {"metadata": {
         "graph_id": "agent", "hub_kind": "side",
         "parent_thread_id": main["thread_id"]}})["thread_id"]
-    with _pg() as c:
+    with db.connect(autocommit=True) as c:
         c.execute("insert into conversations (thread_id, kind, parent_thread_id, title) "
                   "values (%s, 'side', %s, %s)", (tid, main["thread_id"], title))
         row = c.execute(f"select {_CONV_COLS} from conversations where thread_id=%s",
@@ -243,8 +167,8 @@ def delete_conversation(tid: str) -> bool:
         行留给监视环收尾，之后由 purge_orphans 清；
       - 同一时刻其它地方已把它删了 → 返回 False（调用方按「已不存在」处理）。
     """
-    ensure_schema()
-    with _pg() as c:
+    schema.ensure()
+    with db.connect(autocommit=True) as c:
         row = c.execute("select kind from conversations where thread_id=%s",
                         (tid,)).fetchone()
         if not row:
@@ -274,7 +198,7 @@ def delete_conversation(tid: str) -> bool:
                     if s_[1] and s_[2] != "running"]],))
         _purge_threads(c, [tid] + [s_[1] for s_ in subs if s_[1] and s_[2] != "running"])
     try:
-        _http("DELETE", f"/threads/{tid}", timeout=10)
+        lg_client.request("DELETE", f"/threads/{tid}", timeout=10)
     except Exception:
         pass  # 线程已不在或副本暂不可达：记录已删，残留线程不再被列出
     return True
@@ -314,8 +238,8 @@ def _purge_threads(c, tids: list[str]) -> dict:
 
 
 def rename_conversation(tid: str, title: str) -> dict | None:
-    ensure_schema()
-    with _pg() as c:
+    schema.ensure()
+    with db.connect(autocommit=True) as c:
         c.execute("update conversations set title=%s where thread_id=%s",
                   (title.strip()[:80], tid))
         row = c.execute(f"select {_CONV_COLS} from conversations where thread_id=%s",
@@ -334,8 +258,8 @@ def task_start(kind: str, title: str, conversation_id: str = "",
                ref_id: str = "", status: str = "working",
                waiting_key: str = "") -> str:
     """登记一个任务。同一审批（waiting_key）恢复重跑时续用原行，不新开。"""
-    ensure_schema()
-    with _pg() as c:
+    schema.ensure()
+    with db.connect(autocommit=True) as c:
         if waiting_key:
             row = c.execute("select id from agent_tasks where waiting_key=%s and "
                             "status='waiting_user'", (waiting_key,)).fetchone()
@@ -368,7 +292,7 @@ def _set(c, task_id, status, note=None, result=None, progress=None):
 def task_update(task_id: str, status: str, note: str | None = None,
                 result: str | None = None, progress: str | None = None):
     assert status in STATUSES
-    with _pg() as c:
+    with db.connect(autocommit=True) as c:
         _set(c, task_id, status, note, (result or "")[:4000] or None, progress)
 
 
@@ -431,14 +355,14 @@ _SUB_QUEUED = ("排队中",)
 
 def bump_rev(tid: str) -> None:
     """后台往这条对话写了东西（结果卡 / 合成答复）：版本 +1，前端据此重读。"""
-    ensure_schema()
-    with _pg() as c:
+    schema.ensure()
+    with db.connect(autocommit=True) as c:
         c.execute("update conversations set rev=rev+1 where thread_id=%s", (tid,))
 
 
 def revs() -> dict[str, int]:
     """每条对话的版本号，变了前端就重读。定时任务的对话用最近一次成功的时间当版本号。"""
-    with _pg() as c:
+    with db.connect(autocommit=True) as c:
         return dict(c.execute(
             "select thread_id, rev from conversations where rev > 0 union all "
             "select brief_thread_id, extract(epoch from last_ok_at)::bigint from routines "
@@ -447,10 +371,7 @@ def revs() -> dict[str, int]:
 
 def _child_approval(child_tid) -> dict | None:
     """子对话当前挂着的第一张审批卡：{interrupt_id, value}。"""
-    st = _http("GET", f"/threads/{child_tid}/state", timeout=5)
-    its = list(st.get("interrupts") or [])
-    for t in st.get("tasks") or []:
-        its += t.get("interrupts") or []
+    its = lg_client.pending_interrupts(lg_client.get(f"/threads/{child_tid}/state", timeout=5))
     if not its:
         return None
     return {"interrupt_id": its[0].get("id") or its[0].get("interrupt_id"),
@@ -462,7 +383,7 @@ def decide_task(task_id: str, interrupt_id: str, decision: str) -> tuple[dict, i
     interrupt_id 必须是当前这张卡：界面上看到的和实际批的不是同一张就拒绝。"""
     if decision not in ("approve", "reject"):
         return {"error": "decision 只能是 approve 或 reject"}, 400
-    with _pg() as c:
+    with db.connect(autocommit=True) as c:
         row = c.execute("select child_thread_id from subconversations "
                         "where id=%s and status='running'", (task_id,)).fetchone()
     if not row or not row[0]:
@@ -470,26 +391,17 @@ def decide_task(task_id: str, interrupt_id: str, decision: str) -> tuple[dict, i
     card = _child_approval(row[0])
     if not card or card["interrupt_id"] != interrupt_id:
         return {"error": "这张审批卡已经处理过或换了内容，请看最新的"}, 409
-    _http("POST", f"/threads/{row[0]}/runs", {
+    lg_client.request("POST", f"/threads/{row[0]}/runs", {
         "assistant_id": "agent", "multitask_strategy": "reject",
         "config": {"configurable": {"subconversation_id": task_id}},
         "command": {"resume": {interrupt_id: {"decision": decision}}}})
     return {"ok": True}, 200
 
 
-def _interrupted(child_tid) -> bool:
-    try:
-        st = _http("GET", f"/threads/{child_tid}/state", timeout=5)
-        return bool(st.get("interrupts") or any(
-            t.get("interrupts") for t in (st.get("tasks") or [])))
-    except Exception:
-        return False
-
-
 def sync_subconversations():
     """把 subconversations 行映射进登记表（以它为准），记录状态流转。"""
-    ensure_schema()
-    with _pg() as c:
+    schema.ensure()
+    with db.connect(autocommit=True) as c:
         convs = {r[0] for r in c.execute("select thread_id from conversations").fetchall()}
         if not convs:
             return
@@ -504,7 +416,7 @@ def sync_subconversations():
             if st == "running":
                 if prog is None or prog.startswith(_SUB_QUEUED):
                     new = "queued"
-                elif child and _interrupted(child):
+                elif child and lg_client.interrupted(child):
                     new = "waiting_user"
                 else:
                     new = "working"
@@ -672,8 +584,8 @@ def task_progress(task_id: str) -> dict | None:
     """进度来自后端真实记录：子对话读它线程上的 loop_events（run/step/tool 事件），
     其余任务读 agent_task_events。没有记录的字段返回 null，由前端如实显示「暂无」。"""
     import datetime as _dt
-    ensure_schema()
-    with _pg() as c:
+    schema.ensure()
+    with db.connect(autocommit=True) as c:
         t = c.execute(f"select {_TASK_COLS} from agent_tasks where id=%s", (task_id,)).fetchone()
         if not t:
             return None
@@ -769,7 +681,7 @@ def _task_row(r):
 
 def list_tasks(conversation: str = "", limit: int = 100) -> list[dict]:
     sync_subconversations()
-    with _pg() as c:
+    with db.connect(autocommit=True) as c:
         if conversation:
             rows = c.execute(f"select {_TASK_COLS} from agent_tasks where "
                              "conversation_id=%s order by created_at desc limit %s",
@@ -782,8 +694,8 @@ def list_tasks(conversation: str = "", limit: int = 100) -> list[dict]:
 
 
 def task_events(task_id: str) -> list[dict]:
-    ensure_schema()
-    with _pg() as c:
+    schema.ensure()
+    with db.connect(autocommit=True) as c:
         rows = c.execute("select status, note, at from agent_task_events "
                          "where task_id=%s order by id", (task_id,)).fetchall()
     return [{"status": r[0], "note": r[1], "at": r[2].isoformat()} for r in rows]
@@ -791,7 +703,7 @@ def task_events(task_id: str) -> list[dict]:
 
 # ---------------------------------------------------------------- HTTP
 
-def _build_app():
+def build_app(lifespan=None):
     from sse_starlette.sse import EventSourceResponse
     from starlette.applications import Starlette
     from starlette.requests import Request
@@ -861,7 +773,7 @@ def _build_app():
         from agent import pace
 
         def read():
-            with _pg() as c:
+            with db.connect(autocommit=True) as c:
                 c.execute(pace._STATE_SCHEMA)
                 r = c.execute(
                     "select tier, extract(epoch from since)::float8, reason, intervals_ms, conditions, "
@@ -921,7 +833,7 @@ def _build_app():
                 await asyncio.sleep(1.0)
         return EventSourceResponse(gen(), headers={"Cache-Control": "no-cache"})
 
-    return Starlette(routes=[
+    return Starlette(lifespan=lifespan, routes=[
         Route("/hub/conversations", conversations, methods=["GET"]),
         Route("/hub/conversations/side", side, methods=["POST"]),
         Route("/hub/conversations/{tid}/ensure", ensure, methods=["POST"]),
@@ -940,5 +852,3 @@ def _build_app():
         Route("/hub/arch/vm/sleep", vm_sleep, methods=["POST"]),
     ])
 
-
-app = _build_app()

@@ -4,7 +4,9 @@ import os, subprocess, sys, time, re
 sys.path.insert(0, os.path.expanduser("~/hatch-os-lab/agent-backend/src"))
 os.chdir(os.path.expanduser("~/hatch-os-lab/agent-backend"))
 from dotenv import load_dotenv; load_dotenv(".env")
-from agent import graph as g
+from agent import db, graph as g
+from agent.tools import spec
+spec.arm(g.TOOLS)   # 与服务里一样带闸门
 # docker / colima 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
 os.environ["DOCKER_HOST"] = os.environ.get("DOCKER_HOST") or "unix://" + os.path.expanduser("~/.colima-hatch/default/docker.sock")
 os.environ["COLIMA_HOME"] = os.path.expanduser("~/.colima-hatch")
@@ -13,7 +15,7 @@ def t(): return time.strftime("%H:%M:%S")
 def say(*a): print(t(), *a, flush=True)
 def sh(cmd): return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout.strip()
 def state(fid):
-    with g._sub_pg() as c:
+    with db.connect() as c:
         r = c.execute("select state from cell_activity where cell=%s", (fid,)).fetchone()
     return r[0] if r else None
 def fid_of(msg): return re.search(r"fork-[0-9a-f]{8}", msg).group(0)

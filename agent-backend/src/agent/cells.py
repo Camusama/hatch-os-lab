@@ -1,6 +1,5 @@
 """cell 的睡与醒，以及界面「架构状态」读的真实现状。
 
-从 graph.py 抽出来，是因为 hub 接口也要用，而 hub 不能 import graph（会再起一份协调器）。
 睡只有 sleep_cell 一条路：协调器的闲置休眠、tools/cell_sleep_drill.py、界面上的「休眠」按钮都走它。
 启停与探测的机器活一律经 agent.vmprovider。
 cell_activity.state 只有 running / sleeping；正在切换时另记 transition（waking / sleeping），只供显示，
@@ -11,9 +10,8 @@ import logging
 import os
 import time
 import urllib.error
-import urllib.request
 
-from agent import db, vmprovider
+from agent import db, home_client, lg_client, vmprovider
 
 _log = logging.getLogger(__name__)
 CELL_WAKE_TIMEOUT = 30
@@ -178,11 +176,7 @@ def _vm() -> dict:
 
 
 def _home_get(path: str) -> dict:
-    req = urllib.request.Request(
-        os.environ.get("HOME_API_URL", "http://localhost:18083") + path,
-        headers={"X-Home-Token": os.environ.get("HOME_API_TOKEN", "")})
-    with urllib.request.urlopen(req, timeout=4) as r:
-        return json.loads(r.read())
+    return json.loads(home_client.request(path, timeout=4))
 
 
 def _fs() -> dict:
@@ -215,12 +209,11 @@ def arch_status() -> dict:
 def _busy() -> str | None:
     """有活在跑就不能睡，否则会把跑到一半的命令掐断。"""
     import datetime as dt
-    from agent import hub
     with db.connect() as c:
         if c.execute("select 1 from subconversations where status='running' limit 1").fetchone():
             return "有任务正在进行，等它结束再休眠。"
     cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=BUSY_MAX_AGE_S)
-    rows = hub._http("POST", "/threads/search", {"status": "busy", "limit": 50}, timeout=8)
+    rows = lg_client.post("/threads/search", {"status": "busy", "limit": 50}, timeout=8)
     if any(dt.datetime.fromisoformat(r["updated_at"]) >= cutoff for r in rows):
         return "有对话正在回复，等它说完再休眠。"
     return None

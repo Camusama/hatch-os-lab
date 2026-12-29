@@ -69,7 +69,7 @@ class LangGraphEngine:
         loop = os.environ.get("AGENT_LOOP", "omb").strip().lower()
         if loop == "omb":
             from agent import loop_omb
-            return loop_omb.build_agent(llm, tools, prompt)
+            return loop_omb.build_agent(llm, tools, prompt, engine=self.name)
         from langgraph.prebuilt import create_react_agent
         return create_react_agent(llm, tools=tools, prompt=prompt)
 
@@ -83,7 +83,7 @@ class ToolCallEngine:
     def build(self, llm, tools, prompt):
         from langchain_core.messages import (AIMessage, SystemMessage, ToolMessage)
         from langgraph.errors import GraphBubbleUp
-        from langgraph.graph import END, START, MessagesState, StateGraph
+        from langgraph.graph import END, START, StateGraph
         from langgraph.types import Send
         from agent import loop_omb
 
@@ -134,7 +134,7 @@ class ToolCallEngine:
         g.add_edge("tool", "model")
         return g.compile().with_config(
             recursion_limit=loop_omb.POLICY.recursion_limit,
-            callbacks=[loop_omb.LoopEventHandler()])
+            callbacks=[loop_omb.LoopEventHandler(self.name)])
 
 
 ENGINES: dict[str, Engine] = {e.name: e for e in (LangGraphEngine(), ToolCallEngine())}

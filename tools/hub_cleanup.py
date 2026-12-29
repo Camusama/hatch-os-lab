@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "agent-backend" / "src"))
 from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(ROOT / "agent-backend" / ".env")
-from agent import hub  # noqa: E402
+from agent import db, hub  # noqa: E402
 
 
 def backup(c, inv, dest: pathlib.Path):
@@ -50,7 +50,7 @@ def main():
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--backup", default=str(pathlib.Path.home() / "hub-cleanup-backups"))
     a = ap.parse_args()
-    with hub._pg() as c:
+    with db.connect(autocommit=True) as c:
         before = hub.counts(c)
         inv = hub.inventory(c)
         print("== 清理前计数", json.dumps(before, ensure_ascii=False))

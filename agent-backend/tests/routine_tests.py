@@ -7,7 +7,7 @@ import sys
 import urllib.error
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import graph as g, runctx  # noqa: E402
+from agent import db, graph as g, home_client, lg_client, runctx  # noqa: E402
 
 BAD = 0
 
@@ -71,8 +71,9 @@ def http(path, obj):
     return RUN["out"]
 
 
-g._sub_pg, g._sub_http = PG, http
-g._home_api = lambda _p: HOME["raw"]
+db.connect, lg_client.post = lambda *a, **k: PG(), http
+lg_client.ensure_thread = lambda tid, meta: http("/threads", {"thread_id": tid, "if_exists": "do_nothing"})
+home_client.fetch = lambda op, path="": HOME["raw"]
 runctx.touched = lambda *a: TOUCHED.append(a)
 runctx.ev_to = lambda tid, kind, **p: EVENTS.append((tid, kind, p))
 

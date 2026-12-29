@@ -15,7 +15,7 @@ import json
 import os
 import time
 import uuid
-from typing import Annotated, Any, NotRequired, Sequence
+from typing import Any, NotRequired, Sequence
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.runnables import RunnableConfig
@@ -282,7 +282,8 @@ class LoopEventHandler(BaseCallbackHandler):
     raise_error = False
     run_inline = True
 
-    def __init__(self):
+    def __init__(self, engine: str):
+        self.engine = engine                 # 由引擎自己报名字，这里不反查引擎注册表
         self._root: dict[str, str] = {}      # run_id -> thread_id（只记根 run）
         self._llm: dict[str, str] = {}       # 模型调用 run_id -> thread_id
         self._tool: dict[str, str] = {}      # 工具调用 run_id -> thread_id
@@ -328,10 +329,9 @@ class LoopEventHandler(BaseCallbackHandler):
             dispatch.turn_started(tid, last)
         except Exception:
             pass
-        from . import engines
         text = last or self._input_text(inputs)
         extra = {"resume": True} if type(inputs).__name__ == "Command" else {}
-        ev.emit("run_started", tid, run_id=run_id, input=ev.preview(text), engine=engines.ACTIVE,
+        ev.emit("run_started", tid, run_id=run_id, input=ev.preview(text), engine=self.engine,
                 loop=os.environ.get("AGENT_LOOP", "omb"), model=os.environ.get("LLM_MODEL"), **extra)
         if text:
             ev.emit("message", tid, run_id=run_id, role="user", text=ev.preview(text))
@@ -408,7 +408,7 @@ def build_llm(base_url: str, api_key: str, model: str):
                       timeout=POLICY.model_timeout_s, max_retries=POLICY.model_max_retries)
 
 
-def build_agent(llm, tools, prompt, *, checkpointer=None, summary_llm="same"):
+def build_agent(llm, tools, prompt, *, engine="langgraph", checkpointer=None, summary_llm="same"):
     """create_react_agent + 压缩钩子 + 显式步数上限 + 事件采集。"""
     from langgraph.prebuilt import ToolNode, create_react_agent
     # 对照 OMB：工具失败是「结果」，回给模型自己判断，不是整轮崩溃；
@@ -418,4 +418,4 @@ def build_agent(llm, tools, prompt, *, checkpointer=None, summary_llm="same"):
                                pre_model_hook=make_pre_model_hook(llm if summary_llm == "same" else summary_llm),
                                checkpointer=checkpointer)
     return agent.with_config(recursion_limit=POLICY.recursion_limit,
-                             callbacks=[LoopEventHandler()])
+                             callbacks=[LoopEventHandler(engine)])

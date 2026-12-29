@@ -9,12 +9,11 @@
 明文只进 loginagent 的模拟页面，本进程只收到 filled 与打码账号。
 LLM_API_KEY 只从 .env 读，不出现在代码、日志和回复里。
 """
+import functools
 import json
 import logging
 import os
-import pathlib
 import re
-import subprocess
 import time
 import urllib.error
 import urllib.parse
@@ -24,33 +23,9 @@ from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
 
 LOGINAGENT_URL = os.environ.get("LOGINAGENT_URL", "http://localhost:18082")
-VAULT_ENTRY_ID = os.environ.get("VAULT_ENTRY_ID", "")
-VAULT_ORIGIN = os.environ.get("VAULT_ORIGIN", "https://www.bestbuy.com")
-EDGE_URL = os.environ.get("EDGE_URL", "http://localhost:18088")
-MAIN_AGENT_TOKEN = os.environ.get("MAIN_AGENT_TOKEN", "")
 # 语音子 agent：外呼服务（voice/callserver.py）与本体（voice/bot.py）；口令 VOICE_API_TOKEN 两边同值
 VOICE_CALL_URL = os.environ.get("VOICE_CALL_URL", "http://localhost:8091").rstrip("/")
 VOICE_BOT_URL = os.environ.get("VOICE_BOT_URL", "http://localhost:7860").rstrip("/")
-
-
-def _edge(path: str, obj: dict | None, main_agent: bool = False,
-          method: str = "POST", timeout: int = 15) -> dict:
-    headers = {"Content-Type": "application/json"}
-    if main_agent:  # 只有审批决定走主 agent 通道，要带口令（见 edge 的说明）
-        headers["X-Main-Agent-Token"] = MAIN_AGENT_TOKEN
-    req = urllib.request.Request(
-        EDGE_URL + path,
-        data=None if obj is None else json.dumps(obj).encode(),
-        headers=headers,
-        method=method,
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read())
-    except urllib.error.HTTPError as exc:
-        return {"error": exc.read().decode()[:200], "status": exc.code}
-    except Exception as exc:
-        return {"error": f"edge unreachable: {exc}"}
 
 
 # ---------------- cell 休眠 / 唤醒 ----------------
@@ -63,10 +38,9 @@ def _edge(path: str, obj: dict | None, main_agent: bool = False,
 # 单写者：一个 cell 只有一个执行体（本地是 compose 的单个容器，Sprites
 # 是一台同名机器），start 幂等，多副本同时唤醒也只有一份。
 _log = logging.getLogger(__name__)
-_COMPOSE_DIR = pathlib.Path(__file__).resolve().parents[3]
 
 from agent import vmprovider as _vmprovider
-from agent import runctx
+from agent import db, edge_client, home_client, lg_client, runctx, schema
 from agent.policy import approval, gate
 from agent.tools import spec
 
@@ -120,7 +94,7 @@ def ask_peer(question: str, peer: str = "bob") -> str:
     asleep = _ensure_cell_awake(f"peer-{peer}")
     if asleep:
         return asleep
-    r = _edge(f"/ask-{peer}", {"text": question})
+    r = edge_client.request(f"/ask-{peer}", {"text": question})
     reply = r.get(f"{peer}_reply")
     if not reply:
         return f"问 {peer} 出错：{r}"
@@ -147,11 +121,11 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
         asleep = _ensure_cell_awake(f"peer-{name}")
         if asleep:
             return asleep
-    prop = _edge(f"/propose-{peer}", {"payload": content, "to": to})
+    prop = edge_client.request(f"/propose-{peer}", {"payload": content, "to": to})
     if "error" in prop:
         return f"提议失败：{prop}"
     if prop.get("decision") == "approved":
-        sent = _edge(f"/send-{peer}",
+        sent = edge_client.request(f"/send-{peer}",
                      {"payload": content, "approval_hash": prop["hash"], "to": to})
         if "error" in sent:
             return f"审查通过，但发送失败，没有送达：{sent}"
@@ -175,20 +149,20 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
         else decision == "approve"
     )
     if not approved:
-        _edge(
+        edge_client.request(
             "/human-decision",
             {"hash": prop["hash"], "payload": content, "decision": "reject", "to": to},
             main_agent=True,
         )
         return "用户拒绝了这条消息，未发送（拒绝决定已记入 sentinel 审计）。"
-    reg = _edge(
+    reg = edge_client.request(
         "/human-decision",
         {"hash": prop["hash"], "payload": content, "decision": "approve", "to": to},
         main_agent=True,
     )
     if not reg.get("registered"):
         return f"批准登记失败：{reg}"
-    sent = _edge(f"/send-{peer}",
+    sent = edge_client.request(f"/send-{peer}",
                  {"payload": content, "approval_hash": prop["hash"], "to": to})
     if "error" in sent:
         return f"用户已批准，但发送失败，没有送达：{sent}"
@@ -205,7 +179,7 @@ def _sprites_target(env: str):
         return (p, "sandbox") if p.name == "sprites" else None
     if env.startswith("fork-"):
         try:
-            with _sub_pg() as c:
+            with db.connect() as c:
                 row = c.execute("select container from forks where id=%s",
                                 (env,)).fetchone()
         except Exception:
@@ -261,7 +235,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extr
     asleep = _ensure_cell_awake("sandbox") if env == "main" else _wake_fork(env)
     if asleep:
         return asleep
-    r = _edge(_env_path("/sandbox/exec", env), {"cmd": command, "session": session},
+    r = edge_client.request(edge_client.env_path("/sandbox/exec", env), {"cmd": command, "session": session},
               main_agent=True, timeout=_EXEC_WAIT)
     if "error" in r and "output" not in r:
         return f"执行失败：{r['error']}"
@@ -344,14 +318,14 @@ def save_skill(name: str, content: str) -> str:
     asleep = _ensure_cell_awake("sandbox")
     if asleep:
         return asleep
-    r = _edge("/sandbox/skills", {"name": name, "content": content},
+    r = edge_client.request("/sandbox/skills", {"name": name, "content": content},
               main_agent=True)
     if "saved" not in r:
         return f"保存失败：{r}"
     stem = name.rsplit(".", 1)[0]
     ts = _time.strftime("%Y%m%d-%H%M%S")
-    _home_write(f"skills/{stem}/revisions/{ts}-{name}", content)
-    _home_write(f"skills/{stem}/current", content)
+    home_client.archive(f"skills/{stem}/revisions/{ts}-{name}", content)
+    home_client.archive(f"skills/{stem}/current", content)
     return f"技能已保存：{r}（家目录存档 skills/{stem}/，含修订 {ts}）"
 
 
@@ -377,7 +351,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
     asleep = _ensure_cell_awake("sandbox") if env == "main" else _wake_fork(env)
     if asleep:
         return asleep
-    r = _edge(_env_path("/sandbox/skills/run", env), {"name": name, "args": skill_args},
+    r = edge_client.request(edge_client.env_path("/sandbox/skills/run", env), {"name": name, "args": skill_args},
               main_agent=True, timeout=_EXEC_WAIT)
     if "error" in r and "output" not in r:
         return f"运行失败：{r['error']}"
@@ -399,18 +373,11 @@ def list_skills() -> str:
     asleep = _ensure_cell_awake("sandbox")
     if asleep:
         return asleep
-    import urllib.request
-    import json as _json
-    req = urllib.request.Request(
-        EDGE_URL + "/sandbox/skills", method="GET",
-        headers={"X-Main-Agent-Token": os.environ.get("MAIN_AGENT_TOKEN", "")})
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            d = _json.loads(resp.read())
-        return "技能库：" + "，".join(
-            f"{s['name']}（{s['bytes']}B）" for s in d.get("skills", [])) or "技能库是空的"
-    except Exception as e:
-        return f"列技能失败：{e}"
+    d = edge_client.request("/sandbox/skills", None, main_agent=True, method="GET")
+    if "error" in d:
+        return f"列技能失败：{d['error']}"
+    found = [f"{s['name']}（{s['bytes']}B）" for s in d.get("skills", [])]
+    return "技能库：" + "，".join(found) if found else "技能库是空的"
 
 
 CHECKPOINT_TARGETS = ("sandbox", "home")
@@ -442,7 +409,7 @@ def _checkpoint_api(target: str, suffix: str = "", obj: dict | None = None) -> d
     asleep = _ensure_cell_awake("sandbox") if target == "sandbox" else None
     if asleep:
         return {"error": asleep}
-    return _edge(f"/{target}/checkpoints{suffix}", obj, main_agent=True,
+    return edge_client.request(f"/{target}/checkpoints{suffix}", obj, main_agent=True,
                  method="GET" if obj is None else "POST", timeout=140)
 
 
@@ -488,7 +455,7 @@ def restore_checkpoint(target: str, checkpoint_id: str) -> str:
     """把一个环境恢复到某个检查点。破坏性操作：检查点之后的改动全部丢失；
     target=sandbox 时沙箱里所有会话和进程也会被停掉。只在用户明确要求回滚时用，
     checkpoint_id 从 list_checkpoints 取。另一个环境不受影响。"""
-    r = _checkpoint_api(target, f"/{_urlparse.quote(checkpoint_id, safe='')}/restore", {})
+    r = _checkpoint_api(target, f"/{urllib.parse.quote(checkpoint_id, safe='')}/restore", {})
     if "error" in r:
         return f"恢复失败：{r['error']}"
     return f"{target} 已恢复到检查点 {r['restored']}，共 {r['files']} 个文件。"
@@ -535,7 +502,7 @@ def _wake_fork(env: str) -> str | None:
     if not env.startswith("fork-"):
         return None
     try:
-        with _sub_pg() as c:
+        with db.connect() as c:
             row = c.execute("select state from cell_activity where cell=%s", (env,)).fetchone()
             if row and row[0] == "sleeping":
                 c.execute("select pg_advisory_xact_lock(%s)", (_FORK_LOCK_KEY,))
@@ -551,10 +518,6 @@ def _wake_fork(env: str) -> str | None:
 _CHECKPOINT_ID = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}")
 
 
-def _env_path(path: str, env: str) -> str:
-    return path if env == "main" else f"{path}?env={urllib.parse.quote(env, safe='')}"
-
-
 def _fork_sandbox_sprites(name: str, checkpoint: str) -> str:
     """Sprites 版 fork：provider 把主 sprite 克隆成新 sprite，本层只登记
     forks 表（container 记 sprite:<name> 标记，路由据此分流到 provider）。"""
@@ -567,7 +530,7 @@ def _fork_sandbox_sprites(name: str, checkpoint: str) -> str:
     t0 = time.monotonic()
     try:
         # 先登记再动机器：半途死掉也查得到有哪些东西要清
-        with _sub_pg() as c:
+        with db.connect() as c:
             c.execute("insert into forks (id, name, from_checkpoint, container, ws_volume, "
                       "skills_volume, status, created_by_thread) "
                       "values (%s, %s, %s, %s, null, null, 'creating', %s)",
@@ -577,7 +540,7 @@ def _fork_sandbox_sprites(name: str, checkpoint: str) -> str:
         return f"fork 失败：登记不了 forks 表（{exc}），什么都没创建。"[:400]
     try:
         prov.fork("sandbox", sprite, checkpoint)
-        with _sub_pg() as c:   # 与本地版同语义：状态先行，探活在后
+        with db.connect() as c:   # 与本地版同语义：状态先行，探活在后
             c.execute("update forks set status='running' where id=%s", (fork_id,))
         deadline = time.monotonic() + FORK_HEALTH_TIMEOUT
         while True:
@@ -613,7 +576,7 @@ def _fork_precheck(from_checkpoint: str) -> str | None:
     if checkpoint and not _CHECKPOINT_ID.fullmatch(checkpoint):
         return "from_checkpoint 格式不对：从 list_checkpoints 取 sandbox 的检查点 id，或留空。"
     try:
-        with _sub_pg() as c:
+        with db.connect() as c:
             live, running = _fork_counts(c)
         if running >= FORK_MAX_RUNNING or live >= FORK_MAX_LIVE:
             deny_ledger.fork_latch_set(tid, f"同时运行 {running} 个（上限 {FORK_MAX_RUNNING}），在册 {live} 个（上限 {FORK_MAX_LIVE}）")
@@ -646,7 +609,7 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
     t0 = time.monotonic()
     try:
         # 先登记再动机器：半途死掉也查得到有哪些东西要清
-        with _sub_pg() as c:
+        with db.connect() as c:
             # 数量上限与登记放在同一事务、同一把咨询锁里，并发建也不会一起越线
             c.execute("select pg_advisory_xact_lock(%s)", (_FORK_LOCK_KEY,))
             live, running = _fork_counts(c)
@@ -667,7 +630,7 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
         # 机器活归 provider 层：它按同一 hexid 算出与上面登记一致的
         # 容器/卷名（fork-<hexid> / hatch-sandbox-<hexid> / *-ws / *-skills）
         _vmprovider.local_provider().fork_machine(hexid, checkpoint)
-        with _sub_pg() as c:   # sentinel 只放行 running，探活之前就得改
+        with db.connect() as c:   # sentinel 只放行 running，探活之前就得改
             c.execute("update forks set status='running' where id=%s", (fork_id,))
             # 纳入 warden 休眠策略：闲置超时同样被停（_cell_sleep_round），再用时唤醒
             c.execute("insert into cell_activity (cell, last_activity_at, state) "
@@ -677,7 +640,7 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
         _wake_warden("fork_registered")   # 协调器可能在 idle 长睡，让它按新 cell 重算休眠判定
         deadline = time.monotonic() + FORK_HEALTH_TIMEOUT
         while True:
-            r = _edge(_env_path("/sandbox/journal", fork_id), None, main_agent=True,
+            r = edge_client.request(edge_client.env_path("/sandbox/journal", fork_id), None, main_agent=True,
                       method="GET", timeout=5)
             if "error" not in r:
                 break
@@ -696,7 +659,7 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
 def _drop_fork(fork_id: str, final: str = "dropped") -> str | None:
     """先断路由再删容器和卷，最后落终态。成功返回 None，失败返回原因（可重试）。"""
     try:
-        with _sub_pg() as c:
+        with db.connect() as c:
             row = c.execute("update forks set status='dropping' where id=%s "
                             "returning container, ws_volume, skills_volume",
                             (fork_id,)).fetchone()
@@ -707,7 +670,7 @@ def _drop_fork(fork_id: str, final: str = "dropped") -> str | None:
                 raise RuntimeError(err)
         else:
             _vmprovider.local_provider().destroy_fork(*row)
-        with _sub_pg() as c:
+        with db.connect() as c:
             c.execute("update forks set status=%s, dropped_at=now() where id=%s",
                       (final, fork_id))
             c.execute("delete from cell_activity where cell=%s", (fork_id,))
@@ -721,7 +684,7 @@ def _drop_fork(fork_id: str, final: str = "dropped") -> str | None:
 @spec.declare("read")
 def list_forks() -> str:
     """列出 fork 出来的沙箱（最近 20 个）：id、名字、来源检查点、状态、创建与删除时间。"""
-    with _sub_pg() as c:
+    with db.connect() as c:
         rows = c.execute("select to_jsonb(f) from forks f "
                          "order by created_at desc limit 20").fetchall()
     if not rows:
@@ -730,7 +693,7 @@ def list_forks() -> str:
 
 
 def _drop_precheck(fork_id: str) -> str | None:
-    with _sub_pg() as c:
+    with db.connect() as c:
         row = c.execute("select dropped_at from forks where id=%s", (fork_id,)).fetchone()
     if not row:
         return f"没有 {fork_id} 这个 fork。"
@@ -746,36 +709,12 @@ def drop_fork(fork_id: str) -> str:
     return _drop_fork(fork_id) or f"已删除 {fork_id}：容器和两个卷都没了。"
 
 
-def _home_api(path_qs: str) -> str:
-    import urllib.parse
-    import urllib.request
-    base = os.environ.get("HOME_API_URL", "http://localhost:18083")
-    req = urllib.request.Request(
-        base + path_qs,
-        headers={"X-Home-Token": os.environ.get("HOME_API_TOKEN", "")})
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return resp.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        try:
-            return e.read().decode("utf-8", "replace")
-        except Exception:
-            return f"家目录 API 出错：HTTP {e.code}"
-    except Exception as e:
-        return f"家目录 API 出错：{e}"
-
-
-def _home_ok(raw: str) -> bool:
-    return not raw.startswith(('{"error"', "家目录 API 出错"))
-
-
 def _home_look(op: str, path: str) -> str:
     """助手读一个文件（read）或看一个目录（list），读到了就记一笔。
     派单时自动装载帮手设定（_load_custom_agent、_custom_agent_roster）不走这里：
     那是每次都发生的内部动作，记了会把真正的读写挤出最近 3 条。"""
-    import urllib.parse
-    raw = _home_api(f"/{op}?path=" + urllib.parse.quote(path))
-    if _home_ok(raw):
+    raw = home_client.fetch(op, path)
+    if home_client.ok(raw):
         runctx.touched("fs", op, path)
     return raw
 
@@ -822,7 +761,6 @@ def _skill_purpose(text: str) -> str:
 def _home_skills() -> list[tuple[str, str]]:
     """扫家目录 skills/，返回有说明书（SKILL.md）的技能 [(名字, 一句话用途)]。
     每次现读、不缓存：增删改说明书立刻生效。文件服务出错时抛异常，不当成「没有技能」。"""
-    import urllib.parse
     raw = _home_look("list", "skills")
     try:
         entries = json.loads(raw)["entries"]
@@ -835,7 +773,7 @@ def _home_skills() -> list[tuple[str, str]]:
         if not e.endswith("/") or e.startswith((".", "_")):
             continue
         name = e.rstrip("/")
-        text = _home_api("/read?path=" + urllib.parse.quote(f"skills/{name}/SKILL.md"))
+        text = home_client.fetch("read", f"skills/{name}/SKILL.md")
         if text.startswith('{"error": "not a file"'):
             continue   # 只有脚本、没有说明书的，不归这里管
         if text.startswith(('{"error"', "家目录 API 出错")):
@@ -867,7 +805,6 @@ def load_skill(name: str) -> str:
     读到后按里面的说明行事。name 用 list_home_skills 清单里的准确名字。这条路走文件服务的只读 API，不经过用户的 VM，
     VM 关着也能加载。与 run_skill 的区别：那是把脚本送进 Sandbox 执行
     （执行型技能），这个只是把说明书读进上下文（指令型技能）。"""
-    import urllib.parse
     try:
         out = _home_look("read", f"skills/{name}/SKILL.md")
     except Exception as e:
@@ -916,7 +853,6 @@ def fetch_url(url: str) -> str:
 def read_home_file(path: str) -> str:
     """直接读家目录里的一个文件（例如 memory/notes.md）。走文件服务的
     只读 API，不需要 VM 启动；只读，不能写。"""
-    import urllib.parse
     try:
         return _home_look("read", path)
     except Exception as e:
@@ -934,7 +870,7 @@ def _home_write_receipt(path: str, rid: str) -> str:
     t0 = time.monotonic()
     while True:
         try:
-            rec = next((r for r in json.loads(_home_api("/staged"))["staged"]
+            rec = next((r for r in json.loads(home_client.fetch("staged"))["staged"]
                         if r["id"] == rid), None)
         except Exception:
             rec = None   # 状态暂时查不到，接着等
@@ -957,17 +893,8 @@ def write_home_file(path: str, content: str) -> str:
     """往家目录写一个文本文件（整份覆盖，要追加就先读出原文再连同新内容一起写）。
     走文件服务，不需要 VM，也不会叫醒它。本工具等文件真正写进去才返回：
     说「已写好」就是写好了，不用再读一遍核对；没写成或还没写进去也会明说。"""
-    import json
-    import urllib.request
-    base = os.environ.get("HOME_API_URL", "http://localhost:18083")
-    body = json.dumps({"path": path, "content": content}).encode()
-    req = urllib.request.Request(
-        base + "/write", data=body, method="POST",
-        headers={"Content-Type": "application/json",
-                 "X-Home-Token": os.environ.get("HOME_API_TOKEN", "")})
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            rid = json.loads(resp.read())["staged_id"]
+        rid = home_client.write(path, content)
     except urllib.error.HTTPError as e:
         return f"没有写成：文件服务拒绝了（{e.read().decode('utf-8', 'replace')[:200]}）"
     except Exception as e:
@@ -983,27 +910,10 @@ def write_home_file(path: str, content: str) -> str:
 # 收回报。深度限制 = 1（子对话不能再派子对话，PG 里查父子关系
 # 执法）；单主对话并行上限 4。Custom Agent 是家目录里
 # agents/<name>/AGENT.md 定义的人格 + 指令，派出时注入子对话。
-import json
 import threading as _threading
-import urllib.parse as _urlparse
 import uuid as _uuid
 
-SUBAGENT_BASE = os.environ.get("SUBAGENT_BASE_URL", "http://localhost:2024")
 SUBAGENT_MAX_PARALLEL = 4
-
-
-def _sub_pg():
-    from agent import db
-    return db.connect()
-
-
-def _sub_http(path, obj):
-    import urllib.request
-    req = urllib.request.Request(
-        SUBAGENT_BASE + path, data=json.dumps(obj).encode(),
-        headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=600) as r:
-        return json.loads(r.read())
 
 
 def _dispatch_scope():
@@ -1012,7 +922,7 @@ def _dispatch_scope():
     if not tid or runctx.sub_id():
         return ""
     try:
-        with _sub_pg() as c:
+        with db.connect() as c:
             return tid if c.execute("select 1 from conversations where thread_id=%s",
                                     (tid,)).fetchone() else ""
     except Exception:
@@ -1021,8 +931,8 @@ def _dispatch_scope():
 
 def _load_custom_agent(name):
     """读家目录 agents/<name>/AGENT.md，返回 (description, persona) 或 None。"""
-    raw = _home_api("/read?path=" + _urlparse.quote(f"agents/{name}/AGENT.md"))
-    if raw.startswith("家目录") or raw.startswith("{"):
+    raw = home_client.fetch("read", f"agents/{name}/AGENT.md")
+    if not home_client.ok(raw):
         return None
     desc, prompt_lines, in_prompt = "", [], False
     for line in raw.splitlines():
@@ -1035,8 +945,8 @@ def _load_custom_agent(name):
             desc = line.split(":", 1)[1].strip()
     persona = ("【自定义 agent 身份】你现在是自定义 agent「" + name + "」。"
                + "\n" + "\n".join(prompt_lines).strip())
-    mem = _home_api("/read?path=" + _urlparse.quote(f"agents/{name}/memory/notes.md"))
-    if mem and not mem.startswith("家目录") and not mem.startswith("{"):
+    mem = home_client.fetch("read", f"agents/{name}/memory/notes.md")
+    if mem and home_client.ok(mem):
         persona += "\n\n【你的长期记忆（家目录 agents/" + name + "/memory/notes.md）】\n" + mem[:1500]
     return desc, persona
 
@@ -1046,7 +956,7 @@ TEAMMATE_MAX_MESSAGES = 80  # 超过就换新 thread
 
 
 def _new_child_thread(parent_tid, **meta):
-    return _sub_http("/threads", {"metadata": {
+    return lg_client.post("/threads", {"metadata": {
         "graph_id": "agent", "subconversation_of": parent_tid, **meta}})["thread_id"]
 
 
@@ -1060,11 +970,9 @@ def _teammate_thread(c, agent, parent_tid):
     tid, rotated = (row[0] if row else None), False
     if tid:
         # 副本的 thread 登记可能丢，checkpoint 在 PG 里；补登记即可续上
-        _sub_http("/threads", {"thread_id": tid, "if_exists": "do_nothing",
-                               "metadata": {"graph_id": "agent",
-                                            "subconversation_of": parent_tid,
-                                            "teammate": agent}})
-        state = _sub_http_get(f"/threads/{tid}/state")
+        lg_client.ensure_thread(tid, {"graph_id": "agent", "subconversation_of": parent_tid,
+                                      "teammate": agent})
+        state = lg_client.get(f"/threads/{tid}/state")
         msgs = (state.get("values") or {}).get("messages") or []
         if len(msgs) > TEAMMATE_MAX_MESSAGES:
             tid, rotated = None, True
@@ -1082,7 +990,7 @@ def _wait_turn(sub_id, tid):
     """同一常驻 thread 上的派发按登记顺序一个个跑，轮次不交错。
     轮到了返回 True；排队期间被叫停返回 False。"""
     while True:
-        with _sub_pg() as c:
+        with db.connect() as c:
             if c.execute("select cancel_requested from subconversations "
                          "where id=%s", (sub_id,)).fetchone()[0]:
                 return False
@@ -1104,13 +1012,13 @@ def _settle_thread(tid):
     停下；上一轮若在工具调用中途被叫停，给没有结果的调用补一条说明，
     否则消息历史不合法，新一轮会直接报错。"""
     for _ in range(40):
-        runs = _sub_http_get(f"/threads/{tid}/runs?limit=10")
+        runs = lg_client.get(f"/threads/{tid}/runs?limit=10")
         if not any(r.get("status") in ("pending", "running") for r in runs):
             break
         _time.sleep(3)
     else:
         raise RuntimeError("常驻对话一直有别的 run 在跑，稍后再派。")
-    state = _sub_http_get(f"/threads/{tid}/state")
+    state = lg_client.get(f"/threads/{tid}/state")
     if state.get("interrupts"):
         raise RuntimeError("常驻对话上有一张待批的审批卡，先处理它；"
                            "或用 reset_teammate 换一条新对话再派。")
@@ -1119,7 +1027,7 @@ def _settle_thread(tid):
     missing = [tc for m in msgs if m.get("type") == "ai"
                for tc in (m.get("tool_calls") or []) if tc["id"] not in answered]
     if missing:
-        _sub_http(f"/threads/{tid}/state", {
+        lg_client.post(f"/threads/{tid}/state", {
             "as_node": "tools",
             "values": {"messages": [
                 {"type": "tool", "tool_call_id": tc["id"], "name": tc["name"],
@@ -1159,7 +1067,7 @@ def _post_report(parent_tid, sub_id, agent_name, task, status, summary):
                "summary": summary[:1500]}}}
     for _ in range(5):
         try:
-            _sub_http(f"/threads/{parent_tid}/state", {"values": {"messages": [msg]}})
+            lg_client.post(f"/threads/{parent_tid}/state", {"values": {"messages": [msg]}})
             return True
         except Exception:
             _time.sleep(2)
@@ -1172,16 +1080,9 @@ CHILD_APPROVAL_WAIT_S = 3 * 24 * 3600   # 与 OpenMausBot 的 inputWaitMs 一致
 PARENT_WAIT_S = 3600
 
 
-def _pending_interrupts(state):
-    out = list(state.get("interrupts") or [])
-    for t in state.get("tasks") or []:
-        out += t.get("interrupts") or []
-    return out
-
-
 def _cancel_run(tid, run_id):
     try:
-        _sub_http(f"/threads/{tid}/runs/{run_id}/cancel?action=interrupt", {})
+        lg_client.post(f"/threads/{tid}/runs/{run_id}/cancel?action=interrupt", {})
     except Exception:
         pass
 
@@ -1193,13 +1094,12 @@ _deliver_guard = _threading.Lock()
 def _wait_parent_free(tid):
     """等派活的对话空下来：没有 run 在跑或排队，也没有挂着的审批卡
     （往挂着卡的线程写状态会把那张卡冲掉）。对话没了或等太久返回 False。"""
-    import urllib.error
     end = _time.monotonic() + PARENT_WAIT_S
     while _time.monotonic() < end:
         try:
-            runs = _sub_http_get(f"/threads/{tid}/runs?limit=10")
+            runs = lg_client.get(f"/threads/{tid}/runs?limit=10")
             if (not any(r.get("status") in ("pending", "running") for r in runs)
-                    and not _pending_interrupts(_sub_http_get(f"/threads/{tid}/state"))):
+                    and not lg_client.pending_interrupts(lg_client.get(f"/threads/{tid}/state"))):
                 return True
         except urllib.error.HTTPError as e:
             if e.code == 404:
@@ -1217,14 +1117,14 @@ def _deliver(sub_id, parent_tid, agent_name, task, status, summary, child_tid):
     with _deliver_guard:
         lock = _deliver_locks.setdefault(parent_tid, _threading.Lock())
     try:
-        hub.ensure_schema()
+        schema.ensure()
         with lock:
-            with _sub_pg() as c:   # 结果卡用面板上的短名字，没有才用任务全文
+            with db.connect() as c:   # 结果卡用面板上的短名字，没有才用任务全文
                 row = c.execute("select nullif(provenance->>'title', '') "
                                 "from subconversations where id=%s", (sub_id,)).fetchone()
             echoed = _wait_parent_free(parent_tid) and _post_report(
                 parent_tid, sub_id, agent_name, (row and row[0]) or task, status, summary)
-            with _sub_pg() as c:
+            with db.connect() as c:
                 c.execute("update subconversations set reported_at=now() where id=%s", (sub_id,))
             runctx.ev_to(parent_tid, "child_finished", sub_id=sub_id, status=status,
                    echoed=bool(echoed), child_thread=child_tid)
@@ -1237,7 +1137,7 @@ def _deliver(sub_id, parent_tid, agent_name, task, status, summary, child_tid):
 
 def _wake_parent(parent_tid, sub_id):
     from agent import dispatch, hub
-    with _sub_pg() as c:
+    with db.connect() as c:
         c.execute("select pg_advisory_xact_lock(3, hashtext(%s))", (parent_tid,))
         me = c.execute("select provenance->>'batch', coalesce((provenance->>'chain')::int, 0) "
                        "from subconversations where id=%s", (sub_id,)).fetchone()
@@ -1253,7 +1153,7 @@ def _wake_parent(parent_tid, sub_id):
         c.execute("update subconversations set woke_at=now() where id = any(%s)",
                   ([r[0] for r in rows],))
     # id 前缀让前端不把这条系统消息画成用户气泡
-    run = _sub_http(f"/threads/{parent_tid}/runs", {
+    run = lg_client.post(f"/threads/{parent_tid}/runs", {
         "assistant_id": "agent", "multitask_strategy": "enqueue",
         "config": {"configurable": {"dispatch_chain": me[1] + 1}},
         "input": {"messages": [{"role": "human",
@@ -1263,7 +1163,7 @@ def _wake_parent(parent_tid, sub_id):
     for _ in range(600):
         _time.sleep(1)
         try:
-            st = _sub_http_get(f"/threads/{parent_tid}/runs/{run['run_id']}").get("status")
+            st = lg_client.get(f"/threads/{parent_tid}/runs/{run['run_id']}").get("status")
         except Exception:
             continue
         if st not in ("pending", "running"):
@@ -1286,7 +1186,7 @@ def _child_not_done(msgs, final):
 def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
     agent_name, child_tid = "", None
     try:
-        with _sub_pg() as c:
+        with db.connect() as c:
             row = c.execute("select agent_name, sandbox_env from subconversations "
                             "where id=%s", (sub_id,)).fetchone()
             agent_name = (row[0] if row else "") or ""
@@ -1299,11 +1199,11 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
                     ready = True
             finally:
                 if not ready:  # 没在这条 thread 上跑过，就不留下关联
-                    with _sub_pg() as c:
+                    with db.connect() as c:
                         c.execute("update subconversations set "
                                   "child_thread_id=null where id=%s", (sub_id,))
             if not ready:
-                with _sub_pg() as c:
+                with db.connect() as c:
                     c.execute("update subconversations set status='cancelled', "
                               "result_summary='排队期间被主人叫停，没有开始执行。', "
                               "finished_at=now() where id=%s", (sub_id,))
@@ -1312,7 +1212,7 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
                 return
         else:
             child_tid = _new_child_thread(parent_tid)
-        with _sub_pg() as c:
+        with db.connect() as c:
             c.execute("update subconversations set child_thread_id=%s, "
                       "tick_at=now(), progress='已启动' where id=%s",
                       (child_tid, sub_id))
@@ -1326,7 +1226,7 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
             f"如果任务没办成（被拦下、报错、拿不到要的结果），汇报必须以「{NOT_DONE}」开头再写原因；" \
             "办成了就不要写这几个字。）"
         msg_id = _uuid.uuid4().hex
-        run = _sub_http(f"/threads/{child_tid}/runs",
+        run = lg_client.post(f"/threads/{child_tid}/runs",
                         {"assistant_id": "agent",
                          "config": {"configurable": {
                              "subconversation_id": sub_id}},
@@ -1337,7 +1237,7 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
         worked, waited = 0.0, 0.0   # 干活时间与等主人审批的时间分开计，等人不耗干活的钟
         while True:
             _time.sleep(CHILD_POLL_S)
-            with _sub_pg() as c:
+            with db.connect() as c:
                 cr = c.execute("select cancel_requested from subconversations "
                                "where id=%s", (sub_id,)).fetchone()
             if cr and cr[0]:
@@ -1346,15 +1246,15 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
                 break
             try:
                 # 审批后会在同一条线程上起一个新 run 续跑，所以先认最新的 run，再读状态
-                rst = _sub_http_get(f"/threads/{child_tid}/runs?limit=1")[0]
+                rst = lg_client.get(f"/threads/{child_tid}/runs?limit=1")[0]
                 run_id = rst["run_id"]
-                state = _sub_http_get(f"/threads/{child_tid}/state")
+                state = lg_client.get(f"/threads/{child_tid}/state")
             except Exception:
                 rst, state = {}, {}
             msgs = _own_turn((state.get("values") or {}).get("messages") or [],
                              msg_id)
-            pending = _pending_interrupts(state)
-            with _sub_pg() as c:
+            pending = lg_client.pending_interrupts(state)
+            with db.connect() as c:
                 c.execute("update subconversations set progress=%s, tick_at=now() "
                           "where id=%s",
                           ("等你审批" if pending else _describe_step(msgs), sub_id))
@@ -1396,17 +1296,17 @@ def _run_child(sub_id, parent_tid, task, persona, teammate_tid=None):
         # 常驻 thread 会跑很多次任务，回报按 sub_id 分文件，不互相覆盖
         fname = f"summary-{sub_id}.md" if teammate_tid else "summary.md"
         result_path = f"agents/{agent_dir}/threads/{child_tid}/{fname}"
-        _home_write(result_path,
+        home_client.archive(result_path,
                     f"# 子对话回报 {sub_id}\n\n- agent：{agent_name or '默认'}"
                     f"\n- 状态：{status}\n- 任务：{task}\n\n{final}")
-        with _sub_pg() as c:   # 先落终态（面板立刻更新），再送回主对话
+        with db.connect() as c:   # 先落终态（面板立刻更新），再送回主对话
             c.execute("update subconversations set status=%s, result_summary=%s, "
                       "result_path=%s, finished_at=now() where id=%s",
                       (status, summary, result_path, sub_id))
     except Exception as e:
         status, summary = "failed", f"子对话执行失败：{e}"[:500]
         try:
-            with _sub_pg() as c:
+            with db.connect() as c:
                 c.execute("update subconversations set status='failed', "
                           "result_summary=%s, finished_at=now() where id=%s",
                           (summary, sub_id))
@@ -1474,8 +1374,8 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
     parent = runctx.thread_id()
     if not parent:
         return "派子对话失败：拿不到当前对话的 thread。"
-    from agent import dispatch, hub
-    hub.ensure_schema()
+    from agent import dispatch
+    schema.ensure()
     batch, chain = runctx.turn_ref()
     if chain >= dispatch.MAX_CHAIN:
         return (f"没有派出：这个请求已经连续派了 {chain} 轮，到上限了。"
@@ -1487,7 +1387,7 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
     # 同一任务派进不同的 fork 是并行尝试，不是重复派发，所以环境也算进指纹
     task_sha = _hashlib.sha256(
         (task + (f"\n[env={sandbox_env}]" if sandbox_env else "")).encode()).hexdigest()
-    with _sub_pg() as c:  # 先查一遍，省掉注定不派的 decide
+    with db.connect() as c:  # 先查一遍，省掉注定不派的 decide
         if sandbox_env and not c.execute(
                 "select 1 from forks where id=%s and status='running'",
                 (sandbox_env,)).fetchone():
@@ -1526,7 +1426,7 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
             "batch": batch, "chain": chain, "title": title.strip()[:60]}
     teammate_tid = None
     try:
-        with _sub_pg() as c:
+        with db.connect() as c:
             # 同父的派发串行登记：模型一轮里并行调两次 spawn 也能查到重
             c.execute("select pg_advisory_xact_lock(1, hashtext(%s))", (parent,))
             refusal = _spawn_refusal(c, parent, task_sha, wake)
@@ -1565,7 +1465,7 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
 def check_subconversations() -> str:
     """查看本对话派出的子对话们的状态、进度与回报（最近 10 条）。"""
     parent = runctx.thread_id()
-    with _sub_pg() as c:
+    with db.connect() as c:
         rows = c.execute(
             "select id, agent_name, task, status, result_summary, progress, "
             "result_path, extract(epoch from (now() - tick_at))::int "
@@ -1613,7 +1513,7 @@ def list_custom_agents() -> str:
 @spec.declare("read")
 def list_teammates() -> str:
     """列出常驻队友名册：名字、常驻对话 thread_id、累计任务数、最近活动时间。"""
-    with _sub_pg() as c:
+    with db.connect() as c:
         rows = c.execute(
             "select t.agent_name, t.thread_id, t.task_count, "
             "to_char(greatest(t.updated_at, max(s.tick_at)), "
@@ -1634,7 +1534,7 @@ def reset_teammate(name: str) -> str:
     """清掉某个常驻队友的对话映射：下次派发从一条全新的对话开始，
     它不再记得以前的任务（写进它记忆文件的内容不受影响）。
     老对话不删除，正在跑的任务也不受影响。"""
-    with _sub_pg() as c:
+    with db.connect() as c:
         old = c.execute("select thread_id from teammates where agent_name=%s "
                         "for update", (name,)).fetchone()
         if not old:
@@ -1648,27 +1548,6 @@ def reset_teammate(name: str) -> str:
 # ---------------- Handoff 协议 / 审批分级 / 连续性（agent-layer 01·04·05） ----
 import hashlib as _hashlib
 import time as _time
-
-
-def _sub_http_get(path):
-    import urllib.request
-    with urllib.request.urlopen(SUBAGENT_BASE + path, timeout=30) as r:
-        return json.loads(r.read())
-
-
-def _home_write(path, content):
-    """经家目录 API 写文件（VM 开着直接落盘，关着走暂存）。返回原文结果。"""
-    import urllib.request
-    url = os.environ.get("HOME_API_URL", "http://localhost:18083")
-    tok = os.environ.get("HOME_API_TOKEN", "")
-    body = json.dumps({"path": path, "content": content}).encode()
-    req = urllib.request.Request(url + "/write", data=body,
-                                 headers={"Content-Type": "application/json",
-                                          "X-Home-Token": tok})
-    try:
-        return urllib.request.urlopen(req, timeout=15).read().decode()[:120]
-    except Exception as e:
-        return f"写家目录失败：{e}"
 
 
 @tool
@@ -1699,7 +1578,7 @@ def get_thread_level() -> str:
     tid = runctx.thread_id()
     src = "全局默认"
     try:
-        with _sub_pg() as c:
+        with db.connect() as c:
             if c.execute("select 1 from approval_levels where subject=%s",
                          (f"thread:{tid}",)).fetchone():
                 src = "本对话的覆盖设置"
@@ -1715,7 +1594,7 @@ def get_thread_level() -> str:
 @spec.declare("internal")
 def stop_subconversation(sub_id: str) -> str:
     """叫停一个正在运行的子对话（它会在下一步之前停下）。"""
-    with _sub_pg() as c:
+    with db.connect() as c:
         row = c.execute("select status from subconversations where id=%s",
                         (sub_id,)).fetchone()
         if not row:
@@ -1748,7 +1627,7 @@ def _describe_step(msgs):
 # ---------------- 协调器 + Routines 调度（agent-layer 01 协调器 / 02） ----
 
 def _custom_agent_roster():
-    raw = _home_api("/list?path=agents")
+    raw = home_client.fetch("list", "agents")
     try:
         names = [e.rstrip("/") for e in json.loads(raw)["entries"]
                  if e.endswith("/") and not e.startswith("_")]
@@ -1763,14 +1642,14 @@ def _custom_agent_roster():
 
 ROUTINE_MAX_ATTEMPTS = 3      # 一轮最多试几次；用完就停到下个正常周期，不无限重试
 ROUTINE_RETRY_MINUTES = 5
-ROUTINE_CLAIM_MINUTES = 15    # 大于 _sub_http 的 600 秒超时，跑着的那次不会被重复接手
+ROUTINE_CLAIM_MINUTES = 15    # 大于 lg_client.post 的 600 秒超时，跑着的那次不会被重复接手
 
 
 def _inbox_new(cur):
     """inbox.log 里还没进过简报的行，返回 (新行, 总行数)。每行一个 JSON，以 { 开头是正常数据。
     文件还没有 = 没有新内容；别的读取失败要抛出去算一次失败，不能当成「没有新内容」。"""
-    raw = _home_api("/read?path=inbox.log")
-    if not _home_ok(raw):
+    raw = home_client.fetch("read", "inbox.log")
+    if not home_client.ok(raw):
         if '"not a file"' in raw:
             return [], None
         raise RuntimeError(f"inbox.log 读取失败：{raw[:200]}")
@@ -1783,7 +1662,7 @@ def _inbox_new(cur):
 
 def _routine_materials(name):
     """收集 routine 检查项的新数据；无新数据返回 (None, None)。"""
-    with _sub_pg() as c:
+    with db.connect() as c:
         cur = dict(c.execute("select check_name, cursor from routine_state "
                              "where routine=%s", (name,)).fetchall())
     parts, newcur = [], {}
@@ -1792,7 +1671,7 @@ def _routine_materials(name):
         # 只在出现没记过的新行时记一笔：空查不记，同一批内容失败重试也不重复记
         if cur.get("inbox_noted") != str(total):
             runctx.touched("fs", "read", "inbox.log")
-            with _sub_pg() as c:
+            with db.connect() as c:
                 c.execute("insert into routine_state (routine, check_name, cursor) "
                           "values (%s, 'inbox_noted', %s) on conflict (routine, check_name) "
                           "do update set cursor=excluded.cursor", (name, str(total)))
@@ -1800,7 +1679,7 @@ def _routine_materials(name):
                      + "\n".join(fresh[-20:]))
         newcur["inbox"] = str(total)
     since = float(cur.get("subs", "0"))
-    with _sub_pg() as c:
+    with db.connect() as c:
         rows = c.execute(
             "select id, agent_name, task, status from subconversations "
             "where finished_at is not null "
@@ -1820,11 +1699,10 @@ def _brief_thread(name, tid):
     checkpoint 里：用原 id 补登记即可续上，与常驻队友同一做法。从没建过才新建。"""
     meta = {"graph_id": "agent", "routine": name}
     if tid:
-        _sub_http("/threads", {"thread_id": tid, "if_exists": "do_nothing",
-                               "metadata": meta})
+        lg_client.ensure_thread(tid, meta)
         return tid
-    tid = _sub_http("/threads", {"metadata": meta})["thread_id"]
-    with _sub_pg() as c:
+    tid = lg_client.post("/threads", {"metadata": meta})["thread_id"]
+    with db.connect() as c:
         c.execute("update routines set brief_thread_id=%s where name=%s", (tid, name))
     return tid
 
@@ -1842,7 +1720,7 @@ def _check_brief(out):
 
 def _run_routine(name):
     # 先占住再跑：扫描每几秒一次，不占住的话跑着的这段时间会被重复启动
-    with _sub_pg() as c:
+    with db.connect() as c:
         row = c.execute(
             "update routines set attempts=attempts+1, "
             "claimed_until=now() + make_interval(mins => %s), "
@@ -1861,11 +1739,11 @@ def _run_routine(name):
             msg = (f"【routine:{name}】这是例行简报任务，不是用户在说话。"
                    "请根据材料写一段简洁的中文简报（先说最要紧的）。"
                    "不要派子对话，不要对外发消息。\n\n" + materials)
-            _check_brief(_sub_http(
+            _check_brief(lg_client.post(
                 f"/threads/{brief_tid}/runs/wait",
                 {"assistant_id": "agent",
                  "input": {"messages": [{"role": "human", "content": msg}]}}))
-        with _sub_pg() as c:
+        with db.connect() as c:
             for k, v in (newcur or {}).items():
                 c.execute("update routine_state set cursor=%s "
                           "where routine=%s and check_name=%s", (v, name, k))
@@ -1885,7 +1763,7 @@ def _run_routine(name):
         runctx.ev_to("-", "routine", routine=name, outcome="failed", attempt=attempt,
                max_attempts=ROUTINE_MAX_ATTEMPTS, gave_up=give_up, error=err,
                brief_thread_id=brief_tid)
-        with _sub_pg() as c:
+        with db.connect() as c:
             c.execute("update routines set attempts=%s, claimed_until=null, last_error=%s, "
                       "last_error_at=now(), next_due=now() + make_interval(mins => %s) "
                       "where name=%s", (0 if give_up else attempt, err, wait, name))
@@ -1895,7 +1773,7 @@ def _run_routine(name):
 
 def _refresh_cell_activity(cells):
     """从各 cell 自己的记录里取最近活动时间，只增不减；取不到就保留旧值。"""
-    inbox = (_edge("/inbox", None, method="GET").get("inbox") or []
+    inbox = (edge_client.request("/inbox", None, method="GET").get("inbox") or []
              if any(cell.startswith("peer-") for cell in cells) else [])
     for cell in cells:
         r = _cell_probe(cell)
@@ -1906,7 +1784,7 @@ def _refresh_cell_activity(cells):
             items = (r.get("received") or []) + [m for m in inbox if m.get("from") == name]
         ts = max((m["ts"] for m in items if m.get("ts")), default=None)
         if ts is not None:
-            with _sub_pg() as c:
+            with db.connect() as c:
                 # 与 now() 取小：容器时钟偏快也不会写进未来时间
                 c.execute("update cell_activity set updated_at=now(), "
                           "last_activity_at=least(to_timestamp(%s), now()) where cell=%s "
@@ -1917,7 +1795,7 @@ def _refresh_cell_activity(cells):
 def _cell_sleep_round():
     """停掉闲置超过 CELL_IDLE_SLEEP_MINUTES 的 cell。加锁与停机见 cells.sleep_cell。"""
     minutes = float(os.environ.get("CELL_IDLE_SLEEP_MINUTES", "15"))
-    with _sub_pg() as c:
+    with db.connect() as c:
         cells = [r[0] for r in c.execute(
             "select cell from cell_activity where state='running'").fetchall()]
     try:
@@ -1938,7 +1816,8 @@ def _warden_loop():
     持锁副本死了又没人重启时，租约过期后别的副本在一个 TTL 内接班。"""
     from agent import warden_lease
     holder = f"pid{os.getpid()}-{_uuid.uuid4().hex[:6]}"
-    lease = warden_lease.Lease(_sub_pg, holder)
+    global _current_lease
+    lease = _current_lease = warden_lease.Lease(db.connect, holder)
     try:
         lease.ensure_table()
     except Exception as exc:
@@ -1968,10 +1847,6 @@ def _warden_master(lease, holder):
     idle 睡眠被最近的 routine 到期 / cell 休眠判定封顶，并可被任一副本的 wake() 打断。
     每次动手前先看租约还在不在，不在就立刻返回（退位）。"""
     from agent import pace
-    try:
-        from agent.hub import _interrupted as _hub_interrupted
-    except Exception:
-        _hub_interrupted = lambda _tid: False   # noqa: E731
     coord = pace.Coordinator(holder=holder)
     next_cells = 0.0
     tier = "busy"
@@ -1980,8 +1855,8 @@ def _warden_master(lease, holder):
             return
         deadline = None
         try:
-            with _sub_pg() as c:
-                conds = coord.observe(c, _hub_interrupted)
+            with db.connect() as c:
+                conds = coord.observe(c, lg_client.interrupted)
                 if coord.should_sweep():
                     stalled = c.execute(
                         "update subconversations set status='stalled', "
@@ -2027,10 +1902,18 @@ def _warden_master(lease, holder):
         coord.wait(tier, deadline)
 
 
-try:
-    _threading.Thread(target=_warden_loop, daemon=True).start()
-except Exception:
-    pass
+_current_lease = None
+
+
+def start_warden() -> None:
+    """由服务启动时调一次（server.py 的 lifespan）。import 本模块不会起线程、不会抢租约。"""
+    _threading.Thread(target=_warden_loop, daemon=True, name="warden").start()
+
+
+def stop_warden() -> None:
+    """服务正常退出时主动交出租约，别的副本不用等它过期。"""
+    if _current_lease:
+        _current_lease.release()
 
 
 @tool
@@ -2038,7 +1921,7 @@ except Exception:
 def run_routine_now(name: str = "daily-brief") -> str:
     """立刻触发一次例行任务（routine），不用等它的定时。
     协调器会被立刻唤醒接手（忙时约 2 秒内），简报写进该 routine 的常驻简报对话。"""
-    with _sub_pg() as c:
+    with db.connect() as c:
         row = c.execute("update routines set next_due=now(), attempts=0 where name=%s "
                         "returning name", (name,)).fetchone()
     if not row:
@@ -2087,13 +1970,13 @@ TOOLS = spec.arm([check_order, ask_peer, message_peer,
     set_thread_level, get_thread_level, run_routine_now])
 
 
-def _build_graph():
+@functools.lru_cache(maxsize=1)   # 护栏是就地套在工具上的，只能装配一次
+def build_graph():
     base_url = os.environ.get("LLM_BASE_URL")
     api_key = os.environ.get("LLM_API_KEY")
     model = os.environ.get("LLM_MODEL")
     if base_url and api_key and model:
         from langchain_openai import ChatOpenAI
-        from langgraph.prebuilt import create_react_agent
 
         if runctx.AGENT_LOOP == "omb":
             from agent import loop_omb
@@ -2210,5 +2093,3 @@ def _build_graph():
         .compile()
     )
 
-
-graph = _build_graph()

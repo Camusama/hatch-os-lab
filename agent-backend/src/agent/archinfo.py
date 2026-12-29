@@ -10,7 +10,7 @@ import os
 import re
 import urllib.parse
 
-from agent import cells, vmprovider
+from agent import cells, edge_client, home_client, vmprovider
 
 _log = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ def vm_info() -> dict:
     p = vmprovider.provider_for(cells.VM)
     cs = p.containers()
     box, sentinel = cs[cells.VM], cs["sentinel"]
-    edge, edge_port = _publisher(cs, _port_of("EDGE_URL", "http://localhost:18088"))
+    edge, edge_port = _publisher(cs, _port_of("EDGE_URL", edge_client.DEFAULT_URL))
     # 睡着时容器里没有进程可查，端口取 sentinel 转发命令时真正用的地址
     route = re.search(r"http://sandbox:(\d+)", p.read_live(sentinel["name"], "cat /app/app.py"))
     if not route:
@@ -93,7 +93,7 @@ def vm_info() -> dict:
 def fs_info() -> dict:
     p = vmprovider.provider_for("runtime-cell")   # 文件层不在云端 VM 里时，这里会落回本地
     cs = p.containers()
-    srv, api = _publisher(cs, _port_of("HOME_API_URL", "http://localhost:18083"))
+    srv, api = _publisher(cs, _port_of("HOME_API_URL", home_client.DEFAULT_URL))
     live = parse_live(p.read_live(srv["name"], _LIVE))
     disk = next((m for m in live["mounts"] if m[0] == srv["env"].get("DEV")), None)
     if not disk:

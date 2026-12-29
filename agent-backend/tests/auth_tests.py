@@ -1,7 +1,6 @@
 """鉴权中间件 + RLS 归属隔离的测试。只许对着一次性本地库跑（已执行 db/auth-rls.sql）：
 
-  TEST_DATABASE_URL=postgresql://…@127.0.0.1:…/postgres TEST_OWNER_UID=… TEST_OTHER_UID=… \
-    .venv/bin/python tests/auth_tests.py
+  tests/run_db.sh      # 起一次性库、建表、跑本文件、销毁
 
 JWT 由本文件自建的密钥签发，JWKS 起在本机随机端口；不连 Supabase，不用任何真实凭证。
 """
@@ -58,8 +57,11 @@ os.environ.update(DATABASE_URL=DSN, SUPABASE_URL=BASE, SUBAGENT_BASE_URL=BASE,
 
 from starlette.testclient import TestClient  # noqa: E402
 from agent import db  # noqa: E402
-from agent.auth import app  # noqa: E402
+from agent.auth import AuthMiddleware  # noqa: E402
+from agent.hub import build_app  # noqa: E402
 
+app = build_app()   # 与 server.py 同样的装配，只是不起协调器
+app.add_middleware(AuthMiddleware)
 http_ = TestClient(app)
 
 

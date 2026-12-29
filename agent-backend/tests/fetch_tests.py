@@ -11,16 +11,13 @@ for k in ("DATABASE_URL", "LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "FETCH_ALL
     os.environ.pop(k, None)
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull   # 别把模拟动作写进真的事件日志
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from agent import warden_lease  # noqa: E402
-
-warden_lease.Lease.try_acquire = lambda self: False
 from agent import fetch as F  # noqa: E402
-from agent import graph as G  # noqa: E402
+from agent import edge_client, graph as G  # noqa: E402
 from agent.policy import gate  # noqa: E402
 
 BAD, vm, sent = 0, [], []
 G._ensure_cell_awake = lambda *a, **k: vm.append(a) or "不许叫醒"
-G._edge = lambda *a, **k: vm.append(a) or {"error": "不许碰"}
+edge_client.request = lambda *a, **k: vm.append(a) or {"error": "不许碰"}
 gate.exec_gate = lambda *a, **k: None
 OK = "https://api.open-meteo.com/v1/forecast?latitude=1&current=temperature_2m,weather_code"
 
