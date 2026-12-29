@@ -95,7 +95,7 @@ runtime 层的接线（graph.py，全部只经接口）：
 
 ## 四、动作对照（本地 vs Sprites，含实测耗时）
 
-实测来源：2026-12-26 本机 `tools/vm-provider-drill.py` 三段验收
+实测来源：2026-12-26 本机 `tools/vm_provider_drill.py` 三段验收
 （日志在 `tools/evidence/vm-provider-*.log`）；Sprites 数字是经
 provider 接口的端到端耗时（含 fly CLI 与网络往返），与 sprites-demo
 里 CLI 自报的净耗时口径不同。
@@ -162,13 +162,13 @@ drill 都改用 nohup 脱离会话运行。
 
 - `grep -n "docker\|fly sprites\|compose" agent-backend/src/agent/graph.py`
   只剩注释，无一处调用（provider 细节未漏到 runtime 层以上）；
-- `tools/vm-provider-drill.py local`：默认后端全过（probe/exec/文件/
+- `tools/vm_provider_drill.py local`：默认后端全过（probe/exec/文件/
   检查点/fork 机器活），证明拆分后本地行为不变；
-- `tools/vm-provider-drill.py sprites`：VM_BACKEND=sprites 全流程
+- `tools/vm_provider_drill.py sprites`：VM_BACKEND=sprites 全流程
   全过（建机→exec→写文件→冷停/启验→检查点/恢复验→冷停恢复→
   fork 验独立→销毁零残留），日志
   `tools/evidence/vm-provider-sprites-20261226-221214.log`；
-- `tools/vm-provider-drill.py graph-sprites`：经 graph.py 的
+- `tools/vm_provider_drill.py graph-sprites`：经 graph.py 的
   `_sprites_target / _exec_via_provider / _checkpoint_api` 走主链路
   分发全过，日志含 runtime 唤醒路径实测（「cell sandbox 已唤醒，
   用时 2.4 秒」），日志

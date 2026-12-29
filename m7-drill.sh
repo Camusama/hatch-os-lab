@@ -53,7 +53,7 @@ for i in $(seq -w 1 $STEPS); do
   TASK="${TASK}让 Bob 说：$TAG-$i"
 done
 rm -f /tmp/m7-landed.txt
-python3 tools/m7-watcher.py "$TAG" "$FREEZE_AT" > /tmp/m7-watcher.log 2>&1 &
+python3 tools/m7_watcher.py "$TAG" "$FREEZE_AT" > /tmp/m7-watcher.log 2>&1 &
 WATCH=$!
 python3 agent/orchestrator.py "$TASK" > /tmp/m7-orch.log 2>&1 &
 ORCH=$!
