@@ -125,6 +125,18 @@ function RecentList({ id, title, items, empty }: { id: string; title?: string; i
   );
 }
 
+/** 只看当前选中那一端的最近命令；没得选的对话按默认端（沙箱）。 */
+function recentOf(arch: Arch | null): { id: string; title: string; items?: RecentActions } {
+  switch (arch?.compute?.current) {
+    case "host":
+      return { id: "host", title: "本地电脑上最近的命令", items: arch.compute.recent.host };
+    case "cloud":
+      return { id: "cloud", title: "云端最近的命令", items: arch.compute.recent.cloud };
+    default:
+      return { id: "vm", title: "沙箱里最近的命令", items: arch?.vm.recent };
+  }
+}
+
 /** 每秒看一次实况，读不到就明说，不沿用旧值。 */
 function useArch(threadId: string | null) {
   const [arch, setArch] = useState<Arch | null>(null);
@@ -189,6 +201,8 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
   const vm: Arch["vm"] = arch?.vm ?? { state: "unknown" };
   const fs = arch?.fs;
   const fsState = fs?.state ?? "unknown";
+  const stale = !!arch && arch.forThread !== threadId;
+  const end = recentOf(arch);
   return (
     <section data-testid="arch-status" className="border-edge shrink-0 space-y-2.5 border-b-[0.5px] px-4 pt-4 pb-3.5">
       <h2 className="text-[15px] font-medium">架构状态</h2>
@@ -211,16 +225,8 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
         </button>
       </Row>
       {notice && <div role="alert" className="text-danger text-xs">{notice}</div>}
-      <ComputeSwitch threadId={threadId} compute={arch?.compute} stale={arch?.forThread !== threadId} onSwitched={refresh} />
-      {!loading && (
-        <>
-          <RecentList id="vm" title="沙箱里最近的命令" items={vm.recent} empty="还没有记录" />
-          <RecentList id="host" title="本地电脑上最近的命令" items={arch?.compute?.recent.host} empty="还没有记录" />
-          {!!arch?.compute?.recent.cloud?.length && (
-            <RecentList id="cloud" title="云端最近的命令" items={arch.compute.recent.cloud} empty="还没有记录" />
-          )}
-        </>
-      )}
+      <ComputeSwitch threadId={threadId} compute={arch?.compute} stale={stale} onSwitched={refresh} />
+      {!loading && !stale && <RecentList id={end.id} title={arch ? end.title : undefined} items={end.items} empty="还没有记录" />}
       <Row
         id="fs"
         name="文件（FS）"
