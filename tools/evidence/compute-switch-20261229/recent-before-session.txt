@@ -1,0 +1,4 @@
+# 改之前的线上版本（4720d0e），2026-12-29 14:16 太平洋时间：两条不同的对话，「最近的命令」一字不差，说明列的是全局的
+thread_compute 全表: []
+主对话 01a2b634-c058 端= sandbox | 沙箱: ['ls -la /workspace; cat /workspace/购物清单.txt', "ls -la /workspace; find /workspace -type f \\( -iname '*shop*", 'sleep 10; date +%s; cat /tmp/wake_task.log'] | 本地: []
+侧聊 49 01a2c3c7-0f34 端= sandbox | 沙箱: ['ls -la /workspace; cat /workspace/购物清单.txt', "ls -la /workspace; find /workspace -type f \\( -iname '*shop*", 'sleep 10; date +%s; cat /tmp/wake_task.log'] | 本地: []
