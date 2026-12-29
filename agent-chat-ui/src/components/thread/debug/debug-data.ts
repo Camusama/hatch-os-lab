@@ -1,6 +1,6 @@
 /** 一轮运行记录的形状，与后端 agent/debug_view.py 对应。没有记录的字段后端不返回。 */
 type Raw = Record<string, unknown>;
-export interface Run {
+interface Run {
   run_id: string;
   status?: string;
   outcome?: string;
@@ -18,7 +18,7 @@ export interface Run {
   subconversation_id?: string;
   raw?: Raw;
 }
-export interface LlmCall {
+interface LlmCall {
   message_id: string;
   model?: string;
   finish_reason?: string;
@@ -32,7 +32,7 @@ export interface LlmCall {
   duration_ms?: number;
   tool_calls?: string[];
 }
-export interface ToolRun {
+interface ToolRun {
   tool_call_id: string;
   name: string;
   args?: Raw;

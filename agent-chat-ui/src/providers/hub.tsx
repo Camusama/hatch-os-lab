@@ -78,7 +78,6 @@ export function HubProvider({ children }: { children: ReactNode }) {
   const [main, setMain] = useState<Conversation | null>(null);
   const [routines, setRoutines] = useState<Conversation[]>([]);
   const [sides, setSides] = useState<Conversation[]>([]);
-  const { tasks, revs, live, forgetTasksOf } = useTaskRegistry();
   const listLoadedOnce = useRef(false);
   const [pendingSideId, setPendingSideId] = useState<string | null>(null);
   const pendingSide = useRef<Conversation | null>(null);
@@ -104,6 +103,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     refreshConversations();
   }, [refreshConversations]);
+
+  const { tasks, revs, live, forgetTasksOf } = useTaskRegistry();
 
   // 新建侧聊：点 + 立刻在列表里出现一条空白占位并选中（不等后端、不等第一条消息），
   // 后端返回真实 id 后把占位换成真条目（按 thread_id 去重，不会重复、不留幽灵条目）；

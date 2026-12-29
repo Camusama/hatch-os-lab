@@ -64,7 +64,7 @@ const DENIED: Record<string, string> = {
   sealed: "没有执行：这条对话的权限设置不许动手。",
 };
 
-const RESULT: [RegExp, string | ((...m: string[]) => string)][] = [
+const RESULT_PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [
     /^已建好独立沙箱 \S+?（(.*?)(?:，Sprites 后端)?），来源：(.*?)，用时 ([\d.]+) 秒。[\s\S]*$/,
     (_, name, from, s) =>
@@ -105,7 +105,7 @@ export function plainResult(text: string): string {
     }
     return text;
   }
-  for (const [re, to] of RESULT)
+  for (const [re, to] of RESULT_PHRASES)
     if (re.test(s)) return typeof to === "string" ? s.replace(re, to) : s.replace(re, to as any);
   return text;
 }
@@ -121,7 +121,7 @@ export function plainToolResult(text: string): string {
 }
 
 /* 派单正文：主助手写给另开任务的话，会原样回显在任务步骤里。换词与 agent/prompts.py【用词】一致。 */
-const BODY: [RegExp, string][] = [
+const TASK_TEXT_WORDS: [RegExp, string][] = [
   [/(?:fork 出来的|fork 的|独立|fork )沙箱/g, "复制出来的那台"],
   [/主沙箱|沙箱环境|沙箱/g, "工作环境"],
   [/(?<![\w./=-])sandbox(?![\w./=-])/gi, "工作环境"],
@@ -143,14 +143,14 @@ const BODY: [RegExp, string][] = [
 ];
 const TOOL_WORD = new RegExp(`(?<![\\w./=-])(?:${Object.keys(TOOL_LABEL).join("|")})(?![\\w./=-])`, "g");
 // 正文里引用的命令：反引号里的，或以常见命令开头的一串英文
-const COMMAND =
+const QUOTED_COMMAND =
   /(```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|(?<![\w./-])(?:python3?|node|bash|sh|nohup|cat|ls|echo|sleep|curl|grep|git|cd|rm|cp|mv|mkdir)\s[\x20-\x7e]+)/;
 
 function plainWords(s: string): string {
   let out = s
     .replace(/(?:用|使用|通过|调用) ?sandbox_exec ?(?=运行|执行|跑)/g, "")
     .replace(TOOL_WORD, (t) => `「${toolLabel(t)}」`);
-  for (const [re, to] of BODY) out = out.replace(re, to);
+  for (const [re, to] of TASK_TEXT_WORDS) out = out.replace(re, to);
   return out.replace(/ ?(「[^」]*」) ?/g, "$1");
 }
 
@@ -158,7 +158,7 @@ function plainWords(s: string): string {
 export function plainTaskText(text: string): string {
   const s = text.replace(/`(\w+)`/g, (all, w) => (w in TOOL_LABEL ? w : all));
   return s
-    .split(COMMAND)
+    .split(QUOTED_COMMAND)
     .map((part, i, all) => {
       if (i % 2) return part;
       if (i === all.length - 1)
@@ -169,11 +169,12 @@ export function plainTaskText(text: string): string {
 }
 
 const VERDICT: Record<string, string> = { allow: "放行", deny: "拦下了", ask: "要先问你" };
-const tools = (s: string) => s.split(/、|, /).map(toolLabel).join("、");
+/** 「a、b」这样一串工具名 */
+const toolNames = (s: string) => s.split(/、|, /).map(toolLabel).join("、");
 
-const STEP: [RegExp, (...m: string[]) => string][] = [
+const STEP_PHRASES: [RegExp, (...m: string[]) => string][] = [
   [/^调用模型（上下文 (\S+) 条消息）$/, (_, n) => `正在思考（已看 ${n} 条消息）`],
-  [/^模型决定调用：(.+)$/, (_, t) => `决定动手：${tools(t)}`],
+  [/^模型决定调用：(.+)$/, (_, t) => `决定动手：${toolNames(t)}`],
   [/^开始处理：【自定义 agent 身份】[\s\S]*$/, () => "开始处理"],
   [/^开始处理：([\s\S]+)$/, (_, body) => `开始处理：${plainTaskText(body)}`],
   [/^模型给出回复$/, () => "写出回复"],
@@ -185,7 +186,7 @@ const STEP: [RegExp, (...m: string[]) => string][] = [
   [/^工具 (\S+) 返回(（失败）)?$/, (_, t, bad) => `${toolLabel(t)}：${bad ? "没有成功" : "有结果了"}`],
   [/^工具返回(（失败）)?$/, (_, bad) => (bad ? "这一步没有成功" : "这一步有结果了")],
   [/^闸门裁决 (\S+)：(\S+)$/, (_, t, v) => `权限检查「${toolLabel(t)}」：${VERDICT[v] ?? v}`],
-  [/^第 (\d+) 步：调用 (.+)$/, (_, n, t) => `第 ${n} 步：${tools(t)}`],
+  [/^第 (\d+) 步：调用 (.+)$/, (_, n, t) => `第 ${n} 步：${toolNames(t)}`],
   [/^第 (\d+) 步：工具 (\S+) 已返回$/, (_, n, t) => `第 ${n} 步：${toolLabel(t)}，有结果了`],
   [/^已产出阶段性文字$/, () => "已写出一部分内容"],
   [/^折叠历史$/, () => "整理较早的聊天记录"],
@@ -199,7 +200,7 @@ const STEP: [RegExp, (...m: string[]) => string][] = [
 ];
 
 export function plainStep(label: string): string {
-  for (const [re, to] of STEP) if (re.test(label)) return label.replace(re, to as any);
+  for (const [re, to] of STEP_PHRASES) if (re.test(label)) return label.replace(re, to as any);
   return label;
 }
 
