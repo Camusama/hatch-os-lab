@@ -1,0 +1,7 @@
+22:55:41 ('running', 'connected', 'running', 'busy')
+22:56:14 ('running', 'connected', 'running', 'parked')
+22:56:53 ('running', 'connected', 'running', 'idle')
+23:10:40 ('going_to_sleep', 'connected', 'running', 'idle')
+23:10:51 ('sleeping', 'connected', 'exited', 'idle')
+23:11:08 ('sleeping', 'connected', 'exited', 'busy')
+23:11:30 ('running', 'connected', 'running', 'busy')
