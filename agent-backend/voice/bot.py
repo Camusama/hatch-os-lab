@@ -57,6 +57,7 @@ from pipecat.workers.runner import WorkerRunner
 
 import call_prep
 from slow_brain import SlowBrain
+from twilio_gate import TwilioOnlyWebSockets
 
 FAST_MODEL = os.getenv("FAST_BRAIN_MODEL", "claude/claude-haiku-5-5")
 QUIET_S = 2.5   # 对方停嘴这么久，才算空闲、可以主动播报慢脑结果
@@ -232,6 +233,7 @@ async def bot(runner_args: RunnerArguments):
 
 
 if __name__ == "__main__":
-    from pipecat.runner.run import main
+    from pipecat.runner.run import app, main
 
+    app.add_middleware(TwilioOnlyWebSockets)
     main()

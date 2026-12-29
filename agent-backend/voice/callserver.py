@@ -9,7 +9,8 @@
 - GET /health 探活与配置状态（不需令牌，供主 agent 的状态查询）。
 
 /stt /tts /call 需要请求头 X-Voice-Token 与本目录 .env 的
-VOICE_API_TOKEN 一致；/health 与 Twilio 来取的 /twiml 不用。凭据不落日志、不回显。
+VOICE_API_TOKEN 一致；/twiml 只认 Twilio 的签名（twilio_gate.py），没配好 Twilio 一律 403。
+/health 不用口令，隧道不转发它。凭据不落日志、不回显。
 """
 import asyncio
 import base64
@@ -28,6 +29,7 @@ from aiohttp import web
 from dotenv import load_dotenv
 
 import call_prep
+from twilio_gate import SIGNATURE_HEADER, is_from_twilio, stream_base, twilio_env
 
 _HERE = Path(__file__).resolve().parent
 load_dotenv(_HERE / ".env")
@@ -38,15 +40,6 @@ WHISPER_RATE = 16000     # Whisper 只吃 16k 采样
 MIN_WAV_BYTES = 1000     # 比这还短只有文件头，不值得识别
 MAX_TTS_CHARS = 600
 _piper_voice = None
-
-
-def twilio_env():
-    return {
-        "sid": os.getenv("TWILIO_ACCOUNT_SID", ""),
-        "token": os.getenv("TWILIO_AUTH_TOKEN", ""),
-        "number": os.getenv("TWILIO_NUMBER", ""),
-        "public": os.getenv("VOICE_PUBLIC_BASE", "").rstrip("/"),
-    }
 
 
 def needs_token(handler):
@@ -144,10 +137,11 @@ async def health(req):
 
 
 async def twiml(req):
-    env = twilio_env()
+    form = [(k, v) for k, v in (await req.post()).items() if isinstance(v, str)]
+    if not is_from_twilio(req.headers.get(SIGNATURE_HEADER, ""), req.path_qs, form):
+        return web.json_response({"error": "twilio signature required"}, status=403)
     goal = call_prep.latest().get("goal", "")
-    public = env["public"] or "https://UNCONFIGURED"
-    wss = public.replace("https://", "wss://").replace("http://", "ws://") + "/ws"
+    wss = stream_base(twilio_env()["public"]) + "/ws"
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>'
         "<Response><Connect>"

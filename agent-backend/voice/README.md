@@ -20,6 +20,7 @@
 | `bot.py` | 通话管道与快脑：委派、垫场、播报 |
 | `slow_brain.py` | 慢脑客户端：把事交给主 agent，拿回一句话 |
 | `callserver.py` | 本机语音服务：识别、朗读、Twilio 拨号 |
+| `twilio_gate.py` | 公网入口的门：`/twiml`、`/ws` 只认 Twilio 签名，没配好一律拒绝 |
 | `call_prep.py` | 一次外呼的准备，callserver 写、bot 读 |
 | `test_fast_slow.py` | 快慢脑端到端验收（要主后端在跑） |
 
@@ -41,8 +42,8 @@
 3. callserver 把 goal+brief 落盘到 `state/latest-call.json`（`call_prep.py`，10 分钟内有效）；Twilio 接通后
    媒体流进来，bot 开场即把 goal+brief 注入快脑上下文；快脑每次委派慢脑时
    任务里都带着 brief，慢脑不用对方在电话里重说背景。
-4. 公网入口已备好：`voice.896324.xyz`（隧道按路径分流：`/twiml`、`/call`
-   等到 :8091，`/ws` 媒体流到 :7860），`.env` 里 `VOICE_PUBLIC_BASE`
+4. 公网入口已备好：`voice.896324.xyz`（隧道只放行 `/twiml` 到 :8091、
+   `/ws` 媒体流到 :7860，其余路径 404；`/call` 只在本机用），`.env` 里 `VOICE_PUBLIC_BASE`
    已填该地址。只差 Twilio 三项凭据。
 
 ## 接 Twilio（拿到账号后照这个清单接）
@@ -50,7 +51,7 @@
 1. 买一个 Twilio 号码（支持 Voice），在本目录建 `.env`：
    `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` / `TWILIO_NUMBER` / `VOICE_PUBLIC_BASE`
 2. `VOICE_PUBLIC_BASE` 是 Twilio 能到达的公网 https 地址，需要两个入口：
-   - `POST /twiml` 与 `POST /call` → 本机 :8091（callserver）
+   - `POST /twiml` → 本机 :8091（callserver）
    - `wss /ws`（媒体流）→ 本机 :7860（bot runner 的 twilio 传输）
    用现有 Cloudflare 隧道加一个主机名即可（按路径分流或两个主机名）。
 3. 重启 callserver 与 bot；主 agent 调 `voice_agent(action="call", number="+1...", goal="...")` 即外呼。
