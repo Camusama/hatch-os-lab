@@ -132,5 +132,21 @@ _long = "python3 -c \"print('a', 'b')\"\n" + "x" * 500
 check("任务卡拿得到完整命令", hub._full_command({"tool": "sandbox_exec", "input": str({"command": _long})}), _long)
 check("截断过的旧记录不冒充完整", hub._full_command({"tool": "sandbox_exec", "input": "{'command': 'ab…"}), None)
 
+# ---- info 浮层：从容器里读出的原文 → 端口、挂载、套接字
+from agent import archinfo  # noqa: E402
+_live = archinfo.parse_live(
+    "/dev/nbd0 /export/home ext4 rw 0 0\n@@\n  sl local rem st\n"
+    "   0: 00000000:2133 00000000:0000 0A 0\n   1: 0B00007F:9F99 00000000:0000 0A 0\n"
+    "   2: 00000000:1F49 00000000:0000 01 0\n"
+    "   0: 00000000000000000000000000000000:0801 0:0 0A 0\n"
+    "   1: 00000000000000000000000001000000:1000 0:0 0A 0\n@@\n/run/livedisk.sock\n")
+check("只算对外监听的端口，回环和已建立的连接不算", _live["ports"], [2049, 8499])
+check("挂载与套接字", (_live["mounts"], _live["sockets"]),
+      ([("/dev/nbd0", "/export/home", "ext4")], ["/run/livedisk.sock"]))
+archinfo.vm_info = lambda: 1 / 0
+archinfo.fs_info = lambda: {"containers": []}
+check("一边查不到不连累另一边，也不给写死的值", archinfo.info(),
+      {"vm": {"error": "暂时查不到容器信息"}, "fs": {"containers": []}})
+
 print("\n失败", BAD)
 sys.exit(bool(BAD))

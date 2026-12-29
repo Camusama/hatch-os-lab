@@ -28,6 +28,7 @@ HTTP 接口（由 langgraph.json 的 http.app 挂在编排服务上，任一副�
   GET  /hub/conversations/{tid}/messages/{mid}/debug  该消息所属一轮的真实运行记录（只读，见 debug_view.py）
   POST /hub/tasks/{id}/approval      批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision}
   GET  /hub/arch                     架构状态：VM 睡醒 + 文件层连着没有（实况，见 cells.py）
+  GET  /hub/arch/info                info 浮层：镜像、容器、端口、路径，现查容器（见 archinfo.py）
   POST /hub/arch/vm/sleep            立刻让 VM 走正式休眠流程；有活在跑时 409
   GET  /hub/tasks/stream             SSE：登记表一有变化就推完整快照
 """
@@ -867,6 +868,10 @@ def _build_app():
         from agent import cells
         return JSONResponse(await _run(cells.arch_status))
 
+    async def arch_info(req: Request):
+        from agent import archinfo
+        return JSONResponse(await _run(archinfo.info))
+
     async def vm_sleep(req: Request):
         from agent import cells
         out, code = await _run(cells.hibernate)
@@ -912,6 +917,7 @@ def _build_app():
         Route("/hub/engine", engine, methods=["GET"]),
         Route("/hub/pace", pace_state, methods=["GET"]),
         Route("/hub/arch", arch, methods=["GET"]),
+        Route("/hub/arch/info", arch_info, methods=["GET"]),
         Route("/hub/arch/vm/sleep", vm_sleep, methods=["POST"]),
     ])
 

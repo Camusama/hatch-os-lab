@@ -160,9 +160,13 @@ def _activity() -> dict:
         return {"vm": None, "fs": None}
 
 
+def idle_minutes() -> float:
+    return float(os.environ.get("CELL_IDLE_SLEEP_MINUTES", "15"))
+
+
 def _vm() -> dict:
     out = {"cell": VM, "last_activity_at": None, "changed_at": None,
-           "idle_sleep_minutes": float(os.environ.get("CELL_IDLE_SLEEP_MINUTES", "15"))}
+           "idle_sleep_minutes": idle_minutes()}
     up = vmprovider.provider_for(VM).is_up(VM)
     with db.connect() as c:
         r = c.execute("select state, transition, extract(epoch from now() - transition_at)::float8, "

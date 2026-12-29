@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { ArchInfo } from "./arch-info";
 
 type VmState = "running" | "sleeping" | "waking" | "going_to_sleep" | "stopped" | "unknown";
 type Recent = { id: number; at: string; op: string; detail: string }[] | null;
@@ -56,7 +57,7 @@ const fsHint = (fs: Arch["fs"]) =>
       : `不经过 VM · ${fs.latency_ms} ms`;
 
 function Row({ id, name, state, dot, label, hint, children }: {
-  id: string;
+  id: "vm" | "fs";
   name: string;
   state: string;
   dot: string;
@@ -65,11 +66,12 @@ function Row({ id, name, state, dot, label, hint, children }: {
   children?: React.ReactNode;
 }) {
   return (
-    <div data-testid={`arch-${id}`} data-state={state} className="flex items-center gap-2">
+    <div data-testid={`arch-${id}`} data-state={state} className="relative flex items-center gap-2">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 text-[13px] leading-5">
           <span className="font-medium">{name}</span>
-          <span className={cn("ml-1 size-2 shrink-0 rounded-full", dot)} />
+          <ArchInfo id={id} name={name} />
+          <span className={cn("size-2 shrink-0 rounded-full", dot)} />
           <span aria-live="polite">{label}</span>
         </div>
         {hint && <div className="text-ink-tertiary text-[11px] leading-4">{hint}</div>}

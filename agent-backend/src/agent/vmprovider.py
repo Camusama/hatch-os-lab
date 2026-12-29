@@ -102,6 +102,18 @@ class VMProvider:
         """机器此刻开着没有，只看不动、不进 cell。None = 查不到。"""
         raise NotImplementedError
 
+    # ---- 只读查看（界面 info 浮层用，见 archinfo.py） ----
+    def containers(self) -> dict[str, dict]:
+        """整套栈的容器现状，按服务名索引。"""
+        raise NotImplementedError
+
+    def read_live(self, container: str, sh: str) -> str:
+        """在运行中的容器里跑一条只读命令。"""
+        raise NotImplementedError
+
+    def docker_host(self) -> str:
+        raise NotImplementedError
+
     def create(self, cell: str) -> dict:
         raise NotImplementedError
 
@@ -226,6 +238,40 @@ class LocalProvider(VMProvider):
         except (OSError, subprocess.TimeoutExpired):
             return None
         return p.stdout.strip() == "true" if p.returncode == 0 else None
+
+    # 容器环境变量里有口令，只有这几个允许带出 provider
+    _ENV_SHOWN = ("DEV", "VOL", "HTTP_PROXY")
+
+    def containers(self) -> dict[str, dict]:
+        ids = self._docker("ps", "-aq", "--filter", "label=com.docker.compose.service", timeout=8).split()
+        raw = json.loads(self._docker("inspect", *ids, timeout=8)) if ids else []
+        label = "com.docker.compose."
+        project = next((c["Config"]["Labels"][label + "project"] for c in raw
+                        if c["Name"] == "/hatch-sandbox"), None)
+        out = {}
+        for c in raw:
+            labels = c["Config"]["Labels"]
+            if labels[label + "project"] != project:
+                continue
+            env = dict(e.split("=", 1) for e in c["Config"]["Env"] or [] if "=" in e)
+            # 停着的容器 NetworkSettings 里没有端口，用配置里的映射
+            binds = c["HostConfig"]["PortBindings"] or {}
+            out[labels[label + "service"]] = {
+                "name": c["Name"].lstrip("/"), "image": c["Config"]["Image"],
+                "running": c["State"]["Running"],
+                "ports": [{"host_ip": b["HostIp"] or "0.0.0.0", "host_port": int(b["HostPort"]),
+                           "container_port": int(k.split("/")[0])}
+                          for k, bs in binds.items() for b in bs or [] if b["HostPort"]],
+                "mounts": [{"path": m["Destination"], "source": m.get("Name") or m["Source"]}
+                           for m in sorted(c["Mounts"], key=lambda m: m["Destination"])],
+                "env": {k: env[k] for k in self._ENV_SHOWN if k in env}}
+        return out
+
+    def read_live(self, container: str, sh: str) -> str:
+        return self._docker("exec", container, "sh", "-c", sh, timeout=8)
+
+    def docker_host(self) -> str:
+        return self._docker_env()["DOCKER_HOST"]
 
     def probe(self, cell: str) -> dict:
         """经 edge 探一个 cell，返回里没有 error 就是通了。"""
