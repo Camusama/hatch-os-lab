@@ -97,11 +97,24 @@ q("insert into checkpoints (thread_id, checkpoint_ns, checkpoint_id, checkpoint,
 check("没有登记的残留线程能删，子对话的不能单独删",
       (conversations.delete_conversation("loose"), conversations.delete_conversation("c-a")), (True, False))
 q("update subconversations set status='cancelled' where id like 'r%%'")
+q("insert into loop_events (thread_id, kind) values ('race0','child_finished'), ('c-r0','run_finished'), ('c-a','run_finished')")
+forgot = []
+conversations._forget_thread = forgot.append
 for (sid,) in q("select id from subconversations where id like 'r%%'"):
     conversations.drop_leftover(sid)
 conversations.drop_leftover("a")
 with db.connect(autocommit=True) as c:
     check("被叫停的收尾后不留孤儿，在用的不动", (maintenance.inventory(c)["orphan_subs"], q("select id from subconversations")), ([], [("a",)]))
+
+check("收尾时记给已删对话的事件也清掉，编排服务里的登记一起清",
+      (q("select thread_id from loop_events where thread_id in ('race0','c-r0','c-a')"), {"race0", "c-r0"} <= set(forgot), "c-a" in forgot),
+      ([("c-a",)], True, False))
+q("insert into conversations (thread_id, kind, title) values ('z','side','有结束的子对话')")
+sub("z1", "z")
+mirror("z1", status="done")
+forgot.clear()
+conversations.delete_conversation("z")
+check("删对话：已结束的子对话在编排服务里的登记也清", sorted(forgot), ["c-z1", "z"])
 
 # ---- VM 授权与审计
 ran = []

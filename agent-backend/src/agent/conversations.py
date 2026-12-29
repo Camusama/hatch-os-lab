@@ -155,7 +155,7 @@ def delete_conversation(tid: str) -> bool:
         if row[0] == "main":
             raise MainNotDeletable()
         # 仍在跑的子对话：先请求叫停（监视环约 3 秒内读到），行留给它自己收尾，
-        # 之后由 purge_orphans 清；已结束的当场连同任务登记一起删。
+        # 之后由 drop_leftover 清；已结束的当场连同任务登记一起删。
         running = [s_[0] for s_ in subs if s_[2] == "running"]
         if running:
             c.execute("update subconversations set cancel_requested=true "
@@ -173,20 +173,31 @@ def delete_conversation(tid: str) -> bool:
         c.execute("delete from approval_levels where subject = any(%s)",
                   ([f"thread:{t}" for t in [tid] + [s_[1] for s_ in subs
                     if s_[1] and s_[2] != "running"]],))
-        purge_threads(c, [tid] + [s_[1] for s_ in subs if s_[1] and s_[2] != "running"])
-    _forget_thread(tid)
+        gone = _purgeable(c, [tid] + [s_[1] for s_ in subs if s_[2] != "running"])
+        purge_threads(c, gone)
+    for t in gone:   # 编排服务里的登记也要清：留着的话，停在审批上的会让协调器以为还有人在等
+        _forget_thread(t)
     return True
 
 
 def drop_leftover(sub_id: str) -> None:
     """删对话时还在跑、被叫停的子对话收尾后调：父对话已经没了就连登记和记录一起清。"""
     with db.connect() as c:
-        row = c.execute("select child_thread_id from subconversations s where id=%s and cancel_requested "
+        row = c.execute("select child_thread_id, parent_thread_id from subconversations s where id=%s and cancel_requested "
                         "and status <> 'running' and not exists (select 1 from conversations v "
                         "where v.thread_id = s.parent_thread_id) for update", (sub_id,)).fetchone()
-        if row:
-            c.execute("delete from subconversations where id=%s", (sub_id,))
-            purge_threads(c, [row[0]])
+        if not row:
+            return
+        c.execute("delete from subconversations where id=%s", (sub_id,))
+        gone = _purgeable(c, list(row))   # 收尾时又往父对话记过事件，一起清
+        purge_threads(c, gone)
+    for t in gone:
+        _forget_thread(t)
+
+
+def _purgeable(c, tids: list) -> list[str]:
+    keep = kept_threads(c)
+    return [t for t in dict.fromkeys(tids) if t and t not in keep]
 
 
 def kept_threads(c, live_only: bool = False) -> set[str]:
@@ -202,8 +213,7 @@ def kept_threads(c, live_only: bool = False) -> set[str]:
 
 def purge_threads(c, tids: list[str]) -> dict:
     """删这些线程的 checkpoint 与事件日志；仍被引用的线程一律跳过。"""
-    keep = kept_threads(c)
-    todo = [t for t in dict.fromkeys(tids) if t and t not in keep]
+    todo = _purgeable(c, tids)
     if not todo:
         return {}
     return {**lg_store.purge(c, todo), "loop_events": c.execute(
