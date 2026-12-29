@@ -22,7 +22,7 @@ import { Composer } from "./composer/composer";
 import { ConversationRail } from "./conversation-rail";
 import { HEADER_H, useSideDrawer } from "./side-drawer";
 import { TaskPanel } from "./task-panel";
-import { VoiceMode } from "./voice-mode";
+import { VoiceMode } from "./voice/voice-mode";
 
 /** 当前打开的对话：标题、能不能发消息、空白时显示什么 */
 function useOpenConversation(threadId: string | null) {
