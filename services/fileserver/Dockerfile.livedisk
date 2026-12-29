@@ -8,4 +8,4 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3-pip \
  && rm -rf /var/lib/apt/lists/* \
  && pip install --break-system-packages --no-cache-dir boto3==1.40.0
-COPY homeapi.py checkpoints.py r2snap.py /app/
+COPY *.py /app/

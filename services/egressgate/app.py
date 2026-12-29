@@ -14,7 +14,7 @@ import ipaddress
 import os
 import select
 import socket
-import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ALLOW = [d.strip().lower() for d in os.environ.get(
@@ -29,46 +29,48 @@ def host_allowed(host):
                for d in ALLOW)
 
 
+def is_internal(ip):
+    address = ipaddress.ip_address(ip)
+    return (address.is_private or address.is_loopback or address.is_link_local
+            or address.is_reserved or address.is_multicast or address.is_unspecified)
+
+
 def resolve_safe(host):
     """解析并检查全部结果 IP；任一不安全则整体拒绝。返回首个 IP。"""
     try:
         infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
     except Exception:
         return None
-    ips = {i[4][0] for i in infos}
-    if not ips:
+    ips = {info[4][0] for info in infos}
+    if not ips or any(is_internal(ip) for ip in ips):
         return None
-    for ip in ips:
-        a = ipaddress.ip_address(ip)
-        if (a.is_private or a.is_loopback or a.is_link_local
-                or a.is_reserved or a.is_multicast or a.is_unspecified):
-            return None
     # 优先 IPv4：容器网络默认没有 IPv6 出口，随手取到 AAAA 就是 Network unreachable
     return min(ips, key=lambda ip: (":" in ip, ip))
 
 
-def pipe(a, b):
+def pipe(client, upstream):
+    """两头互相转发，直到一头关掉或 60 秒没动静；最后两头都关。"""
     try:
         while True:
-            r, _, _ = select.select([a, b], [], [], 60)
-            if not r:
+            readable, _, _ = select.select([client, upstream], [], [], 60)
+            if not readable:
                 break
-            for s in r:
-                data = s.recv(65536)
+            for source in readable:
+                data = source.recv(65536)
                 if not data:
                     return
-                (b if s is a else a).sendall(data)
+                (upstream if source is client else client).sendall(data)
     except Exception:
-        pass
+        pass   # 任何一头断开都算正常结束
     finally:
-        for s in (a, b):
+        for sock in (client, upstream):
             try:
-                s.close()
+                sock.close()
             except Exception:
-                pass
+                pass   # 已经关了
 
 
-class H(BaseHTTPRequestHandler):
+class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, *a):
@@ -83,24 +85,19 @@ class H(BaseHTTPRequestHandler):
         try:
             self.wfile.write(body)
         except Exception:
-            pass
+            pass   # 对方等不及先断了
 
     def do_CONNECT(self):
         host, _, port = self.path.partition(":")
-        if not host_allowed(host):
-            return self._deny("host not in allowlist")
-        ip = resolve_safe(host)
-        if not ip:
-            return self._deny("resolution unsafe or failed")
-        try:
-            up = socket.create_connection((ip, int(port or 443)), timeout=15)
-        except Exception as e:
-            return self._deny(f"upstream failed: {e}")
+        ip = self._allowed_ip(host)
+        upstream = ip and self._connect(ip, port or 443)
+        if not upstream:
+            return
         print(f"[egress] ALLOW CONNECT {host}:{port}", flush=True)
         self.send_response(200, "Connection Established")
         self.end_headers()
         self.close_connection = True
-        pipe(self.connection, up)
+        pipe(self.connection, upstream)
 
     def do_GET(self):
         self._proxy_http()
@@ -109,39 +106,45 @@ class H(BaseHTTPRequestHandler):
         self._proxy_http()
 
     def _proxy_http(self):
-        from urllib.parse import urlparse
-        u = urlparse(self.path)
-        host = u.hostname or ""
-        if not host_allowed(host):
-            return self._deny("host not in allowlist")
-        ip = resolve_safe(host)
-        if not ip:
-            return self._deny("resolution unsafe or failed")
-        port = u.port or 80
-        try:
-            up = socket.create_connection((ip, port), timeout=15)
-        except Exception as e:
-            return self._deny(f"upstream failed: {e}")
+        url = urllib.parse.urlparse(self.path)
+        host = url.hostname or ""
+        ip = self._allowed_ip(host)
+        upstream = ip and self._connect(ip, url.port or 80)
+        if not upstream:
+            return
         print(f"[egress] ALLOW {self.command} {host}", flush=True)
-        path = u.path or "/"
-        if u.query:
-            path += "?" + u.query
+        path = url.path or "/"
+        if url.query:
+            path += "?" + url.query
         lines = [f"{self.command} {path} HTTP/1.1", f"Host: {host}"]
         length = 0
-        for k, v in self.headers.items():
-            if k.lower() in ("proxy-connection", "connection", "host"):
+        for name, value in self.headers.items():
+            if name.lower() in ("proxy-connection", "connection", "host"):
                 continue
-            if k.lower() == "content-length":
-                length = int(v)
-            lines.append(f"{k}: {v}")
+            if name.lower() == "content-length":
+                length = int(value)
+            lines.append(f"{name}: {value}")
         lines.append("Connection: close")
-        up.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        upstream.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
         if length:
-            up.sendall(self.rfile.read(length))
+            upstream.sendall(self.rfile.read(length))
         self.close_connection = True
-        pipe(self.connection, up)
+        pipe(self.connection, upstream)
+
+    def _allowed_ip(self, host):
+        """能去就返回要连的 IP；不能去就已经回了拒绝，返回 None。"""
+        if not host_allowed(host):
+            return self._deny("host not in allowlist")
+        return resolve_safe(host) or self._deny("resolution unsafe or failed")
+
+    def _connect(self, ip, port):
+        """连上就返回 socket；连不上就已经回了拒绝，返回 None。"""
+        try:
+            return socket.create_connection((ip, int(port)), timeout=15)
+        except Exception as e:
+            return self._deny(f"upstream failed: {e}")
 
 
 if __name__ == "__main__":
     print(f"[egress] up, allowlist: {ALLOW}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", 3128), H).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", 3128), Handler).serve_forever()

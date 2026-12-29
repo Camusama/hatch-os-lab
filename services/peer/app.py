@@ -9,7 +9,7 @@
 - 想用推理，只能经 Sentinel 按它的 scope 申请
 - 想对外发消息，只能先向 Sentinel 提议（propose），等审查通过后凭哈希发送（send）
 - 收到别的 peer 经中转来的消息时，本地没有 authd 可问，只能请 Sentinel
-  转问 authd 验明证明，验过才落盘到自己的 share 卷
+  转问 authd 验明证明，验过才落盘到自己的信箱卷（/mail）
 """
 import hashlib
 import hmac
@@ -18,9 +18,10 @@ import os
 import time
 import urllib.error
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 
 import transport
+from httpjson import JsonHandler
 
 SENTINEL = "http://sentinel:8002"
 NAME = os.environ.get("PEER_NAME", "bob")
@@ -28,6 +29,7 @@ CONNECTION = f"{NAME}-link"
 REQUIRE_TRANSPORT = os.environ.get("PEER_REQUIRE_TRANSPORT") == "1"
 MAIL = "/mail"  # 自己的信箱卷（可写）；/share 是主人共享给它的文件，只读
 RECEIVED = os.path.join(MAIL, "received.log")
+SENTINEL_TOKEN = os.environ.get("SENTINEL_TOKEN", "")   # 本 cell 的身份口令，sentinel 凭它认人
 SESSIONS = {}  # session_id -> {"key": bytes, "expect_seq": int, "reply_seq": int}
 
 
@@ -37,186 +39,172 @@ class UpstreamDenied(Exception):
         self.body = body
 
 
-SENTINEL_TOKEN = os.environ.get("SENTINEL_TOKEN", "")   # 本 cell 的身份口令，sentinel 凭它认人
-
-
-def call(url, obj):
-    headers = {"Content-Type": "application/json"}
-    if url.startswith(SENTINEL + "/"):
-        headers["X-Caller-Token"] = SENTINEL_TOKEN
-    req = urllib.request.Request(url, data=json.dumps(obj).encode(), headers=headers)
+def ask_sentinel(path, obj):
+    """peer 对外的唯一一条路。"""
+    req = urllib.request.Request(
+        SENTINEL + path, data=json.dumps(obj).encode(),
+        headers={"Content-Type": "application/json", "X-Caller-Token": SENTINEL_TOKEN})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
-        # 把上游（如 sentinel）的拒绝原样透传，不包装成 502
-        raise UpstreamDenied(e.code, json.loads(e.read() or b"{}"))
+        # sentinel 的拒绝要能原样透传，不包装成 502
+        raise UpstreamDenied(e.code, json.loads(e.read() or b"{}")) from e
 
 
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
+def infer(text):
+    answer = ask_sentinel("/call", {"action": "infer", "payload": {"text": text}})
+    return answer.get("reply", "")
 
-    def _json(self, code, obj):
-        body = json.dumps(obj, ensure_ascii=False).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
 
-    def _body(self):
-        n = int(self.headers.get("Content-Length", 0))
-        return json.loads(self.rfile.read(n) or b"{}")
+def verified(action, payload):
+    """请 Sentinel 转问 authd：这张票 / 这份证明是不是真的。"""
+    return bool(ask_sentinel("/call", {"action": action, "payload": payload}).get("valid"))
 
+
+def proof_is_valid(payload, proof, connection):
+    return verified("verify_proof", {"payload": payload, "proof": proof, "connection": connection})
+
+
+def read_received():
+    if not os.path.exists(RECEIVED):
+        return []
+    with open(RECEIVED) as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+class Handler(JsonHandler):
     def do_GET(self):
         if self.path == "/received":
-            items = []
-            if os.path.exists(RECEIVED):
-                with open(RECEIVED) as f:
-                    items = [json.loads(x) for x in f if x.strip()]
-            self._json(200, {"peer": NAME, "received": items})
-            return
-        self._json(200, {"service": f"peer-{NAME}", "ok": True})
+            self.send_json(200, {"peer": NAME, "received": read_received()})
+        else:
+            self.send_json(200, {"service": f"peer-{NAME}", "ok": True})
+
+    def do_POST(self):
+        data = self.read_json()
+        if self.path == "/transport/hello":
+            self._transport_hello(data)
+        elif self.path == "/transport/msg":
+            self._transport_message(data)
+        elif self.path == "/ask":
+            self._ask(data)
+        elif self.path == "/propose":
+            self._to_sentinel({"payload": data.get("payload", ""),
+                               "to": data.get("to", "user")})
+        elif self.path == "/send":
+            self._to_sentinel({"payload": data.get("payload", ""),
+                               "approval_hash": data.get("approval_hash", ""),
+                               "to": data.get("to", "user")})
+        elif self.path == "/deliver":
+            self._receive(data)
+        else:
+            self.send_json(404, {"error": "not found"})
 
     def _silence(self):
-        # 对未知连接/无效证明的请求不回任何字节、直接关连接（原图的“静默”）
+        """对未知连接/无效证明的请求不回任何字节、直接关连接（原图的“静默”）。"""
         self.close_connection = True
         try:
             self.connection.close()
         except OSError:
-            pass
+            pass   # 对方已经先断了
 
-    def _infer(self, text):
-        r = call(SENTINEL + "/call",
-                 {"action": "infer", "payload": {"text": text}})
-        return r.get("reply", "")
-
-    def _sentinel_verify(self, action, payload):
-        r = call(SENTINEL + "/call", {"action": action, "payload": payload})
-        return bool(r.get("valid"))
-
-    def do_POST(self):
-        data = self._body()
-        if self.path == "/transport/hello":
-            # Peer Transport 握手：先验票（authd 签发、5 分钟），再验转录证明；
-            # 连接名对不上或任一验证不过，一律静默——不给试探者任何信息
-            if data.get("connection") != CONNECTION:
-                self._silence()
-                return
-            try:
-                if not self._sentinel_verify("verify_ticket",
-                                             {"connection": CONNECTION,
-                                              "ticket": data.get("ticket", ""),
-                                              "exp": data.get("exp", 0),
-                                              "nonce": data.get("tnonce", "")}):
-                    self._silence()
-                    return
-                sign_input = f"{CONNECTION}|{data.get('e_pub')}|{data.get('nonce_i')}"
-                if not self._sentinel_verify("verify_proof",
-                                             {"payload": sign_input,
-                                              "proof": data.get("proof", ""),
-                                              "connection": CONNECTION}):
-                    self._silence()
-                    return
-            except Exception:
-                self._silence()
-                return
-            priv, pub = transport.new_ephemeral()
-            nonce_r = transport.new_nonce()
-            shared = transport.shared_bytes(priv, data["e_pub"])
-            tid = transport.transcript_of(CONNECTION, data["e_pub"],
-                                          data["nonce_i"], pub, nonce_r)
-            key = transport.hkdf(shared, tid.encode())
-            session_id = tid[:16]
-            SESSIONS[session_id] = {"key": key, "expect_seq": 0, "reply_seq": 0}
-            mac = hmac.new(key, ("resp|" + session_id).encode(), hashlib.sha256).hexdigest()
-            self._json(200, {"e_pub": pub, "nonce_r": nonce_r,
+    def _transport_hello(self, data):
+        """Peer Transport 握手。没通过验证的一律静默——不给试探者任何信息。"""
+        if not self._hello_is_genuine(data):
+            self._silence()
+            return
+        priv, pub = transport.new_ephemeral()
+        nonce_r = transport.new_nonce()
+        shared = transport.shared_bytes(priv, data["e_pub"])
+        transcript = transport.transcript_of(CONNECTION, data["e_pub"],
+                                             data["nonce_i"], pub, nonce_r)
+        key = transport.hkdf(shared, transcript.encode())
+        session_id = transcript[:16]
+        SESSIONS[session_id] = {"key": key, "expect_seq": 0, "reply_seq": 0}
+        mac = hmac.new(key, ("resp|" + session_id).encode(), hashlib.sha256).hexdigest()
+        self.send_json(200, {"e_pub": pub, "nonce_r": nonce_r,
                              "session_id": session_id, "mac": mac})
+
+    @staticmethod
+    def _hello_is_genuine(data):
+        """连接名对得上，票是 authd 签发且没过期，转录证明也验得过。查不了也算没通过。"""
+        if data.get("connection") != CONNECTION:
+            return False
+        try:
+            return (verified("verify_ticket", {"connection": CONNECTION,
+                                               "ticket": data.get("ticket", ""),
+                                               "exp": data.get("exp", 0),
+                                               "nonce": data.get("tnonce", "")})
+                    and proof_is_valid(f"{CONNECTION}|{data.get('e_pub')}|{data.get('nonce_i')}",
+                                       data.get("proof", ""), CONNECTION))
+        except Exception:
+            return False
+
+    def _transport_message(self, data):
+        """会话里的一帧：序号必须正好是下一个，解得开才回答，回答也是密文帧。"""
+        session = SESSIONS.get(data.get("session_id", ""))
+        if session is None:
+            self._silence()
             return
-        if self.path == "/transport/msg":
-            sess = SESSIONS.get(data.get("session_id", ""))
-            if sess is None:
-                self._silence()
-                return
-            frame = data.get("frame", {})
-            if int(frame.get("seq", -1)) != sess["expect_seq"]:
-                self._json(403, {"error": "sequence mismatch (replay?)"})
-                return
-            try:
-                plain = transport.aead_decrypt(sess["key"], frame)
-                payload = json.loads(plain)
-            except Exception:
-                self._json(403, {"error": "frame authentication failed"})
-                return
-            sess["expect_seq"] += 1
-            try:
-                reply = self._infer(payload.get("text", ""))
-            except Exception as e:
-                self._json(502, {"error": f"sentinel refused or unreachable: {e}"})
-                return
-            out = transport.aead_encrypt(
-                sess["key"], sess["reply_seq"],
-                json.dumps({"reply": reply}, ensure_ascii=False).encode())
-            sess["reply_seq"] += 1
-            self._json(200, {"frame": out})
+        frame = data.get("frame", {})
+        if int(frame.get("seq", -1)) != session["expect_seq"]:
+            self.send_json(403, {"error": "sequence mismatch (replay?)"})
             return
-        if self.path == "/ask":
-            if REQUIRE_TRANSPORT:
-                self._json(403, {"error": "transport required: use /transport/hello + /transport/msg"})
-                return
-            # 有人经 edge 问这个 peer：要回答就得经 Sentinel 用推理服务
-            try:
-                self._json(200, {f"{NAME}_reply": self._infer(data.get("text", "")),
+        try:
+            question = json.loads(transport.aead_decrypt(session["key"], frame))
+        except Exception:
+            self.send_json(403, {"error": "frame authentication failed"})
+            return
+        session["expect_seq"] += 1
+        try:
+            reply = infer(question.get("text", ""))
+        except Exception as e:
+            self.send_json(502, {"error": f"sentinel refused or unreachable: {e}"})
+            return
+        answer = transport.aead_encrypt(
+            session["key"], session["reply_seq"],
+            json.dumps({"reply": reply}, ensure_ascii=False).encode())
+        session["reply_seq"] += 1
+        self.send_json(200, {"frame": answer})
+
+    def _ask(self, data):
+        """有人经 edge 明文问这个 peer：要回答就得经 Sentinel 用推理服务。"""
+        if REQUIRE_TRANSPORT:
+            self.send_json(403, {"error": "transport required: use /transport/hello + /transport/msg"})
+            return
+        try:
+            self.send_json(200, {f"{NAME}_reply": infer(data.get("text", "")),
                                  "via": "sentinel -> hostsvc"})
-            except Exception as e:
-                self._json(502, {"error": f"sentinel refused or unreachable: {e}"})
+        except Exception as e:
+            self.send_json(502, {"error": f"sentinel refused or unreachable: {e}"})
+
+    def _to_sentinel(self, body):
+        """/propose 与 /send：原样送去 Sentinel 的同名入口，它的拒绝也原样透传。"""
+        try:
+            self.send_json(200, ask_sentinel(self.path, body))
+        except UpstreamDenied as denied:
+            self.send_json(denied.code, denied.body)
+        except Exception as e:
+            self.send_json(502, {"error": str(e)})
+
+    def _receive(self, data):
+        """另一个 peer 经 edge 中转来的消息：验明证明才落盘。"""
+        payload, sender = data.get("payload", ""), data.get("from", "")
+        try:
+            valid = proof_is_valid(payload, data.get("proof", ""), f"{sender}-link")
+        except Exception as e:
+            self.send_json(502, {"error": f"verify failed: {e}"})
             return
-        if self.path == "/propose":
-            try:
-                self._json(200, call(SENTINEL + "/propose",
-                                     {"payload": data.get("payload", ""),
-                                      "to": data.get("to", "user")}))
-            except UpstreamDenied as d:
-                self._json(d.code, d.body)
-            except Exception as e:
-                self._json(502, {"error": str(e)})
+        if not valid:
+            self.send_json(403, {"error": "bad proof, delivery refused"})
             return
-        if self.path == "/send":
-            try:
-                self._json(200, call(SENTINEL + "/send",
-                                     {"payload": data.get("payload", ""),
-                                      "approval_hash": data.get("approval_hash", ""),
-                                      "to": data.get("to", "user")}))
-            except UpstreamDenied as d:
-                self._json(d.code, d.body)
-            except Exception as e:
-                self._json(502, {"error": str(e)})
-            return
-        if self.path == "/deliver":
-            # 另一个 peer 经 edge 中转来的消息：先请 Sentinel 向 authd 验明证明
-            payload, proof, sender = (data.get("payload", ""), data.get("proof", ""),
-                                      data.get("from", ""))
-            try:
-                v = call(SENTINEL + "/call",
-                         {"action": "verify_proof",
-                          "payload": {"payload": payload, "proof": proof,
-                                      "connection": f"{sender}-link"}})
-            except Exception as e:
-                self._json(502, {"error": f"verify failed: {e}"})
-                return
-            if not v.get("valid"):
-                self._json(403, {"error": "bad proof, delivery refused"})
-                return
-            with open(RECEIVED, "a") as f:
-                f.write(json.dumps({"ts": time.time(), "from": sender,
-                                    "payload": payload, "proof_ok": True},
-                                   ensure_ascii=False) + "\n")
-            self._json(200, {"received": True})
-            return
-        self._json(404, {"error": "not found"})
+        with open(RECEIVED, "a") as f:
+            f.write(json.dumps({"ts": time.time(), "from": sender,
+                                "payload": payload, "proof_ok": True},
+                               ensure_ascii=False) + "\n")
+        self.send_json(200, {"received": True})
 
 
 if __name__ == "__main__":
     print(f"peer-{NAME} up", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", 8005), H).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", 8005), Handler).serve_forever()

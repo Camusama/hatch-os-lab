@@ -14,35 +14,26 @@
 本服务只在 sandboxzone 网络里：谁想执行命令，都要先过 sentinel 的
 scope 与审计（见 sentinel 的 /call 转发）。fork 出来的沙箱也在这张网上，
 所以守护进程只认 sentinel 来的连接，别的沙箱直连一律拒绝。
+
+本文件只装路由、技能库和「恢复时先停活」的门；命令怎么跑在 runner.py。
 """
-import json
 import os
-from collections import deque
 import re
-import select
-import signal
 import socket
-import subprocess
 import threading
 import time
-import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 
 import checkpoints
+import runner
+from httpjson import JsonHandler
 
-WORKSPACE = "/workspace"
 SKILLS_DIR = "/skills"
-OUTPUTS = os.path.join(WORKSPACE, ".outputs")
-MAX_OUT = 8000
 NAME_OK = re.compile(r"^[A-Za-z0-9_.-]+$")
-
-_sessions = {}
-_lock = threading.Lock()
-_journal = deque(maxlen=200)
-_jlock = threading.Lock()
+JOURNAL_DEFAULT, JOURNAL_MAX = 50, 200
 CHECKPOINTS = checkpoints.Store(
     "/checkpoints", "sbx", "sandbox",
-    {"workspace": WORKSPACE, "skills": SKILLS_DIR})
+    {"workspace": runner.WORKSPACE, "skills": SKILLS_DIR})
 
 
 class Activity:
@@ -98,271 +89,72 @@ def from_sentinel(ip):
     return False
 
 
-def stop_all_processes():
-    """停掉沙箱里除守护进程以外的一切。只杀会话的 shell 不够：
-    它们起的后台进程会继续往正在恢复的目录里写。守护进程是容器的
-    1 号进程，kill(-1) 恰好覆盖其余所有进程。"""
-    if os.getpid() == 1:
-        try:
-            os.kill(-1, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    for s in list(_sessions.values()):
-        s.alive = False
-        s.proc.kill()
-
-
 def restore_checkpoint(cid):
     CHECKPOINTS.verify(cid)   # 编号不对或归档损坏时，不白白打断正在跑的活
-    ACTIVITY.close_and_drain(stop_all_processes)
+    ACTIVITY.close_and_drain(runner.stop_all_processes)
     try:
-        with _lock:
-            for s in _sessions.values():
-                s.proc.wait()
-            _sessions.clear()
+        runner.forget_sessions()
         return CHECKPOINTS.restore(cid)
     finally:
         ACTIVITY.reopen()
 
 
-def jlog(entry):
-    with _jlock:
-        _journal.appendleft(entry)
+def list_skills():
+    if not os.path.isdir(SKILLS_DIR):
+        return []
+    paths = [(name, os.path.join(SKILLS_DIR, name)) for name in sorted(os.listdir(SKILLS_DIR))]
+    return [{"name": name, "bytes": os.path.getsize(path)}
+            for name, path in paths if os.path.isfile(path)]
 
 
-class Shell:
-    """一个常驻 /bin/sh 进程：命令从 stdin 喂进去，用标记行收口。"""
-
-    def __init__(self, sid):
-        self.sid = sid
-        self.proc = subprocess.Popen(
-            ["/bin/sh"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, cwd=WORKSPACE, bufsize=0)
-        self.alive = True
-        self.busy = threading.Lock()   # 一个 shell 同时只跑一条命令，否则输出会串
-        self.created = time.time()
-        self.last_used = time.time()
-        self.cwd = WORKSPACE
-        self.history = deque(maxlen=20)
-        self.buffer = ""
-
-    def note(self, cmd, result):
-        self.last_used = time.time()
-        out = result.get("output", "")
-        self.buffer = (self.buffer + f"$ {cmd}\n{out}\n")[-20000:]
-        self.history.append({"ts": time.time(), "cmd": cmd[:200],
-                             "exit": result.get("exit")})
-
-    def run(self, cmd, timeout):
-        token = uuid.uuid4().hex[:10]
-        marker = f"__SBX_DONE_{token}__"
-        script = f"{cmd}\necho {marker}:$?:$(pwd)\n"
-        try:
-            self.proc.stdin.write(script.encode())
-            self.proc.stdin.flush()
-        except BrokenPipeError:
-            self.alive = False
-            return {"error": "session shell died", "exit": None, "output": ""}
-        deadline = time.time() + timeout
-        buf = b""
-        fd = self.proc.stdout.fileno()
-        timed_out = False
-        while time.time() < deadline:
-            # 必须用 select 等可读：直接 read 会被无输出的命令（如 sleep）
-            # 阻塞过截止时间，超时就形同虚设
-            ready, _, _ = select.select([fd], [], [], deadline - time.time())
-            if not ready:
-                timed_out = True
-                break
-            chunk = os.read(fd, 4096)
-            if not chunk:
-                self.alive = False
-                break
-            buf += chunk
-            if marker.encode() in buf:
-                break
-        else:
-            timed_out = True
-        if timed_out:
-            # 超时：杀掉这个 shell，会话作废（下次调用会重建）
-            try:
-                self.proc.kill()
-            except Exception:
-                pass
-            self.alive = False
-            return {"error": f"timeout after {timeout}s (session reset)",
-                    "exit": None, "output": buf.decode(errors="replace")[-2000:]}
-        text = buf.decode(errors="replace")
-        m = re.search(re.escape(marker) + r":(\d+):(\S*)", text)
-        exit_code = int(m.group(1)) if m else None
-        if m and m.group(2):
-            self.cwd = m.group(2)
-        output = text.split(marker)[0]
-        return {"exit": exit_code, "output": output}
+def journal_limit(path):
+    """/journal?limit=N，夹在 1–200；没写或写得不对用默认值。"""
+    if "limit=" not in path:
+        return JOURNAL_DEFAULT
+    try:
+        return max(1, min(int(path.split("limit=")[1].split("&")[0]), JOURNAL_MAX))
+    except ValueError:
+        return JOURNAL_DEFAULT
 
 
-def get_session(sid):
-    with _lock:
-        s = _sessions.get(sid)
-        if s is None or not s.alive:
-            s = Shell(sid)
-            _sessions[sid] = s
-        return s
-
-
-SESSION_WAIT = 3   # 会话忙时最多等几秒；要小于 sentinel 多留的 5 秒
-
-
-def run_in_session(cmd, session, timeout):
-    deadline = time.time() + SESSION_WAIT
-    while True:
-        sh = get_session(session)
-        if not sh.busy.acquire(timeout=max(0, deadline - time.time())):
-            return {"error": f"session {session} is busy with another command; "
-                             "this command was NOT run (use another session or retry later)",
-                    "exit": None, "output": ""}
-        try:
-            if not sh.alive:   # 等锁期间上一条超时，shell 已作废：换新的
-                continue
-            r = sh.run(cmd, timeout)
-            sh.note(cmd, r)
-            return r
-        finally:
-            sh.busy.release()
-
-
-def run_command(cmd, session=None, timeout=15, label=None):
-    timeout = max(1, min(int(timeout), 60))
-    t0 = time.time()
-    if session:
-        r = run_in_session(cmd, session, timeout)
-    else:
-        try:
-            pr = subprocess.run(["/bin/sh", "-c", cmd], cwd=WORKSPACE,
-                                capture_output=True, timeout=timeout)
-            r = {"exit": pr.returncode,
-                 "output": (pr.stdout + pr.stderr).decode(errors="replace")}
-        except subprocess.TimeoutExpired:
-            r = {"error": f"timeout after {timeout}s", "exit": None, "output": ""}
-    r = dict(r)
-    r["ms"] = int((time.time() - t0) * 1000)
-    jlog({"ts": time.time(), "label": (label or cmd)[:300], "session": session,
-          "exit": r.get("exit"), "ms": r["ms"],
-          "out_len": len(r.get("output", "")),
-          "preview": r.get("output", "")[:400]})
-    return r
-
-
-def clip(result):
-    out = result.get("output", "")
-    if len(out) > MAX_OUT:
-        os.makedirs(OUTPUTS, exist_ok=True)
-        path = os.path.join(OUTPUTS, f"{int(time.time())}.log")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(out)
-        result = dict(result)
-        result["output"] = (out[:3000] + f"\n...[输出过长，全文存 {path}]...\n" + out[-1000:])
-    return result
-
-
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
+class Handler(JsonHandler):
     def parse_request(self):
         # 所有方法的公共入口，路由之前先验来源
         if not super().parse_request():
             return False
         if from_sentinel(self.client_address[0]):
             return True
-        self._json(403, {"error": "only sentinel may call this sandbox"})
+        self.send_json(403, {"error": "only sentinel may call this sandbox"})
         return False
-
-    def _json(self, code, obj):
-        body = json.dumps(obj, ensure_ascii=False).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _body(self):
-        n = int(self.headers.get("Content-Length", 0))
-        return json.loads(self.rfile.read(n) or b"{}")
-
-    def _checkpoints(self, method, body=None):
-        self._json(*checkpoints.handle(CHECKPOINTS, method, self.path,
-                                       body or {}, restore=restore_checkpoint))
-
-    def do_DELETE(self):
-        self._checkpoints("DELETE")
 
     def do_GET(self):
         if self.path == "/checkpoints":
             self._checkpoints("GET")
         elif self.path == "/health":
-            self._json(200, {"service": "sandbox", "ok": True,
-                             "sessions": [s for s, sh in list(_sessions.items()) if sh.alive]})
+            self.send_json(200, {"service": "sandbox", "ok": True, "sessions": runner.alive_sessions()})
         elif self.path == "/skills":
-            items = []
-            if os.path.isdir(SKILLS_DIR):
-                for name in sorted(os.listdir(SKILLS_DIR)):
-                    p = os.path.join(SKILLS_DIR, name)
-                    if os.path.isfile(p):
-                        items.append({"name": name, "bytes": os.path.getsize(p)})
-            self._json(200, {"skills": items})
+            self.send_json(200, {"skills": list_skills()})
         elif self.path == "/journal" or self.path.startswith("/journal?"):
-            lim = 50
-            if "limit=" in self.path:
-                try:
-                    lim = max(1, min(int(self.path.split("limit=")[1].split("&")[0]), 200))
-                except Exception:
-                    pass
-            with _jlock:
-                entries = list(_journal)[:lim]
-            self._json(200, {"entries": entries})
+            self.send_json(200, {"entries": runner.recent_journal(journal_limit(self.path))})
         elif self.path == "/sessions":
-            out = []
-            for sid, sh in list(_sessions.items()):
-                out.append({"sid": sid, "alive": sh.alive, "created": sh.created,
-                            "last_used": sh.last_used, "cwd": sh.cwd,
-                            "history": list(sh.history),
-                            "terminal": sh.buffer[-4000:]})
-            self._json(200, {"sessions": out})
+            self.send_json(200, {"sessions": runner.describe_sessions()})
         elif self.path == "/processes":
-            procs = []
-            for name in os.listdir("/proc"):
-                if not name.isdigit():
-                    continue
-                try:
-                    with open(f"/proc/{name}/cmdline", "rb") as f:
-                        cmd = f.read().replace(b"\x00", b" ").decode(errors="replace").strip()
-                    with open(f"/proc/{name}/stat") as f:
-                        state = f.read().rsplit(")", 1)[-1].split()[0]
-                    if cmd:
-                        procs.append({"pid": int(name), "cmd": cmd, "state": state})
-                except Exception:
-                    pass
-            procs.sort(key=lambda x: x["pid"])
-            self._json(200, {"processes": procs})
+            self.send_json(200, {"processes": runner.list_processes()})
         elif self.path.startswith("/files"):
-            rel = self.path.split("path=", 1)[-1] if "path=" in self.path else ""
-            target = os.path.normpath(os.path.join(WORKSPACE, rel))
-            if not target.startswith(WORKSPACE) or not os.path.isdir(target):
-                self._json(400, {"error": "bad path"})
-                return
-            self._json(200, {"path": rel or "/",
-                             "entries": sorted(os.listdir(target))})
+            self._list_files()
         else:
-            self._json(404, {"error": "not found"})
+            self.send_json(404, {"error": "not found"})
+
+    def do_DELETE(self):
+        self._checkpoints("DELETE")
 
     def do_POST(self):
-        data = self._body()
+        data = self.read_json()
         if self.path.startswith("/checkpoints"):
             self._checkpoints("POST", data)
             return
         if not ACTIVITY.enter():
-            self._json(409, {"error": "sandbox is being restored, retry shortly"})
+            self.send_json(409, {"error": "sandbox is being restored, retry shortly"})
             return
         try:
             self._work(data)
@@ -370,46 +162,64 @@ class H(BaseHTTPRequestHandler):
             ACTIVITY.leave()
 
     def _work(self, data):
+        """会改动环境的请求，恢复检查点期间进不来。"""
         if self.path == "/exec":
-            r = run_command(data.get("cmd", ""), data.get("session"),
-                            data.get("timeout", 15))
-            self._json(200, clip(r))
+            result = runner.run_command(data.get("cmd", ""), data.get("session"),
+                                        data.get("timeout", runner.DEFAULT_TIMEOUT_S))
+            self.send_json(200, runner.clip(result))
         elif self.path == "/skills":
-            name = data.get("name", "")
-            if not NAME_OK.match(name) or name.startswith("."):
-                self._json(400, {"error": "bad skill name"})
-                return
-            os.makedirs(SKILLS_DIR, exist_ok=True)
-            with open(os.path.join(SKILLS_DIR, name), "w", encoding="utf-8") as f:
-                f.write(data.get("content", ""))
-            self._json(200, {"saved": name})
+            self._save_skill(data)
         elif self.path == "/skills/run":
-            name = data.get("name", "")
-            if not NAME_OK.match(name):
-                self._json(400, {"error": "bad skill name"})
-                return
-            path = os.path.join(SKILLS_DIR, name)
-            if not os.path.isfile(path) and os.path.isfile(path + ".py"):
-                # 调用方（前端斜杠技能、主 agent 工具）用的是不带后缀的名字
-                path += ".py"
-                name += ".py"
-            if not os.path.isfile(path):
-                self._json(404, {"error": f"no such skill: {name}"})
-                return
-            args = data.get("args", "")
-            if name.endswith(".py"):
-                cmd = f"python3 -P {path} {args}"  # -P: 脚本目录不进 sys.path，防 uuid.py 这类与标准库同名的技能自撞
-            else:
-                cmd = f"sh {path} {args}"
-            r = run_command(cmd, data.get("session"), data.get("timeout", 15),
-                            label=f"skill:{name} {args}".strip())
-            self._json(200, clip(r))
+            self._run_skill(data)
         else:
-            self._json(404, {"error": "not found"})
+            self.send_json(404, {"error": "not found"})
+
+    def _checkpoints(self, method, body=None):
+        self.send_json(*checkpoints.handle(CHECKPOINTS, method, self.path,
+                                           body or {}, restore=restore_checkpoint))
+
+    def _list_files(self):
+        relative = self.path.split("path=", 1)[-1] if "path=" in self.path else ""
+        target = os.path.normpath(os.path.join(runner.WORKSPACE, relative))
+        if not target.startswith(runner.WORKSPACE) or not os.path.isdir(target):
+            self.send_json(400, {"error": "bad path"})
+            return
+        self.send_json(200, {"path": relative or "/", "entries": sorted(os.listdir(target))})
+
+    def _save_skill(self, data):
+        name = data.get("name", "")
+        if not NAME_OK.match(name) or name.startswith("."):
+            self.send_json(400, {"error": "bad skill name"})
+            return
+        os.makedirs(SKILLS_DIR, exist_ok=True)
+        with open(os.path.join(SKILLS_DIR, name), "w", encoding="utf-8") as f:
+            f.write(data.get("content", ""))
+        self.send_json(200, {"saved": name})
+
+    def _run_skill(self, data):
+        name = data.get("name", "")
+        if not NAME_OK.match(name):
+            self.send_json(400, {"error": "bad skill name"})
+            return
+        path = os.path.join(SKILLS_DIR, name)
+        if not os.path.isfile(path) and os.path.isfile(path + ".py"):
+            # 调用方（前端斜杠技能、主 agent 工具）用的是不带后缀的名字
+            path += ".py"
+            name += ".py"
+        if not os.path.isfile(path):
+            self.send_json(404, {"error": f"no such skill: {name}"})
+            return
+        # -P: 脚本目录不进 sys.path，防 uuid.py 这类与标准库同名的技能自撞
+        interpreter = "python3 -P" if name.endswith(".py") else "sh"
+        args = data.get("args", "")
+        result = runner.run_command(f"{interpreter} {path} {args}", data.get("session"),
+                                    data.get("timeout", runner.DEFAULT_TIMEOUT_S),
+                                    label=f"skill:{name} {args}".strip())
+        self.send_json(200, runner.clip(result))
 
 
 if __name__ == "__main__":
-    os.makedirs(WORKSPACE, exist_ok=True)
+    os.makedirs(runner.WORKSPACE, exist_ok=True)
     os.makedirs(SKILLS_DIR, exist_ok=True)
     print("sandbox up", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", 8009), H).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", 8009), Handler).serve_forever()

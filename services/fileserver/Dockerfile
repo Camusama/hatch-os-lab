@@ -7,7 +7,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && pip install --break-system-packages --no-cache-dir boto3==1.40.0
 COPY ganesha.conf /etc/ganesha/ganesha.conf
-COPY homeapi.py checkpoints.py r2snap.py /app/
+COPY *.py /app/
 COPY start.sh /app/start.sh
 RUN mkdir -p /export/home /var/run/ganesha && chmod +x /app/start.sh
 CMD ["/app/start.sh"]

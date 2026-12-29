@@ -22,6 +22,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ADMIN = "http://127.0.0.1:18081"
 TOKEN = os.environ.get("VAULT_ADMIN_TOKEN", "")
 REGISTRY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "registry.json")
+# 动作 → (authd 上的入口, 办成后注册表里的状态)
+SWITCHES = {"quarantine": ("/admin/connections/revoke", "quarantined"),
+            "restore": ("/admin/connections/restore", "active")}
 
 
 def load_registry():
@@ -31,10 +34,10 @@ def load_registry():
     return {"connections": []}
 
 
-def save_registry(reg):
+def save_registry(registry):
     tmp = REGISTRY_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(reg, f, ensure_ascii=False, indent=2)
+        json.dump(registry, f, ensure_ascii=False, indent=2)
     os.replace(tmp, REGISTRY_PATH)
 
 
@@ -46,16 +49,16 @@ def authd(path, obj):
         return json.loads(r.read())
 
 
-def find(reg, connection):
-    return next((c for c in reg["connections"] if c["id"] == connection), None)
+def find(registry, connection):
+    return next((c for c in registry["connections"] if c["id"] == connection), None)
 
 
-class H(BaseHTTPRequestHandler):
-    def log_message(self, fmt, *args):
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, _fmt, *_args):
         # 只记方法与路径，不记请求体：日志里永远不会有消息内容
         print(f"cp {self.command} {self.path}", flush=True)
 
-    def _json(self, code, obj):
+    def send_json(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
@@ -63,69 +66,68 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _body(self):
-        n = int(self.headers.get("Content-Length", 0))
-        return json.loads(self.rfile.read(n) or b"{}")
+    def read_json(self):
+        length = int(self.headers.get("Content-Length", 0))
+        return json.loads(self.rfile.read(length) or b"{}")
 
     def do_GET(self):
         if self.path == "/connections":
-            self._json(200, load_registry())
+            self.send_json(200, load_registry())
         elif self.path == "/health":
-            self._json(200, {"service": "control-plane", "ok": True})
+            self.send_json(200, {"service": "control-plane", "ok": True})
         else:
-            self._json(404, {"error": "not found"})
+            self.send_json(404, {"error": "not found"})
 
     def do_POST(self):
-        data = self._body()
-        reg = load_registry()
+        data = self.read_json()
         if self.path == "/connections":
-            connection = data.get("connection", "")
-            if not connection or find(reg, connection):
-                self._json(400, {"error": "connection required or already registered"})
-                return
-            rec = {"id": connection, "peers": data.get("peers", []),
-                   "status": "active", "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                   "tickets_issued": 0}
-            reg["connections"].append(rec)
-            save_registry(reg)
-            self._json(200, rec)
+            self._register(data)
+        elif self.path.startswith("/connections/"):
+            parts = self.path.split("/")   # /connections/<连接名>/<动作>
+            self._act(parts[2], parts[3] if len(parts) > 3 else "")
+        else:
+            self.send_json(404, {"error": "not found"})
+
+    def _register(self, data):
+        registry = load_registry()
+        connection = data.get("connection", "")
+        if not connection or find(registry, connection):
+            self.send_json(400, {"error": "connection required or already registered"})
             return
-        if self.path.startswith("/connections/"):
-            parts = self.path.split("/")
-            connection, action = parts[2], parts[3] if len(parts) > 3 else ""
-            rec = find(reg, connection)
-            if rec is None:
-                self._json(404, {"error": "unknown connection"})
-                return
-            try:
-                if action == "ticket":
-                    t = authd("/admin/connections/ticket", {"connection": connection})
-                    rec["tickets_issued"] += 1
-                    save_registry(reg)
-                    self._json(200, t)  # 票面值只转交，不落注册表
-                    return
-                if action == "quarantine":
-                    authd("/admin/connections/revoke", {"connection": connection})
-                    rec["status"] = "quarantined"
-                    save_registry(reg)
-                    self._json(200, {"connection": connection, "status": "quarantined"})
-                    return
-                if action == "restore":
-                    authd("/admin/connections/restore", {"connection": connection})
-                    rec["status"] = "active"
-                    save_registry(reg)
-                    self._json(200, {"connection": connection, "status": "active"})
-                    return
-            except Exception as e:
-                self._json(502, {"error": f"authd admin unreachable or refused: {e}"})
-                return
-            self._json(404, {"error": "unknown action"})
+        record = {"id": connection, "peers": data.get("peers", []),
+                  "status": "active", "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                  "tickets_issued": 0}
+        registry["connections"].append(record)
+        save_registry(registry)
+        self.send_json(200, record)
+
+    def _act(self, connection, action):
+        """发票 / 隔离 / 恢复：先让 authd 真的办成，再改注册表。"""
+        registry = load_registry()
+        record = find(registry, connection)
+        if record is None:
+            self.send_json(404, {"error": "unknown connection"})
             return
-        self._json(404, {"error": "not found"})
+        if action != "ticket" and action not in SWITCHES:
+            self.send_json(404, {"error": "unknown action"})
+            return
+        try:
+            if action == "ticket":
+                answer = authd("/admin/connections/ticket", {"connection": connection})
+                record["tickets_issued"] += 1   # 票面值只转交，不落注册表
+            else:
+                path, status = SWITCHES[action]
+                authd(path, {"connection": connection})
+                record["status"] = status
+                answer = {"connection": connection, "status": status}
+            save_registry(registry)
+            self.send_json(200, answer)
+        except Exception as e:
+            self.send_json(502, {"error": f"authd admin unreachable or refused: {e}"})
 
 
 if __name__ == "__main__":
     if not TOKEN:
         raise SystemExit("VAULT_ADMIN_TOKEN 未设置：控制面需要它才能跟 authd 管理面说话")
     print("control-plane up on 127.0.0.1:19090", flush=True)
-    ThreadingHTTPServer(("127.0.0.1", 19090), H).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", 19090), Handler).serve_forever()

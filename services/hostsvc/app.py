@@ -4,40 +4,26 @@
 对照原图：host services 只接受 Sentinel 放行的请求 —— 在网络层面，
 本服务只和 sentinel 同属 hostzone 网络，其他谁也连不上它。
 """
-import json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
+
+from httpjson import JsonHandler
 
 
-class H(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
-
-    def _json(self, code, obj):
-        body = json.dumps(obj, ensure_ascii=False).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _body(self):
-        n = int(self.headers.get("Content-Length", 0))
-        return json.loads(self.rfile.read(n) or b"{}")
-
+class Handler(JsonHandler):
     def do_GET(self):
-        self._json(200, {"service": "hostsvc", "ok": True})
+        self.send_json(200, {"service": "hostsvc", "ok": True})
 
     def do_POST(self):
-        data = self._body()
+        data = self.read_json()
         if self.path == "/infer":
             text = data.get("text", "")
-            self._json(200, {"reply": f"[模拟推理] 关于「{text}」：这是 host services 返回的假推理结果，真系统里这里是大模型。"})
+            self.send_json(200, {"reply": f"[模拟推理] 关于「{text}」：这是 host services 返回的假推理结果，真系统里这里是大模型。"})
         elif self.path == "/safety":
-            self._json(200, {"ok": True, "note": "模拟安全检查通过"})
+            self.send_json(200, {"ok": True, "note": "模拟安全检查通过"})
         else:
-            self._json(404, {"error": "not found"})
+            self.send_json(404, {"error": "not found"})
 
 
 if __name__ == "__main__":
     print("hostsvc up", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", 8003), H).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", 8003), Handler).serve_forever()

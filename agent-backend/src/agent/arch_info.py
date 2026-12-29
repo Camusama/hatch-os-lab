@@ -3,7 +3,7 @@
 镜像名、容器名、端口、路径每次都现查容器，查不到就报 error，不留写死的备用值。
 只有「怎么提供服务」是固定文案，改了实现要跟着改：
 - 睡与醒：cells.py；命令通路：services/edge → services/sentinel → services/sandbox
-- 写入先暂存再落盘、要看 runtime-cell 心跳：services/fileserver/homeapi.py 的 _apply_pending
+- 写入先暂存再落盘、要看 runtime-cell 心跳：services/fileserver/staging.py 的 apply_pending
 """
 import logging
 import os

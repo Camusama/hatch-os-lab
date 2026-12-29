@@ -35,7 +35,9 @@ def check(name, got, want=True):
 # ---- 1 服务之间各存一份的文件必须逐字相同
 for a, b in (("agent-backend/src/agent/policy/approval.py", "services/sentinel/approval.py"),
              ("services/edge/transport.py", "services/peer/transport.py"),
-             ("services/sandbox/checkpoints.py", "services/fileserver/checkpoints.py")):
+             ("services/sandbox/checkpoints.py", "services/fileserver/checkpoints.py"),
+             *((f"services/{s}/httpjson.py", "services/sentinel/httpjson.py") for s in (
+                 "authd", "edge", "fileserver", "hostsvc", "loginagent", "peer", "runtime", "sandbox"))):
     check(f"{a} = {b}", (ROOT / a).read_bytes() == (ROOT / b).read_bytes())
 
 # ---- 2 裁决表
@@ -154,11 +156,11 @@ sp.loader.exec_module(S)
 os.makedirs = _mk
 trail, done, decided = [], [], []
 S.audit = trail.append
-S.from_sandbox = lambda h: False
-S.call_sandbox = lambda url, p: done.append(url) or (200, {"output": "ran"})
-S.register_approval = lambda *a: decided.append(a)
-S.PROVIDER.update(policy=S.POLICY_FILE, levels={"default": "approve-for-me"}, levels_at=time.monotonic())
-srv = ThreadingHTTPServer(("127.0.0.1", 0), S.H)
+S.from_sandbox = lambda ip: False
+S.forward.call_sandbox = lambda url, p: done.append(url) or (200, {"output": "ran"})
+S.approval_store.register = lambda *a: decided.append(a)
+S.policy_store.CURRENT.update(levels={"default": "approve-for-me"}, levels_at=time.monotonic())
+srv = ThreadingHTTPServer(("127.0.0.1", 0), S.Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
@@ -184,15 +186,15 @@ check("主 agent 口令 → 批准登记上", (ask("/human-decision", card, "tok
 check("主 agent 口令 → 命令放行（不自报也行）", ask("/call", {k: v for k, v in run.items() if k != "caller"}, "tok-EDGE")[0], 200)
 check("审计与策略只给主 agent 看", [ask("/policy", token=t)[0] for t in (None, "tok-ALICE", "tok-EDGE")], [403, 403, 200])
 n = len(done)
-S.PROVIDER["levels"] = {"default": "ask"}
-S.command_approved = lambda d: d == P.digest("[env=main] id")
+S.policy_store.CURRENT["levels"] = {"default": "ask"}
+S.approval_store.command_approved = lambda d: d == P.digest("[env=main] id")
 check("ask：批过的命令放行", ask("/call", run, "tok-EDGE")[0], 200)
 check("ask：没批过的拒绝", ask("/call", {**run, "payload": {"cmd": "rm"}}, "tok-EDGE")[1].get("reason"), "level_ask_unapproved")
-S.command_approved = down
+S.approval_store.command_approved = down
 check("ask：批文查不到 → 拒", ask("/call", run, "tok-EDGE")[0], 502)
-S.PROVIDER.update(levels={"default": "乱写"})
+S.policy_store.CURRENT.update(levels={"default": "乱写"})
 check("不认识的等级 → 按 sealed", ask("/call", run, "tok-EDGE")[1].get("reason"), "denied_level_sealed")
-S.PROVIDER.update(levels={"default": "full"}, levels_at=time.monotonic() - 999)
+S.policy_store.CURRENT.update(levels={"default": "full"}, levels_at=time.monotonic() - 999)
 check("等级太久没刷新 → 拒", ask("/call", run, "tok-EDGE")[1].get("reason"), "level_unavailable")
 check("提议与发送也一样", [ask(p, {"payload": "x"}, "tok-BOB")[1].get("reason") for p in ("/propose", "/send")], ["level_unavailable"] * 2)
 check("被拒的都没有执行", len(done), n + 1)

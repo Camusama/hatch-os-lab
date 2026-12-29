@@ -42,7 +42,7 @@ import checkpoints  # noqa: E402
 checkpoints.Store = lambda *a, **k: None   # 测试不碰 /checkpoints
 sys.path.pop(0)
 sandbox = load("sandbox")
-sandbox.WORKSPACE = tmp
+sandbox.runner.WORKSPACE = tmp
 
 hits = []
 
@@ -54,7 +54,7 @@ class Slow(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         hits.append(body)
-        out = json.dumps(sandbox.run_command(body["cmd"], body.get("session"),
+        out = json.dumps(sandbox.runner.run_command(body["cmd"], body.get("session"),
                                              body.get("timeout", 15))).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(out)))
@@ -80,15 +80,15 @@ def go(key, fn):
 
 # 三组互不相干，同时跑
 ts = [
-    go("long", lambda: sentinel.call_sandbox(
+    go("long", lambda: sentinel.forward.call_sandbox(
         url, {"cmd": "echo x >> n.txt; sleep 11; echo done", "session": "a"})),
-    go("over", lambda: sentinel.call_sandbox(
+    go("over", lambda: sentinel.forward.call_sandbox(
         url, {"cmd": "echo part; sleep 9", "session": "b", "timeout": 2})),
-    go("hold", lambda: sandbox.run_command("sleep 5; echo first", "c", 10)),
+    go("hold", lambda: sandbox.runner.run_command("sleep 5; echo first", "c", 10)),
 ]
 time.sleep(0.5)
 t0 = time.time()
-busy = sandbox.run_command("echo second > second.txt", "c", 10)
+busy = sandbox.runner.run_command("echo second > second.txt", "c", 10)
 waited = time.time() - t0
 for t in ts:
     t.join()
@@ -100,12 +100,12 @@ check("只执行了一遍", pathlib.Path("n.txt").read_text() == "x\n"
 code, r = res["over"]
 check("真超时由沙箱说明原因并带回已有输出",
       code == 200 and "timeout after 2s" in r["error"] and "part" in r["output"])
-check("超时后同一会话可以接着用", sandbox.run_command("echo ok", "b", 5)["output"] == "ok\n")
+check("超时后同一会话可以接着用", sandbox.runner.run_command("echo ok", "b", 5)["output"] == "ok\n")
 check("会话忙：等 3 秒后明说没有执行",
       "NOT run" in busy.get("error", "") and 2.5 < waited < 4.5
       and not pathlib.Path("second.txt").exists())
 check("先跑的那条输出没被搅乱", res["hold"]["output"] == "first\n")
-check("时限取值与沙箱一致", [sentinel.exec_timeout(p) for p in
+check("时限取值与沙箱一致", [sentinel.forward.exec_timeout(p) for p in
       ({}, {"timeout": 0}, {"timeout": 999}, {"timeout": None})] == [15, 1, 60, 15])
 print("失败", BAD)
 sys.exit(bool(BAD))

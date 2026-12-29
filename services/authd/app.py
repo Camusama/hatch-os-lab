@@ -20,11 +20,14 @@ import secrets
 import threading
 import time
 import traceback
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 
+from httpjson import JsonHandler
 from store import AuditLog, Vault
 
 TOKEN_TTL = 120  # 秒，规格上限
+TICKET_TTL = 300  # 秒；准入票 5 分钟，对照原图 admission ticket 的有效期
+DEFAULT_CONNECTION = "peer-link"  # v1 只有一个 peer 时的连接名，不带名字的请求都算它
 ALLOWED_OPS = {"fill_login"}  # 默认拒绝：没列出来的用途一律不批
 
 # 真系统靠进程身份/mTLS 认登录代理，这里用共享令牌是已声明的简化。
@@ -63,7 +66,8 @@ def token_matches(given, expected):
     return bool(expected) and hmac.compare_digest((given or "").encode(), expected.encode())
 
 
-def text(data, key):
+def required_text(data, key):
+    """取一个必填的非空字符串，不合格按 400 拒绝。"""
     value = data.get(key)
     if not isinstance(value, str) or not value:
         raise Denied(f"bad_request: {key} required", 400)
@@ -71,7 +75,7 @@ def text(data, key):
 
 
 def connection_entry(name):
-    entry = VAULT.connection(name or "peer-link")
+    entry = VAULT.connection(name or DEFAULT_CONNECTION)
     if entry is None:
         raise Denied("denied_unknown_connection")
     if entry["status"] != "active":
@@ -80,21 +84,22 @@ def connection_entry(name):
     return entry
 
 
-def sign(payload, connection="peer-link"):
+def sign(payload, connection=DEFAULT_CONNECTION):
     key = VAULT.open_secret(connection_entry(connection))
     return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()
 
 
-TICKET_TTL = 300  # 准入票 5 分钟，对照原图 admission ticket 的有效期
+def _ticket_mac(entry, connection, expires, nonce):
+    key = VAULT.open_secret(entry)
+    return hmac.new(key, f"{connection}|{expires}|{nonce}".encode(), hashlib.sha256).hexdigest()
 
 
 def mint_ticket(connection):
     entry = connection_entry(connection)
-    key = VAULT.open_secret(entry)
     nonce = secrets.token_hex(8)
-    exp = int(time.time()) + TICKET_TTL
-    mac = hmac.new(key, f"{connection}|{exp}|{nonce}".encode(), hashlib.sha256).hexdigest()
-    return {"ticket": mac, "exp": exp, "nonce": nonce, "connection": connection}
+    expires = int(time.time()) + TICKET_TTL
+    return {"ticket": _ticket_mac(entry, connection, expires, nonce),
+            "exp": expires, "nonce": nonce, "connection": connection}
 
 
 def verify_ticket(data):
@@ -103,66 +108,61 @@ def verify_ticket(data):
         entry = connection_entry(connection)
     except Denied:
         return {"valid": False}
-    key = VAULT.open_secret(entry)
-    mac = hmac.new(key, f"{connection}|{data.get('exp')}|{data.get('nonce')}".encode(),
-                   hashlib.sha256).hexdigest()
-    ok = hmac.compare_digest(mac.encode(), str(data.get("ticket", "")).encode())
-    return {"valid": bool(ok and int(data.get("exp", 0)) > int(time.time()))}
+    mac = _ticket_mac(entry, connection, data.get("exp"), data.get("nonce"))
+    genuine = hmac.compare_digest(mac.encode(), str(data.get("ticket", "")).encode())
+    return {"valid": genuine and int(data.get("exp", 0)) > int(time.time())}
 
 
 def request_use(data):
-    entry_id, origin, op = text(data, "entry_id"), text(data, "origin"), text(data, "op")
+    entry_id, origin, op = (required_text(data, k) for k in ("entry_id", "origin", "op"))
     with LOCK:
         entry = VAULT.get(entry_id)
-        if entry is None:
-            denied = "denied_policy"
-        elif entry["status"] != "active":
-            denied = "denied_revoked"
-        elif origin != entry["bound_origin"]:  # 精确一致：子域、相似域名、大小写变体都不认
-            denied = "denied_origin_mismatch"
-        elif entry["kind"] != "password" or op not in ALLOWED_OPS:
-            denied = "denied_policy"
-        else:
-            denied = None
+        denied = _use_denial(entry, origin, op)
         if denied:
             # 请求里自称的 id / origin 是外来文本，不写进审计
             AUDIT.append("use_denied", entry, denied)
             raise Denied(denied)
-
-        now = time.monotonic()
-        for old in [t for t, r in TOKENS.items() if now > r["expires"] + TOKEN_TTL]:
-            del TOKENS[old]  # 用过/过期的多留一个 TTL，好让重放尝试能对上是哪条
+        _forget_old_tokens()
         AUDIT.append("use_requested", entry)
         token = secrets.token_hex(16)  # 128 位
         session = secrets.token_hex(16)  # 本次填充会话的标识，由盒子发，兑换时必须原样带回
         TOKENS[token] = {"entry_id": entry_id, "origin": origin, "session": session,
-                         "expires": now + TOKEN_TTL, "spent": False}
+                         "expires": time.monotonic() + TOKEN_TTL, "spent": False}
         return {"use_token": token, "session": session, "expires_in": TOKEN_TTL}
 
 
-def redeem(data, agent_token):
-    use_token, session = text(data, "use_token"), text(data, "session")
-    with LOCK:
-        rec = TOKENS.get(use_token)
-        entry = VAULT.get(rec["entry_id"]) if rec else None
-        already_spent = rec is None or rec["spent"]
-        if rec:
-            rec["spent"] = True  # 先焚后验：身份、会话、时效任一不符，令牌也作废
+def _use_denial(entry, origin, op):
+    """这条登录能不能拿去用：不能就返回拒绝类别，能就返回 None。"""
+    if entry is None:
+        return "denied_policy"
+    if entry["status"] != "active":
+        return "denied_revoked"
+    if origin != entry["bound_origin"]:  # 精确一致：子域、相似域名、大小写变体都不认
+        return "denied_origin_mismatch"
+    if entry["kind"] != "password" or op not in ALLOWED_OPS:
+        return "denied_policy"
+    return None
 
-        if not token_matches(agent_token, LOGIN_AGENT_TOKEN):
-            denied = "denied_caller"
-        elif (already_spent or time.monotonic() > rec["expires"]
-              or not hmac.compare_digest(session.encode(), rec["session"].encode())):
-            denied = "denied_token"
-        elif entry is None or entry["status"] != "active":  # 发令牌之后才删除的，也要立即生效
-            denied = "denied_revoked"
-        elif rec["origin"] != entry["bound_origin"]:
-            denied = "denied_origin_mismatch"
-        else:
-            denied = None
+
+def _forget_old_tokens():
+    """用过/过期的令牌多留一个 TTL，好让重放尝试能对上是哪条。"""
+    now = time.monotonic()
+    for old in [t for t, record in TOKENS.items() if now > record["expires"] + TOKEN_TTL]:
+        del TOKENS[old]
+
+
+def redeem(data, agent_token):
+    use_token, session = required_text(data, "use_token"), required_text(data, "session")
+    with LOCK:
+        grant = TOKENS.get(use_token)
+        entry = VAULT.get(grant["entry_id"]) if grant else None
+        first_try = grant is not None and not grant["spent"]
+        if grant:
+            grant["spent"] = True  # 先焚后验：身份、会话、时效任一不符，令牌也作废
+        denied = _redeem_denial(grant if first_try else None, entry, session, agent_token)
         if denied:
             # 条目已删时仍按令牌里的 id 记账，好让这次尝试能对上是哪条
-            AUDIT.append("use_denied", entry or (rec and {"id": rec["entry_id"], "label": None}), denied)
+            AUDIT.append("use_denied", entry or (grant and {"id": grant["entry_id"], "label": None}), denied)
             raise Denied(denied)
 
         login = json.loads(VAULT.open_secret(entry))
@@ -171,9 +171,23 @@ def redeem(data, agent_token):
                 "username_hint": entry["username_hint"], "receipt": receipt}
 
 
+def _redeem_denial(grant, entry, session, agent_token):
+    """能不能兑换：不能就返回拒绝类别。grant 为 None = 没有这张令牌，或已经用过。"""
+    if not token_matches(agent_token, LOGIN_AGENT_TOKEN):
+        return "denied_caller"
+    if (grant is None or time.monotonic() > grant["expires"]
+            or not hmac.compare_digest(session.encode(), grant["session"].encode())):
+        return "denied_token"
+    if entry is None or entry["status"] != "active":  # 发令牌之后才删除的，也要立即生效
+        return "denied_revoked"
+    if grant["origin"] != entry["bound_origin"]:
+        return "denied_origin_mismatch"
+    return None
+
+
 def create_entry(data):
-    label, username = text(data, "label"), text(data, "username")
-    password, origin = text(data, "password"), text(data, "bound_origin")
+    label, username = required_text(data, "label"), required_text(data, "username")
+    password, origin = required_text(data, "password"), required_text(data, "bound_origin")
     with LOCK:
         try:
             entry = VAULT.add_password(label, username, password, origin)
@@ -185,7 +199,7 @@ def create_entry(data):
 
 def password_entry(data):
     """取一条可由用户管理的登录条目。调用方须持锁。"""
-    entry = VAULT.get(text(data, "entry_id"))
+    entry = VAULT.get(required_text(data, "entry_id"))
     if entry is None:
         raise Denied("not_found", 404)
     if entry["kind"] != "password":
@@ -197,7 +211,7 @@ def password_entry(data):
 def update_entry(data):
     fields = ("label", "bound_origin", "username", "password")
     # 没传 = 不变；传了就必须是非空字符串
-    changes = {k: text(data, k) for k in fields if k in data}
+    changes = {k: required_text(data, k) for k in fields if k in data}
     if not changes:
         raise Denied("bad_request: nothing to update", 400)
     with LOCK:
@@ -219,21 +233,32 @@ def delete_entry(data):
     return {"entry_id": entry["id"], "deleted": True}
 
 
-class Base(BaseHTTPRequestHandler):
-    def log_message(self, *a):
-        pass
+def switch_connection(data, target):
+    """隔离（revoked）/恢复（active）一条连接：控制面的 quarantine 开关最终落在这里。"""
+    name = required_text(data, "connection")
+    entry = VAULT.connection(name)
+    if entry is None:
+        raise Denied("not_found", 404)
+    with LOCK:
+        if entry["status"] != target:
+            before = entry["status"]
+            VAULT.set_status(entry, target)
+            try:
+                _pg_set_connection_status(name, target)
+            except Exception as e:   # 两边要么都改，要么都不改
+                VAULT.set_status(entry, before)
+                raise Denied("pg_sync_failed", 502) from e
+            AUDIT.append("connection_revoked" if target == "revoked" else "connection_restored",
+                         {**entry, "status": target})
+    return {"connection": name, "status": target}
 
-    def _json(self, code, obj):
-        body = json.dumps(obj, ensure_ascii=False).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
 
-    def _body(self):
+class Base(JsonHandler):
+    """两个面共用：把 get()/post() 的返回值或拒绝变成响应。"""
+
+    def read_json(self):
         try:
-            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            data = super().read_json()
         except ValueError:
             data = None
         if not isinstance(data, dict):
@@ -242,14 +267,14 @@ class Base(BaseHTTPRequestHandler):
 
     def _run(self, handler):
         try:
-            self._json(200, handler())
+            self.send_json(200, handler())
         except Denied as d:
-            self._json(d.code, {"error": d.category})
+            self.send_json(d.code, {"error": d.category})
         except Exception as e:
             # 异常文本可能带着数据，所以日志只记类型和位置，响应什么都不说
             where = traceback.extract_tb(e.__traceback__)[-1]
             print(f"internal error: {type(e).__name__} at {where.name}:{where.lineno}", flush=True)
-            self._json(500, {"error": "internal_error"})
+            self.send_json(500, {"error": "internal_error"})
 
     def do_GET(self):
         self._run(self.get)
@@ -273,12 +298,12 @@ class UseFace(Base):
         raise Denied("no such operation", 404)
 
     def post(self):
-        data = self._body()
+        data = self.read_json()
         if self.path == "/sign":
-            return {"proof": sign(data.get("payload", ""), data.get("connection", "peer-link"))}
+            return {"proof": sign(data.get("payload", ""), data.get("connection", DEFAULT_CONNECTION))}
         if self.path == "/verify":
             try:
-                good = sign(data.get("payload", ""), data.get("connection", "peer-link"))
+                good = sign(data.get("payload", ""), data.get("connection", DEFAULT_CONNECTION))
             except Denied:
                 return {"valid": False}
             return {"valid": hmac.compare_digest(good.encode(), data.get("proof", "").encode())}
@@ -310,7 +335,7 @@ class AdminFace(Base):
         raise Denied("no such operation", 404)
 
     def post(self):
-        data = self._body()
+        data = self.read_json()
         self._auth()
         if self.path == "/admin/entries":
             return create_entry(data)
@@ -320,26 +345,11 @@ class AdminFace(Base):
             return delete_entry(data)
         if self.path == "/admin/connections/ticket":
             # 控制面（VM 外）经这条管理通道领票，再交给 edge 用
-            return mint_ticket(text(data, "connection"))
-        if self.path in ("/admin/connections/revoke", "/admin/connections/restore"):
-            # 隔离/恢复一条连接：控制面的 quarantine 开关最终落在这里
-            entry = VAULT.connection(text(data, "connection"))
-            if entry is None:
-                raise Denied("not_found", 404)
-            target = "revoked" if self.path.endswith("revoke") else "active"
-            with LOCK:
-                if entry["status"] != target:
-                    prev = entry["status"]
-                    VAULT.set_status(entry, target)
-                    try:
-                        _pg_set_connection_status(data["connection"], target)
-                    except Exception:
-                        VAULT.set_status(entry, prev)
-                        raise Denied("pg_sync_failed", 502)
-                    AUDIT.append("connection_revoked" if target == "revoked"
-                                 else "connection_restored",
-                                 {**entry, "status": target})
-            return {"connection": data["connection"], "status": target}
+            return mint_ticket(required_text(data, "connection"))
+        if self.path == "/admin/connections/revoke":
+            return switch_connection(data, "revoked")
+        if self.path == "/admin/connections/restore":
+            return switch_connection(data, "active")
         raise Denied("no such operation", 404)
 
 

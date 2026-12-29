@@ -77,12 +77,13 @@ class Store:
     def list(self):
         out = []
         for fn in sorted(os.listdir(self.dir), reverse=True):
-            if fn.startswith(self.prefix + "-") and fn.endswith(".json"):
-                try:
-                    with open(os.path.join(self.dir, fn), encoding="utf-8") as f:
-                        out.append(json.load(f))
-                except (OSError, ValueError):
-                    pass
+            if not (fn.startswith(self.prefix + "-") and fn.endswith(".json")):
+                continue
+            try:
+                with open(os.path.join(self.dir, fn), encoding="utf-8") as f:
+                    out.append(json.load(f))
+            except (OSError, ValueError):
+                pass   # 刚被删掉，或元数据坏了：不列它，别的照列
         return out
 
     def verify(self, cid):
@@ -104,17 +105,20 @@ class Store:
             with tarfile.open(self.paths(cid)[0], "r:gz") as tar:
                 members = tar.getmembers()
                 for arc, path in self.roots.items():
-                    mine = []
-                    for m in members:
-                        if m.name != arc and not m.name.startswith(arc + "/"):
-                            continue
-                        files += not m.isdir()
-                        m.name = m.name[len(arc):].lstrip("/") or "."
-                        if m.islnk():  # 硬链接目标也是归档内路径
-                            m.linkname = m.linkname[len(arc):].lstrip("/")
-                        mine.append(m)
-                    tar.extractall(path, members=mine, **_EXTRACT)
+                    inside = self._relative_members(members, arc)
+                    files += sum(not m.isdir() for m in inside)
+                    tar.extractall(path, members=inside, **_EXTRACT)
             return {"restored": cid, "files": files}
+
+    @staticmethod
+    def _relative_members(members, arc):
+        """归档里属于 arc 这一支的条目，名字改成相对 arc 的路径（就地改），好直接解到目标目录。"""
+        inside = [m for m in members if m.name == arc or m.name.startswith(arc + "/")]
+        for m in inside:
+            m.name = m.name[len(arc):].lstrip("/") or "."
+            if m.islnk():  # 硬链接目标也是归档内路径
+                m.linkname = m.linkname[len(arc):].lstrip("/")
+        return inside
 
     def _clear(self, arc, path):
         """清空目录内容但保留目录本身（它是挂载点）。"""
