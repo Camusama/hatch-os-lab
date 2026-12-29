@@ -29,7 +29,11 @@ export async function api<T = unknown>(
       body: JSON.stringify(body),
     }),
   });
-  const data = await r.json().catch(() => null);
+  // 不是 JSON 的当作没有内容；读到一半超时或断线要照常报错，不能当成「成功但内容是空的」
+  const data = await r.json().catch((e) => {
+    if (r.ok && !(e instanceof SyntaxError)) throw e;
+    return null;
+  });
   if (!r.ok)
     throw new ApiError(r.status, String(data?.error ?? `HTTP ${r.status}`));
   return data as T;

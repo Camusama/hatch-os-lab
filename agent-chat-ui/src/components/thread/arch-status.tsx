@@ -133,7 +133,7 @@ function recentOf(arch: Arch | null): { id: string; title: string; items?: Recen
     case "cloud":
       return { id: "cloud", title: "这条对话在云端最近的命令", items: arch.compute.recent.cloud };
     default:
-      return { id: "vm", title: "这条对话在沙箱里最近的命令", items: arch?.vm.recent };
+      return { id: "vm", title: "这条对话在沙箱里最近的命令", items: arch?.vm?.recent };
   }
 }
 
