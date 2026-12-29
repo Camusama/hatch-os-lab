@@ -8,7 +8,8 @@ import logging
 import time
 import uuid
 
-from agent import child_reports, conversations, db, home_client, lg_client, runctx, subconversations, teammates
+from agent import (child_reports, conversations, db, dispatch, home_client, lg_client, runctx, subconversations,
+                   teammates)
 from agent.policy import decisions
 
 _log = logging.getLogger(__name__)
@@ -160,7 +161,7 @@ def run(sub_id: str, parent_tid: str, task: str, persona: str, teammate_tid: str
                 subconversations.update(c, sub_id, child_thread_id=child_tid, progress="已启动")
             run_id, msg_id = _start_run(sub_id, child_tid, _task_message(task, persona, sandbox_env))
             status, final = _watch(sub_id, child_tid, run_id, msg_id)
-            summary = final[:2000] or "（子对话没有产出文字结果）"
+            summary = final[:dispatch.RESULT_MAX_CHARS] or "（子对话没有产出文字结果）"
             path = _archive(sub_id, child_tid, agent_name, task, status, final, bool(teammate_tid))
             with db.connect() as c:
                 subconversations.update(c, sub_id, status=status, result_summary=summary, result_path=path)

@@ -8,6 +8,7 @@ import { useHub } from "@/providers/hub";
 import { ArchStatus } from "./arch-status";
 import { COLUMN, drawerStyle } from "./side-drawer";
 import { CloseDrawerButton } from "./side-drawer-buttons";
+import { DispatchInfo } from "./tasks/dispatch-info";
 import { TaskCard } from "./tasks/task-card";
 
 /** 右栏：只显示当前对话派出的任务（任务名 / 真实状态 / 所属对话），状态实时变化，完成后带结果。1280 以下是抽屉。 */
@@ -54,18 +55,7 @@ export function TaskPanel({
         onClose={onClose}
       />
       <ArchStatus />
-      <div className="flex h-[52px] shrink-0 items-center justify-between px-4">
-        <h2 className="text-[15px] font-medium">任务</h2>
-        <span className="text-ink-tertiary flex items-center gap-1.5 text-xs">
-          <span
-            className={cn(
-              "size-2 rounded-full",
-              live ? "bg-success" : "bg-ink-tertiary/50",
-            )}
-          />
-          {live ? "实时" : "重连中"}
-        </span>
-      </div>
+      <TasksHeader live={live} />
       <div
         ref={scrollRef}
         data-testid="task-panel-scroll"
@@ -88,6 +78,27 @@ export function TaskPanel({
         />
       </div>
     </aside>
+  );
+}
+
+/** 标题、通信说明图标、实时灯 */
+function TasksHeader({ live }: { live: boolean }) {
+  return (
+    <div className="flex h-[52px] shrink-0 items-center justify-between px-4">
+      <div className="flex items-center gap-1.5">
+        <h2 className="text-[15px] font-medium">任务</h2>
+        <DispatchInfo />
+      </div>
+      <span className="text-ink-tertiary flex items-center gap-1.5 text-xs">
+        <span
+          className={cn(
+            "size-2 rounded-full",
+            live ? "bg-success" : "bg-ink-tertiary/50",
+          )}
+        />
+        {live ? "实时" : "重连中"}
+      </span>
+    </div>
   );
 }
 

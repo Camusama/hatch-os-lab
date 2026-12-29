@@ -11,6 +11,7 @@ _log = logging.getLogger(__name__)
 
 PARENT_WAIT_S = 3600        # 等父对话空下来最多等这么久
 REPORT_TRIES = 5            # 父对话正在跑别的 run 时写状态会被拒，重试几次
+CARD_MAX_CHARS = 1500       # 结果卡上最多放这么多字
 SYNTHESIS_WAIT_S = 600      # 等主对话写完合成答复最多等这么久
 _REPORT_LABEL = {"done": "已完成", "failed": "失败", "cancelled": "已叫停"}
 
@@ -79,7 +80,7 @@ def _post_report(parent_tid, sub_id, agent_name, task, status, summary) -> bool:
            "additional_kwargs": {"subconversation_report": {
                "sub_id": sub_id, "agent": agent,
                "task": task[:300], "status": status,
-               "summary": summary[:1500]}}}
+               "summary": summary[:CARD_MAX_CHARS]}}}
     for _ in range(REPORT_TRIES):
         try:
             lg_client.post(f"/threads/{parent_tid}/state", {"values": {"messages": [msg]}})

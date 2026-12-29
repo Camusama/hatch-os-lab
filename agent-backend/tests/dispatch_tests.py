@@ -68,4 +68,18 @@ check("已唤醒过 → 不再唤醒", not D.batch_ready([("done", True, True, T
 check("全被叫停 → 不唤醒", not D.batch_ready([("cancelled", True, False, True)]))
 check("都不要唤醒 → 不唤醒", not D.batch_ready([("done", True, False, False)]))
 check("唤醒消息带前缀与结果", D.wake_text([("sub-1", "查", "done", "42")]).startswith(D.WAKE_PREFIX))
+# ---- 「怎么通信」弹窗：数字跟着现行常量走，不写死
+from agent import child_reports, dispatch_info  # noqa: E402
+from agent.policy import decisions  # noqa: E402
+_limits = {(decisions, "MAX_PARALLEL"): (71, "71 个"), (decisions, "WORK_LIMIT_S"): (72 * 60, "72 分钟"),
+           (decisions, "APPROVAL_WAIT_S"): (73 * 86400, "73 天"), (child_reports, "PARENT_WAIT_S"): (74 * 3600, "74 小时"),
+           (child_reports, "CARD_MAX_CHARS"): (7501, "7501 字"), (D, "RESULT_MAX_CHARS"): (7601, "7601 字")}
+_real = {k: getattr(*k) for k in _limits}
+for k, (value, _shown) in _limits.items():
+    setattr(*k, value)
+_text = str(dispatch_info.info())
+for k, value in _real.items():
+    setattr(*k, value)
+check("弹窗里的上限跟着现行值变", all(shown in _text for _v, shown in _limits.values()))
+
 sys.exit(1 if BAD else 0)

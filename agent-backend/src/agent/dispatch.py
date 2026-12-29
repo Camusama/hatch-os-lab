@@ -24,6 +24,7 @@ BUDGET = max(1, int(os.environ.get("AGENT_DISPATCH_BUDGET", "2")))
 MAX_CHAIN = max(1, int(os.environ.get("AGENT_DISPATCH_MAX_CHAIN", "3")))
 WORK_TOOLS = {"sandbox_exec", "run_skill", "ask_peer", "check_order"}  # MCP 工具另加
 WAKE_PREFIX = "【派单回报】"
+RESULT_MAX_CHARS = 2000   # 每个任务的汇报，登记和给主对话看的都最多这么长
 
 PROMPT = (
     "【派单模式】你是主对话，是协调者：跟用户说话，把活派给子对话，结果回来后核对并合成一个答复。"
@@ -141,7 +142,7 @@ def batch_ready(rows: list[tuple]) -> bool:
 def wake_text(rows: list[tuple]) -> str:
     """rows = [(id, task, status, summary)]"""
     label = {"done": "已完成", "cancelled": "已叫停"}
-    parts = [f"{i}. [{label.get(st, '失败')}] {sid}\n任务：{task[:600]}\n结果：{(res or '（无）')[:2000]}"
+    parts = [f"{i}. [{label.get(st, '失败')}] {sid}\n任务：{task[:600]}\n结果：{(res or '（无）')[:RESULT_MAX_CHARS]}"
              for i, (sid, task, st, res) in enumerate(rows, 1)]
     return (f"{WAKE_PREFIX}你派出的 {len(rows)} 个任务都结束了。用户只看得到各自的结果卡，"
             "还没有得到你的答复。请核对下面的结果，直接答复用户原来的请求。\n\n" + "\n\n".join(parts))

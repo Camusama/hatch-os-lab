@@ -9,8 +9,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from agent import (approval_levels, arch_info, arch_status, conversations, debug_view, deny_ledger, engines,
-                   pace, system_view, task_progress, tasks)
+from agent import (approval_levels, arch_info, arch_status, conversations, debug_view, deny_ledger, dispatch_info,
+                   engines, pace, system_view, task_progress, tasks)
 
 STREAM_POLL_S = 1.0
 STREAM_PING_EVERY = 15   # 连续这么多轮没变化就发一次心跳，免得中间的代理断开连接
@@ -114,6 +114,10 @@ async def stream_tasks(req: Request):
     return EventSourceResponse(events(), headers={"Cache-Control": "no-cache"})
 
 
+async def get_dispatch_info(req: Request):
+    return JSONResponse(dispatch_info.info())
+
+
 # ------------------------------------------------------------------ 设置页与架构面板
 async def get_engine(req: Request):
     return JSONResponse({**engines.status(), "deny_fallback": deny_ledger.snapshot()})
@@ -179,6 +183,8 @@ ROUTES = [
     Route("/hub/tasks/{id}/approval", decide_approval, methods=["POST"]),
     # 该任务的状态流转
     Route("/hub/tasks/{id}/events", list_task_events, methods=["GET"]),
+    # info 弹窗：子任务和主对话怎么通信，数字是现行值
+    Route("/hub/tasks/info", get_dispatch_info, methods=["GET"]),
     # 任务登记表快照，可按 ?conversation= 筛
     Route("/hub/tasks", list_tasks, methods=["GET"]),
     # 当前引擎与拒收账本规模

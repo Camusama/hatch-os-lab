@@ -71,6 +71,10 @@ export const messageDebug = <T>(
     signal,
   });
 
+export type DispatchInfo = { sections: { title: string; items: string[] }[] };
+/** 「子任务和主对话怎么通信」弹窗的内容，后端按现行设置给 */
+export const loadDispatchInfo = () =>
+  api<DispatchInfo>("hub/tasks/info", { timeoutMs: 15000 });
 export const taskProgress = <T>(id: string) =>
   api<T>(`hub/tasks/${seg(id)}/progress`);
 export const decideTask = (
