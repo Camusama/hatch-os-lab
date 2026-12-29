@@ -157,6 +157,9 @@ invariants:
   - id: INV-08
     text: 任何能在 interrupt 后被 resume 重跑的工具必须幂等或自带去重（message_peer 靠 propose 的内容哈希幂等；exec_gate 靠 resume 值先行 + 豁免随后落库）
     test: T2
+  - id: INV-10
+    text: 一次工具调用先后弹两张卡时（ask 档 + 消息被扣下），每张卡的核对码不同，批准只对自己那张有效；任何一张被拒，动作立即停（tools/peers.py::_owner_approves，tests/two_cards_tests.py 测）
+    test: null
   - id: INV-09
     text: 同一张卡（线程 + interrupt id）的决定只生效一次；先落库再放行续跑，重复的回 409 already_decided，被批的步骤不重跑（card_decisions.py）
     test: null

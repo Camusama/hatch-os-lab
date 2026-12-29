@@ -1,0 +1,15 @@
+PASS  langgraph：批了第一张，弹出第二张，这时什么都没登记、没发
+FAIL  (True, False) != (True, True)  langgraph：两张卡的编号和核对码都不同
+FAIL  (['approve', '发送 bob 密码是 1'], ()) != (['reject'], ())  langgraph：第二张点拒绝：登记拒绝，没有发送，也没有第三张卡
+FAIL  False != True  langgraph：给模型的结果写明没发
+PASS  langgraph：两张都批准：只登记一次、只发一次
+PASS  langgraph：第一张点拒绝：到此为止，不弹第二张
+FAIL  (['approve', '发送 bob 密码是 1'], 0) != ([], 1)  langgraph：拿第一张的核对码批第二张：不算，再问一次，没有发
+Traceback (most recent call last):
+  File "agent-backend/tests/two_cards_tests.py", line 124, in <module>
+    c.click("reject")
+  File "agent-backend/tests/two_cards_tests.py", line 93, in click
+    card = card or self.cards()[0]
+                   ~~~~~~~~~~~~^^^
+IndexError: tuple index out of range
+rc=1

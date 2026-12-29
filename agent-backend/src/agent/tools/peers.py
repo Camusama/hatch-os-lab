@@ -4,6 +4,7 @@ import re
 from langchain_core.tools import tool
 
 from agent import cells, edge_client
+from agent.policy import approval
 from agent.tools import spec
 
 
@@ -60,11 +61,25 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
 
 
 def _owner_approves(peer: str, to: str, content: str, prop: dict) -> bool:
-    """审查扣下了：弹卡问主人。第一次走到这里会中断整个 run，主人点了之后从头重跑。"""
+    """审查扣下了：弹卡问主人。第一次走到这里会中断整个 run，主人点了之后从头重跑。
+
+    重跑时 interrupt 按「第几次停」给答案，而 ask 档下闸门那张卡批过就不再停，
+    这里先拿到的会是闸门那张的答案。所以逐个认：批的不是这张卡就看下一个，没有了自然弹出这张卡；
+    只要是拒绝，不管是哪张卡的，都停。"""
     from langgraph.types import interrupt
-    answer = interrupt({"type": "approval_request", "peer": peer, "to": to, "content": content,
-                        "hash": prop.get("hash"), "reason": prop.get("reason", "")})
-    return (answer.get("decision") if isinstance(answer, dict) else answer) == "approve"
+    code = _card_code(peer, to, prop["hash"])
+    while True:
+        answer = interrupt({"type": "approval_request", "peer": peer, "to": to, "content": content,
+                            "hash": code, "reason": prop.get("reason", "")})
+        if not isinstance(answer, dict) or answer.get("decision") != "approve":
+            return False
+        if answer.get("hash") == code:
+            return True
+
+
+def _card_code(peer: str, to: str, content_hash: str) -> str:
+    """这张卡自己的核对码。不能直接用内容哈希：闸门那张卡的核对码也是它，两张就分不开了。"""
+    return approval.digest(f"held message {peer} -> {to}: {content_hash}")
 
 
 def _register_decision(content: str, to: str, content_hash: str, decision: str) -> dict:
