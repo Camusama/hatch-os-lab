@@ -3,9 +3,11 @@
 库层以上谁都可以用；本模块不 import 任何业务模块，所以不会成环。
 """
 import json
+import logging
 import os
 import urllib.request
 
+_log = logging.getLogger(__name__)
 ASSISTANT = "agent"                    # langgraph.json 里登记的图名，建线程和起 run 都用它
 ACTIVE_RUN = ("pending", "running")    # run 还没结束的状态
 BASE = os.environ.get("SUBAGENT_BASE_URL", "http://localhost:2024").rstrip("/")
@@ -69,5 +71,6 @@ def interrupted(tid: str) -> bool:
     """这条线程是不是停在审批卡上；查不到按「没有」算。"""
     try:
         return bool(pending_interrupts(get(f"/threads/{tid}/state", timeout=5)))
-    except Exception:
+    except Exception as exc:
+        _log.debug("线程 %s 停没停在审批卡上暂时查不到：%s", tid, exc)
         return False

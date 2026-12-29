@@ -113,9 +113,7 @@ def hibernate() -> tuple[dict, int]:
         why = _busy()
         if why:
             return {"error": why}, 409
-        with db.connect() as c:   # 容器醒着但登记是 sleeping（上次唤醒没写回）：先对齐，否则睡不下去
-            c.execute("update cell_activity set state='running' where cell=%s and state='sleeping' "
-                      "and transition is null", (cells.VM,))
+        cells.correct_record_to_running(cells.VM)
         slept, err = cells.sleep_cell(cells.VM, 0)
     except Exception as exc:
         _log.warning("手动休眠失败：%s: %s", type(exc).__name__, exc)

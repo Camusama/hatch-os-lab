@@ -1,4 +1,4 @@
-"""派出去的子对话的登记表（subconversations）。读写这张表的 SQL 尽量都在这里。
+"""派出去的子对话的登记表（subconversations）。哪些文件可以写这张表，见 tests/layers_tests.py 的 WRITERS。
 
 每次改动都在同一个事务里映射进任务登记表（tasks.mirror），面板只读那张表。
 怎么派在 spawning.py，怎么跑在 subagents.py，结果怎么送回在 child_reports.py。

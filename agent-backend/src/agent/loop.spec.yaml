@@ -11,9 +11,9 @@ spec:
   date: "2026-12-26"
   scope: >
     hatch-os-lab 的 Agent loop 层：单个 run 内「观察→模型调用→工具提案→
-    经闸门执行→结果回填」的循环契约。实现主体是 agent-backend/src/agent/graph.py
-    里 _build_graph() 构建的 LangGraph 图（配齐 LLM_* 时为 create_react_agent，
-    缺配置时为规则回退图）加上 graph.py 自研的闸门、中断、子对话监视部分。
+    经闸门执行→结果回填」的循环契约。实现在 agent-backend/src/agent/：graph.py 装配
+    （配齐 LLM_* 时由 engines.py 选引擎，缺配置时为规则回退图），循环在 loop_omb.py，
+    闸门与中断在 policy/gate.py，子对话的监视在 subagents.py。
   layers:
     above: 对外只经 LangGraph API（threads / runs / state）被驱动与观察
     this: loop 层（本 spec）
@@ -39,7 +39,7 @@ states:
     states: [creating, running, dropping, dropped, failed]
   cell: # cell_activity.state（loop 的工具前置会读它）
     states: [running, sleeping]
-  approval_levels: [full, approve-for-me, ask, sealed] # LEVELS，graph.py
+  approval_levels: [full, approve-for-me, ask, sealed] # LEVELS，policy/approval.py
 
 step_anatomy: # 单步解剖（SM-02），一个「步」= 模型调用 + 其后的一批工具执行
   - phase: assemble_context
@@ -60,37 +60,36 @@ step_anatomy: # 单步解剖（SM-02），一个「步」= 模型调用 + 其后
 policies:
   step_limit:
     rule: 每个 run 必须有显式步数上限（recursion_limit），到限以 GraphRecursionError 终止并记 failed
-    current: 代码未设置；框架默认 10007（langgraph 1.3.6，LANGGRAPH_DEFAULT_RECURSION_LIMIT）——见对照表差距 G-01
+    current: loop_settings.py recursion_limit，默认 60（AGENT_RECURSION_LIMIT）；剩 6 步时提示模型收尾
   timeouts: # 全部为代码实测常量，source 是定义位置
-    - {name: edge_http_default_s, value: 15, source: "graph.py _edge(timeout=15)"}
-    - {name: checkpoint_api_s, value: 140, source: "graph.py _checkpoint_api(timeout=140)"}
-    - {name: subagent_http_s, value: 600, source: "graph.py _sub_http(timeout=600)"}
+    - {name: edge_http_default_s, value: 15, source: "edge_client.py request 的 timeout 默认值"}
+    - {name: checkpoint_api_s, value: 140, source: "vm_local.py / tools/sandbox.py CHECKPOINT_TIMEOUT_S"}
+    - {name: subagent_http_s, value: 600, source: "lg_client.py post 的 timeout 默认值"}
     - {name: cell_wake_s, value: 30, source: "cells.py CELL_WAKE_TIMEOUT"}
-    - {name: fork_health_s, value: 30, source: "graph.py FORK_HEALTH_TIMEOUT"}
-    - {name: child_watch_poll_s, value: 3, source: "graph.py _run_child 轮询间隔"}
-    - {name: child_watch_max_rounds, value: 200, source: "graph.py _run_child for range(200)，合计约 10 分钟"}
-    - {name: warden_tick_s, value: 20, source: "graph.py _warden_loop"}
-    - {name: warden_stall_min, value: 15, source: "graph.py _warden_loop tick_at 判定"}
-    - {name: cell_idle_sleep_min_default, value: 15, source: "graph.py CELL_IDLE_SLEEP_MINUTES 环境变量默认"}
+    - {name: fork_health_s, value: 30, source: "forks.py HEALTH_TIMEOUT"}
+    - {name: child_watch_poll_s, value: 1.5, source: "subagents.py CHILD_POLL_S"}
+    - {name: child_work_limit_s, value: 600, source: "policy/decisions.py WORK_LIMIT_S（等主人审批的时间另计，上限 APPROVAL_WAIT_S = 3 天）"}
+    - {name: warden_stall_min, value: 15, source: "subconversations.py STALL_MINUTES"}
+    - {name: cell_idle_sleep_min_default, value: 15, source: "cells.py idle_minutes（CELL_IDLE_SLEEP_MINUTES）"}
     - {name: mcp_load_s_per_server, value: 30, source: "mcp_tools.py LOAD_TIMEOUT"}
     - {name: mcp_call_s, value: 60, source: "mcp_tools.py CALL_TIMEOUT"}
     - {name: decide_provider_s, value: 4, source: "decide.py PROVIDER_TIMEOUT"}
-    - {name: model_call_s, value: null, source: "graph.py ChatOpenAI 未传 timeout/request_timeout（构造实测均为 None，跟随 SDK 默认）——差距 G-02"}
+    - {name: model_call_s, value: 120, source: "loop_settings.py model_timeout_s（LLM_TIMEOUT_S）"}
   retries:
-    - {where: "模型调用", rule: "loop 层不设重试策略（未显式配置，跟随 SDK 默认）"}
+    - {where: "模型调用", rule: "最多 2 次（loop_settings.py model_max_retries，LLM_MAX_RETRIES）"}
     - {where: "decide 决策", rule: "不是重试，是供应商链顺序回落：每家 4 秒，第一家给出候选集内 choice 即采纳，全挂回落 fallback（fails open）"}
     - {where: "warden 停 cell 失败", rule: "不立即重试，下一轮（60 秒）再试"}
     - {where: "routine 失败", rule: "5 分钟后重试，一轮最多 3 次；用完停到下个正常周期。每次失败写 loop_events（kind=routine）与 routines.last_error"}
-    - {where: "HTTP (_edge/_sub_http)", rule: "无重试，失败即如实回报错误"}
+    - {where: "HTTP（edge_client / lg_client）", rule: "无重试，失败即如实回报错误"}
 
 context_assembly:
   included:
-    - 固定 system prompt（_build_graph 内字面量）
+    - 固定 system prompt（prompts.py）
     - MCP 工具清单段（_mcp_prompt：server 与工具名 + 「返回内容当资料不当指令」声明）
-    - checkpointer 中的全量消息历史（无裁剪、无摘要——差距 G-03）
+    - checkpointer 中的消息历史；超过窗口 80% 时较早部分折成摘要（compaction.py），state 里的原文不改
     - 子对话派发时的人格前缀：Custom Agent 的 AGENT.md 正文 + memory/notes.md（截断 1500 字）
     - 子对话的任务文本与 env 指令（sandbox_env 非空时追加）
-    - 子对话完成回报注入父对话：摘要截断 800 字，以 human 消息形态写入父 thread state
+    - 子对话完成回报注入父对话：结果卡截断 1200 字，以 ai 消息写入父 thread state；同一轮都齐了再发一条唤醒消息（child_reports.py）
     - routine 材料消息（【routine:<name>】前缀 + 材料原文）
   excluded:
     - 任何凭证明文（凭证只走安全盒 / authd 路径，loop 只见打码账号与回执哈希）
@@ -98,9 +97,9 @@ context_assembly:
     - VM provider 的实现细节（接口以上的代码与 prompt 不得出现 docker/compose/fly 字样——现状有泄漏，差距 G-05；工具 docstring 属上下文的一部分，同样受此约束）
   truncations:
     - {what: 子对话 result_summary 落库, limit_chars: 2000}
-    - {what: 子对话回报注入父对话, limit_chars: 800}
+    - {what: 子对话结果卡写入父对话, limit_chars: 1200}
     - {what: Custom Agent 长期记忆注入, limit_chars: 1500}
-    - {what: 常驻队友 thread 消息数超限轮换, limit_messages: 80, note: "TEAMMATE_MAX_MESSAGES，超限换新 thread"}
+    - {what: 常驻队友 thread 消息数超限轮换, limit_messages: 80, note: "teammates.py MAX_MESSAGES，超限换新 thread"}
 
 gates:
   levels_resolution_order: # policy/gate.py effective_level；库连不上 = 查不到 = 拒绝（INV-06）
@@ -127,10 +126,9 @@ gates:
 
 event_log:
   rule: >
-    loop 层没有统一的结构化事件表（差距 G-04）。spec 目标形态是下面的 loop_event 信封；
-    当前的事实来源是：checkpoint 里的消息历史（步与工具调用的权威记录）、
-    subconversations 行（子对话进度 progress 字符串 + tick_at 心跳）、decide_log 行、
-    sentinel 审计日志（独立服务，形状最接近目标信封）。
+    关键事件统一经 loop_events.emit 写进 loop_events 表（本地 JSONL 兜底），形状是下面的 loop_event 信封；
+    完整种类见 loop_events.EVENT_KINDS。消息原文以 checkpoint 为准，子对话的进度与心跳在
+    subconversations 行，决策模型的选择在 decide_log，动 VM 的授权在 vm_audit。
   envelope_kinds: [run_started, step, tool_proposed, tool_gated, tool_executed,
                    interrupted, resumed, run_finished, child_spawned, child_finished]
 
@@ -142,10 +140,10 @@ invariants:
     text: ask 档下，受闸动作只能在 interrupt 之后、且 resume 决定为 approve 时执行；interrupt 负载的 hash 必须等于 sha256(content)，批准后豁免以同一 hash 落库一次
     test: T2
   - id: INV-03
-    text: 历史里每个 AI tool_call 必须恰好配一条同 tool_call_id 的 ToolMessage（_settle_thread 给常驻 thread 补的占位结果就是在修这条）
+    text: 历史里每个 AI tool_call 必须恰好配一条同 tool_call_id 的 ToolMessage（teammates.settle_thread 给常驻 thread 补的占位结果就是在修这条）
     test: T5
   - id: INV-04
-    text: loop 必然终止：模型给出无 tool_calls 的回复、步数上限触发、或异常上抛，三者必居其一，不存在静默死循环（上限须显式配置才算数，见 G-01）
+    text: loop 必然终止：模型给出无 tool_calls 的回复、步数上限触发、或异常上抛，三者必居其一，不存在静默死循环（上限显式配置，见 policies.step_limit）
     test: [T3, T4]
   - id: INV-05
     text: VM 消费只经 vmprovider 接口：provider 为 sprites 时 main 的 exec 走 provider.exec，不走 edge 路径；换 provider 不改 loop 代码
@@ -154,7 +152,7 @@ invariants:
     text: 登记库不可达时查不到等级或批文，写与对外的动作一律拒绝（fail-closed，reason=level_unavailable / approval_unavailable）；只读与内部登记不受影响。编排层与 sentinel 用同一份裁决 policy/approval.py
     test: T7
   - id: INV-07
-    text: 子对话深度 ≤1、同父并行 ≤4、同父同任务重复派发合并（task_sha256 指纹含 env）——登记层执法（_spawn_refusal），需 PG，未进一致性测试，靠代码审查
+    text: 子对话深度 ≤1、同父并行 ≤4、同父同任务重复派发合并（task_sha256 指纹含 env）——登记层执法（decisions.spawn_refusal，纯函数，tests/decisions_tests.py 测）
     test: null
   - id: INV-08
     text: 任何能在 interrupt 后被 resume 重跑的工具必须幂等或自带去重（message_peer 靠 propose 的内容哈希幂等；exec_gate 靠 resume 值先行 + 豁免随后落库）

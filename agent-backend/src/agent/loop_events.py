@@ -130,7 +130,7 @@ def asking_after(kind: str, payload: dict, asking: bool) -> bool:
 def tail(thread_id: str | None = None, n: int = 50) -> list[dict]:
     """读 JSONL 末尾 n 条（可按 thread 过滤），供调试与测试用。"""
     try:
-        rows = [json.loads(l) for l in _FILE.read_text(encoding="utf-8").splitlines() if l.strip()]
+        rows = [json.loads(ln) for ln in _FILE.read_text(encoding="utf-8").splitlines() if ln.strip()]
     except Exception:
         return []
     if thread_id:

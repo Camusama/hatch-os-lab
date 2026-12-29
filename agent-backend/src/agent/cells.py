@@ -103,6 +103,13 @@ def ensure_awake(cell: str) -> str | None:
     return None
 
 
+def correct_record_to_running(cell: str) -> None:
+    """容器醒着但登记是 sleeping（上次唤醒没写回）：先对齐，否则睡不下去。"""
+    with db.connect() as c:
+        c.execute("update cell_activity set state='running' where cell=%s and state='sleeping' "
+                  "and transition is null", (cell,))
+
+
 def sleep_cell(cell: str, idle_s: float) -> tuple[bool, str | None]:
     """闲置满 idle_s 秒就停掉。返回 (这次是否睡下, 失败原因)；没到时间或正被占用是 (False, None)。
     停机期间一直握着该行的锁，此时来的工具调用会等到停完、看见 sleeping 再唤醒，
