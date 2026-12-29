@@ -44,6 +44,12 @@ create table if not exists routines (
   brief_thread_id text,
   next_due timestamptz not null default now()
 );
+-- 占用（防同一轮重复启动）、本轮已试次数、最近一次失败与成功
+alter table routines add column if not exists attempts int not null default 0;
+alter table routines add column if not exists claimed_until timestamptz;
+alter table routines add column if not exists last_error text;
+alter table routines add column if not exists last_error_at timestamptz;
+alter table routines add column if not exists last_ok_at timestamptz;
 
 create table if not exists routine_state (
   routine text not null,

@@ -80,7 +80,7 @@ policies:
     - {where: "模型调用", rule: "loop 层不设重试策略（未显式配置，跟随 SDK 默认）"}
     - {where: "decide 决策", rule: "不是重试，是供应商链顺序回落：每家 4 秒，第一家给出候选集内 choice 即采纳，全挂回落 fallback（fails open）"}
     - {where: "warden 停 cell 失败", rule: "不立即重试，下一轮（60 秒）再试"}
-    - {where: "routine 失败", rule: "next_due 推迟 5 分钟重试"}
+    - {where: "routine 失败", rule: "5 分钟后重试，一轮最多 3 次；用完停到下个正常周期。每次失败写 loop_events（kind=routine）与 routines.last_error"}
     - {where: "HTTP (_edge/_sub_http)", rule: "无重试，失败即如实回报错误"}
 
 context_assembly:

@@ -232,6 +232,7 @@ export const PACE_TIER: Record<string, string> = {
 export function wakeReason(r?: string | null): string {
   if (!r) return "—";
   if (r.startsWith("run_routine_now:")) return "有定时任务要立即运行";
+  if (r.startsWith("routine_retry:")) return "定时任务失败，重新安排时间";
   return (
     {
       run_started: "有新消息要处理",

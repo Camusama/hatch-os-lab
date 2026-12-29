@@ -26,6 +26,7 @@ kind 全集（EVENT_KINDS）：
   touched          真的动过 VM 或文件层（target: vm|fs / op / detail）；执行成功后才写，
                    给界面「架构状态」用，不算任务步骤
   pace_switch      协调器切档（from / to / reason / conditions；thread_id 固定为 "-"）
+  routine          例行任务跑完一次（outcome: succeeded|failed / attempt / gave_up / error；thread_id 固定为 "-"）
   run_finished     终止（outcome: succeeded|failed|interrupted|step_limit，带原因）
 """
 from __future__ import annotations
@@ -40,7 +41,7 @@ EVENT_KINDS = (
     "run_started", "message", "step", "tool_proposed", "tool_gated",
     "tool_executed", "interrupted", "resumed", "compaction",
     "child_spawned", "child_finished", "parent_woken", "dispatch_required", "step_limit", "run_finished",
-    "pace_switch", "touched",
+    "pace_switch", "touched", "routine",
 )
 
 _FILE = Path(os.environ.get(
