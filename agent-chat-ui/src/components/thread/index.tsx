@@ -23,6 +23,8 @@ import {
   ArrowUp,
   Square,
   SquarePen,
+  PanelLeft,
+  PanelRight,
   XIcon,
   Plus,
   Mic,
@@ -31,6 +33,7 @@ import { useQueryState, parseAsBoolean } from "nuqs";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 import { ConversationRail } from "./conversation-rail";
 import { TaskPanel } from "./task-panel";
+import { useSideDrawer } from "./side-drawer";
 import { getContentString } from "./utils";
 import { useHub } from "@/providers/Hub";
 import { toast } from "sonner";
@@ -167,6 +170,7 @@ export function Thread() {
   const hub = useHub();
   const [artifactContext, setArtifactContext] = useArtifactContext();
   const [artifactOpen, closeArtifact] = useArtifactOpen();
+  const { drawer, open: openDrawer, close: closeDrawer } = useSideDrawer();
 
   const [threadId, _setThreadId] = useQueryState("threadId");
   const [chatHistoryOpen, setChatHistoryOpen] = useQueryState(
@@ -407,10 +411,19 @@ export function Thread() {
   );
 
   return (
-    <div className="flex h-screen w-full overflow-hidden">
-      <ConversationRail />
+    <div className="flex h-dvh w-full overflow-hidden">
+      <ConversationRail open={drawer === "left"} onClose={closeDrawer} />
+      {drawer && (
+        <div
+          data-testid="drawer-backdrop"
+          aria-hidden
+          onClick={closeDrawer}
+          className="animate-in fade-in-0 fixed inset-0 z-30 bg-black/40 duration-200 xl:hidden"
+        />
+      )}
 
       <div
+        inert={!!drawer}
         className={cn(
           "grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_0fr] transition-all duration-500",
           artifactOpen && "grid-cols-[3fr_2fr]",
@@ -438,23 +451,57 @@ export function Thread() {
         >
           <header
             data-testid="chat-header"
-            className="relative z-10 flex h-[52px] shrink-0 items-center justify-between gap-3 px-4"
+            className="relative z-10 flex h-[52px] shrink-0 items-center justify-between gap-3 px-4 max-xl:px-3"
           >
-            <button
-              className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-[15px] font-medium hover:bg-menu-hover"
-              onClick={() => hub.main && setThreadId(hub.main.thread_id)}
-              title="回到主对话"
-            >
-              <span className="truncate">{convTitle}</span>
-            </button>
-            <TooltipIconButton
-              tooltip="新建空白侧聊"
-              variant="ghost"
-              className="text-ink-secondary hover:text-ink size-8 rounded-lg"
-              onClick={() => void hub.createSide()}
-            >
-              <SquarePen className="size-[18px]" />
-            </TooltipIconButton>
+            <div className="flex min-w-0 items-center gap-1">
+              <span
+                data-testid="header-avatar"
+                role="img"
+                aria-label="Muse 头像"
+                className="bg-ink text-app mr-1 flex size-8 shrink-0 items-center justify-center rounded-full text-[15px] leading-none font-semibold select-none xl:hidden"
+              >
+                M
+              </span>
+              <button
+                type="button"
+                data-testid="open-left"
+                aria-label="打开左侧栏"
+                title="打开左侧栏"
+                aria-expanded={drawer === "left"}
+                onClick={() => openDrawer("left")}
+                className="text-ink-secondary hover:text-ink hover:bg-menu-hover flex size-9 shrink-0 items-center justify-center rounded-lg xl:hidden"
+              >
+                <PanelLeft className="size-[18px]" />
+              </button>
+              <button
+                className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-[15px] font-medium hover:bg-menu-hover"
+                onClick={() => hub.main && setThreadId(hub.main.thread_id)}
+                title="回到主对话"
+              >
+                <span className="truncate">{convTitle}</span>
+              </button>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <TooltipIconButton
+                tooltip="新建空白侧聊"
+                variant="ghost"
+                className="text-ink-secondary hover:text-ink size-8 rounded-lg"
+                onClick={() => void hub.createSide()}
+              >
+                <SquarePen className="size-[18px]" />
+              </TooltipIconButton>
+              <button
+                type="button"
+                data-testid="open-right"
+                aria-label="打开右侧栏"
+                title="打开右侧栏"
+                aria-expanded={drawer === "right"}
+                onClick={() => openDrawer("right")}
+                className="text-ink-secondary hover:text-ink hover:bg-menu-hover flex size-9 shrink-0 items-center justify-center rounded-lg xl:hidden"
+              >
+                <PanelRight className="size-[18px]" />
+              </button>
+            </div>
           </header>
 
           <StickToBottom className="relative flex-1 overflow-hidden" initial="instant">
@@ -762,7 +809,7 @@ export function Thread() {
           </div>
         </div>
       </div>
-      <TaskPanel />
+      <TaskPanel open={drawer === "right"} onClose={closeDrawer} />
     </div>
   );
 }

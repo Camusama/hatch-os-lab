@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryState } from "nuqs";
+import { XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useHub, HubTask, TaskStatus } from "@/providers/Hub";
 import { approvalContent, approvalReason, kindLabel, plainResult, plainStep, taskTitle, toolLabel } from "@/lib/plain-words";
@@ -231,8 +232,8 @@ function TaskCard({ t, convName }: { t: HubTask; convName: string }) {
   );
 }
 
-/** 右栏：只显示当前对话派出的任务（任务名 / 真实状态 / 所属对话），状态实时变化，完成后带结果。 */
-export function TaskPanel() {
+/** 右栏：只显示当前对话派出的任务（任务名 / 真实状态 / 所属对话），状态实时变化，完成后带结果。1280 以下是抽屉。 */
+export function TaskPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { tasks: allTasks, main, sides, live } = useHub();
   const [threadId] = useQueryState("threadId");
   const name = (id: string | null) =>
@@ -271,8 +272,22 @@ export function TaskPanel() {
   return (
     <aside
       data-testid="task-panel"
-      className="bg-panel border-edge hidden h-screen min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-l-[0.5px] xl:flex"
+      className={cn(
+        "bg-panel border-edge relative flex h-dvh min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-l-[0.5px]",
+        "max-xl:shadow-float max-xl:animate-in max-xl:slide-in-from-right max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:w-[360px] max-xl:max-w-[88vw] max-xl:duration-200",
+        !open && "max-xl:hidden",
+      )}
     >
+      <button
+        type="button"
+        data-drawer-close="right"
+        aria-label="关闭右侧栏"
+        title="关闭右侧栏"
+        onClick={onClose}
+        className="text-ink-secondary hover:bg-menu-hover hover:text-ink absolute top-2 right-2.5 flex size-9 items-center justify-center rounded-lg xl:hidden"
+      >
+        <XIcon className="size-[18px]" />
+      </button>
       <ArchStatus />
       <div className="flex h-[52px] shrink-0 items-center justify-between px-4">
         <h2 className="text-[15px] font-medium">任务</h2>
