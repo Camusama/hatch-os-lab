@@ -24,6 +24,7 @@ eq(p.approvalContent("sandbox_exec","[env=main] skill x; rm -rf $1 [env=a]"),"sk
 eq(p.approvalContent("run_skill","[env=main] skill weather.py Seattle"),"weather.py Seattle");
 eq(p.approvalContent("sandbox_exec","[env=fork-1] ls\n$& b"),"（在复制出来的那台上，编号 fork-1）ls\n$& b");
 eq(p.approvalContent("fork_sandbox","fork_sandbox 试验用 20261228-010101-abcdef"),"试验用 20261228-010101-abcdef");
+eq(p.approvalContent("sandbox_exec","[env=host] rm -rf \"$HOME/x\" [env=main]"),"（直接在你的 Mac 上跑）rm -rf \"$HOME/x\" [env=main]");
 eq(p.approvalContent("message_peer","fork_sandbox a"),"fork_sandbox a");
 eq(p.paceReason("刚有活动（run_started，3s 前，余温 30s）"),"3 秒前刚有活动（有新消息要处理），30 秒内仍算忙");
 eq(p.auditVerdict("DENY-sandbox-initiated"),"拦下");

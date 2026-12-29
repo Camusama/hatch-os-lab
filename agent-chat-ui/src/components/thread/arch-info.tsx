@@ -11,6 +11,7 @@ type Info = {
   how?: string[];
   ports?: Fact[];
   paths?: Fact[];
+  ends?: Fact[];
 };
 
 const loadInfo = () => loadArchInfo<Record<"vm" | "fs", Info>>();
@@ -32,6 +33,15 @@ function InfoBody({ id }: { id: "vm" | "fs" }) {
   if (info.error) return <div className="text-danger">{info.error}</div>;
   return (
     <div className="space-y-4">
+      {info.ends && (
+        <InfoPart title="命令能在哪几端跑">
+          {info.ends.map((e) => (
+            <li key={e.label}>
+              <span className="font-medium">{e.label}</span>：{e.value}
+            </li>
+          ))}
+        </InfoPart>
+      )}
       <InfoPart title="由哪些容器组成">
         {info.containers?.map((c) => (
           <li key={c.name}>

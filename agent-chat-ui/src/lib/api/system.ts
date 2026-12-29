@@ -33,7 +33,14 @@ export const saveLevel = (subject: string, level: string | null) =>
 
 export const loadEngine = () => api<any>("hub/engine");
 export const loadPace = () => api<any>("hub/pace");
-export const loadArch = <T>() => api<T>("hub/arch", { timeoutMs: 15000 });
+/** tid 是当前打开的对话：命令在哪一端跑是按对话选的 */
+export const loadArch = <T>(tid: string | null) =>
+  api<T>(`hub/arch${tid ? `?thread=${seg(tid)}` : ""}`, { timeoutMs: 15000 });
+export const switchCompute = (tid: string, compute: string) =>
+  api(`hub/conversations/${seg(tid)}/compute`, {
+    method: "POST",
+    body: { compute },
+  });
 export const loadArchInfo = <T>() =>
   api<T>("hub/arch/info", { timeoutMs: 20000 });
 export const sleepVm = () => api("hub/arch/vm/sleep", { method: "POST" });

@@ -164,6 +164,7 @@ function LevelsForm({
       />
       <p className="text-muted-foreground my-2 text-xs">
         先看对话自己设的，没设就用默认的；另开的任务跟随派出它的那条对话。改完马上生效。
+        命令直接在你的 Mac 上跑时例外：除了「一律拒绝」，不管哪一档，每条新命令都会先问你。
       </p>
       <div className="mb-1 text-sm font-medium">
         对话（{conversations.length}），其中单独设过的 {customized.length} 条

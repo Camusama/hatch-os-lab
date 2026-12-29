@@ -54,7 +54,7 @@ export function TaskPanel({
         placement="absolute top-2 right-2.5"
         onClose={onClose}
       />
-      <ArchStatus />
+      <ArchStatus threadId={threadId} />
       <TasksHeader live={live} />
       <div
         ref={scrollRef}

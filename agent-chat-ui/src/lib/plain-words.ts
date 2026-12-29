@@ -45,6 +45,7 @@ const TOOL_LABEL: Record<string, string> = {
   reset_teammate: "让帮手从头开始",
   set_thread_level: "改审批等级",
   get_thread_level: "查看审批等级",
+  switch_compute: "看或换命令在哪跑",
   run_routine_now: "立即运行定时任务",
   voice_agent: "打电话",
 };
@@ -230,6 +231,8 @@ export function approvalContent(action: unknown, content: unknown): string {
   if (action === "drop_fork" && (m = /^drop_fork (\S+)$/.exec(s))) return `编号 ${m[1]}`;
   if ((action === "sandbox_exec" || action === "run_skill") && (m = /^\[env=([^\]]*)\] ([\s\S]*)$/.exec(s))) {
     const body = action === "run_skill" ? m[2].replace(/^skill /, "") : m[2];
+    if (m[1] === "host") return `（直接在你的 Mac 上跑）${body}`;
+    if (m[1] === "cloud") return `（在云端机器上）${body}`;
     return m[1] === "main" ? body : `（在复制出来的那台上，编号 ${m[1]}）${body}`;
   }
   return s;

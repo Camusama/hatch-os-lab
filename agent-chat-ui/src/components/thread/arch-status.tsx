@@ -4,11 +4,14 @@ import { loadArch, sleepVm } from "@/lib/api/system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ArchInfo } from "./arch-info";
+import { type Compute, ComputeSwitch, type RecentActions } from "./compute-switch";
 
 type VmState = "running" | "sleeping" | "waking" | "going_to_sleep" | "stopped" | "unknown";
-type RecentActions = { id: number; at: string; op: string; detail: string }[] | null;
 type Arch = {
+  /** 这份数据是替哪条对话读的 */
+  forThread?: string | null;
   vm: { state: VmState; last_activity_at?: string | null; idle_sleep_minutes?: number; recent?: RecentActions };
+  compute?: Compute;
   fs: {
     state: "connected" | "disconnected";
     latency_ms?: number;
@@ -97,28 +100,33 @@ function Row({ id, name, state, dot, label, hint, children }: {
 const ACTION_LABEL: Record<string, string> = { exec: "运行", skill: "技能", read: "读了", list: "看了目录", write: "写了" };
 
 /** 最近 3 条真实动作，新的在上；后端执行成功才记，随状态一起刷新。太长的截断，完整命令在任务卡里。 */
-function RecentList({ id, items, empty }: { id: string; items?: RecentActions; empty: string }) {
+function RecentList({ id, title, items, empty }: { id: string; title?: string; items?: RecentActions; empty: string }) {
+  const heading = title && <div className="text-ink-tertiary text-[11px] leading-4">{title}</div>;
   if (!items?.length)
     return (
       <div data-testid={`arch-${id}-recent`} className="text-ink-tertiary -mt-1.5 text-[11px] leading-4">
+        {title && `${title}：`}
         {items ? empty : "最近的动作暂时读不到"}
       </div>
     );
   return (
-    <ul data-testid={`arch-${id}-recent`} className="border-edge -mt-1 space-y-0.5 border-l-[0.5px] pl-2.5 text-[11px] leading-4">
-      {items.map((e) => (
-        <li key={e.id} className="flex items-baseline gap-1.5">
-          <span className="text-ink-tertiary shrink-0">{ACTION_LABEL[e.op] ?? e.op}</span>
-          <span className="text-ink-secondary min-w-0 flex-1 truncate font-mono">{e.detail}</span>
-          <span className="text-ink-tertiary shrink-0">{timeAgo(e.at)}</span>
-        </li>
-      ))}
-    </ul>
+    <div data-testid={`arch-${id}-recent`} className="-mt-1 space-y-0.5">
+      {heading}
+      <ul className="border-edge space-y-0.5 border-l-[0.5px] pl-2.5 text-[11px] leading-4">
+        {items.map((e) => (
+          <li key={e.id} className="flex items-baseline gap-1.5">
+            <span className="text-ink-tertiary shrink-0">{ACTION_LABEL[e.op] ?? e.op}</span>
+            <span className="text-ink-secondary min-w-0 flex-1 truncate font-mono">{e.detail}</span>
+            <span className="text-ink-tertiary shrink-0">{timeAgo(e.at)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
 /** 每秒看一次实况，读不到就明说，不沿用旧值。 */
-function useArch() {
+function useArch(threadId: string | null) {
   const [arch, setArch] = useState<Arch | null>(null);
   const [failed, setFailed] = useState(false);
   const latestRequest = useRef(0);
@@ -126,14 +134,14 @@ function useArch() {
   const refresh = useCallback(async () => {
     const request = ++latestRequest.current; // 慢的旧请求回来得晚，不许盖掉新的
     try {
-      const next = await loadArch<Arch>();
+      const next = await loadArch<Arch>(threadId);
       if (request !== latestRequest.current) return;
-      setArch(next);
+      setArch({ ...next, forThread: threadId });
       setFailed(false);
     } catch {
       if (request === latestRequest.current) setFailed(true);
     }
-  }, []);
+  }, [threadId]);
 
   // 唤醒通常只有一两秒，所以 1 秒看一次；页面不可见时不问
   useEffect(() => {
@@ -154,8 +162,8 @@ function useArch() {
 }
 
 /** 架构状态：VM 睡醒与文件层连接，全部来自后端 /hub/arch 的实况。 */
-export function ArchStatus() {
-  const { arch, loading, refresh } = useArch();
+export function ArchStatus({ threadId }: { threadId: string | null }) {
+  const { arch, loading, refresh } = useArch(threadId);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -202,10 +210,13 @@ export function ArchStatus() {
           休眠
         </button>
       </Row>
-      {(vm.state === "running" || vm.state === "waking") && (
-        <RecentList id="vm" items={vm.recent} empty="还没有运行命令的记录" />
-      )}
       {notice && <div role="alert" className="text-danger text-xs">{notice}</div>}
+      <ComputeSwitch threadId={threadId} compute={arch?.compute} stale={arch?.forThread !== threadId} onSwitched={refresh} />
+      <RecentList id="vm" title="沙箱里最近的命令" items={vm.recent} empty="还没有记录" />
+      <RecentList id="host" title="本地电脑上最近的命令" items={arch?.compute?.recent.host} empty="还没有记录" />
+      {!!arch?.compute?.recent.cloud?.length && (
+        <RecentList id="cloud" title="云端最近的命令" items={arch.compute.recent.cloud} empty="还没有记录" />
+      )}
       <Row
         id="fs"
         name="文件（FS）"
