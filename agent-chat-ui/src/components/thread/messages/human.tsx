@@ -35,6 +35,46 @@ function EditableContent({
   );
 }
 
+/** 改一条旧消息：从它之前的检查点另起一支，重新跑。 */
+function useMessageEdit(message: Message) {
+  const stream = useStreamContext();
+  const { firstSeenState } = stream.getMessagesMetadata(message) ?? {};
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  const submit = () => {
+    setEditing(false);
+    const newMessage: Message = { type: "human", content: draft };
+    stream.submit(
+      { messages: [newMessage] },
+      {
+        checkpoint: firstSeenState?.parent_checkpoint,
+        ...RUN_OPTIONS,
+        optimisticValues: (prev) => {
+          const before = firstSeenState?.values;
+          if (!before) return prev;
+          return {
+            ...before,
+            messages: [...(before.messages ?? []), newMessage],
+          };
+        },
+      },
+    );
+  };
+
+  return {
+    editing,
+    draft,
+    setDraft,
+    start: () => {
+      setDraft(getContentString(message.content));
+      setEditing(true);
+    },
+    cancel: () => setEditing(false),
+    submit,
+  };
+}
+
 export function HumanMessage({
   message,
   isLoading,
@@ -45,35 +85,10 @@ export function HumanMessage({
   /** 定时任务的对话：这里的「用户消息」其实是系统交给助手的材料，收起显示，不可编辑 */
   readOnly?: boolean;
 }) {
-  const thread = useStreamContext();
-  const meta = thread.getMessagesMetadata(message);
-  const parentCheckpoint = meta?.firstSeenState?.parent_checkpoint;
-
-  const [isEditing, setIsEditing] = useState(false);
-  const [draft, setDraft] = useState("");
+  const stream = useStreamContext();
+  const meta = stream.getMessagesMetadata(message);
+  const edit = useMessageEdit(message);
   const contentString = getContentString(message.content);
-
-  const handleSubmitEdit = () => {
-    setIsEditing(false);
-
-    const newMessage: Message = { type: "human", content: draft };
-    thread.submit(
-      { messages: [newMessage] },
-      {
-        checkpoint: parentCheckpoint,
-        ...RUN_OPTIONS,
-        optimisticValues: (prev) => {
-          const values = meta?.firstSeenState?.values;
-          if (!values) return prev;
-
-          return {
-            ...values,
-            messages: [...(values.messages ?? []), newMessage],
-          };
-        },
-      },
-    );
-  };
 
   if (readOnly) return <RoutineMaterial text={contentString} />;
 
@@ -81,15 +96,15 @@ export function HumanMessage({
     <div
       className={cn(
         "group ml-auto flex max-w-[min(35rem,86%)] items-center gap-2",
-        isEditing && "w-full max-w-xl",
+        edit.editing && "w-full max-w-xl",
       )}
     >
-      <div className={cn("flex flex-col gap-2", isEditing && "w-full")}>
-        {isEditing ? (
+      <div className={cn("flex flex-col gap-2", edit.editing && "w-full")}>
+        {edit.editing ? (
           <EditableContent
-            value={draft}
-            setValue={setDraft}
-            onSubmit={handleSubmitEdit}
+            value={edit.draft}
+            setValue={edit.setDraft}
+            onSubmit={edit.submit}
           />
         ) : (
           <MessageBody content={message.content} />
@@ -98,30 +113,22 @@ export function HumanMessage({
         <div
           className={cn(
             "ml-auto flex items-start gap-2 transition-opacity",
-            !isEditing && "-mt-2 h-0 overflow-visible",
+            !edit.editing && "-mt-2 h-0 overflow-visible",
             "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
-            isEditing && "opacity-100",
+            edit.editing && "opacity-100",
           )}
         >
           <BranchSwitcher
             branch={meta?.branch}
             branchOptions={meta?.branchOptions}
-            onSelect={(branch) => thread.setBranch(branch)}
+            onSelect={(branch) => stream.setBranch(branch)}
             isLoading={isLoading}
           />
           <MessageActions
             isLoading={isLoading}
             content={contentString}
             messageId={message.id}
-            edit={{
-              editing: isEditing,
-              start: () => {
-                setDraft(contentString);
-                setIsEditing(true);
-              },
-              cancel: () => setIsEditing(false),
-              submit: handleSubmitEdit,
-            }}
+            edit={edit}
           />
         </div>
       </div>

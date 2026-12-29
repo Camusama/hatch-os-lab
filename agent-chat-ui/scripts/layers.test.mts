@@ -69,10 +69,12 @@ assert.deepEqual(files.filter((f) => path.basename(f) !== path.basename(f).toLow
   "文件名用 kebab-case");
 only("吞掉异常要写一句为什么（首屏脚本是一行内联字符串，写不了注释）", /catch\s*(\([^)]*\))?\s*\{\s*\}/, ["src/app/layout.tsx"]);
 
-const MAX_FILE = 350, MAX_FUNCTION = 150;
+const MAX_FILE = 350, MAX_FUNCTION = 80;
+// SVG 图标是一整段路径数据，拆开没有意义；ui/ 是上游零件，照原样留着方便对比
+const LENGTH_EXEMPT = /^src\/components\/(icons|ui)\//;
 assert.deepEqual(files.filter((f) => text[f].split("\n").length > MAX_FILE), [], `文件不超过 ${MAX_FILE} 行`);
 const longFunctions: string[] = [];
-for (const f of files) {
+for (const f of files.filter((f) => !LENGTH_EXEMPT.test(f))) {
   const source = ts.createSourceFile(f, text[f], ts.ScriptTarget.Latest, true, f.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const line = (pos: number) => source.getLineAndCharacterOfPosition(pos).line;
   const visit = (node: any) => {

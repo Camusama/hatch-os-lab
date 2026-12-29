@@ -49,24 +49,10 @@ export function VoiceMode({
         </div>
 
         <div className="flex flex-col items-center gap-4 py-2">
-          <button
-            onClick={pressMic}
-            className={cn(
-              "flex size-24 items-center justify-center rounded-full text-white shadow-lg transition-all",
-              phase === "listening" && "bg-danger animate-pulse",
-              phase === "speaking" && "bg-brand",
-              (phase === "recognizing" || phase === "thinking") &&
-                "bg-muted-foreground",
-              phase === "error" && "bg-warning",
-            )}
-            aria-label="麦克风"
-          >
-            {phase === "listening" ? (
-              <Square className="size-9" />
-            ) : (
-              <Mic className="size-9" />
-            )}
-          </button>
+          <MicButton
+            phase={phase}
+            onPress={pressMic}
+          />
           <div className="text-muted-foreground text-center text-sm">
             {phase === "error" ? errorText : PHASE_TEXT[phase]}
           </div>
@@ -97,5 +83,34 @@ export function VoiceMode({
         </button>
       </div>
     </div>
+  );
+}
+
+function MicButton({
+  phase,
+  onPress,
+}: {
+  phase: VoicePhase;
+  onPress: () => void;
+}) {
+  return (
+    <button
+      onClick={onPress}
+      className={cn(
+        "flex size-24 items-center justify-center rounded-full text-white shadow-lg transition-all",
+        phase === "listening" && "bg-danger animate-pulse",
+        phase === "speaking" && "bg-brand",
+        (phase === "recognizing" || phase === "thinking") &&
+          "bg-muted-foreground",
+        phase === "error" && "bg-warning",
+      )}
+      aria-label="麦克风"
+    >
+      {phase === "listening" ? (
+        <Square className="size-9" />
+      ) : (
+        <Mic className="size-9" />
+      )}
+    </button>
   );
 }

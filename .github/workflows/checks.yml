@@ -30,5 +30,6 @@ jobs:
           node-version: 24
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm exec tsc --noEmit
+      - run: pnpm lint
       - run: node --experimental-strip-types scripts/layers.test.mts
       - run: node --experimental-strip-types scripts/plain-words.test.mts

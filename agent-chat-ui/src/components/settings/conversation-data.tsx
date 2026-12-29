@@ -38,16 +38,6 @@ export function ConversationDataSection({
       toast.error("删除失败", { description: (e as Error).message });
     }
   };
-  const exportList = () => {
-    const blob = new Blob([JSON.stringify(sys?.threads ?? [], null, 2)], {
-      type: "application/json",
-    });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = "threads-export.json";
-    link.click();
-    URL.revokeObjectURL(link.href);
-  };
   return (
     <div>
       <Card title="对话数据">
@@ -62,7 +52,7 @@ export function ConversationDataSection({
         <Button
           size="sm"
           variant="outline"
-          onClick={exportList}
+          onClick={() => downloadList(sys?.threads ?? [])}
         >
           <Download className="mr-1 h-3.5 w-3.5" />
           导出对话清单
@@ -72,33 +62,61 @@ export function ConversationDataSection({
         对话（{sys?.threads?.length ?? 0}）
       </div>
       {(sys?.threads ?? []).map((t: any) => (
-        <div
+        <ConversationRow
           key={t.id}
-          className="flex items-center justify-between py-1.5 text-sm"
-        >
-          <span className="break-all">
-            {t.title || KEPT[t.kind] || "没有登记的对话"}{" "}
-            <span className="text-muted-foreground">{t.id.slice(0, 8)}…</span>{" "}
-            <span className="text-muted-foreground">
-              {t.updatedAt ? new Date(t.updatedAt).toLocaleString() : ""}
-            </span>
-          </span>
-          {t.kind in KEPT ? (
-            <span className="text-muted-foreground shrink-0 text-xs">
-              {WHY_KEPT[t.kind]}
-            </span>
-          ) : (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => remove(t.id)}
-              aria-label="删除对话"
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
+          conversation={t}
+          onRemove={() => remove(t.id)}
+        />
       ))}
     </div>
   );
+}
+
+function ConversationRow({
+  conversation,
+  onRemove,
+}: {
+  conversation: any;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-between py-1.5 text-sm">
+      <span className="break-all">
+        {conversation.title || KEPT[conversation.kind] || "没有登记的对话"}{" "}
+        <span className="text-muted-foreground">
+          {conversation.id.slice(0, 8)}…
+        </span>{" "}
+        <span className="text-muted-foreground">
+          {conversation.updatedAt
+            ? new Date(conversation.updatedAt).toLocaleString()
+            : ""}
+        </span>
+      </span>
+      {conversation.kind in KEPT ? (
+        <span className="text-muted-foreground shrink-0 text-xs">
+          {WHY_KEPT[conversation.kind]}
+        </span>
+      ) : (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={onRemove}
+          aria-label="删除对话"
+        >
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function downloadList(conversations: unknown[]) {
+  const blob = new Blob([JSON.stringify(conversations, null, 2)], {
+    type: "application/json",
+  });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "threads-export.json";
+  link.click();
+  URL.revokeObjectURL(link.href);
 }

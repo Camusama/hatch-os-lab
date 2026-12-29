@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { LangGraphLogoSVG } from "@/components/icons/langgraph";
 import { Button } from "@/components/ui/button";
@@ -26,78 +26,45 @@ export function ConnectForm({
   onSubmit,
 }: Values & { onSubmit: (v: Values) => void }) {
   const [isAgentBuilder, setIsAgentBuilder] = useState(agentBuilder);
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    onSubmit({ ...typedValues(e.currentTarget), agentBuilder: isAgentBuilder });
+    e.currentTarget.reset();
+  };
   return (
     <div className="flex min-h-screen w-full items-center justify-center p-4">
       <div className="animate-in fade-in-0 zoom-in-95 bg-background flex max-w-3xl flex-col rounded-lg border shadow-lg">
-        <div className="mt-14 flex flex-col gap-2 border-b p-6">
-          <div className="flex flex-col items-start gap-2">
-            <LangGraphLogoSVG className="h-7 dark:invert" />
-            <h1 className="text-xl font-semibold tracking-tight">
-              Muse · 复刻版
-            </h1>
-          </div>
-          <p className="text-muted-foreground">
-            Welcome to Agent Chat! Before you get started, you need to enter the
-            URL of the deployment and the assistant / graph ID.
-          </p>
-        </div>
+        <Welcome />
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const form = e.target as HTMLFormElement;
-            const data = new FormData(form);
-            onSubmit({
-              apiUrl: data.get("apiUrl") as string,
-              assistantId: data.get("assistantId") as string,
-              apiKey: data.get("apiKey") as string,
-              agentBuilder: isAgentBuilder,
-            });
-            form.reset();
-          }}
+          onSubmit={submit}
           className="bg-muted/50 flex flex-col gap-6 p-6"
         >
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="apiUrl">
-              Deployment URL<span className="text-rose-500">*</span>
-            </Label>
-            <p className="text-muted-foreground text-sm">
-              This is the URL of your LangGraph deployment. Can be a local, or
-              production deployment.
-            </p>
-            <Input
-              id="apiUrl"
-              name="apiUrl"
-              className="bg-background"
-              defaultValue={apiUrl || DEFAULT_API_URL}
-              required
-            />
-          </div>
+          <TextField
+            name="apiUrl"
+            label="Deployment URL"
+            hint="This is the URL of your LangGraph deployment. Can be a local, or production deployment."
+            defaultValue={apiUrl || DEFAULT_API_URL}
+          />
 
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="assistantId">
-              Assistant / Graph ID<span className="text-rose-500">*</span>
-            </Label>
-            <p className="text-muted-foreground text-sm">
-              This is the ID of the graph (can be the graph name), or assistant
-              to fetch threads from, and invoke when actions are taken.
-            </p>
-            <Input
-              id="assistantId"
-              name="assistantId"
-              className="bg-background"
-              defaultValue={assistantId || DEFAULT_ASSISTANT_ID}
-              required
-            />
-          </div>
+          <TextField
+            name="assistantId"
+            label="Assistant / Graph ID"
+            hint="This is the ID of the graph (can be the graph name), or assistant to fetch threads from, and invoke when actions are taken."
+            defaultValue={assistantId || DEFAULT_ASSISTANT_ID}
+          />
 
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="apiKey">LangSmith API Key</Label>
-            <p className="text-muted-foreground text-sm">
-              This is <strong>NOT</strong> required if using a local LangGraph
-              server. This value is stored in your browser's local storage and
-              is only used to authenticate requests sent to your LangGraph
-              server.
-            </p>
+          <Field
+            name="apiKey"
+            label="LangSmith API Key"
+            hint={
+              <>
+                This is <strong>NOT</strong> required if using a local LangGraph
+                server. This value is stored in your browser's local storage and
+                is only used to authenticate requests sent to your LangGraph
+                server.
+              </>
+            }
+          >
             <PasswordInput
               id="apiKey"
               name="apiKey"
@@ -105,25 +72,12 @@ export function ConnectForm({
               className="bg-background"
               placeholder="lsv2_pt_..."
             />
-          </div>
+          </Field>
 
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-4">
-              <div className="flex flex-col gap-1">
-                <Label htmlFor="agentBuilderEnabled">
-                  Built with Agent Builder
-                </Label>
-                <p className="text-muted-foreground text-sm">
-                  Enable this for Agent Builder deployments.
-                </p>
-              </div>
-              <Switch
-                id="agentBuilderEnabled"
-                checked={isAgentBuilder}
-                onCheckedChange={setIsAgentBuilder}
-              />
-            </div>
-          </div>
+          <AgentBuilderSwitch
+            checked={isAgentBuilder}
+            onChange={setIsAgentBuilder}
+          />
 
           <div className="mt-2 flex justify-end">
             <Button
@@ -136,6 +90,112 @@ export function ConnectForm({
           </div>
         </form>
       </div>
+    </div>
+  );
+}
+
+/** 表单里三个输入框的内容；开关不是原生输入框，另外拿 */
+function typedValues(form: HTMLFormElement) {
+  const data = new FormData(form);
+  return {
+    apiUrl: data.get("apiUrl") as string,
+    assistantId: data.get("assistantId") as string,
+    apiKey: data.get("apiKey") as string,
+  };
+}
+
+function Welcome() {
+  return (
+    <div className="mt-14 flex flex-col gap-2 border-b p-6">
+      <div className="flex flex-col items-start gap-2">
+        <LangGraphLogoSVG className="h-7 dark:invert" />
+        <h1 className="text-xl font-semibold tracking-tight">Muse · 复刻版</h1>
+      </div>
+      <p className="text-muted-foreground">
+        Welcome to Agent Chat! Before you get started, you need to enter the URL
+        of the deployment and the assistant / graph ID.
+      </p>
+    </div>
+  );
+}
+
+function AgentBuilderSwitch({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="agentBuilderEnabled">Built with Agent Builder</Label>
+          <p className="text-muted-foreground text-sm">
+            Enable this for Agent Builder deployments.
+          </p>
+        </div>
+        <Switch
+          id="agentBuilderEnabled"
+          checked={checked}
+          onCheckedChange={onChange}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** 必填的一行文字 */
+function TextField({
+  name,
+  label,
+  hint,
+  defaultValue,
+}: {
+  name: string;
+  label: string;
+  hint: string;
+  defaultValue: string;
+}) {
+  return (
+    <Field
+      name={name}
+      label={label}
+      hint={hint}
+      required
+    >
+      <Input
+        id={name}
+        name={name}
+        className="bg-background"
+        defaultValue={defaultValue}
+        required
+      />
+    </Field>
+  );
+}
+
+function Field({
+  name,
+  label,
+  hint,
+  required = false,
+  children,
+}: {
+  name: string;
+  label: string;
+  hint: ReactNode;
+  required?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={name}>
+        {label}
+        {required && <span className="text-rose-500">*</span>}
+      </Label>
+      <p className="text-muted-foreground text-sm">{hint}</p>
+      {children}
     </div>
   );
 }

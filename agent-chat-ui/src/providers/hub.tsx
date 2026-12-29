@@ -10,8 +10,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useRef,
-  useState,
   ReactNode,
 } from "react";
 import { useQueryState } from "nuqs";
@@ -19,11 +17,11 @@ import { toast } from "sonner";
 import {
   createSideConversation,
   deleteConversation,
-  listConversations,
-  watchTasks,
   type Conversation,
   type HubTask,
 } from "@/lib/api/hub";
+import { useConversationList } from "./use-conversation-list";
+import { useTaskRegistry } from "./use-task-registry";
 
 type HubState = {
   main: Conversation | null;
@@ -47,132 +45,72 @@ const HubContext = createContext<HubState | undefined>(undefined);
 const threadIdInUrl = () =>
   new URLSearchParams(window.location.search).get("threadId");
 
-/** 任务登记表：SSE 实时推送，断线自动重连 */
-function useTaskRegistry() {
-  const [tasks, setTasks] = useState<HubTask[]>([]);
-  const [revs, setRevs] = useState<Record<string, number>>({});
-  const [live, setLive] = useState(false);
-  useEffect(
-    () =>
-      watchTasks({
-        live: setLive,
-        tasks: (nextTasks, nextRevs) => {
-          setTasks(nextTasks);
-          setRevs(nextRevs);
-        },
-      }),
-    [],
-  );
-  const forgetTasksOf = useCallback(
-    (conversationId: string) =>
-      setTasks((prev) =>
-        prev.filter((t) => t.conversation_id !== conversationId),
-      ),
-    [],
-  );
-  return { tasks, revs, live, forgetTasksOf };
-}
-
 export function HubProvider({ children }: { children: ReactNode }) {
   const [threadId, setThreadId] = useQueryState("threadId");
-  const [main, setMain] = useState<Conversation | null>(null);
-  const [routines, setRoutines] = useState<Conversation[]>([]);
-  const [sides, setSides] = useState<Conversation[]>([]);
-  const listLoadedOnce = useRef(false);
-  const [pendingSideId, setPendingSideId] = useState<string | null>(null);
-  const pendingSide = useRef<Conversation | null>(null);
-
-  const refreshConversations = useCallback(async () => {
-    try {
-      const list = await listConversations();
-      setMain(list.main);
-      setRoutines(list.routines ?? []);
-      // 占位条还没对上真实 id 时保留它，避免被一次刷新冲掉（对齐后由 createSide 换成真条目）
-      const real: Conversation[] = list.sides ?? [];
-      setSides(pendingSide.current ? [...real, pendingSide.current] : real);
-      // 没有指定对话时进入主对话
-      if (!listLoadedOnce.current) {
-        listLoadedOnce.current = true;
-        if (!threadIdInUrl()) setThreadId(list.main.thread_id);
-      }
-    } catch {
-      /* 后端暂时不可达：保留旧数据 */
-    }
-  }, [setThreadId]);
-
-  useEffect(() => {
-    refreshConversations();
-  }, [refreshConversations]);
-
+  const openMainByDefault = useCallback(
+    (main: Conversation) => {
+      if (!threadIdInUrl()) setThreadId(main.thread_id);
+    },
+    [setThreadId],
+  );
+  const list = useConversationList(openMainByDefault);
+  const { main, routines, sides, placeholderId: pendingSideId } = list;
   const { tasks, revs, live, forgetTasksOf } = useTaskRegistry();
 
-  // 新建侧聊：点 + 立刻在列表里出现一条空白占位并选中（不等后端、不等第一条消息），
-  // 后端返回真实 id 后把占位换成真条目（按 thread_id 去重，不会重复、不留幽灵条目）；
-  // 后端失败则撤掉占位并提示。
-  const createSide = useCallback(async () => {
-    if (pendingSide.current) return null; // 上一次还没对上，忽略连点
-    const pending: Conversation = {
-      thread_id: `pending-${Date.now()}`,
-      kind: "side",
-      parent_thread_id: main?.thread_id ?? null,
-      title: "新侧聊…", // 名字由后端起，对上真实 id 时一起换
-      created_at: new Date().toISOString(),
-    };
-    pendingSide.current = pending;
-    setPendingSideId(pending.thread_id);
-    setSides((prev) => [...prev, pending]);
+  const createSide = async () => {
+    if (!list.addPlaceholder()) return null;
     setThreadId(null); // 立刻切到空白对话区
     try {
-      const conv = await createSideConversation();
-      pendingSide.current = null;
-      setSides((prev) => [
-        ...prev.filter((x) => x.thread_id !== pending.thread_id && x.thread_id !== conv.thread_id),
-        conv,
-      ]);
-      setPendingSideId(null);
-      await setThreadId(conv.thread_id);
-      void refreshConversations();
-      return conv;
+      const side = await createSideConversation();
+      list.settlePlaceholder(side);
+      await setThreadId(side.thread_id);
+      void list.refresh();
+      return side;
     } catch (e) {
-      pendingSide.current = null;
-      setSides((prev) => prev.filter((x) => x.thread_id !== pending.thread_id));
-      setPendingSideId(null);
+      list.settlePlaceholder(null);
       if (main) void setThreadId(main.thread_id);
       toast.error("新建侧聊失败", { description: String(e), richColors: true });
       return null;
     }
-  }, [main, refreshConversations, setThreadId]);
+  };
 
-  // 删除侧聊：成功后立刻更新列表；删的正是当前打开的那条 → 回到主对话。
-  // 后端说「已不存在」（404，比如别处已删）也按删除成功处理，列表里不留死条目。
-  const deleteSide = useCallback(
-    async (tid: string) => {
-      try {
-        await deleteConversation(tid);
-      } catch {
-        return false;
-      }
-      setSides((prev) => prev.filter((s) => s.thread_id !== tid));
-      forgetTasksOf(tid);
-      if (threadIdInUrl() === tid && main) setThreadId(main.thread_id);
-      await refreshConversations();
-      return true;
-    },
-    [main, refreshConversations, setThreadId, forgetTasksOf],
-  );
+  // 后端说「已不存在」（404，比如别处已删）也按删除成功处理，列表里不留死条目
+  const deleteSide = async (id: string) => {
+    try {
+      await deleteConversation(id);
+    } catch {
+      return false; // 没删掉，条目留着
+    }
+    list.forgetSide(id);
+    forgetTasksOf(id);
+    if (threadIdInUrl() === id && main) setThreadId(main.thread_id);
+    await list.refresh();
+    return true;
+  };
 
   // 当前打开的对话已不在列表里（别处删了/清库）→ 回到主对话，不停在 404 的空白页
   useEffect(() => {
     if (!threadId || !main || pendingSideId) return;
-    if ([main, ...routines, ...sides].some((c) => c.thread_id === threadId)) return;
-    if (!listLoadedOnce.current) return;
+    if ([main, ...routines, ...sides].some((c) => c.thread_id === threadId))
+      return;
     const timer = setTimeout(() => void setThreadId(main.thread_id), 300);
     return () => clearTimeout(timer);
   }, [threadId, main, routines, sides, pendingSideId, setThreadId]);
 
   return (
     <HubContext.Provider
-      value={{ main, routines, sides, tasks, revs, live, pendingSideId, createSide, deleteSide, refreshConversations }}
+      value={{
+        main,
+        routines,
+        sides,
+        tasks,
+        revs,
+        live,
+        pendingSideId,
+        createSide,
+        deleteSide,
+        refreshConversations: list.refresh,
+      }}
     >
       {children}
     </HubContext.Provider>

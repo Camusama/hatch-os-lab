@@ -35,16 +35,16 @@
 |---|---|---|
 | `styles.css` 皮肤块 + `body` 基线 | `app/globals.css` | **搬**：token、字体、抗锯齿、滚动条色 |
 | `Sidebar.tsx`（[data-sidebar]、行 `rounded-lg`、分组标题小号灰字） | `thread/conversation-rail.tsx` | **适配**：保留全部 `data-testid` 与删除确认/级联逻辑，换类串与行样式 |
-| `ChatView.tsx` 头部 + `.chat-column` | `thread/index.tsx` 头部、内容列 | **适配**：去掉 LangGraph logo/GitHub/host 脚手架元素；列宽 `45rem`、气泡 max 35rem/80% |
+| `ChatView.tsx` 头部 + `.chat-column` | `thread/chat/chat-header.tsx`、`thread/chat/chat-view.tsx` | **适配**：去掉 LangGraph logo/GitHub/host 脚手架元素；列宽 `45rem`、气泡 max 35rem/80% |
 | `chat-bubble.ts`（SIMPLE_USER_BUBBLE / SIMPLE_BOT_BUBBLE，15/22，r=18） | `messages/human.tsx`、`messages/ai.tsx` | **搬**类串 |
 | `ChatMarkdown.tsx` + `.chat-md` CSS | `markdown-text.tsx`、`markdown-styles.css` | **重写样式**：行高 22、标题间距 16、表格卡片 r=12 + 0.5px 边、代码块圆角卡 |
 | 工具调用/活动行（`ActivityRun/ActivitySection`） | `messages/tool-calls.tsx` | **重写**为折叠的低调卡片（保留展开原始输出） |
-| `Composer.tsx` + `composer-simple.ts` + `elevated.ts` | `thread/index.tsx` 输入区 | **适配**：圆角 pill、`SIMPLE_CONTROL` 圆形小按钮（上传/语音）、圆形发送键；斜杠菜单用 `bg-menu` 弹层；Hide Tool Calls 开关挪到更多项 |
-| `ApprovalCard.tsx`（ELEVATED_CARD） | `messages/generic-interrupt.tsx`、`agent-inbox/*` | **适配**：卡片样式，逻辑不动 |
+| `Composer.tsx` + `composer-simple.ts` + `elevated.ts` | `thread/composer/` | **适配**：圆角 pill、`SIMPLE_CONTROL` 圆形小按钮（上传/语音）、圆形发送键；斜杠菜单用 `bg-menu` 弹层；Hide Tool Calls 开关挪到更多项 |
+| `ApprovalCard.tsx`（ELEVATED_CARD） | `messages/approval-card.tsx`、`messages/generic-interrupt.tsx` | **适配**：卡片样式，逻辑不动 |
 | `ActivityPanel.tsx` / 右侧 bot panel | `thread/task-panel.tsx` | **适配**：保持按对话过滤、独立滚动、步骤进度；换成 panel 底、卡片 r=12、状态用小圆点+文字 |
 | `BotSettingsDialog.tsx` / ui-modal | `settings-panel.tsx` | **适配**：对话框外观（r=16、`--color-menu` 底、分隔线）；字段逻辑不动 |
-| `CallView` | `thread/voice-mode.tsx` | **只换外观**，入口改成输入框内圆形麦克风按钮 |
-| 菜单/popover（`--radius-menu` 12、行高 30） | 斜杠技能菜单 | **搬** |
+| `CallView` | `thread/voice/` | **只换外观**，入口改成输入框内圆形麦克风按钮 |
+| 菜单/popover（`--radius-menu` 12、行高 30） | `thread/composer/slash-menu.tsx` | **搬** |
 
 ## 不搬
 
@@ -53,7 +53,7 @@
 ## 必须保留（不许回退）
 
 - 全部 `data-testid`（rail-*、task-*、验收脚本依赖）；
-- 滚动位置记忆（聊天 / 右栏各按对话一份）、右栏独立滚动；
+- 滚动位置：聊天打开时一步贴底，右栏按对话记住位置、右栏独立滚动；
 - 主题 `.dark` 两态，浅色聊天区纯白 `#ffffff`；
 - 侧聊：+ 即时新建、删除确认与级联、空白起始；审批卡、斜杠技能、语音入口、Settings 全部接原有真实后端。
 

@@ -103,20 +103,7 @@ export function GenericInterruptView({
                 overflow: "auto",
               }}
             >
-              <table className="divide-border min-w-full divide-y">
-                <tbody className="divide-border divide-y">
-                  {shown.map(([key, value]) => (
-                    <tr key={key}>
-                      <td className="text-foreground px-4 py-2 text-sm font-medium whitespace-nowrap">
-                        {key}
-                      </td>
-                      <td className="text-muted-foreground px-4 py-2 text-sm">
-                        {renderValue(value)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <EntryTable entries={shown} />
             </motion.div>
           </AnimatePresence>
         </div>
@@ -133,5 +120,24 @@ export function GenericInterruptView({
         )}
       </motion.div>
     </div>
+  );
+}
+
+function EntryTable({ entries }: { entries: (readonly [string, any])[] }) {
+  return (
+    <table className="divide-border min-w-full divide-y">
+      <tbody className="divide-border divide-y">
+        {entries.map(([key, value]) => (
+          <tr key={key}>
+            <td className="text-foreground px-4 py-2 text-sm font-medium whitespace-nowrap">
+              {key}
+            </td>
+            <td className="text-muted-foreground px-4 py-2 text-sm">
+              {renderValue(value)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
