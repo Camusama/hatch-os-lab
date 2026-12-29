@@ -7,20 +7,27 @@ import { useStreamContext } from "@/providers/stream";
 /**
  * 审批卡：后端 interrupt({type:"approval_request", ...}) 的专用视图。
  * 显示动作、内容（命令/消息原文）、内容哈希、原因，以及批准 / 拒绝两个按钮；
- * 按钮用 command.resume 把 {decision: "approve"|"reject", hash} 回给后端，
+ * 按钮用 command.resume 把 {卡的编号: {decision: "approve"|"reject", hash}} 回给后端，
+ * 同一张卡后端只认第一次决定，再来的回 409 already_decided（见 agent/card_decisions.py）；
  * hash 对不上眼前要跑的那一条就不算批准；后端只认 approve，其余一律当拒绝（见 agent/policy/gate.py 的 exec_gate）。
  */
 export function isApprovalRequest(v: any): v is Record<string, any> {
   return !!v && !Array.isArray(v) && v.type === "approval_request";
 }
 
-export function ApprovalRequestCard({ value }: { value: Record<string, any> }) {
+export function ApprovalRequestCard({
+  cardId,
+  value,
+}: {
+  cardId: string;
+  value: Record<string, any>;
+}) {
   const stream = useStreamContext();
   const [busy, setBusy] = useState(false);
   const decide = (decision: "approve" | "reject") => {
     setBusy(true);
     stream.submit(undefined, {
-      command: { resume: { decision, hash: value.hash } },
+      command: { resume: { [cardId]: { decision, hash: value.hash } } },
       ...RUN_OPTIONS,
     });
   };

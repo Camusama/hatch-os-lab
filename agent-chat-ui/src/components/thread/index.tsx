@@ -8,7 +8,10 @@ import { ArtifactPane } from "./artifact-pane";
 import { ChatColumn } from "./chat/chat-column";
 import { ChatHeader } from "./chat/chat-header";
 import { ChatView } from "./chat/chat-view";
-import { useBackgroundUpdates } from "./chat/use-background-updates";
+import {
+  reopenThread,
+  useBackgroundUpdates,
+} from "./chat/use-background-updates";
 import { useMessageSender } from "./chat/use-message-sender";
 import { useOpenConversation } from "./chat/use-open-conversation";
 import { useStreamErrorToast } from "./chat/use-stream-error-toast";
@@ -45,7 +48,7 @@ export function Thread() {
     busy: stream.isLoading || sender.queued.length > 0,
     openThread,
   });
-  useStreamErrorToast();
+  useStreamErrorToast(() => reopenThread(threadId, openThread));
 
   const conversation = useOpenConversation(threadId);
   const chatStarted = !!threadId || stream.messages.length > 0;

@@ -117,6 +117,7 @@ check("会起线程的只有这几处", sorted(m for m in files if "threading.Th
 WRITERS = {
     "agent_tasks": "conversations maintenance tasks", "agent_task_events": "conversations maintenance tasks",
     "approval_levels": "approval_levels conversations policy.gate", "approved_commands": "policy.gate",
+    "card_decisions": "card_decisions",
     "cell_activity": "cells forks warden", "conversations": "conversations", "decide_log": "decide", "dispatch_mail": "mailbox", "forks": "forks",
     "loop_events": "conversations loop_events", "pace_state": "pace", "routine_state": "routines", "routines": "routines",
     "subconversations": "child_reports conversations maintenance policy.gate subconversations", "teammates": "teammates",

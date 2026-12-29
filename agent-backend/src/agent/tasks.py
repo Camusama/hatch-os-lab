@@ -4,9 +4,10 @@
 右侧面板读的就是这张表。子对话以 subconversations 行为准，由 mirror() 在它每次变化时映射过来；
 读接口只读，不写库。工具怎么自动登记在 task_tracking.py，进度时间线在 task_progress.py。
 """
+import urllib.error
 import uuid
 
-from agent import db, lg_client
+from agent import card_decisions, db, lg_client
 from agent.policy import decisions
 
 STATUSES = ("queued", "working", "waiting_user", "done", "failed")
@@ -83,7 +84,8 @@ def child_approval(child_tid) -> dict | None:
 
 def decide_task(task_id: str, interrupt_id: str, decision: str) -> tuple[dict, int]:
     """主人在任务面板里批准 / 拒绝一张子对话的审批卡，子对话从原处继续。
-    interrupt_id 必须是当前这张卡：界面上看到的和实际批的不是同一张就拒绝。"""
+    interrupt_id 必须是当前这张卡：界面上看到的和实际批的不是同一张就拒绝。
+    同时来两次的，由 card_decisions 只放一次过去。"""
     if decision not in ("approve", "reject"):
         return {"error": "decision 只能是 approve 或 reject"}, 400
     with db.connect(autocommit=True) as c:
@@ -93,12 +95,25 @@ def decide_task(task_id: str, interrupt_id: str, decision: str) -> tuple[dict, i
         return {"error": "任务不存在或已结束"}, 404
     card = child_approval(row[0])
     if not card or card["interrupt_id"] != interrupt_id:
-        return {"error": "这张审批卡已经处理过或换了内容，请看最新的"}, 409
-    lg_client.request("POST", f"/threads/{row[0]}/runs", {
-        "assistant_id": lg_client.ASSISTANT, "multitask_strategy": "reject",
-        "config": {"configurable": {"subconversation_id": task_id}},
-        "command": {"resume": {interrupt_id: {"decision": decision, "hash": (card["value"] or {}).get("hash")}}}})
+        return _not_accepted(row[0], interrupt_id, "这张审批卡已经处理过或换了内容，请看最新的")
+    try:
+        lg_client.request("POST", f"/threads/{row[0]}/runs", {
+            "assistant_id": lg_client.ASSISTANT, "multitask_strategy": "reject",
+            "config": {"configurable": {"subconversation_id": task_id}},
+            "command": {"resume": {interrupt_id: {"decision": decision, "hash": (card["value"] or {}).get("hash")}}}})
+    except urllib.error.HTTPError as exc:
+        if exc.code != 409:
+            raise
+        return _not_accepted(row[0], interrupt_id, "任务还没停稳，这次没有执行，请再点一次")
     return {"ok": True}, 200
+
+
+def _not_accepted(child_tid: str, interrupt_id: str, otherwise: str) -> tuple[dict, int]:
+    """这次点击没有生效：是因为已经决定过，就照实说；不是就给 otherwise。"""
+    decided = card_decisions.previous(child_tid, interrupt_id)
+    if decided:
+        return {"error": str(decided), "code": "already_decided", "decision": decided.decision}, 409
+    return {"error": otherwise}, 409
 
 
 def mirror(c, sub_id: str, waiting: bool = False) -> None:

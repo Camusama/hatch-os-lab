@@ -7,7 +7,7 @@
 import logging
 import re
 
-from agent import db, lg_client, lg_store
+from agent import card_decisions, db, lg_client, lg_store
 
 
 _log = logging.getLogger(__name__)
@@ -224,6 +224,7 @@ def purge_threads(c, tids: list[str]) -> dict:
     todo = _purgeable(c, tids)
     if not todo:
         return {}
+    card_decisions.forget(c, todo)
     return {**lg_store.purge(c, todo), "loop_events": c.execute(
         "delete from loop_events where thread_id = any(%s)", (todo,)).rowcount}
 

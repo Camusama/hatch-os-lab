@@ -10,6 +10,7 @@ import os
 from agent import schema, warden
 from agent.auth import AuthMiddleware
 from agent.api import build_app
+from agent.card_decisions import DecideOnce
 from agent.graph import build_graph
 
 
@@ -25,5 +26,6 @@ async def lifespan(_app):
 
 
 app = build_app(lifespan)
-app.add_middleware(AuthMiddleware)
+app.add_middleware(DecideOnce)
+app.add_middleware(AuthMiddleware)   # 后加的在外层：先鉴权，再轮到上面那道
 graph = build_graph()

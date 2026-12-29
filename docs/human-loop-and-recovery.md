@@ -17,6 +17,15 @@
 哈希 `/send`，sentinel 核对哈希与内容一致、批文未用过，才投递。
 **哈希绑定**是关键：批准的是这一个字节的内容，换一字哈希就对不上。
 
+**一张卡只决定一次**：前端按 `{"resume": {卡的编号: {decision, hash}}}` 续跑，编排服务收到后先把
+（线程，卡的编号）写进 `card_decisions`，写成了才放行；第二次起回 409 `already_decided`，不执行。
+聊天里的卡、右侧面板、任务提问的答复都过这一道（`agent/card_decisions.py`）。
+- 为什么需要：前端续跑时会带上它看到的历史位置，旧卡再点一次等于从旧位置把那一步重跑一遍。
+- 键用卡的编号，不用内容哈希：同一内容可以正当地再问一次。哈希仍只管「批的是不是这一条」。
+- 续跑没起来（4xx，或出错且查得到没有新的 run）时撤回，卡还能点；说不准就留着，宁可不做也不做两次。
+- 决定存不下（库连不上）时不放行；没写明哪张卡的（部署前打开、没刷新的旧页面）回 400，请用户刷新。
+- 平台另外的续跑口子（事件流协议）由 `thread_owner.py` 拦下。
+
 ### 2. Sandbox 执行——没有逐命令审批，靠策略预授权 + 全量审计
 
 sandbox_exec / run_skill 不弹卡。人回路被前移到两个位置：
@@ -76,6 +85,7 @@ pending / applied / conflict 的哪一态。
 | `messages` | payload(UNIQUE), delivered_at——投递台账，payload 唯一约束就是恰好一次的最后一道闸 |
 | `approvals` | hash(主键), payload, decision(approve/reject), used, caller, to_target, decided_by, created_at, used_at——批文：哈希绑定内容、单次核销 |
 | `approval_levels` | subject, level——审批等级：`thread:<id>` 归编排层读，`caller:<name>` 归 sentinel 读，`default` 两层共用 |
+| `card_decisions` | thread_id + card_id(主键), decision, decided_at——每张卡的那一次决定，删对话时一起清 |
 | `approved_commands` | cmd_sha256, action, created_at——ask 档下批过的动作内容哈希 |
 
 其余状态载体：sentinel 的 `/state/policy-cache.json`

@@ -8,7 +8,7 @@ import os
 
 from langgraph_sdk import Auth
 
-from agent import db
+from agent import card_decisions, db
 
 auth = Auth()
 
@@ -21,9 +21,16 @@ async def identity(scope: dict) -> str:
     return uid
 
 
+def _resumes(run: dict) -> bool:
+    return ((run.get("kwargs") or {}).get("command") or {}).get("resume") is not None
+
+
 @auth.on.threads
 async def own_threads(ctx: Auth.types.AuthContext, value: dict):
     mine = {"owner_uid": ctx.user.identity}
+    if ctx.action == "create_run" and _resumes(value) and not card_decisions.passed.get():
+        # 平台另有别的口子能续跑（事件流协议、定时），本项目不用；从那里进来就绕过了「一张卡只决定一次」
+        raise Auth.exceptions.HTTPException(status_code=403, detail="resume_not_allowed_here")
     if ctx.action in ("create", "create_run", "update"):
         # 必须就地改：LangGraph 用的是原来那个 dict，换成新 dict 不生效
         if value.get("metadata") is None:

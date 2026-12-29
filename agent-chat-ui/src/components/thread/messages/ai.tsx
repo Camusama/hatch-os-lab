@@ -132,7 +132,11 @@ function PendingInterrupt({ message }: { message: Message | undefined }) {
     ? (interrupt as Record<string, any>[])
     : ((interrupt.value ?? interrupt) as Record<string, any>);
   return isApprovalRequest(value) ? (
-    <ApprovalRequestCard value={value} />
+    <ApprovalRequestCard
+      key={(interrupt as { id?: string }).id}
+      cardId={(interrupt as { id?: string }).id ?? ""}
+      value={value}
+    />
   ) : (
     <GenericInterruptView interrupt={value} />
   );
