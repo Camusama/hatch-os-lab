@@ -28,7 +28,7 @@ HTTP 接口（由 langgraph.json 的 http.app 挂在编排服务上，任一副�
   GET  /hub/conversations/{tid}/messages/{mid}/debug  该消息所属一轮的真实运行记录（只读，见 debug_view.py）
   POST /hub/tasks/{id}/approval      批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision}
   GET  /hub/arch                     架构状态：VM 睡醒 + 文件层连着没有（实况，见 cells.py）
-  GET  /hub/arch/info                info 浮层：镜像、容器、端口、路径，现查容器（见 archinfo.py）
+  GET  /hub/arch/info                info 弹窗：镜像、容器、端口、路径，现查容器（见 archinfo.py）
   POST /hub/arch/vm/sleep            立刻让 VM 走正式休眠流程；有活在跑时 409
   GET  /hub/tasks/stream             SSE：登记表一有变化就推完整快照
 """

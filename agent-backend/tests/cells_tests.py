@@ -132,7 +132,7 @@ _long = "python3 -c \"print('a', 'b')\"\n" + "x" * 500
 check("任务卡拿得到完整命令", hub._full_command({"tool": "sandbox_exec", "input": str({"command": _long})}), _long)
 check("截断过的旧记录不冒充完整", hub._full_command({"tool": "sandbox_exec", "input": "{'command': 'ab…"}), None)
 
-# ---- info 浮层：从容器里读出的原文 → 端口、挂载、套接字
+# ---- info 弹窗：从容器里读出的原文 → 端口、挂载、套接字
 from agent import archinfo  # noqa: E402
 _live = archinfo.parse_live(
     "/dev/nbd0 /export/home ext4 rw 0 0\n@@\n  sl local rem st\n"

@@ -1,0 +1,6 @@
+hatch-sandbox hatchos/sandbox:1.0 exited 
+hatch-sentinel hatchos/sentinel:1.0 running 
+hatch-edge hatchos/edge:1.0 running 0.0.0.0:18088->8006/tcp, [::]:18088->8006/tcp
+hatch-fileserver hatchos/fileserver-livedisk-r2:1.0 running 127.0.0.1:18083->8499/tcp
+hatch-runtime hatchos/runtime-cell:1.0 running 
+hatch-egress hatchos/egressgate:1.0 running 

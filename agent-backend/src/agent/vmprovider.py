@@ -102,7 +102,7 @@ class VMProvider:
         """机器此刻开着没有，只看不动、不进 cell。None = 查不到。"""
         raise NotImplementedError
 
-    # ---- 只读查看（界面 info 浮层用，见 archinfo.py） ----
+    # ---- 只读查看（界面 info 弹窗用，见 archinfo.py） ----
     def containers(self) -> dict[str, dict]:
         """整套栈的容器现状，按服务名索引。"""
         raise NotImplementedError

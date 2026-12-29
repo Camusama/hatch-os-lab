@@ -66,7 +66,7 @@ function Row({ id, name, state, dot, label, hint, children }: {
   children?: React.ReactNode;
 }) {
   return (
-    <div data-testid={`arch-${id}`} data-state={state} className="relative flex items-center gap-2">
+    <div data-testid={`arch-${id}`} data-state={state} className="flex items-center gap-2">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 text-[13px] leading-5">
           <span className="font-medium">{name}</span>
