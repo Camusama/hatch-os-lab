@@ -1,0 +1,6 @@
+01:30:35 登记=running 容器=running 最近使用=01:30:17 档位=busy
+01:30:56 登记=running 容器=running 最近使用=01:30:17 档位=idle
+01:45:21 登记=running 容器=running 最近使用=01:30:20 档位=idle
+01:46:34 登记=sleeping 容器=exited 最近使用=01:30:20 档位=idle
+01:46:44 登记=sleeping 容器=exited 最近使用=01:30:20 档位=busy
+01:47:00 登记=running 容器=running 最近使用=01:46:57 档位=busy
