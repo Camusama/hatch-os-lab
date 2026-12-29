@@ -1,0 +1,7 @@
+{"ts": 1798584656.744239, "caller": "bob", "action": "propose", "hash": "a707d8fb41b552b555b0c57bf1a23f9e1405c38090a7a38d3e78e093023f4e88", "level": "approve-for-me", "verdict": "held"}
+{"ts": 1798584661.7273948, "caller": "bob", "action": "propose", "hash": "a707d8fb41b552b555b0c57bf1a23f9e1405c38090a7a38d3e78e093023f4e88", "level": "approve-for-me", "verdict": "held"}
+{"ts": 1798584661.9729543, "caller": "main-agent", "action": "human-decision", "hash": "a707d8fb41b552b555b0c57bf1a23f9e1405c38090a7a38d3e78e093023f4e88", "verdict": "human-rejected"}
+{"ts": 1798584691.5130622, "caller": "bob", "action": "propose", "hash": "915507e65b27ffe1a57e98e5e328406b5ac7ebc2d41aa3c4ab82c158b4b83eb4", "level": "approve-for-me", "verdict": "held"}
+{"ts": 1798584695.5257142, "caller": "bob", "action": "propose", "hash": "915507e65b27ffe1a57e98e5e328406b5ac7ebc2d41aa3c4ab82c158b4b83eb4", "level": "approve-for-me", "verdict": "held"}
+{"ts": 1798584695.6768446, "caller": "main-agent", "action": "human-decision", "hash": "915507e65b27ffe1a57e98e5e328406b5ac7ebc2d41aa3c4ab82c158b4b83eb4", "verdict": "human-approved"}
+{"ts": 1798584695.8482893, "caller": "bob", "action": "send", "verdict": "ALLOW"}

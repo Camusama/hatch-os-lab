@@ -1,0 +1,16 @@
+# 睡眠组：VM 睡着期间（B9 B10 B13 B16 B17 B18）
+exited StartedAt=2026-12-29T22:45:15.661598779Z
+exited StartedAt=2026-12-29T22:45:15.661598779Z
+启动事件 0
+# B14
+15:19:30.98 VM sleeping FS connected
+15:20:08.17 VM waking FS connected
+15:20:15.90 VM running FS connected
+# B15
+15:22:40.55 VM sleeping FS connected
+15:22:45.32 VM waking FS connected
+15:22:46.22 VM running FS connected
+# B11
+15:28:53.94 VM sleeping FS connected
+15:29:10.52 VM waking FS connected
+15:29:11.47 VM running FS connected

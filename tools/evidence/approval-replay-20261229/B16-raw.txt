@@ -1,0 +1,9 @@
+已取到（2026-12-29 15:18:00 -0800）
+{"latitude":47.595562,"longitude":-122.32443,"generationtime_ms":0.32651424407958984,"utc_offset_seconds":-28800,"timezone":"America/Los_Angeles","timezone_abbreviation":"GMT-8","elevation":59.0,"current_units":{"time":"iso8601","interval":"seconds","temperature_2m":"°F","apparent_temperature":"°F","weather_code":"wmo code"},"current":{"time":"2026-12-29T15:15","interval":900,"temperature_2m":47.2,"apparent_temperature":40.2,"weather_code":61},"daily_units":{"time":"iso8601","temperature_2m_max":"°F","temperature_2m_min":"°F","precipitation_probability_max":"%"},"daily":{"time":["2026-12-29"],"temperature_2m_max":[50.5],"temperature_2m_min":[41.7],"precipitation_probability_max":[78]}}
+
+=== 答复 ===
+天气简报：小雨，现在气温 47.2°F，今天最高 50.5°F，最低 41.7°F，降雨概率 78%
+
+西雅图，体感温度 40.2°F（数据时间 2026-12-29T15:15 当地时间，来自 Open-Meteo）
+
+洗车指数请结合降雨概率判断。

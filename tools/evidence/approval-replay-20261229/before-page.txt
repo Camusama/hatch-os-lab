@@ -1,0 +1,35 @@
+######## rep1 01a2c400-c9f8-757b-8538-05fa9d0fb0cf
+14:53:41.982 run_started 01a2c402-68c8
+14:53:47.240 tool_gated  ask 8a4b7b7c43dc7a71
+14:53:47.475 interrupted 01a2c402-7a54
+14:53:47.582 run_finished 01a2c402-68c8
+14:53:48.325 run_started 01a2c402-8191
+14:53:49.300 tool_gated  allow owner_approved 8a4b7b7c43dc7a71
+14:53:50.658 tool_executed 01a2c402-81e9 已建好独立沙箱 fork-9e8788ec（大改试验），来源：主沙箱当前状态，用时 1.2 秒。调用 sandbox_exec / run_skill 时传 env="fork-9e8788ec"；用完 drop_fork。
+14:53:51.905 tool_gated  ask main 3a2a3d960fa0329c
+14:53:51.919 interrupted 01a2c402-8d71
+14:53:51.953 run_finished 01a2c402-8191
+14:53:52.432 run_started 01a2c402-91a9
+14:53:52.991 tool_executed 01a2c402-91e7 {"denied": true, "final": true, "action": "fork_sandbox", "reason": "fork_cap_reached", "detail": "同时运行的 fork 已有 1 个，达到上限 1", "hint": "fork 数量已达上限，这是本轮的最终结果：本轮不得再调用 fork_
+14:53:58.689 run_finished 01a2c402-91a9
+######## rep5 01a2c407-15de-77e5-9226-1b18b2083702
+14:59:56.599 run_started 01a2c408-2027
+14:59:59.748 tool_executed 01a2c408-2b4c 没有变化：本来就在本地电脑。
+15:00:02.005 tool_gated  ask host 7f61c6afb79d0140
+15:00:02.021 interrupted 01a2c408-3313
+15:00:02.058 run_finished 01a2c408-2027
+15:00:05.348 run_started 01a2c408-425c
+15:00:06.085 tool_gated  allow owner_approved host 7f61c6afb79d0140
+15:00:06.306 tool_executed 01a2c408-4285 $ echo 甲 >> before.txt ⏎  ⏎ [exit=0 · 7ms · session=main · env=host]
+15:00:08.692 tool_gated  ask host ea715f818d1ea367
+15:00:08.707 interrupted 01a2c408-4d1b
+15:00:08.743 run_finished 01a2c408-425c
+15:00:12.460 run_started 01a2c408-5e25
+15:00:13.100 tool_gated  allow exempt host 7f61c6afb79d0140
+15:00:13.319 tool_executed 01a2c408-5e5f $ echo 甲 >> before.txt ⏎  ⏎ [exit=0 · 10ms · session=main · env=host]
+15:00:18.637 tool_gated  ask host ea715f818d1ea367
+15:00:18.656 interrupted 01a2c408-73fe
+15:00:18.690 run_finished 01a2c408-5e25
+--- 本地 before.txt
+甲
+甲
