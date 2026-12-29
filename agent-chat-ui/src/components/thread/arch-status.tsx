@@ -212,10 +212,14 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
       </Row>
       {notice && <div role="alert" className="text-danger text-xs">{notice}</div>}
       <ComputeSwitch threadId={threadId} compute={arch?.compute} stale={arch?.forThread !== threadId} onSwitched={refresh} />
-      <RecentList id="vm" title="沙箱里最近的命令" items={vm.recent} empty="还没有记录" />
-      <RecentList id="host" title="本地电脑上最近的命令" items={arch?.compute?.recent.host} empty="还没有记录" />
-      {!!arch?.compute?.recent.cloud?.length && (
-        <RecentList id="cloud" title="云端最近的命令" items={arch.compute.recent.cloud} empty="还没有记录" />
+      {!loading && (
+        <>
+          <RecentList id="vm" title="沙箱里最近的命令" items={vm.recent} empty="还没有记录" />
+          <RecentList id="host" title="本地电脑上最近的命令" items={arch?.compute?.recent.host} empty="还没有记录" />
+          {!!arch?.compute?.recent.cloud?.length && (
+            <RecentList id="cloud" title="云端最近的命令" items={arch.compute.recent.cloud} empty="还没有记录" />
+          )}
+        </>
       )}
       <Row
         id="fs"
