@@ -8,7 +8,6 @@ export interface MultimodalPreviewProps {
   removable?: boolean;
   onRemove?: () => void;
   className?: string;
-  size?: "sm" | "md" | "lg";
 }
 
 export const MultimodalPreview: React.FC<MultimodalPreviewProps> = ({
@@ -16,7 +15,6 @@ export const MultimodalPreview: React.FC<MultimodalPreviewProps> = ({
   removable = false,
   onRemove,
   className,
-  size = "md",
 }) => {
   // Image block
   if (
@@ -25,17 +23,14 @@ export const MultimodalPreview: React.FC<MultimodalPreviewProps> = ({
     block.mimeType.startsWith("image/")
   ) {
     const url = `data:${block.mimeType};base64,${block.data}`;
-    let imgClass: string = "rounded-md object-cover h-16 w-16 text-lg";
-    if (size === "sm") imgClass = "rounded-md object-cover h-10 w-10 text-base";
-    if (size === "lg") imgClass = "rounded-md object-cover h-24 w-24 text-xl";
     return (
       <div className={cn("relative inline-block", className)}>
         <Image
           src={url}
           alt={String(block.metadata?.name || "uploaded image")}
-          className={imgClass}
-          width={size === "sm" ? 16 : size === "md" ? 32 : 48}
-          height={size === "sm" ? 16 : size === "md" ? 32 : 48}
+          className="rounded-md object-cover h-16 w-16 text-lg"
+          width={32}
+          height={32}
         />
         {removable && (
           <button
@@ -64,14 +59,11 @@ export const MultimodalPreview: React.FC<MultimodalPreviewProps> = ({
       >
         <div className="flex flex-shrink-0 flex-col items-start justify-start">
           <File
-            className={cn(
-              "text-teal-700",
-              size === "sm" ? "h-5 w-5" : "h-7 w-7",
-            )}
+            className="text-teal-700 h-7 w-7"
           />
         </div>
         <span
-          className={cn("min-w-0 flex-1 text-sm break-all text-foreground")}
+          className="min-w-0 flex-1 text-sm break-all text-foreground"
           style={{ wordBreak: "break-all", whiteSpace: "pre-wrap" }}
         >
           {String(filename)}

@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { ContentBlock } from "@langchain/core/messages";
 import { fileToContentBlock } from "@/lib/multimodal-utils";
 
-export const SUPPORTED_FILE_TYPES = [
+const SUPPORTED_FILE_TYPES = [
   "image/jpeg",
   "image/png",
   "image/gif",
@@ -11,15 +11,9 @@ export const SUPPORTED_FILE_TYPES = [
   "application/pdf",
 ];
 
-interface UseFileUploadOptions {
-  initialBlocks?: ContentBlock.Multimodal.Data[];
-}
-
-export function useFileUpload({
-  initialBlocks = [],
-}: UseFileUploadOptions = {}) {
+export function useFileUpload() {
   const [contentBlocks, setContentBlocks] =
-    useState<ContentBlock.Multimodal.Data[]>(initialBlocks);
+    useState<ContentBlock.Multimodal.Data[]>([]);
   const dropRef = useRef<HTMLDivElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const dragCounter = useRef(0);
@@ -191,8 +185,6 @@ export function useFileUpload({
     setContentBlocks((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const resetBlocks = () => setContentBlocks([]);
-
   /**
    * Handle paste event for files (images, PDFs)
    * Can be used as onPaste={handlePaste} on a textarea or input
@@ -263,7 +255,6 @@ export function useFileUpload({
     handleFileUpload,
     dropRef,
     removeBlock,
-    resetBlocks,
     dragOver,
     handlePaste,
   };

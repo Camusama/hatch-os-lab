@@ -4,28 +4,24 @@
  * （技能是 agent 的工具），结果先回到 agent，由它用对话方式回应；
  * 原始输出收在工具调用详情里，正文不贴原始转储。
  */
-export type SlashCommand = {
+type SlashCommand = {
   name: string;
-  skill: string;
   desc: string;
   argHint?: string;
 };
 
 export const SLASH_COMMANDS: SlashCommand[] = [
-  { name: "hf_info", skill: "hf_info.py", desc: "查 Hugging Face 模型信息", argHint: "模型 id，如 gpt2" },
-  { name: "hf_tokenize", skill: "hf_tokenize.py", desc: "用 GPT-2 分词器分词", argHint: "文本" },
-  { name: "weather", skill: "weather.py", desc: "查天气（wttr.in 实时）", argHint: "城市，如 Bellevue" },
-  { name: "fx", skill: "fx.py", desc: "查汇率（Frankfurter 实时）", argHint: "如 100 USD CNY" },
-  { name: "fetch", skill: "fetch.py", desc: "抓取网页正文摘要", argHint: "URL" },
-  { name: "uuid", skill: "uuid.py", desc: "生成一个 UUID" },
-  { name: "sha256", skill: "sha256.py", desc: "算文本的 SHA-256", argHint: "文本" },
+  { name: "hf_info", desc: "查 Hugging Face 模型信息", argHint: "模型 id，如 gpt2" },
+  { name: "hf_tokenize", desc: "用 GPT-2 分词器分词", argHint: "文本" },
+  { name: "weather", desc: "查天气（wttr.in 实时）", argHint: "城市，如 Bellevue" },
+  { name: "fx", desc: "查汇率（Frankfurter 实时）", argHint: "如 100 USD CNY" },
+  { name: "fetch", desc: "抓取网页正文摘要", argHint: "URL" },
+  { name: "uuid", desc: "生成一个 UUID" },
+  { name: "sha256", desc: "算文本的 SHA-256", argHint: "文本" },
 ];
 
-export function parseSlash(
-  text: string,
-): { cmd: SlashCommand; args: string } | null {
-  const m = text.trim().match(/^\/(\S+)\s*([\s\S]*)$/);
-  if (!m) return null;
-  const cmd = SLASH_COMMANDS.find((c) => c.name === m[1]);
-  return cmd ? { cmd, args: m[2] ?? "" } : null;
+/** 输入是不是一条认得的斜杠命令 */
+export function isKnownSlashCommand(text: string): boolean {
+  const name = text.trim().match(/^\/(\S+)/)?.[1];
+  return SLASH_COMMANDS.some((c) => c.name === name);
 }

@@ -111,7 +111,6 @@ export function HumanMessage({
                         <MultimodalPreview
                           key={idx}
                           block={block}
-                          size="md"
                         />,
                       );
                     }

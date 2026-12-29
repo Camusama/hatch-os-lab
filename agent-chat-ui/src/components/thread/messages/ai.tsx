@@ -11,8 +11,6 @@ import { ToolCalls, ToolResult } from "./tool-calls";
 import { MessageContentComplex } from "@langchain/core/messages";
 import { Fragment } from "react/jsx-runtime";
 import { plainResult, plainTaskText } from "@/lib/plain-words";
-import { isAgentInboxInterruptSchema } from "@/lib/agent-inbox-interrupt";
-import { ThreadView } from "../agent-inbox";
 import { useQueryState, parseAsBoolean } from "nuqs";
 import { GenericInterruptView } from "./generic-interrupt";
 import { ApprovalRequestCard, isApprovalRequest } from "./approval-card";
@@ -82,27 +80,17 @@ function Interrupt({
   isLastMessage,
   hasNoAIOrToolMessages,
 }: InterruptProps) {
-  const fallbackValue = Array.isArray(interrupt)
+  if (!interrupt || !(isLastMessage || hasNoAIOrToolMessages)) return null;
+  const value = Array.isArray(interrupt)
     ? (interrupt as Record<string, any>[])
-    : (((interrupt as { value?: unknown } | undefined)?.value ??
-        interrupt) as Record<string, any>);
-
-  return (
-    <>
-      {isAgentInboxInterruptSchema(interrupt) &&
-        (isLastMessage || hasNoAIOrToolMessages) && (
-          <ThreadView interrupt={interrupt} />
-        )}
-      {interrupt &&
-      !isAgentInboxInterruptSchema(interrupt) &&
-      (isLastMessage || hasNoAIOrToolMessages) ? (
-        isApprovalRequest(fallbackValue) ? (
-          <ApprovalRequestCard value={fallbackValue} />
-        ) : (
-          <GenericInterruptView interrupt={fallbackValue} />
-        )
-      ) : null}
-    </>
+    : (((interrupt as { value?: unknown }).value ?? interrupt) as Record<
+        string,
+        any
+      >);
+  return isApprovalRequest(value) ? (
+    <ApprovalRequestCard value={value} />
+  ) : (
+    <GenericInterruptView interrupt={value} />
   );
 }
 

@@ -37,10 +37,6 @@ export function getScroll(key: string): ScrollMem | undefined {
   return load()[key];
 }
 
-export function forgetScroll(key: string) {
-  delete load()[key];
-}
-
 /** 把 scrollTop 设到 top；内容还在加载（scrollHeight 不够）时重试，最多 ~1.2s。 */
 export function restoreTop(el: HTMLElement, top: number, done: () => void) {
   const t0 = performance.now();
@@ -56,6 +52,6 @@ export function restoreTop(el: HTMLElement, top: number, done: () => void) {
   tick();
 }
 
-export const AT_BOTTOM_PX = 48;
+const AT_BOTTOM_PX = 48;
 export const isAtBottomEl = (el: HTMLElement) =>
   el.scrollHeight - el.scrollTop - el.clientHeight <= AT_BOTTOM_PX;

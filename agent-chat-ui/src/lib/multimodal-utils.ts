@@ -41,7 +41,7 @@ export async function fileToContentBlock(
 }
 
 // Helper to convert File to base64 string
-export async function fileToBase64(file: File): Promise<string> {
+async function fileToBase64(file: File): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onloadend = () => {

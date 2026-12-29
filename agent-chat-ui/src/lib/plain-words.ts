@@ -6,7 +6,7 @@
  * 审批档位的说法与 agent-backend graph.py 系统提示词【用词】一致，改一处要改两处。
  */
 
-export const LEVEL_LABEL: Record<string, string> = {
+const LEVEL_LABEL: Record<string, string> = {
   full: "全部放行",
   "approve-for-me": "敏感的先问你",
   ask: "动手前都先问你",
@@ -309,7 +309,7 @@ export function auditVerdict(v: string): string {
 }
 
 /** 后台服务与存储：[名称, 说明]。没登记的原样显示 */
-export const SERVICE_LABEL: Record<string, string> = {
+const SERVICE_LABEL: Record<string, string> = {
   authd: "钥匙保管",
   edge: "消息进出口",
   "egress-gate": "上网出口",

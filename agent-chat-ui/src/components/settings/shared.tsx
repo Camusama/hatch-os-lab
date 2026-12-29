@@ -52,10 +52,8 @@ export function usePref(key: string, initial: string) {
 
 export function LogViewer({
   source,
-  label = "查看日志",
 }: {
   source: string;
-  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<string[] | null>(null);
@@ -80,7 +78,7 @@ export function LogViewer({
           if (n && lines === null) load();
         }}
       >
-        {open ? "收起日志" : label}
+        {open ? "收起日志" : "查看日志"}
       </button>
       {open && (
         <div className="mt-1">

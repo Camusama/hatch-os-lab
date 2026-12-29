@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { useStreamContext } from "@/providers/Stream";
 import {
   SLASH_COMMANDS,
-  parseSlash,
+  isKnownSlashCommand,
 } from "./slash-skills";
 import { VoiceMode } from "./voice-mode";
 import { useState, FormEvent } from "react";
@@ -37,7 +37,7 @@ import { HEADER_H, useSideDrawer } from "./side-drawer";
 import { getContentString } from "./utils";
 import { useHub } from "@/providers/Hub";
 import { toast } from "sonner";
-import { getScroll, saveScroll, restoreTop, isAtBottomEl } from "@/lib/scroll-memory";
+import { saveScroll, isAtBottomEl } from "@/lib/scroll-memory";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
@@ -87,7 +87,7 @@ function ScrollMemory(props: {
   settled: boolean;
   onRestoring: (v: boolean) => void;
 }) {
-  const { scrollRef, scrollToBottom, stopScroll } = useStickToBottomContext();
+  const { scrollRef, scrollToBottom } = useStickToBottomContext();
   const active = useRef<string | null>(null);
   const { threadId, settled, onRestoring } = props;
 
@@ -173,7 +173,7 @@ export function Thread() {
   const { drawer, open: openDrawer, close: closeDrawer } = useSideDrawer();
 
   const [threadId, _setThreadId] = useQueryState("threadId");
-  const [chatHistoryOpen, setChatHistoryOpen] = useQueryState(
+  const [chatHistoryOpen] = useQueryState(
     "chatHistoryOpen",
     parseAsBoolean.withDefault(false),
   );
@@ -188,7 +188,6 @@ export function Thread() {
     handleFileUpload,
     dropRef,
     removeBlock,
-    resetBlocks: _resetBlocks,
     dragOver,
     handlePaste,
   } = useFileUpload();
@@ -230,7 +229,6 @@ export function Thread() {
   // ---- 斜杠技能：/名字 参数 作为普通消息交给 agent，由它用 run_skill 执行，
   // ---- 结果先回到 agent，agent 用对话的方式转述（原始输出在工具调用详情里可展开）。
   const [slashIdx, setSlashIdx] = useState(0);
-  const displayMessages = messages;
   const slashTyping = input.match(/^\/(\S*)$/);
   const slashMatches = slashTyping
     ? SLASH_COMMANDS.filter((c) => c.name.startsWith(slashTyping[1]))
@@ -343,7 +341,7 @@ export function Thread() {
     e.preventDefault();
     if (input.trim().length === 0 && contentBlocks.length === 0) return;
     if (hub.pendingSideId) return; // 新侧聊还在对齐真实 id，避免发出去落到幽灵线程
-    if (input.trim().startsWith("/") && !parseSlash(input.trim())) {
+    if (input.trim().startsWith("/") && !isKnownSlashCommand(input)) {
       toast.error("未知技能命令", {
         description:
           "可用：" + SLASH_COMMANDS.map((c) => "/" + c.name).join("  "),
@@ -526,7 +524,7 @@ export function Thread() {
               contentClassName="chat-column pt-4 pb-10 mx-auto flex flex-col gap-6 w-full min-w-0 max-w-[45rem]"
               content={
                 <>
-                  {chatStarted && displayMessages.length === 0 && !isLoading && (
+                  {chatStarted && messages.length === 0 && !isLoading && (
                     <div
                       data-testid="empty-hint"
                       className="text-ink-tertiary pt-[22vh] text-center text-[15px]"
@@ -538,7 +536,7 @@ export function Thread() {
                         : "有什么可以帮你？"}
                     </div>
                   )}
-                  {displayMessages
+                  {messages
                     .filter((m) => !m.id?.startsWith(DO_NOT_RENDER_ID_PREFIX))
                     .map((message, index) =>
                       message.type === "human" ? (

@@ -1,11 +1,6 @@
 import type { Message } from "@langchain/langgraph-sdk";
 
-/**
- * Extracts a string summary from a message's content, supporting multimodal (text, image, file, etc.).
- * - If text is present, returns the joined text.
- * - If not, returns a label for the first non-text modality (e.g., 'Image', 'Other').
- * - If unknown, returns 'Multimodal message'.
- */
+/** 消息里的文字部分；图片、文件不算，只有附件时返回空串。 */
 export function getContentString(content: Message["content"]): string {
   if (typeof content === "string") return content;
   const texts = content

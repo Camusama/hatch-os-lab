@@ -22,7 +22,7 @@ import { ensureConversation } from "@/lib/api/hub";
 import { ConnectForm } from "@/components/connect-form";
 import { toast } from "sonner";
 
-export type StateType = { messages: Message[]; ui?: UIMessage[] };
+type StateType = { messages: Message[]; ui?: UIMessage[] };
 
 const useTypedStream = useStream<
   StateType,
@@ -216,5 +216,3 @@ export const useStreamContext = (): StreamContextType => {
   }
   return context;
 };
-
-export default StreamContext;
