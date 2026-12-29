@@ -1,8 +1,8 @@
 import React from "react";
-import { MultimodalPreview } from "./MultimodalPreview";
+import { AttachmentPreview } from "./attachment-preview";
 import { ContentBlock } from "@langchain/core/messages";
 
-interface ContentBlocksPreviewProps {
+interface AttachmentListProps {
   blocks: ContentBlock.Multimodal.Data[];
   onRemove: (idx: number) => void;
 }
@@ -10,7 +10,7 @@ interface ContentBlocksPreviewProps {
 /**
  * Renders a preview of content blocks with optional remove functionality.
  */
-export const ContentBlocksPreview: React.FC<ContentBlocksPreviewProps> = ({
+export const AttachmentList: React.FC<AttachmentListProps> = ({
   blocks,
   onRemove,
 }) => {
@@ -18,7 +18,7 @@ export const ContentBlocksPreview: React.FC<ContentBlocksPreviewProps> = ({
   return (
     <div className={"flex flex-wrap gap-2 p-3.5 pb-0"}>
       {blocks.map((block, idx) => (
-        <MultimodalPreview
+        <AttachmentPreview
           key={idx}
           block={block}
           removable

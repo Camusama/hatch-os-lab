@@ -3,14 +3,14 @@ import { File, X as XIcon } from "lucide-react";
 import { ContentBlock } from "@langchain/core/messages";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
-export interface MultimodalPreviewProps {
+export interface AttachmentPreviewProps {
   block: ContentBlock.Multimodal.Data;
   removable?: boolean;
   onRemove?: () => void;
   className?: string;
 }
 
-export const MultimodalPreview: React.FC<MultimodalPreviewProps> = ({
+export const AttachmentPreview: React.FC<AttachmentPreviewProps> = ({
   block,
   removable = false,
   onRemove,

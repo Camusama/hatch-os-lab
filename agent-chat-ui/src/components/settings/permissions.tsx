@@ -11,127 +11,188 @@ import {
 } from "@/lib/plain-words";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { Card, Row } from "./shared";
+import { Card, Row } from "./parts";
 
-function ApprovalLevelsCard({ sys }: { sys: Sys }) {
-  const [d, setD] = useState<Levels | null>(null);
-  const [err, setErr] = useState(false);
-  const load = useCallback(async () => {
-    try {
-      setD(await loadLevels());
-      setErr(false);
-    } catch {
-      setErr(true);
-    }
-  }, []);
-  useEffect(() => {
-    load();
-  }, [load, sys]);
-  const save = async (subject: string, level: string | null) => {
-    try {
-      setD(await saveLevel(subject, level));
-      toast.success("审批等级已保存，即时生效");
-    } catch {
-      toast.error("保存失败");
-    }
-  };
-  const sel = (
-    value: string,
-    onChange: (v: string) => void,
-    label: string,
-    inherit?: string,
-  ) => (
+function LevelSelect({
+  label,
+  value,
+  levels,
+  inheritLabel,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  levels: string[];
+  /** 给了才有「跟随默认」这一项，选它时 onChange 收到空串 */
+  inheritLabel?: string;
+  onChange: (level: string) => void;
+}) {
+  return (
     <select
       aria-label={label}
       className="bg-background text-foreground rounded border px-2 py-1 text-sm"
       value={value}
       onChange={(e) => onChange(e.target.value)}
     >
-      {inherit && <option value="">{inherit}</option>}
-      {(d?.levels ?? []).map((l: string) => (
+      {inheritLabel && <option value="">{inheritLabel}</option>}
+      {levels.map((level) => (
         <option
-          key={l}
-          value={l}
+          key={level}
+          value={level}
         >
-          {levelLabel(l)}
+          {levelLabel(level)}
         </option>
       ))}
     </select>
   );
-  const live: string[] = d?.threadIds ?? [];
-  const orphans = Object.keys(d?.overrides ?? {}).filter(
-    (t) => !live.includes(t),
+}
+
+function ConversationLevelRow({
+  id,
+  config,
+  deleted = false,
+  onSave,
+}: {
+  id: string;
+  config: Levels;
+  /** 对话已经删了，只剩这行设置 */
+  deleted?: boolean;
+  onSave: (level: string | null) => void;
+}) {
+  const own = config.overrides[id];
+  const inherited = `跟随默认（${levelLabel(config.default)}）`;
+  return (
+    <div
+      className="flex items-center justify-between gap-2 py-1.5 text-sm"
+      data-testid={`level-row-${id}`}
+    >
+      <span className="break-all">
+        {id.slice(0, 8)}…
+        {deleted && (
+          <span className="text-muted-foreground"> （对话已删除）</span>
+        )}
+        {!own && (
+          <span className="text-muted-foreground">
+            {" "}
+            跟随默认：{levelLabel(config.default)}
+          </span>
+        )}
+      </span>
+      <span className="flex items-center gap-1">
+        <LevelSelect
+          label={`对话 ${id.slice(0, 8)} 的审批等级`}
+          value={own ?? ""}
+          levels={config.levels}
+          inheritLabel={inherited}
+          onChange={(level) => onSave(level || null)}
+        />
+        {deleted && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => onSave(null)}
+            aria-label="清理该行"
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        )}
+      </span>
+    </div>
   );
-  const row = (id: string, orphan = false) => {
-    if (!d) return null;
-    const own = d.overrides[id];
-    return (
-      <div
-        key={id}
-        className="flex items-center justify-between gap-2 py-1.5 text-sm"
-        data-testid={`level-row-${id}`}
-      >
-        <span className="break-all">
-          {id.slice(0, 8)}…
-          {orphan && (
-            <span className="text-muted-foreground"> （对话已删除）</span>
-          )}
-          {!own && (
-            <span className="text-muted-foreground">
-              {" "}
-              跟随默认：{levelLabel(d.default)}
-            </span>
-          )}
-        </span>
-        <span className="flex items-center gap-1">
-          {sel(
-            own ?? "",
-            (v) => save(`thread:${id}`, v || null),
-            `对话 ${id.slice(0, 8)} 的审批等级`,
-            `跟随默认（${levelLabel(d.default)}）`,
-          )}
-          {orphan && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => save(`thread:${id}`, null)}
-              aria-label="清理该行"
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          )}
-        </span>
-      </div>
-    );
+}
+
+function ApprovalLevelsCard({ sys }: { sys: Sys }) {
+  const [config, setConfig] = useState<Levels | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      setConfig(await loadLevels());
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+  // sys 变了 = 用户点了「刷新状态」，这里一起重取
+  useEffect(() => {
+    load();
+  }, [load, sys]);
+  const save = async (subject: string, level: string | null) => {
+    try {
+      setConfig(await saveLevel(subject, level));
+      toast.success("审批等级已保存，即时生效");
+    } catch {
+      toast.error("保存失败");
+    }
   };
   return (
     <Card title="审批等级">
-      {err && <div className="text-sm">暂时读不到</div>}
-      {d && (
-        <>
-          <Row
-            k="默认等级"
-            v={sel(d.default, (v) => save("default", v), "默认审批等级")}
-          />
-          <p className="text-muted-foreground my-2 text-xs">
-            先看对话自己设的，没设就用默认的；另开的任务跟随派出它的那条对话。改完马上生效。
-          </p>
-          <div className="mb-1 text-sm font-medium">
-            对话（{live.length}），其中单独设过的{" "}
-            {live.filter((t) => d.overrides[t]).length} 条
-          </div>
-          {live.map((t) => row(t))}
-          {orphans.length > 0 && (
-            <>
-              <div className="mt-2 mb-1 text-sm font-medium">
-                已删除对话留下的设置（{orphans.length}）
-              </div>
-              {orphans.map((t) => row(t, true))}
-            </>
-          )}
-        </>
+      {failed && <div className="text-sm">暂时读不到</div>}
+      {config && (
+        <LevelsForm
+          config={config}
+          save={save}
+        />
       )}
     </Card>
+  );
+}
+
+function LevelsForm({
+  config,
+  save,
+}: {
+  config: Levels;
+  save: (subject: string, level: string | null) => void;
+}) {
+  const conversations = config.threadIds;
+  const deleted = Object.keys(config.overrides).filter(
+    (id) => !conversations.includes(id),
+  );
+  const customized = conversations.filter((id) => config.overrides[id]);
+  return (
+    <>
+      <Row
+        label="默认等级"
+        value={
+          <LevelSelect
+            label="默认审批等级"
+            value={config.default}
+            levels={config.levels}
+            onChange={(level) => save("default", level)}
+          />
+        }
+      />
+      <p className="text-muted-foreground my-2 text-xs">
+        先看对话自己设的，没设就用默认的；另开的任务跟随派出它的那条对话。改完马上生效。
+      </p>
+      <div className="mb-1 text-sm font-medium">
+        对话（{conversations.length}），其中单独设过的 {customized.length} 条
+      </div>
+      {conversations.map((id) => (
+        <ConversationLevelRow
+          key={id}
+          id={id}
+          config={config}
+          onSave={(level) => save(`thread:${id}`, level)}
+        />
+      ))}
+      {deleted.length > 0 && (
+        <>
+          <div className="mt-2 mb-1 text-sm font-medium">
+            已删除对话留下的设置（{deleted.length}）
+          </div>
+          {deleted.map((id) => (
+            <ConversationLevelRow
+              key={id}
+              id={id}
+              config={config}
+              deleted
+              onSave={(level) => save(`thread:${id}`, level)}
+            />
+          ))}
+        </>
+      )}
+    </>
   );
 }
 
@@ -149,15 +210,15 @@ export function PermissionsSection({ sys }: { sys: Sys }) {
           title={whoLabel(caller)}
         >
           <Row
-            k="可用动作"
-            v={
+            label="可用动作"
+            value={
               (scope.allowed_actions ?? []).map(actionLabel).join("、") || "无"
             }
           />
           {scope.may_message && (
             <Row
-              k="可发消息给"
-              v={scope.may_message.map(whoLabel).join("、") || "无"}
+              label="可发消息给"
+              value={scope.may_message.map(whoLabel).join("、") || "无"}
             />
           )}
         </Card>

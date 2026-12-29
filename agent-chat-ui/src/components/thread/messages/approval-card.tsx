@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { approvalContent, approvalReason, toolLabel } from "@/lib/plain-words";
-import { useStreamContext } from "@/providers/Stream";
+import { useStreamContext } from "@/providers/stream";
 
 /**
  * 审批卡：后端 interrupt({type:"approval_request", ...}) 的专用视图。

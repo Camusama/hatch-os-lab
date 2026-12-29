@@ -1,13 +1,20 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { loadLogs } from "@/lib/api/system";
 
-export function Row({ k, v }: { k: string; v: React.ReactNode }) {
+/** 一行「名称 — 值」 */
+export function Row({
+  label,
+  value,
+}: {
+  label: string;
+  value: React.ReactNode;
+}) {
   return (
     <div className="flex items-start justify-between gap-4 py-1.5 text-sm">
-      <span className="text-muted-foreground shrink-0">{k}</span>
-      <span className="text-right break-all">{v}</span>
+      <span className="text-muted-foreground shrink-0">{label}</span>
+      <span className="text-right break-all">{value}</span>
     </div>
   );
 }
@@ -37,35 +44,25 @@ export function Badge({ ok, text }: { ok: boolean; text: string }) {
   );
 }
 
-export function usePref(key: string, initial: string) {
-  const [v, setV] = useState(initial);
-  useEffect(() => {
-    const s = localStorage.getItem(key);
-    if (s) setV(s);
-  }, [key]);
-  const set = (x: string) => {
-    setV(x);
-    localStorage.setItem(key, x);
-  };
-  return [v, set] as const;
-}
+export const OnlineBadge = ({ ok }: { ok: boolean }) => (
+  <Badge
+    ok={ok}
+    text={ok ? "在线" : "离线"}
+  />
+);
 
-export function LogViewer({
-  source,
-}: {
-  source: string;
-}) {
+export function LogViewer({ source }: { source: string }) {
   const [open, setOpen] = useState(false);
   const [lines, setLines] = useState<string[] | null>(null);
-  const [err, setErr] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const load = async () => {
-    setErr(null);
+    setError(null);
     try {
-      const d = await loadLogs(source);
-      if (d.error) setErr(d.error);
-      else setLines(d.lines ?? []);
+      const log = await loadLogs(source);
+      if (log.error) setError(log.error);
+      else setLines(log.lines ?? []);
     } catch (e) {
-      setErr(String(e));
+      setError(String(e));
     }
   };
   return (
@@ -73,9 +70,8 @@ export function LogViewer({
       <button
         className="text-primary text-xs underline"
         onClick={() => {
-          const n = !open;
-          setOpen(n);
-          if (n && lines === null) load();
+          setOpen(!open);
+          if (!open && lines === null) load();
         }}
       >
         {open ? "收起日志" : "查看日志"}
@@ -88,8 +84,8 @@ export function LogViewer({
           >
             刷新
           </button>
-          {err && <p className="text-destructive text-xs">{err}</p>}
-          {lines === null && !err && (
+          {error && <p className="text-destructive text-xs">{error}</p>}
+          {lines === null && !error && (
             <p className="text-muted-foreground text-xs">读取中…</p>
           )}
           {lines && (

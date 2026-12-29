@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryState } from "nuqs";
 import { XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useHub, HubTask, TaskStatus } from "@/providers/Hub";
+import { useHub, HubTask, TaskStatus } from "@/providers/hub";
 import { approvalContent, approvalReason, kindLabel, plainResult, plainStep, taskTitle, toolLabel } from "@/lib/plain-words";
 import { ArchStatus } from "./arch-status";
 import { COLUMN, drawerStyle } from "./side-drawer";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -9,6 +9,12 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { loadSystem, type Sys } from "@/lib/api/system";
+import {
+  applyAppearance,
+  ASSISTANT_NAME_CHANGED,
+  DEFAULT_ASSISTANT_NAME,
+  PREFERENCE,
+} from "@/lib/preferences";
 import { toast } from "sonner";
 import {
   Settings,
@@ -27,64 +33,156 @@ import {
   HelpCircle,
   LogOut,
   RefreshCw,
+  type LucideIcon,
 } from "lucide-react";
+import { BrowserSection } from "./settings/browser";
 import { ChannelsSection } from "./settings/channels";
 import { ComputerSection } from "./settings/computer";
-import { BrowserSection, ConnectorsSection } from "./settings/connectors";
+import { ConnectorsSection } from "./settings/connectors";
+import { ConversationDataSection } from "./settings/conversation-data";
 import { DevicesSection } from "./settings/devices";
+import { FilesystemSection } from "./settings/filesystem";
 import { GeneralSection } from "./settings/general";
-import { HelpSection, SignoutSection, WalletSection } from "./settings/misc";
+import { HelpSection } from "./settings/help";
 import { PermissionsSection } from "./settings/permissions";
-import { DataSection, FilesystemSection } from "./settings/storage";
+import { SignoutSection } from "./settings/signout";
 import { VaultSection } from "./settings/vault";
-import { VoiceAvatarSection, VoiceInputSection } from "./settings/voice";
+import { VoiceAvatarSection } from "./settings/voice-avatar";
+import { VoiceInputSection } from "./settings/voice-input";
+import { WalletSection } from "./settings/wallet";
 
 /**
  * 左下角「设置」：对照 Muse 本体的设置页（通用/浏览器/连接器/电脑使用/
  * 文件系统访问权限/语音输入/钱包/安全存储/权限/消息渠道/设备/数据控制/
  * 声音和虚拟形象/帮助与支持/退出）逐项复刻，能接真实数据的都接复刻栈
  * 的真实状态，不是摆样子的空壳。各分区在 components/settings/ 下，取数在 lib/api/。
+ * 加一个分区：写好组件，在 SECTIONS 里加一行。
  */
 
-const SECTIONS = [
-  { id: "general", label: "通用", icon: Settings },
-  { id: "browser", label: "浏览器", icon: Globe },
-  { id: "connectors", label: "连接器", icon: Plug },
-  { id: "computer", label: "电脑使用", icon: Monitor },
-  { id: "filesystem", label: "文件系统访问权限", icon: Folder },
-  { id: "voice-input", label: "语音输入", icon: Mic },
-  { id: "wallet", label: "钱包", icon: Wallet },
-  { id: "vault", label: "安全存储", icon: Shield },
-  { id: "permissions", label: "权限", icon: Key },
-  { id: "channels", label: "消息渠道", icon: MessageSquare },
-  { id: "devices", label: "设备", icon: Cpu },
-  { id: "data", label: "数据控制", icon: Database },
-  { id: "voice-avatar", label: "声音和虚拟形象", icon: Volume2 },
-  { id: "help", label: "帮助与支持", icon: HelpCircle },
-  { id: "signout", label: "退出", icon: LogOut },
-] as const;
+type SectionContext = {
+  sys: Sys;
+  refresh: () => void;
+  /** 面板开着没有 */
+  open: boolean;
+  close: () => void;
+};
 
-type SectionId = (typeof SECTIONS)[number]["id"];
+const SECTIONS: {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  render: (context: SectionContext) => ReactNode;
+}[] = [
+  {
+    id: "general",
+    label: "通用",
+    icon: Settings,
+    render: ({ sys }) => <GeneralSection sys={sys} />,
+  },
+  {
+    id: "browser",
+    label: "浏览器",
+    icon: Globe,
+    render: ({ sys }) => <BrowserSection sys={sys} />,
+  },
+  {
+    id: "connectors",
+    label: "连接器",
+    icon: Plug,
+    render: (c) => (
+      <ConnectorsSection
+        sys={c.sys}
+        refresh={c.refresh}
+      />
+    ),
+  },
+  {
+    id: "computer",
+    label: "电脑使用",
+    icon: Monitor,
+    render: ({ sys }) => <ComputerSection sys={sys} />,
+  },
+  {
+    id: "filesystem",
+    label: "文件系统访问权限",
+    icon: Folder,
+    render: ({ sys }) => <FilesystemSection sys={sys} />,
+  },
+  {
+    id: "voice-input",
+    label: "语音输入",
+    icon: Mic,
+    render: () => <VoiceInputSection />,
+  },
+  {
+    id: "wallet",
+    label: "钱包",
+    icon: Wallet,
+    render: () => <WalletSection />,
+  },
+  {
+    id: "vault",
+    label: "安全存储",
+    icon: Shield,
+    render: ({ open }) => <VaultSection active={open} />,
+  },
+  {
+    id: "permissions",
+    label: "权限",
+    icon: Key,
+    render: ({ sys }) => <PermissionsSection sys={sys} />,
+  },
+  {
+    id: "channels",
+    label: "消息渠道",
+    icon: MessageSquare,
+    render: ({ sys }) => <ChannelsSection sys={sys} />,
+  },
+  {
+    id: "devices",
+    label: "设备",
+    icon: Cpu,
+    render: ({ sys }) => <DevicesSection sys={sys} />,
+  },
+  {
+    id: "data",
+    label: "数据控制",
+    icon: Database,
+    render: (c) => (
+      <ConversationDataSection
+        sys={c.sys}
+        refresh={c.refresh}
+      />
+    ),
+  },
+  {
+    id: "voice-avatar",
+    label: "声音和虚拟形象",
+    icon: Volume2,
+    render: () => <VoiceAvatarSection />,
+  },
+  {
+    id: "help",
+    label: "帮助与支持",
+    icon: HelpCircle,
+    render: () => <HelpSection />,
+  },
+  {
+    id: "signout",
+    label: "退出",
+    icon: LogOut,
+    render: ({ close }) => <SignoutSection close={close} />,
+  },
+];
 
 export function SettingsPanel() {
   const [open, setOpen] = useState(false);
+  // 首屏脚本已经按存过的偏好上过色；这里再对一次，换页回来也不会错
   useEffect(() => {
-    // 全站默认深色（对照 Muse 本体的样子）；用户在设置里选过则以其为准
-    // 默认浅色，不跟随系统；只有用户在设置里明确点了「深色」才是深色
-    const dark = localStorage.getItem("replica-appearance") === "dark";
-    document.documentElement.classList.toggle("dark", dark);
+    applyAppearance(localStorage.getItem(PREFERENCE.appearance));
   }, []);
-  const [assistantName, setAssistantName] = useState("主助手");
-  useEffect(() => {
-    const read = () =>
-      setAssistantName(
-        localStorage.getItem("replica-assistant-name") ?? "主助手",
-      );
-    read();
-    window.addEventListener("replica-name-changed", read);
-    return () => window.removeEventListener("replica-name-changed", read);
-  }, []);
-  const [section, setSection] = useState<SectionId>("general");
+  const assistantName = useAssistantName();
+  const [section, setSection] = useState(SECTIONS[0]);
   const [sys, setSys] = useState<Sys>(null);
   const [loading, setLoading] = useState(false);
 
@@ -134,8 +232,8 @@ export function SettingsPanel() {
             {SECTIONS.map((s) => (
               <button
                 key={s.id}
-                onClick={() => setSection(s.id)}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition ${section === s.id ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}
+                onClick={() => setSection(s)}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition ${section.id === s.id ? "bg-muted font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}
               >
                 <s.icon className="h-4 w-4 shrink-0" />
                 {s.label}
@@ -145,9 +243,7 @@ export function SettingsPanel() {
         </div>
         <div className="min-w-0 flex-1 overflow-y-auto p-5">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-xl font-semibold">
-              {SECTIONS.find((s) => s.id === section)?.label}
-            </h2>
+            <h2 className="text-xl font-semibold">{section.label}</h2>
             <Button
               variant="ghost"
               size="sm"
@@ -160,35 +256,24 @@ export function SettingsPanel() {
               刷新状态
             </Button>
           </div>
-          {section === "general" && <GeneralSection sys={sys} />}
-          {section === "browser" && <BrowserSection sys={sys} />}
-          {section === "connectors" && (
-            <ConnectorsSection
-              sys={sys}
-              refresh={refresh}
-            />
-          )}
-          {section === "computer" && <ComputerSection sys={sys} />}
-          {section === "filesystem" && <FilesystemSection sys={sys} />}
-          {section === "voice-input" && <VoiceInputSection />}
-          {section === "wallet" && <WalletSection />}
-          {section === "vault" && <VaultSection active={open} />}
-          {section === "permissions" && <PermissionsSection sys={sys} />}
-          {section === "channels" && <ChannelsSection sys={sys} />}
-          {section === "devices" && <DevicesSection sys={sys} />}
-          {section === "data" && (
-            <DataSection
-              sys={sys}
-              refresh={refresh}
-            />
-          )}
-          {section === "voice-avatar" && <VoiceAvatarSection />}
-          {section === "help" && <HelpSection />}
-          {section === "signout" && (
-            <SignoutSection close={() => setOpen(false)} />
-          )}
+          {section.render({ sys, refresh, open, close: () => setOpen(false) })}
         </div>
       </SheetContent>
     </Sheet>
   );
+}
+
+function useAssistantName() {
+  const [name, setName] = useState(DEFAULT_ASSISTANT_NAME);
+  useEffect(() => {
+    const read = () =>
+      setName(
+        localStorage.getItem(PREFERENCE.assistantName) ??
+          DEFAULT_ASSISTANT_NAME,
+      );
+    read();
+    window.addEventListener(ASSISTANT_NAME_CHANGED, read);
+    return () => window.removeEventListener(ASSISTANT_NAME_CHANGED, read);
+  }, []);
+  return name;
 }

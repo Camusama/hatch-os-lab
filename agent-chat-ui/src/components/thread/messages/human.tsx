@@ -1,12 +1,12 @@
-import { useStreamContext } from "@/providers/Stream";
+import { useStreamContext } from "@/providers/stream";
 import { Message } from "@langchain/langgraph-sdk";
 import { useState } from "react";
-import { getContentString } from "../utils";
+import { getContentString } from "../message-text";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
-import { BranchSwitcher, CommandBar } from "./shared";
-import { MultimodalPreview } from "@/components/thread/MultimodalPreview";
-import { isBase64ContentBlock } from "@/lib/multimodal-utils";
+import { BranchSwitcher, CommandBar } from "./message-actions";
+import { AttachmentPreview } from "@/components/thread/attachment-preview";
+import { isBase64ContentBlock } from "@/lib/attachments";
 
 function EditableContent({
   value,
@@ -108,7 +108,7 @@ export function HumanMessage({
                   (acc, block, idx) => {
                     if (isBase64ContentBlock(block)) {
                       acc.push(
-                        <MultimodalPreview
+                        <AttachmentPreview
                           key={idx}
                           block={block}
                         />,

@@ -2,21 +2,21 @@
 
 import type { Sys } from "@/lib/api/system";
 import { whoLabel } from "@/lib/plain-words";
-import { Card, Row } from "./shared";
+import { Card, Row } from "./parts";
 
 export function ChannelsSection({ sys }: { sys: Sys }) {
   return (
     <div>
       <Card title="你的收件箱">
         <Row
-          k="总消息"
-          v={sys ? `${sys.inbox.total} 条` : "…"}
+          label="总消息"
+          value={sys ? `${sys.inbox.total} 条` : "…"}
         />
         {Object.entries(sys?.inbox?.byFrom ?? {}).map(([f, n]: any) => (
           <Row
             key={f}
-            k={`来自 ${whoLabel(f)}`}
-            v={`${n} 条`}
+            label={`来自 ${whoLabel(f)}`}
+            value={`${n} 条`}
           />
         ))}
       </Card>
@@ -26,14 +26,14 @@ export function ChannelsSection({ sys }: { sys: Sys }) {
           title={`${p} 的信箱（同伴助手之间的消息）`}
         >
           <Row
-            k="收到"
-            v={`${sys?.received?.[p]?.length ?? 0} 条`}
+            label="收到"
+            value={`${sys?.received?.[p]?.length ?? 0} 条`}
           />
           {(sys?.received?.[p] ?? []).slice(-3).map((m: any, i: number) => (
             <Row
               key={i}
-              k={`来自 ${whoLabel(m.from)}`}
-              v={`${m.payload}（${m.proof_ok ? "已确认是本人发的" : "没有确认是谁发的"}）`}
+              label={`来自 ${whoLabel(m.from)}`}
+              value={`${m.payload}（${m.proof_ok ? "已确认是本人发的" : "没有确认是谁发的"}）`}
             />
           ))}
         </Card>

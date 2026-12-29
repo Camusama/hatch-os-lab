@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from "uuid";
 import { ReactNode, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
-import { useStreamContext } from "@/providers/Stream";
+import { useStreamContext } from "@/providers/stream";
 import {
   SLASH_COMMANDS,
   isKnownSlashCommand,
@@ -16,7 +16,7 @@ import { HumanMessage } from "./messages/human";
 import {
   DO_NOT_RENDER_ID_PREFIX,
   ensureToolCallsHaveResponses,
-} from "@/lib/ensure-tool-responses";
+} from "@/lib/tool-responses";
 import { TooltipIconButton } from "./tooltip-icon-button";
 import {
   ArrowDown,
@@ -34,15 +34,15 @@ import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 import { ConversationRail } from "./conversation-rail";
 import { TaskPanel } from "./task-panel";
 import { HEADER_H, useSideDrawer } from "./side-drawer";
-import { getContentString } from "./utils";
-import { useHub } from "@/providers/Hub";
+import { getContentString } from "./message-text";
+import { useHub } from "@/providers/hub";
 import { toast } from "sonner";
 import { saveScroll, isAtBottomEl } from "@/lib/scroll-memory";
-import { useMediaQuery } from "@/hooks/useMediaQuery";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { Label } from "../ui/label";
 import { Switch } from "../ui/switch";
 import { useFileUpload } from "@/hooks/use-file-upload";
-import { ContentBlocksPreview } from "./ContentBlocksPreview";
+import { AttachmentList } from "./attachment-list";
 import {
   useArtifactOpen,
   ArtifactContent,
@@ -664,7 +664,7 @@ export function Thread() {
                       onSubmit={handleSubmit}
                       className="flex flex-col"
                     >
-                      <ContentBlocksPreview
+                      <AttachmentList
                         blocks={contentBlocks}
                         onRemove={removeBlock}
                       />

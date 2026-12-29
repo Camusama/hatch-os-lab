@@ -3,60 +3,10 @@
 import { Button } from "@/components/ui/button";
 import { deleteConversation } from "@/lib/api/hub";
 import type { Sys } from "@/lib/api/system";
-import { useHub } from "@/providers/Hub";
+import { useHub } from "@/providers/hub";
 import { Download, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { Card, Row } from "./shared";
-
-const VOLUME_INFO: Record<string, [string, string]> = {
-  home_data: ["你的文件", "收件箱、聊天记录；归收件箱服务用"],
-  home_staged: ["等待写入的文件", "先放在这里，再写进你的文件"],
-  home_checkpoints: ["你的文件的留底", "用来退回到之前的样子"],
-  authd_secrets: ["钥匙", "只有钥匙保管服务能打开"],
-  state_data: ["批准与检查记录", "归权限检查服务用"],
-  bob_share: ["分享给 bob 的文件", "bob 只能看，不能改"],
-  alice_share: ["分享给 alice 的文件", "alice 只能看，不能改"],
-  bob_mail: ["bob 的信箱", "只有 bob 自己用"],
-  alice_mail: ["alice 的信箱", "只有 alice 自己用"],
-  sandbox_ws: ["VM 的工作文件夹", "干活时的文件和成果"],
-  sandbox_skills: ["VM 的技能", "助手保存下来的技能"],
-  checkpoints_data: ["VM 的留底", "用来把 VM 退回到之前的样子"],
-  pg_data: ["本机数据库", "备用的一份"],
-};
-
-export function FilesystemSection({ sys }: { sys: Sys }) {
-  const vols: string[] = sys?.volumes ?? [];
-  return (
-    <div>
-      <p className="text-muted-foreground mb-3 text-sm">
-        文件分开存放，谁能打开哪一块是固定好的：同伴助手碰不到你的文件，
-        更碰不到钥匙。下面是现在真实存在的每一块存储。
-      </p>
-      {vols.map((full) => {
-        const short = full.replace(/^hatch-os-lab_/, "");
-        const info = VOLUME_INFO[short];
-        return (
-          <Card key={full}>
-            <Row
-              k={
-                info?.[0] ??
-                (full.startsWith("fork-") ? "复制出来的电脑的文件" : "其他存储")
-              }
-              v={
-                <span title={full}>
-                  {info?.[1] ?? `编号 ${short.slice(0, 16)}`}
-                </span>
-              }
-            />
-          </Card>
-        );
-      })}
-      {vols.length === 0 && (
-        <p className="text-muted-foreground text-sm">暂时读不到存储列表</p>
-      )}
-    </div>
-  );
-}
+import { Card, Row } from "./parts";
 
 /** 这几种不能在这里单独删 */
 const KEPT: Record<string, string> = {
@@ -70,7 +20,7 @@ const WHY_KEPT: Record<string, string> = {
   sub: "随派出它的对话一起删",
 };
 
-export function DataSection({
+export function ConversationDataSection({
   sys,
   refresh,
 }: {
@@ -78,7 +28,7 @@ export function DataSection({
   refresh: () => void;
 }) {
   const { refreshConversations } = useHub();
-  const del = async (id: string) => {
+  const remove = async (id: string) => {
     try {
       const existed = await deleteConversation(id);
       toast.success(existed ? "对话已删除" : "这条对话已经不在了");
@@ -88,22 +38,22 @@ export function DataSection({
       toast.error("删除失败", { description: (e as Error).message });
     }
   };
-  const exp = () => {
+  const exportList = () => {
     const blob = new Blob([JSON.stringify(sys?.threads ?? [], null, 2)], {
       type: "application/json",
     });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = "threads-export.json";
-    a.click();
-    URL.revokeObjectURL(a.href);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "threads-export.json";
+    link.click();
+    URL.revokeObjectURL(link.href);
   };
   return (
     <div>
       <Card title="对话数据">
         <Row
-          k="自动保存的对话进度"
-          v={
+          label="自动保存的对话进度"
+          value={
             sys?.checkpointCount != null
               ? `${sys.checkpointCount} 份，重启不丢`
               : "暂时读不到"
@@ -112,7 +62,7 @@ export function DataSection({
         <Button
           size="sm"
           variant="outline"
-          onClick={exp}
+          onClick={exportList}
         >
           <Download className="mr-1 h-3.5 w-3.5" />
           导出对话清单
@@ -141,7 +91,7 @@ export function DataSection({
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => del(t.id)}
+              onClick={() => remove(t.id)}
               aria-label="删除对话"
             >
               <Trash2 className="h-4 w-4" />

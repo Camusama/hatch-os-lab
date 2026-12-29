@@ -2,7 +2,7 @@
 
 import type { Sys } from "@/lib/api/system";
 import { serviceLabel } from "@/lib/plain-words";
-import { Badge, Card, LogViewer, Row } from "./shared";
+import { Badge, Card, LogViewer, Row } from "./parts";
 
 const CONTAINER_STATE: Record<string, string> = {
   running: "运行中",
@@ -43,16 +43,16 @@ export function DevicesSection({ sys }: { sys: Sys }) {
       </p>
       <Card title="主要程序的日志">
         <Row
-          k="助手后台"
-          v={<LogViewer source="backend" />}
+          label="助手后台"
+          value={<LogViewer source="backend" />}
         />
         <Row
-          k="网页界面"
-          v={<LogViewer source="frontend" />}
+          label="网页界面"
+          value={<LogViewer source="frontend" />}
         />
         <Row
-          k="外网访问通道"
-          v={<LogViewer source="tunnel" />}
+          label="外网访问通道"
+          value={<LogViewer source="tunnel" />}
         />
       </Card>
       {sys && !sys.containers && (
@@ -73,8 +73,8 @@ export function DevicesSection({ sys }: { sys: Sys }) {
             />
           </div>
           <Row
-            k="状态"
-            v={containerStatus(c.status)}
+            label="状态"
+            value={containerStatus(c.status)}
           />
           <LogViewer source={c.name} />
         </Card>

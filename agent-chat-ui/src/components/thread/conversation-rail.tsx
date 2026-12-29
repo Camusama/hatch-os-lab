@@ -4,7 +4,7 @@ import { useQueryState } from "nuqs";
 import { useState } from "react";
 import { CalendarClock, MessageSquare, Plus, Star, Trash2, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useHub, HubTask } from "@/providers/Hub";
+import { useHub, HubTask } from "@/providers/hub";
 import { SettingsPanel } from "@/components/settings-panel";
 import { COLUMN, drawerStyle } from "./side-drawer";
 

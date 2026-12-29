@@ -13,7 +13,24 @@ import {
   type VaultEntry,
 } from "@/lib/api/vault";
 import { toast } from "sonner";
-import { Card, Row } from "./shared";
+import { Card, Row } from "./parts";
+
+function Field({
+  id,
+  label,
+  children,
+}: {
+  id: string;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+    </div>
+  );
+}
 
 /** 新增和编辑共用。编辑时账号、密码留空 = 不变；旧值读不出来，所以不预填。 */
 function VaultForm({
@@ -71,8 +88,10 @@ function VaultForm({
       autoComplete="off"
       data-testid="vault-form"
     >
-      <div className="grid gap-1.5">
-        <Label htmlFor={`${uid}-label`}>标签</Label>
+      <Field
+        id={`${uid}-label`}
+        label="标签"
+      >
         <Input
           id={`${uid}-label`}
           name="vault-label"
@@ -80,9 +99,11 @@ function VaultForm({
           onChange={(e) => setLabel(e.target.value)}
           placeholder="bestbuy.com"
         />
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor={`${uid}-origin`}>绑定站点</Label>
+      </Field>
+      <Field
+        id={`${uid}-origin`}
+        label="绑定站点"
+      >
         <Input
           id={`${uid}-origin`}
           name="vault-origin"
@@ -90,9 +111,11 @@ function VaultForm({
           onChange={(e) => setOrigin(e.target.value)}
           placeholder="https://www.bestbuy.com"
         />
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor={`${uid}-username`}>账号</Label>
+      </Field>
+      <Field
+        id={`${uid}-username`}
+        label="账号"
+      >
         <Input
           id={`${uid}-username`}
           name="vault-username"
@@ -101,9 +124,11 @@ function VaultForm({
           onChange={(e) => setUsername(e.target.value)}
           placeholder={entry ? `${entry.username_hint}（留空不变）` : ""}
         />
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor={`${uid}-password`}>密码</Label>
+      </Field>
+      <Field
+        id={`${uid}-password`}
+        label="密码"
+      >
         <PasswordInput
           id={`${uid}-password`}
           name="vault-password"
@@ -112,7 +137,7 @@ function VaultForm({
           onChange={(e) => setPassword(e.target.value)}
           placeholder={entry ? "重新输入以覆盖（留空不变）" : ""}
         />
-      </div>
+      </Field>
       <div className="flex gap-2">
         <Button
           type="submit"
@@ -207,48 +232,68 @@ export function VaultSection({ active }: { active: boolean }) {
                 onDone={done}
                 onCancel={() => setEditing(null)}
               />
-            ) : e.kind !== "password" ? (
-              <>
-                <div className="font-medium">{e.label}</div>
-                <p className="text-muted-foreground mt-1 text-sm">
-                  系统自带的钥匙，用于助手之间通信，没有账号和绑定站点，不能编辑或删除。
-                </p>
-              </>
             ) : (
-              <>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium break-all">{e.label}</span>
-                  <span className="flex shrink-0 gap-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setEditing(e.id)}
-                    >
-                      编辑
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-danger hover:text-danger"
-                      onClick={() => remove(e.id)}
-                    >
-                      删除
-                    </Button>
-                  </span>
-                </div>
-                <Row
-                  k="账号"
-                  v={e.username_hint}
-                />
-                <Row
-                  k="绑定站点"
-                  v={e.bound_origin}
-                />
-              </>
+              <EntryDetails
+                entry={e}
+                onEdit={() => setEditing(e.id)}
+                onRemove={() => remove(e.id)}
+              />
             )}
           </Card>
         </div>
       ))}
     </div>
+  );
+}
+
+function EntryDetails({
+  entry,
+  onEdit,
+  onRemove,
+}: {
+  entry: VaultEntry;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  if (entry.kind !== "password")
+    return (
+      <>
+        <div className="font-medium">{entry.label}</div>
+        <p className="text-muted-foreground mt-1 text-sm">
+          系统自带的钥匙，用于助手之间通信，没有账号和绑定站点，不能编辑或删除。
+        </p>
+      </>
+    );
+  return (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium break-all">{entry.label}</span>
+        <span className="flex shrink-0 gap-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onEdit}
+          >
+            编辑
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="text-danger hover:text-danger"
+            onClick={onRemove}
+          >
+            删除
+          </Button>
+        </span>
+      </div>
+      <Row
+        label="账号"
+        value={entry.username_hint}
+      />
+      <Row
+        label="绑定站点"
+        value={entry.bound_origin}
+      />
+    </>
   );
 }

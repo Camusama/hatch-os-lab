@@ -1,8 +1,8 @@
 "use client";
 
 import { Thread } from "@/components/thread";
-import { StreamProvider } from "@/providers/Stream";
-import { HubProvider } from "@/providers/Hub";
+import { StreamProvider } from "@/providers/stream";
+import { HubProvider } from "@/providers/hub";
 import { ArtifactProvider } from "@/components/thread/artifact";
 import { Toaster } from "@/components/ui/sonner";
 import React from "react";

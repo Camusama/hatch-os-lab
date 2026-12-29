@@ -13,7 +13,7 @@ const hits = (inDir: RegExp, what: RegExp) =>
 assert.deepEqual(hits(/^src\/lib\//, /from "@\/(components|providers)\//), []);
 assert.deepEqual(hits(/^src\/providers\//, /from "@\/components\/(?!connect-form")/), []);
 // 组件和 provider 取数只走 lib/api；唯一例外是探活（地址可能不是本站）
-assert.deepEqual(hits(/^src\/(components|providers)\//, /\bfetch\(|new EventSource\(/), ["src/providers/Stream.tsx"]);
+assert.deepEqual(hits(/^src\/(components|providers)\//, /\bfetch\(|new EventSource\(/), ["src/providers/stream.tsx"]);
 // 前端服务端只转发：不跑命令、不读文件
 assert.deepEqual(hits(/^src\/(app|lib|proxy)/, /from "(node:)?(child_process|fs|fs\/promises)"/), []);
 // 主 agent 口令不在前端
