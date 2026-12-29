@@ -420,7 +420,7 @@ export function Thread() {
           aria-hidden
           onClick={closeDrawer}
           style={{ position: "fixed", inset: `${HEADER_H}px 0 0 0`, zIndex: 30 }}
-          className="animate-in fade-in-0 bg-black/40 duration-200"
+          className="animate-in fade-in-0 bg-black/40 duration-200 xl:hidden"
         />
       )}
 
@@ -453,14 +453,14 @@ export function Thread() {
           <header
             data-testid="chat-header"
             style={{ height: HEADER_H }}
-            className="relative z-10 flex shrink-0 items-center justify-between gap-3 px-3"
+            className="relative z-10 flex shrink-0 items-center justify-between gap-3 px-3 xl:px-4"
           >
             <div className="flex min-w-0 items-center gap-1">
               <span
                 data-testid="header-avatar"
                 role="img"
                 aria-label="Muse 头像"
-                className="bg-ink text-app mr-1 flex size-8 shrink-0 items-center justify-center rounded-full text-[15px] leading-none font-semibold select-none"
+                className="bg-ink text-app mr-1 flex size-8 shrink-0 items-center justify-center rounded-full text-[15px] leading-none font-semibold select-none xl:hidden"
               >
                 M
               </span>
@@ -471,7 +471,7 @@ export function Thread() {
                 title="打开左侧栏"
                 aria-expanded={drawer === "left"}
                 onClick={() => openDrawer("left")}
-                className="text-ink-secondary hover:text-ink hover:bg-menu-hover flex size-9 shrink-0 items-center justify-center rounded-lg"
+                className="text-ink-secondary hover:text-ink hover:bg-menu-hover flex size-9 shrink-0 items-center justify-center rounded-lg xl:hidden"
               >
                 <PanelLeft className="size-[18px]" />
               </button>
@@ -499,7 +499,7 @@ export function Thread() {
                 title="打开右侧栏"
                 aria-expanded={drawer === "right"}
                 onClick={() => openDrawer("right")}
-                className="text-ink-secondary hover:text-ink hover:bg-menu-hover flex size-9 shrink-0 items-center justify-center rounded-lg"
+                className="text-ink-secondary hover:text-ink hover:bg-menu-hover flex size-9 shrink-0 items-center justify-center rounded-lg xl:hidden"
               >
                 <PanelRight className="size-[18px]" />
               </button>

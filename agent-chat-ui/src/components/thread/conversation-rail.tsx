@@ -6,11 +6,11 @@ import { MessageSquare, Plus, Star, Trash2, XIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useHub, HubTask } from "@/providers/Hub";
 import { SettingsPanel } from "@/components/settings-panel";
-import { drawerStyle } from "./side-drawer";
+import { COLUMN, drawerStyle } from "./side-drawer";
 
 const ACTIVE: HubTask["status"][] = ["queued", "working", "waiting_user"];
 
-/** 左栏：主对话在最上面，侧聊在它下面，+ 新建一条空白侧聊；侧聊可删除（主对话不可删）。任何宽度下都是抽屉。 */
+/** 左栏：主对话在最上面，侧聊在它下面，+ 新建一条空白侧聊；侧聊可删除（主对话不可删）。1280 以下是抽屉。 */
 export function ConversationRail({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { main, sides, tasks, createSide, deleteSide, pendingSideId } = useHub();
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -62,7 +62,11 @@ export function ConversationRail({ open, onClose }: { open: boolean; onClose: ()
       data-testid="conversation-rail"
       data-sidebar
       style={drawerStyle("left", open)}
-      className="bg-panel shadow-float animate-in slide-in-from-left flex-col gap-0.5 border-r-[0.5px] border-edge px-2 pt-3 pb-16 duration-200"
+      className={cn(
+        "bg-panel shadow-float animate-in slide-in-from-left flex-col gap-0.5 border-r-[0.5px] border-edge px-2 pt-3 pb-16 duration-200",
+        COLUMN,
+        "xl:w-[240px]!",
+      )}
     >
       <div className="flex items-center gap-2 px-2.5 pb-3">
         <span className="bg-ink text-app flex size-6 items-center justify-center rounded-md text-[13px] leading-none font-semibold">
@@ -75,7 +79,7 @@ export function ConversationRail({ open, onClose }: { open: boolean; onClose: ()
           aria-label="关闭左侧栏"
           title="关闭左侧栏"
           onClick={onClose}
-          className="text-ink-secondary hover:bg-menu-hover hover:text-ink ml-auto flex size-9 items-center justify-center rounded-lg"
+          className="text-ink-secondary hover:bg-menu-hover hover:text-ink ml-auto flex size-9 items-center justify-center rounded-lg xl:hidden"
         >
           <XIcon className="size-[18px]" />
         </button>
