@@ -27,7 +27,8 @@ from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
 from langgraph.errors import GraphRecursionError  # noqa: E402
 
 from agent import loop_events as ev  # noqa: E402
-from agent import loop_omb as L  # noqa: E402
+from agent import compaction as C, loop_omb as L  # noqa: E402
+from agent.loop_settings import SETTINGS  # noqa: E402
 
 RESULTS = []
 
@@ -81,8 +82,8 @@ def o1_step_cap():
     RUNS.clear()
     ag = L.build_agent(FakeModel(messages=loop_forever()), [probe], "p", checkpointer=MemorySaver())
     check("O1 显式步数上限来自 Policy（非框架默认 10007）",
-          L.POLICY.recursion_limit == 11 and ag.config.get("recursion_limit") == 11,
-          f"policy={L.POLICY.recursion_limit} graph.config.recursion_limit={ag.config.get('recursion_limit')}")
+          SETTINGS.recursion_limit == 11 and ag.config.get("recursion_limit") == 11,
+          f"policy={SETTINGS.recursion_limit} graph.config.recursion_limit={ag.config.get('recursion_limit')}")
     try:
         ag.invoke({"messages": [("user", "go")]}, cfg("o1"))
         hit = False
@@ -118,7 +119,7 @@ def o1b_wrapup_note_reaches_model():
 def o2_model_timeout():
     llm = L.build_llm("http://127.0.0.1:9/v1", "k", "m")
     t = getattr(llm, "request_timeout", None) or getattr(llm, "timeout", None)
-    check("O2 模型调用超时/重试显式设定", t == L.POLICY.model_timeout_s and llm.max_retries == L.POLICY.model_max_retries,
+    check("O2 模型调用超时/重试显式设定", t == SETTINGS.model_timeout_s and llm.max_retries == SETTINGS.model_max_retries,
           f"timeout={t} max_retries={llm.max_retries}")
 
 
@@ -138,20 +139,20 @@ def o3_compaction():
     c = cfg("o3")
     ag.update_state(c, {"messages": _long_history(8)})
     n_before = len(ag.get_state(c).values["messages"])
-    tokens_before = L.estimate_tokens(ag.get_state(c).values["messages"])
+    tokens_before = C.estimate_tokens(ag.get_state(c).values["messages"])
     out = ag.invoke({"messages": [("user", "继续：总结一下")]}, c)
     st = ag.get_state(c).values
     rec = st.get("compaction")
     check("O3 超阈值触发折叠并落压缩记录",
-          bool(rec) and rec["by"] == "harness" and rec["tokens_before"] >= L.compact_threshold(),
+          bool(rec) and rec["by"] == "harness" and rec["tokens_before"] >= C.compact_threshold(),
           f"before≈{rec and rec['tokens_before']} after≈{rec and rec['tokens_after']} 折叠 {rec and rec['folded_count']} 条 source={rec and rec['source']}")
     check("O3 压缩非破坏：state 里完整历史仍在（只增不删）",
           len(st["messages"]) >= n_before + 2, f"{n_before} → {len(st['messages'])} 条")
     view = st["llm_input_messages"]
     check("O3 模型视图 = 摘要 + 最近 2 个回合，明显短于全量",
-          view[0].content.startswith(L.EXCERPT_HEADER) or "摘要" in view[0].content
-          and L.estimate_tokens(view) < tokens_before * 0.6,
-          f"视图 {len(view)} 条≈{L.estimate_tokens(view)}tok vs 全量≈{tokens_before}tok")
+          view[0].content.startswith(C.EXCERPT_HEADER) or "摘要" in view[0].content
+          and C.estimate_tokens(view) < tokens_before * 0.6,
+          f"视图 {len(view)} 条≈{C.estimate_tokens(view)}tok vs 全量≈{tokens_before}tok")
     check("O3 折叠后继续对话正常（拿到模型回复）", out["messages"][-1].content == "好的，续聊正常")
     out2 = ag.invoke({"messages": [("user", "再问一句")]}, c)
     check("O3 再续一轮仍正常、不重复折叠已折部分",
@@ -172,13 +173,13 @@ def o3b_pairing_after_fold():
               AIMessage(content="a" * 300)]
     for m in h:
         m.id = m.id or os.urandom(4).hex()
-    folded, kept_id, cut = L.fold_point(h)
+    folded, kept_id, cut = C.fold_point(h)
     kept = h[cut:]
     calls = {c["id"] for m in kept if isinstance(m, AIMessage) for c in m.tool_calls}
     ans = {m.tool_call_id for m in kept if isinstance(m, ToolMessage)}
     check("O3 折叠点保证保留段 tool_call 与 ToolMessage 成对", calls == ans and isinstance(kept[0], HumanMessage),
           f"保留 {len(kept)} 条，calls={sorted(calls)} answers={sorted(ans)}")
-    check("O3 回合数不足时不折叠（返回 None）", L.fold_point(h[:8]) is None)
+    check("O3 回合数不足时不折叠（返回 None）", C.fold_point(h[:8]) is None)
 
 
 def o3c_thrash_guard():
@@ -205,7 +206,7 @@ def o5_tool_view_bound():
     full = next(m for m in st["messages"] if isinstance(m, ToolMessage))
     v = next(m for m in st["llm_input_messages"] if isinstance(m, ToolMessage))
     check("O5 工具结果进模型视图前限长；state 里仍保留全文（详情可展开）",
-          len(full.content) == 30000 and len(v.content) < L.POLICY.tool_view_max_chars + 200 and "完整输出保存在工具调用详情里" in v.content,
+          len(full.content) == 30000 and len(v.content) < SETTINGS.tool_view_max_chars + 200 and "完整输出保存在工具调用详情里" in v.content,
           f"state={len(full.content)}字 view={len(v.content)}字")
 
 

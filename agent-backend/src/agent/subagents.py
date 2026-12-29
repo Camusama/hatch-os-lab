@@ -236,7 +236,7 @@ def deliver(sub_id, parent_tid, agent_name, task, status, summary, child_tid):
                 parent_tid, sub_id, agent_name, (row and row[0]) or task, status, summary)
             with db.connect() as c:
                 c.execute("update subconversations set reported_at=now() where id=%s", (sub_id,))
-            runctx.ev_to(parent_tid, "child_finished", sub_id=sub_id, status=status,
+            runctx.record_event_to(parent_tid, "child_finished", sub_id=sub_id, status=status,
                    echoed=bool(echoed), child_thread=child_tid)
             if echoed:
                 conversations.bump_rev(parent_tid)
@@ -272,7 +272,7 @@ def _wake_parent(parent_tid, sub_id):
         "input": {"messages": [{"role": "human",
                                 "id": "do-not-render-wake-" + uuid.uuid4().hex,
                                 "content": dispatch.wake_text([r[:4] for r in rows])}]}})
-    runctx.ev_to(parent_tid, "parent_woken", children=[r[0] for r in rows], run=run["run_id"])
+    runctx.record_event_to(parent_tid, "parent_woken", children=[r[0] for r in rows], run=run["run_id"])
     for _ in range(600):
         time.sleep(1)
         try:

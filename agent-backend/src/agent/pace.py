@@ -31,24 +31,17 @@ CHANNEL = "pace_wake"
 TIERS = ("busy", "parked", "idle")
 
 
-def _f(name: str, default: float) -> float:
-    try:
-        return float(os.environ.get(name, default))
-    except ValueError:
-        return default
-
-
 def intervals_ms() -> dict:
-    return {"busy": _f("PACE_BUSY_MS", 250), "parked": _f("PACE_PARKED_MS", 10_000),
-            "idle": _f("PACE_IDLE_MS", 3_600_000)}
+    return {"busy": env_float("PACE_BUSY_MS", 250), "parked": env_float("PACE_PARKED_MS", 10_000),
+            "idle": env_float("PACE_IDLE_MS", 3_600_000)}
 
 
 def busy_linger_s() -> float:
-    return _f("PACE_BUSY_LINGER_S", 30)
+    return env_float("PACE_BUSY_LINGER_S", 30)
 
 
 def sweep_min_s() -> float:
-    return _f("PACE_SWEEP_MIN_S", 2)
+    return env_float("PACE_SWEEP_MIN_S", 2)
 
 
 # ------------------------------------------------------------------ 唤醒（任何副本调用）
@@ -153,7 +146,7 @@ class Coordinator:
 
     def _write_state(self, c, tier, reason, conditions, force=False):
         now = time.time()
-        if not force and now - self._written < _f("PACE_STATE_WRITE_S", 15):
+        if not force and now - self._written < env_float("PACE_STATE_WRITE_S", 15):
             return
         self._written = now
         c.execute(
@@ -186,7 +179,7 @@ class Coordinator:
             rows = lg_client.post("/threads/search",
                                   {"status": "interrupted", "limit": 50}, timeout=5)
             cutoff = _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(
-                hours=_f("PACE_PARKED_MAX_AGE_H", 24))
+                hours=env_float("PACE_PARKED_MAX_AGE_H", 24))
             seen = set()
             for r in rows:
                 if r["thread_id"] in seen:

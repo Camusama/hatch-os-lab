@@ -37,7 +37,7 @@ def _routine_materials(name):
     if fresh:
         # 只在出现没记过的新行时记一笔：空查不记，同一批内容失败重试也不重复记
         if cur.get("inbox_noted") != str(total):
-            runctx.touched("fs", "read", "inbox.log")
+            runctx.record_touch("fs", "read", "inbox.log")
             with db.connect() as c:
                 c.execute("insert into routine_state (routine, check_name, cursor) "
                           "values (%s, 'inbox_noted', %s) on conflict (routine, check_name) "
@@ -118,7 +118,7 @@ def run(name):
                       "next_due=now() + make_interval(hours => %s) where name=%s",
                       (hours, name))
         if materials is not None:
-            runctx.ev_to("-", "routine", routine=name, outcome="succeeded", attempt=attempt,
+            runctx.record_event_to("-", "routine", routine=name, outcome="succeeded", attempt=attempt,
                    brief_thread_id=brief_tid)
     except Exception as exc:
         # 游标不动，材料留到下次；次数用完就等下个正常周期，再从第 1 次算起
@@ -127,7 +127,7 @@ def run(name):
         err = f"{type(exc).__name__}: {exc}"[:500]
         _log.warning("routine %s 第 %s/%s 次失败，%s：%s", name, attempt, ROUTINE_MAX_ATTEMPTS,
                      f"本轮不再重试，{hours} 小时后再跑" if give_up else f"{wait} 分钟后重试", err)
-        runctx.ev_to("-", "routine", routine=name, outcome="failed", attempt=attempt,
+        runctx.record_event_to("-", "routine", routine=name, outcome="failed", attempt=attempt,
                max_attempts=ROUTINE_MAX_ATTEMPTS, gave_up=give_up, error=err,
                brief_thread_id=brief_tid)
         with db.connect() as c:

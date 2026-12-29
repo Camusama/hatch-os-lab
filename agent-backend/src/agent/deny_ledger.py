@@ -24,20 +24,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import threading
 import time
 
-
-def _int(name: str, default: int) -> int:
-    try:
-        return int(os.environ.get(name, default))
-    except ValueError:
-        return default
+from agent.env import env_int
 
 
 # 每轮最多容忍的拒收次数（含短路的原样重试）。超过后返回 exhausted，模型必须收尾。
-DENY_MAX_PER_TURN = _int("DENY_MAX_PER_TURN", 3)
+DENY_MAX_PER_TURN = env_int("DENY_MAX_PER_TURN", 3)
 _TTL_S = 3600  # 账本条目过期（防止泄漏），不是语义的一部分
 
 _lock = threading.Lock()

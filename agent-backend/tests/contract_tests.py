@@ -139,7 +139,7 @@ def down(*a, **k):
 
 gate.db.connect = down
 check("库连不上：等级查不到、批文查不到、改等级也不改",
-      (gate.effective_level(), gate.cmd_approved("x"), "没有改" in level.invoke({"level": "sealed"})), (None, None, True))
+      (gate.effective_level(), gate.is_approved("x"), "没有改" in level.invoke({"level": "sealed"})), (None, None, True))
 
 # ---- 6 sentinel：身份只看口令
 for i, k in enumerate(("EDGE", "RUNTIME", "BOB", "ALICE")):

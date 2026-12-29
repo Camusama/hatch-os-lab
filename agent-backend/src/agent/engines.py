@@ -18,7 +18,7 @@
 
 内置两个互换实现：
   langgraph  现有引擎：create_react_agent + 压缩钩子 + 步数上限 + 事件采集（loop_omb.py）
-  toolcall   对照实现：手写的最小 OpenAI 兼容 tool-calling loop（本文件）。
+  toolcall   对照实现：手写的最小 OpenAI 兼容 tool-calling loop（toolcall_loop.py）。
              没有历史压缩（只做工具结果限长），工具调用经 Send 逐个成任务（interrupt 恢复时
              已完成的调用不会重跑）。能力声明里如实写 context_compaction=False。
 
@@ -27,17 +27,10 @@
 """
 from __future__ import annotations
 
-import json
 import os
 from typing import Any, Protocol
 
-from langgraph.graph import MessagesState
-from langgraph.managed import RemainingSteps
-
-
-class State(MessagesState):
-    remaining_steps: RemainingSteps
-
+from agent import loop_settings
 
 DEFAULT_ENGINE = "langgraph"
 
@@ -66,8 +59,7 @@ class LangGraphEngine:
                     "parallel_tool_calls": True, "loop_events": True}
 
     def build(self, llm, tools, prompt):
-        loop = os.environ.get("AGENT_LOOP", "omb").strip().lower()
-        if loop == "omb":
+        if loop_settings.agent_loop() == "omb":
             from agent import loop_omb
             return loop_omb.build_agent(llm, tools, prompt, engine=self.name)
         from langgraph.prebuilt import create_react_agent
@@ -81,60 +73,8 @@ class ToolCallEngine:
                     "parallel_tool_calls": True, "loop_events": True}
 
     def build(self, llm, tools, prompt):
-        from langchain_core.messages import (AIMessage, SystemMessage, ToolMessage)
-        from langgraph.errors import GraphBubbleUp
-        from langgraph.graph import END, START, StateGraph
-        from langgraph.types import Send
-        from agent import loop_omb
-
-        by_name = {t.name: t for t in tools}
-        bound = llm.bind_tools(tools)
-        system = SystemMessage(content=prompt)
-
-        def model(state: State, config):
-            msgs = loop_omb._bound_tool_views(state["messages"])
-            remaining = state.get("remaining_steps")
-            if isinstance(remaining, int) and remaining <= loop_omb.POLICY.wrapup_remaining:
-                # 临近步数上限：不再绑定工具，模型只能用文字收尾
-                note = SystemMessage(content=(
-                    f"【步数提醒】本轮只剩约 {remaining} 步。不要再开新的工具调用；"
-                    "用大白话告诉用户已经完成了什么、还剩什么没做、下一步建议，然后结束本轮。"))
-                return {"messages": [llm.invoke([system, *msgs, note], config)]}
-            return {"messages": [bound.invoke([system, *msgs], config)]}
-
-        def route(state: State):
-            last = state["messages"][-1]
-            calls = getattr(last, "tool_calls", None) if isinstance(last, AIMessage) else None
-            if not calls:
-                return END
-            return [Send("tool", {"call": c}) for c in calls]
-
-        def run_tool(arg: dict, config):
-            call = arg["call"]
-            t = by_name.get(call["name"])
-            if t is None:
-                out = f"没有名为 {call['name']} 的工具。"
-            else:
-                try:
-                    out = t.invoke(call.get("args") or {}, config)
-                except GraphBubbleUp:           # 审批 interrupt 必须原样冒泡
-                    raise
-                except Exception as e:          # 工具失败是结果，不是整轮崩溃
-                    out = f"工具执行失败（{type(e).__name__}）：{str(e)[:300]}"
-            if not isinstance(out, str):
-                out = json.dumps(out, ensure_ascii=False, default=str)
-            return {"messages": [ToolMessage(content=out, tool_call_id=call["id"],
-                                             name=call["name"])]}
-
-        g = StateGraph(State)
-        g.add_node("model", model)
-        g.add_node("tool", run_tool)
-        g.add_edge(START, "model")
-        g.add_conditional_edges("model", route, ["tool", END])
-        g.add_edge("tool", "model")
-        return g.compile().with_config(
-            recursion_limit=loop_omb.POLICY.recursion_limit,
-            callbacks=[loop_omb.LoopEventHandler(self.name)])
+        from agent.toolcall_loop import ToolCallLoop
+        return ToolCallLoop(llm, tools, prompt).compile(engine=self.name)
 
 
 ENGINES: dict[str, Engine] = {e.name: e for e in (LangGraphEngine(), ToolCallEngine())}
@@ -162,7 +102,7 @@ def status() -> dict:
                       for n, x in ENGINES.items()],
         "switch": "环境变量 AGENT_ENGINE=" + "|".join(ENGINES) + "，重启编排副本生效"
                   "（run-cluster.sh stop && AGENT_ENGINE=… run-cluster.sh start）",
-        "agent_loop": os.environ.get("AGENT_LOOP", "omb"),
+        "agent_loop": loop_settings.agent_loop(),
         "gate": "policy/gate.py（两个引擎共用，装配时套在每个工具外面）",
         "replica_pid": os.getpid(),
     }

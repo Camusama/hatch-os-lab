@@ -1,6 +1,10 @@
 """当前这次 run 的上下文（线程、派单登记、轮次）和统一事件日志的写入口。"""
-import os
+import logging
 import uuid
+
+from agent import loop_settings
+
+_log = logging.getLogger(__name__)
 
 
 def _configurable() -> dict:
@@ -32,31 +36,28 @@ def turn_ref() -> tuple[str, int]:
         return str(uuid.uuid4()), 0
 
 
-# AGENT_LOOP=omb 切到按 OpenMausBot loop 语义重做的实现（agent/loop_omb.py）；
-# legacy 为旧实现（create_react_agent 原样）。对照表：docs/loop-omb-mapping.md
-AGENT_LOOP = os.environ.get("AGENT_LOOP", "omb").strip().lower()
-EVENTS_ON = AGENT_LOOP == "omb"
+EVENTS_ON = loop_settings.agent_loop() == "omb"
 
 
-def ev_to(tid, kind, **payload) -> None:
-    """往指定线程写一条事件（仅 omb loop）；任何失败都吞掉，不影响一轮。"""
+def record_event_to(tid, kind, **payload) -> None:
+    """往指定线程写一条事件（仅 omb loop）；任何失败都不影响一轮。"""
     if not EVENTS_ON:
         return
     try:
         from agent import loop_events
         loop_events.emit(kind, tid, **payload)
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.debug("事件 %s 没记下：%s", kind, exc)
 
 
-def ev(kind, **payload) -> None:
+def record_event(kind, **payload) -> None:
     """同上，写到当前线程，并带上引擎名。"""
     if EVENTS_ON:
         from agent import engines
-        ev_to(thread_id(), kind, engine=engines.ACTIVE, **payload)
+        record_event_to(thread_id(), kind, engine=engines.ACTIVE, **payload)
 
 
-def touched(target: str, op: str, detail: str) -> None:
+def record_touch(target: str, op: str, detail: str) -> None:
     """记一笔真的发生过的动作（target: vm | fs），给界面「架构状态」显示。
     只在动作成功之后调；被拦下、没跑成、没读到的都不记。"""
-    ev("touched", target=target, op=op, detail=detail[:300])
+    record_event("touched", target=target, op=op, detail=detail[:300])

@@ -74,8 +74,8 @@ def http(path, obj):
 db.connect, lg_client.post = lambda *a, **k: PG(), http
 lg_client.ensure_thread = lambda tid, meta: http("/threads", {"thread_id": tid, "if_exists": "do_nothing"})
 home_client.fetch = lambda op, path="": HOME["raw"]
-runctx.touched = lambda *a: TOUCHED.append(a)
-runctx.ev_to = lambda tid, kind, **p: EVENTS.append((tid, kind, p))
+runctx.record_touch = lambda *a: TOUCHED.append(a)
+runctx.record_event_to = lambda tid, kind, **p: EVENTS.append((tid, kind, p))
 
 
 def reset(**kw):

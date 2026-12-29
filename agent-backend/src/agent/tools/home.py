@@ -21,7 +21,7 @@ def home_look(op: str, path: str) -> str:
     那是每次都发生的内部动作，记了会把真正的读写挤出最近 3 条。"""
     raw = home_client.fetch(op, path)
     if home_client.ok(raw):
-        runctx.touched("fs", op, path)
+        runctx.record_touch("fs", op, path)
     return raw
 
 
@@ -179,7 +179,7 @@ def _home_write_receipt(path: str, rid: str) -> str:
             rec = None   # 状态暂时查不到，接着等
         st = (rec or {}).get("status", "pending")
         if st == "applied":
-            runctx.touched("fs", "write", path)
+            runctx.record_touch("fs", "write", path)
             return f"已写好：{path} 已经写进文件，现在就读得到。这一步没有用到 VM，它睡着也不影响。"
         if st != "pending":
             return f"没有写成：{path} 这次写入被文件服务作废了（{st}），文件内容没有因此改变。"

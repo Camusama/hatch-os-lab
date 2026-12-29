@@ -127,7 +127,7 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
                       args=(sub_id, parent, task, persona, teammate_tid),
                       daemon=True).start()
     pace.wake("child_spawned")
-    runctx.ev("child_spawned", sub_id=sub_id, task=task[:200], agent=agent or None,
+    runctx.record_event("child_spawned", sub_id=sub_id, task=task[:200], agent=agent or None,
         wake=wake, level=lvl, decided_by=decided_by)
     return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}，继承等级 {lvl}"
             f"{'，结束后自动唤醒你' if wake else ''}"

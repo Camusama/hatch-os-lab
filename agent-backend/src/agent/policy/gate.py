@@ -40,7 +40,7 @@ def effective_level() -> str | None:
         return None
 
 
-def cmd_approved(sha: str) -> bool | None:
+def is_approved(sha: str) -> bool | None:
     try:
         with db.connect() as c:
             return bool(c.execute("select 1 from approved_commands where cmd_sha256=%s",
@@ -50,7 +50,7 @@ def cmd_approved(sha: str) -> bool | None:
         return None
 
 
-def cmd_save(sha: str, action: str) -> None:
+def remember_approval(sha: str, action: str) -> None:
     try:
         with db.connect() as c:
             c.execute("insert into approved_commands (cmd_sha256, action) "
@@ -68,12 +68,12 @@ def exec_gate(action: str, content: str, effect: str = "external") -> str | None
     tid = runctx.thread_id()
     short = deny_ledger.precheck(tid, action, content)
     if short is not None:
-        runctx.ev("tool_gated", action=action, verdict="deny", reason="repeat_or_exhausted",
+        runctx.record_event("tool_gated", action=action, verdict="deny", reason="repeat_or_exhausted",
                   short_circuit=True)
         return short
     level = effective_level()
     sha = approval.digest(content)
-    approved = cmd_approved(sha) if approval.decide(level, effect)[0] == "ask" else False
+    approved = is_approved(sha) if approval.decide(level, effect)[0] == "ask" else False
     verdict, reason = approval.decide(level, effect, approved)
     seen = {"action": action, "level": level, "effect": effect}
     if level == "ask":
@@ -85,14 +85,14 @@ def exec_gate(action: str, content: str, effect: str = "external") -> str | None
                            "content": content, "hash": sha,
                            "reason": "当前审批等级 ask：该动作需主人批准（批过一次后，同一内容下次免问）"})
         except BaseException:
-            runctx.ev("tool_gated", verdict="ask", **seen)
+            runctx.record_event("tool_gated", verdict="ask", **seen)
             raise
         if isinstance(d, dict) and d.get("decision") == "approve":
-            cmd_save(sha, action)
+            remember_approval(sha, action)
             verdict, reason = "allow", "owner_approved"
         else:
             verdict, reason = "deny", "owner_denied"
-    runctx.ev("tool_gated", verdict=verdict, reason=reason, **seen)
+    runctx.record_event("tool_gated", verdict=verdict, reason=reason, **seen)
     if verdict == "allow":
         return None
     return deny_ledger.record_denial(tid, action, content, level or "unknown", reason)

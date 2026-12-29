@@ -14,7 +14,7 @@ def _used(env: str, op: str, detail: str) -> None:
     """真的跑过之后：刷新活动时间；主 VM 的动作另记一笔给「架构状态」。"""
     if env == "main":
         cells.touch(cells.VM)
-        runctx.touched("vm", op, detail)
+        runctx.record_touch("vm", op, detail)
     elif env.startswith("fork-"):
         cells.touch(env)
 

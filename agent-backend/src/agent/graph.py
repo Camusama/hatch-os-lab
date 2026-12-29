@@ -9,13 +9,13 @@
 import functools
 import os
 
-from agent import dispatch, engines, mcp_tools, prompts, runctx, subagents
+from agent import dispatch, engines, loop_settings, mcp_tools, prompts, runctx, subagents
 from agent.policy import gate
 from agent.tools.registry import TOOLS
 
 
 def _build_llm(base_url: str, api_key: str, model: str):
-    if runctx.AGENT_LOOP == "omb":
+    if loop_settings.agent_loop() == "omb":
         from agent import loop_omb
         return loop_omb.build_llm(base_url, api_key, model)   # 显式 timeout / max_retries
     from langchain_openai import ChatOpenAI
@@ -31,7 +31,7 @@ def build_graph():
     extra = [t for ts in mcp.values() for t in ts]
     tools = dispatch.guard_tools(
         TOOLS + extra, {t.name for t in extra}, subagents.dispatch_scope,
-        lambda: runctx.ev("dispatch_required", budget=dispatch.BUDGET))
+        lambda: runctx.record_event("dispatch_required", budget=dispatch.BUDGET))
     return engines.build_agent(_build_llm(base_url, api_key, model), tools, prompts.system_prompt(mcp))
 
 

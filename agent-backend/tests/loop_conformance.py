@@ -120,8 +120,8 @@ def t2_ask_gate_interrupt():
     BODY.clear()
     saved = []
     G.effective_level = lambda: "ask"  # noqa: E731
-    G.cmd_approved = lambda sha: False
-    G.cmd_save = lambda sha, action: saved.append((sha, action))
+    G.is_approved = lambda sha: False
+    G.remember_approval = lambda sha, action: saved.append((sha, action))
     model = FakeModel(messages=iter([
         tc_ai("gated_exec", {"command": "echo hi"}, "c1"),
         AIMessage(content="final2"),
@@ -263,8 +263,8 @@ def t8_gate_events_and_switch():
               len(a) == 1 and a[0]["payload"]["verdict"] == "deny" and a[0]["payload"]["action"] == "sandbox_exec",
               json.dumps(a[0], ensure_ascii=False)[:150] if a else "")
         G.effective_level = lambda: "ask"  # noqa: E731
-        G.cmd_approved = lambda sha: False
-        G.cmd_save = lambda sha, action: None
+        G.is_approved = lambda sha: False
+        G.remember_approval = lambda sha, action: None
         ag = create_react_agent(FakeModel(messages=iter([
             tc_ai("gated_exec", {"command": "echo hi"}, "c1"), AIMessage(content="f")])),
             tools=[gated_exec], checkpointer=MemorySaver())
