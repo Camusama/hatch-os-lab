@@ -13,6 +13,16 @@
 - 嘴：Piper 中文语音 `zh_CN-huayan-medium` 本地合成
 - 打断/轮次：Silero VAD + Pipecat 的 turn 策略
 
+## 文件
+
+| 文件 | 装什么 |
+|---|---|
+| `bot.py` | 通话管道与快脑：委派、垫场、播报 |
+| `slow_brain.py` | 慢脑客户端：把事交给主 agent，拿回一句话 |
+| `callserver.py` | 本机语音服务：识别、朗读、Twilio 拨号 |
+| `call_prep.py` | 一次外呼的准备，callserver 写、bot 读 |
+| `test_fast_slow.py` | 快慢脑端到端验收（要主后端在跑） |
+
 ## 运行
 
 ```sh
@@ -23,12 +33,12 @@
 浏览器打开 http://localhost:7860/client/ 就能直接和它说话（麦克风在本机浏览器授权）。
 主 agent 侧有 `voice_agent` 工具：`status` 查状态，`call` 发起外呼。
 
-## 从 3000 页面发起外呼（上下文先行）
+## 从聊天页发起外呼（上下文先行）
 
-1. 在 3000 的聊天里先和主 agent 把背景谈好（对方是谁、要办什么、已确认的点）。
+1. 在聊天页里先和主 agent 把背景谈好（对方是谁、要办什么、已确认的点）。
 2. 让主 agent 打电话：它调 `voice_agent(action="call", number, goal, brief)`，
    brief 是它从当前线程整理出的背景简报。
-3. callserver 把 goal+brief 落盘到 `state/latest-call.json`；Twilio 接通后
+3. callserver 把 goal+brief 落盘到 `state/latest-call.json`（`call_prep.py`，10 分钟内有效）；Twilio 接通后
    媒体流进来，bot 开场即把 goal+brief 注入快脑上下文；快脑每次委派慢脑时
    任务里都带着 brief，慢脑不用对方在电话里重说背景。
 4. 公网入口已备好：`voice.896324.xyz`（隧道按路径分流：`/twiml`、`/call`

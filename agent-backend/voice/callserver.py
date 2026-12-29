@@ -9,15 +9,16 @@
 - GET /health 探活与配置状态（不需令牌，供主 agent 的状态查询）。
 
 /stt /tts /call 需要请求头 X-Voice-Token 与本目录 .env 的
-VOICE_API_TOKEN 一致（health 除外）。凭据不落日志、不回显。
+VOICE_API_TOKEN 一致；/health 与 Twilio 来取的 /twiml 不用。凭据不落日志、不回显。
 """
 import asyncio
 import base64
+import functools
 import hmac
 import io
 import json
 import os
-import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import wave
@@ -26,13 +27,16 @@ from pathlib import Path
 from aiohttp import web
 from dotenv import load_dotenv
 
+import call_prep
+
 _HERE = Path(__file__).resolve().parent
 load_dotenv(_HERE / ".env")
-STATE = _HERE / "state"
-STATE.mkdir(exist_ok=True)
 MODELS = _HERE / "models"
 
 WHISPER_REPO = "mlx-community/whisper-medium-mlx"
+WHISPER_RATE = 16000     # Whisper 只吃 16k 采样
+MIN_WAV_BYTES = 1000     # 比这还短只有文件头，不值得识别
+MAX_TTS_CHARS = 600
 _piper_voice = None
 
 
@@ -45,25 +49,31 @@ def twilio_env():
     }
 
 
-def check_token(req):
-    want = os.getenv("VOICE_API_TOKEN", "")
-    # 没配口令 = 一律拒绝，不回落成放行
-    return bool(want) and hmac.compare_digest(req.headers.get("X-Voice-Token", "").encode(), want.encode())
+def needs_token(handler):
+    """要口令的路由。没配口令 = 一律拒绝，不回落成放行。"""
+    @functools.wraps(handler)
+    async def guarded(req):
+        expected = os.getenv("VOICE_API_TOKEN", "")
+        given = req.headers.get("X-Voice-Token", "")
+        if not expected or not hmac.compare_digest(given.encode(), expected.encode()):
+            return web.json_response({"error": "bad token"}, status=403)
+        return await handler(req)
+    return guarded
 
 
 # ---------- 本地语音：STT / TTS ----------
 
-def _stt_sync(wav_bytes: bytes) -> str:
+def _transcribe(wav_bytes: bytes) -> str:
     import mlx_whisper
     import numpy as np
 
     with wave.open(io.BytesIO(wav_bytes)) as w:
         frames = w.readframes(w.getnframes())
-        sr = w.getframerate()
+        rate = w.getframerate()
     audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
-    if sr != 16000:
+    if rate != WHISPER_RATE:
         # 页面侧已统一转 16k；这里只做兜底线性重采样
-        n = int(len(audio) * 16000 / sr)
+        n = int(len(audio) * WHISPER_RATE / rate)
         audio = np.interp(
             np.linspace(0, len(audio), n, endpoint=False),
             np.arange(len(audio)),
@@ -75,7 +85,7 @@ def _stt_sync(wav_bytes: bytes) -> str:
     return (result.get("text") or "").strip()
 
 
-def _tts_sync(text: str) -> bytes:
+def _synthesize(text: str) -> bytes:
     global _piper_voice
     import numpy as np
     from piper_tts import PiperVoice
@@ -85,38 +95,35 @@ def _tts_sync(text: str) -> bytes:
     chunks = list(_piper_voice.synthesize(text))
     if not chunks:
         return b""
-    sr = chunks[0].sample_rate
     pcm = np.concatenate([c.audio_int16_array for c in chunks])
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(sr)
+        w.setframerate(chunks[0].sample_rate)
         w.writeframes(pcm.astype(np.int16).tobytes())
     return buf.getvalue()
 
 
+@needs_token
 async def stt(req):
-    if not check_token(req):
-        return web.json_response({"error": "bad token"}, status=403)
     data = await req.json()
     wav = base64.b64decode(data.get("audio_b64", ""))
-    if len(wav) < 1000:
+    if len(wav) < MIN_WAV_BYTES:
         return web.json_response({"text": ""})
     loop = asyncio.get_running_loop()
-    text = await loop.run_in_executor(None, _stt_sync, wav)
+    text = await loop.run_in_executor(None, _transcribe, wav)
     return web.json_response({"text": text})
 
 
+@needs_token
 async def tts(req):
-    if not check_token(req):
-        return web.json_response({"error": "bad token"}, status=403)
     data = await req.json()
-    text = (data.get("text") or "").strip()[:600]
+    text = (data.get("text") or "").strip()[:MAX_TTS_CHARS]
     if not text:
         return web.json_response({"error": "text required"}, status=400)
     loop = asyncio.get_running_loop()
-    wav = await loop.run_in_executor(None, _tts_sync, text)
+    wav = await loop.run_in_executor(None, _synthesize, text)
     return web.json_response(
         {"audio_b64": base64.b64encode(wav).decode(), "format": "wav"}
     )
@@ -138,11 +145,7 @@ async def health(req):
 
 async def twiml(req):
     env = twilio_env()
-    goal = ""
-    try:
-        goal = json.loads((STATE / "latest-call.json").read_text()).get("goal", "")
-    except Exception:
-        pass
+    goal = call_prep.latest().get("goal", "")
     public = env["public"] or "https://UNCONFIGURED"
     wss = public.replace("https://", "wss://").replace("http://", "ws://") + "/ws"
     xml = (
@@ -155,9 +158,8 @@ async def twiml(req):
     return web.Response(text=xml, content_type="text/xml")
 
 
+@needs_token
 async def call(req):
-    if not check_token(req):
-        return web.json_response({"error": "bad token"}, status=403)
     data = await req.json()
     number = (data.get("number") or "").strip()
     goal = (data.get("goal") or "").strip()
@@ -165,12 +167,7 @@ async def call(req):
     if not number:
         return web.json_response({"error": "number required"}, status=400)
     # 目标与背景先落盘：bot 在通话建立时读它（快脑开场 + 慢脑每次委派都带）
-    (STATE / "latest-call.json").write_text(
-        json.dumps(
-            {"number": number, "goal": goal, "brief": brief, "ts": time.time()},
-            ensure_ascii=False,
-        )
-    )
+    call_prep.save(number, goal, brief)
     env = twilio_env()
     missing = [k for k, v in env.items() if not v]
     if missing:
@@ -182,31 +179,30 @@ async def call(req):
             },
             status=400,
         )
-    form = urllib.parse.urlencode(
-        {
-            "From": env["number"],
-            "To": number,
-            "Url": env["public"] + "/twiml",
-        }
-    ).encode()
-    r = urllib.request.Request(
-        f"https://api.twilio.com/2010-04-01/Accounts/{env['sid']}/Calls.json",
-        data=form,
-        method="POST",
-    )
-    auth = base64.b64encode(f"{env['sid']}:{env['token']}".encode()).decode()
-    r.add_header("Authorization", f"Basic {auth}")
     try:
-        with urllib.request.urlopen(r, timeout=20) as resp:
-            d = json.loads(resp.read())
-        return web.json_response(
-            {"sid": d.get("sid"), "status": d.get("status"), "to": number}
-        )
+        placed = _place_call(env, number)
     except urllib.error.HTTPError as e:
         return web.json_response(
             {"error": f"twilio api {e.code}", "detail": e.read().decode()[:300]},
             status=502,
         )
+    return web.json_response(
+        {"sid": placed.get("sid"), "status": placed.get("status"), "to": number}
+    )
+
+
+def _place_call(env: dict, number: str) -> dict:
+    """让 Twilio 拨号；接通后它来 /twiml 取媒体流地址。返回 Twilio 的回执。"""
+    form = {"From": env["number"], "To": number, "Url": env["public"] + "/twiml"}
+    auth = base64.b64encode(f"{env['sid']}:{env['token']}".encode()).decode()
+    request = urllib.request.Request(
+        f"https://api.twilio.com/2010-04-01/Accounts/{env['sid']}/Calls.json",
+        data=urllib.parse.urlencode(form).encode(),
+        method="POST",
+        headers={"Authorization": f"Basic {auth}"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.loads(response.read())
 
 
 app = web.Application()

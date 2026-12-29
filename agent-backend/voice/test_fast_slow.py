@@ -91,16 +91,12 @@ async def main():
     t0 = time.time()
     deadline = t0 + 150
     ok = False
-    while time.time() < deadline:
+    while time.time() < deadline and not ok:
         await asyncio.sleep(2)
         spoken = "".join(t for _, t in sink.chunks)
-        delegated = [e for e in brain.events if e[0] == "delegated"]
-        results = [e for e in brain.events if e[0] == "slow_result"]
-        if delegated and results:
-            # 结果已回注，等快脑把结果说出来
-            if any(p in spoken for p in PRODUCT_FORMS):
-                ok = True
-                break
+        kinds = {kind for kind, _ in brain.events}
+        # 委派过、结果已回注，而且快脑把结果说出来了
+        ok = kinds >= {"delegated", "slow_result"} and any(p in spoken for p in PRODUCT_FORMS)
     spoken = "".join(t for _, t in sink.chunks)
     print(f"--- {time.time() - t0:.0f}s ---")
     print("委派事件:", [e for e in brain.events if e[0] == "delegated"])

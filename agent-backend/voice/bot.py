@@ -4,7 +4,7 @@
 快慢脑逻辑（电话场景的核心，不是单纯的语音输入输出）：
 - 快脑：低延迟模型（magpie 的 haiku 档）坐在实时管道里，负责接话、垫场、
   闲聊和简单问答，要求是「立刻出声、不让对方等沉默」。
-- 慢脑：主 agent（LangGraph，:2024，带沙箱/peer/全部工具）是需要查证、
+- 慢脑：主 agent（LangGraph，:2024，带沙箱/peer/全部工具，客户端在 slow_brain.py）是需要查证、
   精确计算、用工具、多步推理时的后台大脑。快脑判断一件事需要慢脑时，
   调 consult_slow_brain 把任务原样交出去，自己先垫一句话继续聊；
   慢脑办完把结果注入快脑上下文，通话空闲时快脑主动播报，
@@ -20,7 +20,6 @@
 运行：.venv/bin/python bot.py（开发 runner 只绑本机，勿直接暴露公网）。
 """
 import asyncio
-import json
 import os
 import time
 from pathlib import Path
@@ -31,7 +30,6 @@ _HERE = Path(__file__).resolve().parent
 load_dotenv(_HERE / ".env")  # 本目录的 Twilio 等配置优先
 load_dotenv(_HERE.parent / ".env")  # 主后端的 LLM_* 兜底（不覆盖已有的）
 
-import aiohttp
 from pipecat.adapters.llm.schemas.function_schema import FunctionSchema
 from pipecat.adapters.llm.schemas.tools_schema import ToolsSchema
 from pipecat.audio.vad.silero import SileroVADAnalyzer
@@ -57,10 +55,11 @@ from pipecat.transports.base_transport import BaseTransport, TransportParams
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams
 from pipecat.workers.runner import WorkerRunner
 
+import call_prep
+from slow_brain import SlowBrain
+
 FAST_MODEL = os.getenv("FAST_BRAIN_MODEL", "claude/claude-haiku-5-5")
-SLOW_BRAIN_URL = os.getenv("SLOW_BRAIN_URL", "http://localhost:2024").rstrip("/")
-# 慢脑接口要鉴权，本栈进程互调用内部令牌（见 src/agent/auth.py）
-SLOW_BRAIN_AUTH = {"Authorization": f"Internal {os.getenv('INTERNAL_API_TOKEN', '')}"}
+QUIET_S = 2.5   # 对方停嘴这么久，才算空闲、可以主动播报慢脑结果
 
 FAST_PROMPT = """你是一通电话里的中文语音助理，你是「快脑」：负责即时对话，反应要快、话要短。
 你背后还有一个「慢脑」——能查数据、用工具、做多步推理的主 agent，但它办事需要时间。
@@ -71,72 +70,21 @@ FAST_PROMPT = """你是一通电话里的中文语音助理，你是「快脑」
 - 没听清就请对方再说一遍。数字用适合朗读的说法。"""
 
 
-class SlowBrain:
-    """慢脑客户端：主 agent（LangGraph）。语音通道共用一个持久线程，
-    线程 id 存在 state/slow-thread.json，跨通话保留上下文。"""
-
-    def __init__(self):
-        self._thread_id = None
-
-    def _ensure_thread(self) -> str:
-        if self._thread_id:
-            return self._thread_id
-        state_file = _HERE / "state" / "slow-thread.json"
-        try:
-            self._thread_id = json.loads(state_file.read_text())["thread_id"]
-            return self._thread_id
-        except Exception:
-            pass
-        import urllib.request
-
-        req = urllib.request.Request(
-            SLOW_BRAIN_URL + "/threads",
-            method="POST",
-            data=json.dumps({"metadata": {"graph_id": "agent"}}).encode(),
-            headers={"Content-Type": "application/json", **SLOW_BRAIN_AUTH},
-        )
-        with urllib.request.urlopen(req, timeout=15) as r:
-            self._thread_id = json.loads(r.read())["thread_id"]
-        state_file.parent.mkdir(exist_ok=True)
-        state_file.write_text(json.dumps({"thread_id": self._thread_id}))
-        return self._thread_id
-
-    async def ask(self, task: str, brief: str = "") -> str:
-        thread_id = self._ensure_thread()
-        brief_part = f"【通话背景】{brief}\n" if brief else ""
-        prompt = (
-            brief_part
-            + f"【来自电话语音通道】对方在电话里提出：{task}\n"
-            "请办妥后用一两句简短的口语中文给出最终结果（电话里要念出来，"
-            "不要 markdown、不要列表、不要解释过程）。"
-        )
-        payload = {
-            "assistant_id": "agent",
-            "input": {"messages": [{"type": "human", "content": prompt}]},
+CONSULT_TOOL = FunctionSchema(
+    name="consult_slow_brain",
+    description=(
+        "把需要查证、精确计算、调用工具或多步处理的事情交给慢脑"
+        "（主 agent）后台办理，它办完会把结果发回来。闲聊、打招呼"
+        "和简单常识问答不要调用。"
+    ),
+    properties={
+        "task": {
+            "type": "string",
+            "description": "要办的事情，用一句完整的话描述，带上对方提到的关键信息",
         }
-        timeout = aiohttp.ClientTimeout(total=240)
-        async with aiohttp.ClientSession(timeout=timeout) as sess:
-            async with sess.post(
-                f"{SLOW_BRAIN_URL}/threads/{thread_id}/runs/wait", json=payload,
-                headers=SLOW_BRAIN_AUTH,
-            ) as r:
-                data = await r.json()
-        texts = []
-        for m in data.get("messages", []):
-            if m.get("type") != "ai":
-                continue
-            c = m.get("content")
-            if isinstance(c, str) and c.strip():
-                texts.append(c.strip())
-            elif isinstance(c, list):
-                t = "".join(
-                    b.get("text", "")
-                    for b in c
-                    if isinstance(b, dict) and b.get("type") == "text"
-                ).strip()
-                if t:
-                    texts.append(t)
-        return texts[-1] if texts else "（慢脑没有给出结果）"
+    },
+    required=["task"],
+)
 
 
 class VoiceBrain:
@@ -176,11 +124,11 @@ class VoiceBrain:
             }
         )
         # 通话空闲（对方没在说话）时主动播报；正忙就等下一轮，对方说话时不抢话
-        if time.time() - self.last_user_ts > 2.5:
+        if time.time() - self.last_user_ts > QUIET_S:
             try:
                 await params.pipeline_worker.queue_frames([LLMRunFrame()])
             except Exception:
-                pass
+                pass   # 通话刚好挂断；结果已在上下文里，不用再播
 
 
 class ActivityProbe(FrameProcessor):
@@ -197,80 +145,36 @@ class ActivityProbe(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-def load_call_brief():
-    """读 callserver 落盘的最近一次外呼准备（目标 + 背景简报），10 分钟内有效。"""
-    try:
-        latest = json.loads((_HERE / "state" / "latest-call.json").read_text())
-        if time.time() - latest.get("ts", 0) < 600:
-            return {
-                "goal": latest.get("goal", ""),
-                "brief": latest.get("brief", ""),
-            }
-    except Exception:
-        pass
-    return {"goal": "", "brief": ""}
-
-
 def build_brain(goal: str = "", brief: str = ""):
     """组装快脑（带委派工具的 LLM 服务）+ 上下文 + 快慢脑接头。
-    goal/brief 来自通话前的准备（3000 页面里先谈好的上下文）：goal 在开场就
-    进快脑上下文，brief 则在每次委派慢脑时随任务一起带过去。"""
+    goal/brief 来自通话前的准备（聊天页里先谈好的上下文）：两者开场就进快脑
+    上下文，brief 还会在每次委派慢脑时随任务一起带过去。"""
     fast = OpenAILLMService(
         api_key=os.environ["LLM_API_KEY"],
         base_url=os.environ["LLM_BASE_URL"],
         model=FAST_MODEL,
     )
-    tools = ToolsSchema(
-        standard_tools=[
-            FunctionSchema(
-                name="consult_slow_brain",
-                description=(
-                    "把需要查证、精确计算、调用工具或多步处理的事情交给慢脑"
-                    "（主 agent）后台办理，它办完会把结果发回来。闲聊、打招呼"
-                    "和简单常识问答不要调用。"
-                ),
-                properties={
-                    "task": {
-                        "type": "string",
-                        "description": "要办的事情，用一句完整的话描述，带上对方提到的关键信息",
-                    }
-                },
-                required=["task"],
-            )
-        ]
-    )
-    context = LLMContext(
-        messages=[{"role": "system", "content": FAST_PROMPT}], tools=tools
-    )
+    opening = [FAST_PROMPT]
     if goal:
-        context.add_message(
-            {
-                "role": "system",
-                "content": f"本次通话的目标：{goal}。围绕这个目标交谈，办完后礼貌道别并挂断。",
-            }
-        )
+        opening.append(f"本次通话的目标：{goal}。围绕这个目标交谈，办完后礼貌道别并挂断。")
     if brief:
-        context.add_message(
-            {
-                "role": "system",
-                "content": f"通话背景（对方和事情的来龙去脉，供你参考，不要主动复述）：{brief}",
-            }
-        )
+        opening.append(f"通话背景（对方和事情的来龙去脉，供你参考，不要主动复述）：{brief}")
+    context = LLMContext(
+        messages=[{"role": "system", "content": text} for text in opening],
+        tools=ToolsSchema(standard_tools=[CONSULT_TOOL]),
+    )
     brain = VoiceBrain(context, brief=brief)
-    fast.register_function("consult_slow_brain", brain.consult)
+    fast.register_function(CONSULT_TOOL.name, brain.consult)
     return fast, context, brain
 
 
-async def bot(runner_args: RunnerArguments):
-    transport_params = {
-        "webrtc": lambda: TransportParams(
-            audio_in_enabled=True,
-            audio_out_enabled=True,
-            vad_analyzer=SileroVADAnalyzer(),
-        ),
+def transport_params(runner_args: RunnerArguments) -> dict:
+    """两种接入：浏览器测试页走 webrtc，电话走 twilio 的媒体流。"""
+    audio = dict(audio_in_enabled=True, audio_out_enabled=True)
+    return {
+        "webrtc": lambda: TransportParams(**audio, vad_analyzer=SileroVADAnalyzer()),
         "twilio": lambda: FastAPIWebsocketParams(
-            audio_in_enabled=True,
-            audio_out_enabled=True,
+            **audio,
             vad_analyzer=SileroVADAnalyzer(),
             serializer=TwilioFrameSerializer(
                 stream_sid=runner_args.websocket.stream_sid,
@@ -280,42 +184,36 @@ async def bot(runner_args: RunnerArguments):
             ),
         ),
     }
-    transport: BaseTransport = await create_transport(
-        runner_args, transport_params
-    )
 
-    stt = WhisperSTTService(model="medium", language=Language.ZH)
-    # 电话会话（websocket）开场前，先把 3000 页面里准备好的目标与背景读进来；
-    # 浏览器测试会话不带，避免串话
-    call_info = (
-        load_call_brief()
-        if getattr(runner_args, "websocket", None) is not None
-        else {"goal": "", "brief": ""}
-    )
-    llm, context, brain = build_brain(
-        goal=call_info["goal"], brief=call_info["brief"]
-    )
-    tts = PiperTTSService(voice_id="zh_CN-huayan-medium")
 
+def build_pipeline(transport: BaseTransport, fast, context: LLMContext, brain: VoiceBrain) -> Pipeline:
     aggregators = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(),
         assistant_params=LLMAssistantAggregatorParams(),
     )
-
-    pipeline = Pipeline(
+    return Pipeline(
         [
             transport.input(),
-            stt,
+            WhisperSTTService(model="medium", language=Language.ZH),
             ActivityProbe(brain),
             aggregators.user(),
-            llm,
-            tts,
+            fast,
+            PiperTTSService(voice_id="zh_CN-huayan-medium"),
             transport.output(),
             aggregators.assistant(),
         ]
     )
 
+
+async def bot(runner_args: RunnerArguments):
+    """一次会话从接入到挂断。函数名与签名是 Pipecat runner 约定的入口。"""
+    transport = await create_transport(runner_args, transport_params(runner_args))
+    # 只有电话会话（websocket）才带上拨号前准备好的目标与背景；浏览器测试会话不带，避免串话
+    is_phone_call = getattr(runner_args, "websocket", None) is not None
+    goal, brief = call_prep.current() if is_phone_call else ("", "")
+    fast, context, brain = build_brain(goal, brief)
+    pipeline = build_pipeline(transport, fast, context, brain)
     worker = PipelineWorker(pipeline, params=PipelineParams(allow_interruptions=True))
 
     @transport.event_handler("on_client_connected")
