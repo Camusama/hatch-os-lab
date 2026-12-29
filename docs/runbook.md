@@ -24,9 +24,10 @@ docker compose up -d --build
 - 首次构建前先做 fileserver 的底座镜像，见 `services/fileserver/Dockerfile.livedisk` 头注。
 - 起完 11 个服务（本地 postgres 在 profile `offline-seed` 里，默认不起）；edge 只发布宿主机 18088，authd write 面与
   家目录 API 只绑 127.0.0.1（18081 / 18083）。
-- 系统表（connections/grants/rules/messages）在
-  `services/postgres/10-init.sql`，**要对托管 PG 手动执行**，
-  sentinel 的 PG 执法读的是它；本地 PG 首启自动执行同一份，只作离线播种。
+- 口令全部在根 `.env`，缺一个 compose 就拒绝启动：`tools/gen_secrets.sh` 补缺，`--rotate 名字` 换新。
+- 建表只有一个入口：`agent-backend/.venv/bin/python db/migrate.py`，按序号执行 `db/migrations/`，
+  执行过的记在 `schema_migrations`。`run-cluster.sh` 每次启动会先跑它；服务运行时只核对版本，不建表。
+  要改结构就加一个新序号的文件，发布过的不许改。
 
 ## 2. 编排层（agent-backend）
 
@@ -37,8 +38,7 @@ uv pip install --python .venv/bin/python "langgraph-cli[inmem]==0.5.2" "langgrap
 uv sync --inexact      # 必须：上一步会把 mcp 升到 2.x，这里换回锁定版本
 cp .env.example .env   # 填 LLM_*、DATABASE_URL、EDGE_URL、
                        # MAIN_AGENT_TOKEN、HOME_API_* 等
-psql "$DATABASE_URL" -f db/schema.sql   # Super Agent / Agent 层六张表
-bash cluster/run-cluster.sh start        # 4 副本 + Caddy LB(:2024)
+bash cluster/run-cluster.sh start        # 先跑迁移，再起 4 副本 + Caddy LB(:2024)
 ```
 
 - 副本必须逐个间隔启动（脚本已内置）；同时启动会静默死。
@@ -59,9 +59,7 @@ cd agent-chat-ui
 pnpm install
 cp .env.example .env.local  # NEXT_PUBLIC_API_URL=/api，HUB_API_URL 指向 LB(:2024)，
                             # 登录要填 Supabase 与 AUTH_* 几项（两边 .env 一致），
-                            # 数据库先跑一次 agent-backend/db/auth-rls.sql，
-                            # EDGE_URL 指向 edge(18088)，另填
-                            # MAIN_AGENT_TOKEN 与 VOICE_API_TOKEN
+                            # 另填 VOICE_API_TOKEN、VAULT_ADMIN_TOKEN（主 agent 口令不在前端）
 pnpm dev -p 3080
 ```
 

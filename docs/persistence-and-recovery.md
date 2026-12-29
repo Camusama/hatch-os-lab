@@ -25,7 +25,7 @@
 | 块 | 内容 | 真实 Muse | 本仓库 |
 |---|---|---|---|
 | 用户数据 | 家目录 | 独立盘，只挂给那台 VM，VM 换掉盘还在 | Docker 卷 `home_data`，挂在 runtime 容器的 `/home` |
-| 系统状态 | 连接、授权、规则、消息 | postgres（VM 外的状态层） | `hatch-postgres` 容器 + 独立卷 `pg_data`，表：`connections / grants / rules / messages`（建表脚本 `services/postgres/10-init.sql` 烧进 postgres 的衍生镜像里随镜像发放——这台 Colima 把宿主机文件 bind mount 进 VM 不可靠，schema 进黄金镜像反而更合原图的做法） |
+| 系统状态 | 连接、授权、规则、消息 | postgres（VM 外的状态层） | `hatch-postgres` 容器 + 独立卷 `pg_data`，表：`connections / grants / rules / messages`（建表见 `db/migrations/`，由 `db/migrate.py` 执行） |
 | 凭据 | 按连接密钥、安全盒条目 | authd 独占的密钥库，没有读出接口 | 卷 `authd_secrets`，只有 authd 容器挂载 |
 
 机制本质：容器的可写层是临时的（容器删掉即消失），卷是独立的存储对象——

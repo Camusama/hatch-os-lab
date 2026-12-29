@@ -48,23 +48,8 @@ _FILE = Path(os.environ.get(
     "AGENT_LOOP_EVENTS_FILE",
     str(Path(__file__).resolve().parents[2] / "data" / "loop-events.jsonl")))
 
-_SCHEMA = """
-create table if not exists loop_events (
-  id bigserial primary key,
-  ts timestamptz not null default now(),
-  thread_id text not null,
-  kind text not null,
-  step integer,
-  run_id text,
-  payload jsonb not null default '{}'::jsonb
-);
-create index if not exists loop_events_thread on loop_events (thread_id, id);
-create index if not exists loop_events_touched on loop_events ((payload->>'target'), id) where kind = 'touched';
-"""
-
 _lock = threading.Lock()
 _conn = None
-_schema_ok = False
 _pg_dead_until = 0.0
 
 
@@ -77,7 +62,7 @@ def preview(value, limit: int = 240) -> str:
 
 def _pg_insert(row: dict) -> bool:
     """PG 写入；连不上就退避 30 秒不再试，避免每个事件都卡一次连接超时。"""
-    global _conn, _schema_ok, _pg_dead_until
+    global _conn, _pg_dead_until
     url = os.environ.get("DATABASE_URL")
     if not url or time.time() < _pg_dead_until:
         return False
@@ -85,12 +70,6 @@ def _pg_insert(row: dict) -> bool:
         from agent import db
         if _conn is None or _conn.closed:
             _conn = db.connect(autocommit=True, timeout=3, tries=1)
-            _schema_ok = False
-        if not _schema_ok:
-            for stmt in _SCHEMA.split(";"):
-                if stmt.strip():
-                    _conn.execute(stmt)
-            _schema_ok = True
         _conn.execute(
             "insert into loop_events (ts, thread_id, kind, step, run_id, payload) "
             "values (to_timestamp(%s), %s, %s, %s, %s, %s::jsonb)",

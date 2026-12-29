@@ -53,11 +53,12 @@ os.environ["HOME_API_URL"] = f"http://127.0.0.1:{srv.server_port}"
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull   # 别把模拟动作写进真的事件日志
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from agent import edge_client, graph as G  # noqa: E402
+from agent import cells, edge_client  # noqa: E402
+from agent.tools import home as G, registry  # noqa: E402,F401
 
 BAD = 0
 vm = []
-G._ensure_cell_awake = lambda *a, **k: vm.append(a) or "不许叫醒"
+cells.ensure_awake = lambda *a, **k: vm.append(a) or "不许叫醒"
 edge_client.request = lambda *a, **k: vm.append(a) or {"error": "不许碰"}
 
 

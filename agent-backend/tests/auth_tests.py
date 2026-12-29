@@ -1,4 +1,4 @@
-"""鉴权中间件 + RLS 归属隔离的测试。只许对着一次性本地库跑（已执行 db/auth-rls.sql）：
+"""鉴权中间件 + RLS 归属隔离的测试。只许对着一次性本地库跑（已执行 db/migrations）：
 
   tests/run_db.sh      # 起一次性库、建表、跑本文件、销毁
 
@@ -58,7 +58,7 @@ os.environ.update(DATABASE_URL=DSN, SUPABASE_URL=BASE, SUBAGENT_BASE_URL=BASE,
 from starlette.testclient import TestClient  # noqa: E402
 from agent import db  # noqa: E402
 from agent.auth import AuthMiddleware  # noqa: E402
-from agent.hub import build_app  # noqa: E402
+from agent.api import build_app  # noqa: E402
 
 app = build_app()   # 与 server.py 同样的装配，只是不起协调器
 app.add_middleware(AuthMiddleware)

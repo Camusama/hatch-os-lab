@@ -1,6 +1,6 @@
 # 三档自适应 pace（2026-12-27）
 
-代码：`agent/pace.py`，由 `graph.py::_warden_loop` 使用（warden 由 PG advisory lock 选举，同一时刻一个副本在跑）。
+代码：`agent/pace.py`，由 `warden.py` 使用（warden 由 PG advisory lock 选举，同一时刻一个副本在跑）。
 
 | 档 | 默认间隔 | 配置 | 触发 |
 |---|---|---|---|
@@ -34,4 +34,4 @@ busy 档下清扫（标记 stalled、到期 routine）至少间隔 `PACE_SWEEP_M
 - **休眠按钮** `POST /hub/arch/vm/sleep`：与闲置自动休眠走同一个 `cells.sleep_cell`，只是不等 15 分钟。
   有子对话在跑或有对话正在回复时返回 409，不会掐断正在跑的命令。停容器约 10 秒，唤醒约 1–2 秒。
 - 只睡 VM 这一个 cell。文件服务、edge、sentinel、runtime-cell（审查员与落盘心跳）保持运行。
-- 老库升级先执行 `db/schema.sql` 里 `cell_activity` 的两句 `alter table`。
+- 表结构由 `db/migrate.py` 管，服务启动时只核对版本。

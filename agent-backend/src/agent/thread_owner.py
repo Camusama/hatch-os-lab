@@ -2,7 +2,7 @@
 
 谁在请求由 auth.py 的中间件先判定；这里只把那个 UID 交给 LangGraph：建线程时写进
 metadata.owner_uid，之后读、搜、改、删、跑、看检查点都只认同一 UID 的线程。
-内部令牌没有 UID，按主人算，与 db/auth-rls.sql 的 app_default_owner() 一致。
+内部令牌没有 UID，按主人算，与 db/migrations/0004_owner_rls.sql 的 app_default_owner() 一致。
 """
 import os
 

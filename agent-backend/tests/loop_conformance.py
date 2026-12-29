@@ -39,7 +39,6 @@ from langgraph.errors import GraphRecursionError  # noqa: E402
 from langgraph.prebuilt import create_react_agent  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 
-import agent.graph as g  # noqa: E402
 from agent import engines, runctx  # noqa: E402
 from agent.policy import gate as G  # noqa: E402  （真实 loop 代码，被测对象）
 
@@ -213,16 +212,23 @@ class FakeProvider:
 
 
 def t6_provider_boundary():
+    from agent import cells, forks, vmops, vmprovider
+    from agent.tools.registry import TOOLS
     fake = FakeProvider()
-    g._vmprovider.get_provider = lambda: fake
-    target = g._sprites_target("main")
-    check("T6 INV-05 provider=sprites 时 main 路由到 provider", target is not None
-          and target[0] is fake and target[1] == "sandbox")
-    out = g._exec_via_provider(fake, "sandbox", "main", "echo hi", "main")
-    check("T6 INV-05 exec 只经 provider.exec、结果形状合规",
-          fake.exec_calls == [("sandbox", "echo hi", "main")]
+    vmprovider.get_provider = lambda: fake
+    seen = []
+    vmops._authorize = lambda *a: seen.append(a[:3])
+    forks.awake = cells.touch = lambda *a: None
+    G.effective_level = lambda: "full"  # noqa: E731
+    run = next(t for t in TOOLS if t.name == "sandbox_exec")
+    out = run.invoke({"command": "echo hi"})
+    check("T6 INV-05 换 provider 不改上层：先授权审计，再经 provider.exec，结果形状合规",
+          seen == [(fake.name, "sandbox_exec", "main")] and fake.exec_calls == [("sandbox", "echo hi", "main")]
           and "fake-output" in out and "[exit=0 · 7ms · session=main · env=main]" in out,
           out.replace("\n", " ")[:120])
+    vmops._authorize = lambda *a: "没有得到批准"
+    out = run.invoke({"command": "echo no"})
+    check("T6 INV-05 授权没过，provider 一次都不碰", "没有得到批准" in out and len(fake.exec_calls) == 1, out)
 
 
 def t7_level_fail_closed():

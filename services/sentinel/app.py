@@ -471,13 +471,17 @@ class H(BaseHTTPRequestHandler):
             # 只有 sandbox_* 有环境之分；tag 让这些动作的每条审计都带 env
             tag = {"env": env} if action.startswith("sandbox_") else {}
             level = caller_level(caller)
-            if level == "sealed":
+            allowed = current_policy().get(caller, {}).get("allowed_actions", [])
+            verdict, reason = approval.decide_call(level, allowed, action)
+            if reason == "sealed":
                 self._sealed(caller, action, tag)
                 return
-            scope = current_policy().get(caller, {"allowed_actions": []})
-            if action not in scope["allowed_actions"]:
+            if reason == "scope":
                 audit({"caller": caller, "action": action, **tag, "verdict": "DENY-scope"})
                 self._json(403, {"error": f"scope violation: {caller} may not do {action}"})
+                return
+            if reason == "level_unavailable":
+                self._level_unknown(caller, action, tag)
                 return
             if tag:
                 try:
@@ -491,20 +495,15 @@ class H(BaseHTTPRequestHandler):
                                               f"{action} (unknown, dropped or unsupported)",
                                      "reason": "denied_env"})
                     return
-            effect = approval.SENTINEL_EFFECTS.get(action, "external")
-            digest, approved = None, False
-            if approval.decide(level, effect)[0] == "ask":
+            digest = None
+            if verdict == "ask":
                 digest = approval.digest(
                     approval.action_content(action, data.get("payload", {}), env))
                 try:
-                    approved = command_approved(digest)
+                    verdict, reason = approval.decide_call(level, allowed, action, command_approved(digest))
                 except Exception as e:
                     self._pg_down(caller, action, e, tag)
                     return
-            verdict, reason = approval.decide(level, effect, approved)
-            if reason == "level_unavailable":
-                self._level_unknown(caller, action, tag)
-                return
             if verdict != "allow":   # sentinel 自己弹不了卡：该问而没批过的，就是拒绝
                 audit({"caller": caller, "action": action, **tag, "level": level,
                        "hash": digest, "verdict": "DENY-level-ask-unapproved"})

@@ -4,9 +4,9 @@ import os, subprocess, sys, time, re
 sys.path.insert(0, os.path.expanduser("~/hatch-os-lab/agent-backend/src"))
 os.chdir(os.path.expanduser("~/hatch-os-lab/agent-backend"))
 from dotenv import load_dotenv; load_dotenv(".env")
-from agent import db, graph as g
-from agent.tools import spec
-spec.arm(g.TOOLS)   # 与服务里一样带闸门
+from agent import db, forks
+from agent.tools.registry import TOOLS   # 与服务里一样带闸门
+g = {t.name: t for t in TOOLS}
 # docker / colima 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
 os.environ["DOCKER_HOST"] = os.environ.get("DOCKER_HOST") or "unix://" + os.path.expanduser("~/.colima-hatch/default/docker.sock")
 os.environ["COLIMA_HOME"] = os.path.expanduser("~/.colima-hatch")
@@ -26,10 +26,10 @@ def wait_state(fid, want, limit=300):
         time.sleep(3)
     return None
 def mem(): return sh("colima ssh -- grep -E 'MemAvailable' /proc/meminfo")
-def fork(n): return g.fork_sandbox.invoke({"name": n})
-def exec_(fid, cmd): return g.sandbox_exec.invoke({"command": cmd, "env": fid})
-def drop(fid): return g.drop_fork.invoke({"fork_id": fid})
-say("上限配置 FORK_MAX_RUNNING=%d FORK_MAX_LIVE=%d idle=%s min" % (g.FORK_MAX_RUNNING, g.FORK_MAX_LIVE, os.environ.get("CELL_IDLE_SLEEP_MINUTES")))
+def fork(n): return g["fork_sandbox"].invoke({"name": n})
+def exec_(fid, cmd): return g["sandbox_exec"].invoke({"command": cmd, "env": fid})
+def drop(fid): return g["drop_fork"].invoke({"fork_id": fid})
+say("上限配置 FORK_MAX_RUNNING=%d FORK_MAX_LIVE=%d idle=%s min" % (forks.MAX_RUNNING, forks.MAX_LIVE, os.environ.get("CELL_IDLE_SLEEP_MINUTES")))
 say("VM 内存（建 fork 前）", mem())
 created = []
 try:
@@ -50,7 +50,7 @@ try:
     wait_state(C, "sleeping")
     pass
     say("建 D（应被拒，总数上限）:", fork("drill-D"))
-    say("list_forks:"); print(g.list_forks.invoke({}))
+    say("list_forks:"); print(g["list_forks"].invoke({}))
 finally:
     for f in created: say("清理", f, drop(f))
     say("清理后 forks 未删数:", sh("docker ps -a --filter name=hatch-sandbox- --format '{{.Names}}'").replace("\n", " "))

@@ -1,0 +1,168 @@
+"""在 VM 里动手的工具：跑命令、脚本型技能、存档与回滚。"""
+import json
+import time
+import urllib.parse
+
+from langchain_core.tools import tool
+
+from agent import cells, edge_client, forks, home_client, runctx, vmops
+from agent.policy import approval
+from agent.tools import spec
+
+
+def _used(env: str, op: str, detail: str) -> None:
+    """真的跑过之后：刷新活动时间；主 VM 的动作另记一笔给「架构状态」。"""
+    if env == "main":
+        cells.touch(cells.VM)
+        runctx.touched("vm", op, detail)
+    elif env.startswith("fork-"):
+        cells.touch(env)
+
+
+def _exec_error(r: dict) -> str:
+    """沙箱回了 error 又带着已有输出（超时、会话忙）时，把原因写进结果，别只剩 exit=None。"""
+    return f"\n[没有正常跑完：{r['error']}]" if r.get("error") else ""
+
+
+@tool
+@spec.declare("write", content=lambda command, env, **_: approval.action_content(
+    "sandbox_exec", {"cmd": command}, env or "main"))
+def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extra) -> str:
+    """在 Sandbox 里执行一条 shell 命令（隔离的执行面，独立网络，
+    碰不到密钥与家目录）。session 是持久会话：同一 session 里
+    cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
+    命令有超时（默认 15 秒），输出过长会截断并存档。
+    env 选在哪个沙箱里跑：main 是主沙箱，fork-<id> 是 fork_sandbox 建的独立沙箱。"""
+    env = env or "main"
+    asleep = forks.awake(env)
+    if asleep:
+        return asleep
+    r = vmops.execute(env, command, session)
+    if "error" in r and "output" not in r:
+        return f"执行失败：{r['error']}"
+    _used(env, "exec", command)
+    return (f"$ {command}\n{r.get('output', '')}{_exec_error(r)}"
+            f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session} · env={env}]")
+
+
+@tool
+@spec.declare("write", content=lambda name, content, **_: approval.action_content(
+    "sandbox_skill_save", {"name": name, "content": content}))
+def save_skill(name: str, content: str) -> str:
+    """把一个脚本存进技能库（持久存储），以后用 run_skill 在 Sandbox 里跑。
+    name 带扩展名：.py 用 python3 跑，其余按 shell 脚本跑。"""
+    asleep = forks.awake("main")
+    if asleep:
+        return asleep
+    r = vmops.save_skill(name, content)
+    if "saved" not in r:
+        return f"保存失败：{r}"
+    stem = name.rsplit(".", 1)[0]
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    home_client.archive(f"skills/{stem}/revisions/{ts}-{name}", content)
+    home_client.archive(f"skills/{stem}/current", content)
+    return f"技能已保存：{r}（家目录存档 skills/{stem}/，含修订 {ts}）"
+
+
+def _skill_args(skill_args: str, extra: dict) -> str:
+    if not skill_args and isinstance(extra.get("v__args"), list):  # 兼容旧调用
+        return " ".join(str(x) for x in extra["v__args"])
+    return skill_args
+
+
+@tool
+@spec.declare("write", content=lambda name, skill_args, env, **kw: approval.action_content(
+    "sandbox_skill_run", {"name": name, "args": _skill_args(skill_args, kw)}, env or "main"))
+def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> str:
+    """在 Sandbox 里运行技能库中的一个技能，skill_args 是传给技能脚本的命令行参数字符串（参数名不能叫 args：LangChain 会把它改名成 v__args 导致参数丢失）。
+    env 选在哪个沙箱里跑：main 是主沙箱，fork-<id> 是 fork_sandbox 建的独立沙箱
+    （它有自己的一份技能库，是 fork 那一刻的副本）。"""
+    skill_args = _skill_args(skill_args, _extra)
+    env = env or "main"
+    asleep = forks.awake(env)
+    if asleep:
+        return asleep
+    r = vmops.run_skill(env, name, skill_args)
+    if "error" in r and "output" not in r:
+        return f"运行失败：{r['error']}"
+    _used(env, "skill", f"{name} {skill_args}".strip())
+    return (f"$ skill {name} {skill_args}\n{r.get('output', '')}{_exec_error(r)}"
+            f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · env={env}]")
+
+
+@tool
+@spec.declare("read")
+def list_skills() -> str:
+    """列出 VM 技能库里已保存的脚本型技能（<名>.py）。技能库在 VM 里，这一步会叫醒 VM。
+    找技能先用 list_home_skills（不需要 VM），那里没有对得上的、又确实要跑脚本时才用这个。"""
+    asleep = forks.awake("main")
+    if asleep:
+        return asleep
+    d = vmops.skills()
+    if "error" in d:
+        return f"列技能失败：{d['error']}"
+    found = [f"{s['name']}（{s['bytes']}B）" for s in d.get("skills", [])]
+    return "技能库：" + "，".join(found) if found else "技能库是空的"
+
+
+CHECKPOINT_TARGETS = ("sandbox", "home")
+
+
+def _home_checkpoints(suffix: str = "", obj: dict | None = None) -> dict:
+    """家目录的存档归 fileserver 管，它不休眠。打包可能较久，超时放宽。"""
+    return edge_client.request(f"/home/checkpoints{suffix}", obj, main_agent=True,
+                               method="GET" if obj is None else "POST", timeout=140)
+
+
+def _awake_then(fn, *args) -> dict:
+    asleep = forks.awake("main")
+    return {"error": asleep} if asleep else fn(*args)
+
+
+@tool
+@spec.declare("additive", content=lambda target, name, **_: f"{target} 建存档 {name}".strip())
+def create_checkpoint(target: str, name: str = "") -> str:
+    """给一个环境建检查点（存档），以后可用 restore_checkpoint 回到这个时间点。
+    target=sandbox：沙箱的 /workspace 与技能库 /skills；target=home：家目录。
+    只存文件，不存运行中的进程。name 是可选的说明。做有风险的改动前先建一个。"""
+    if target not in CHECKPOINT_TARGETS:
+        return "target 只能是 sandbox 或 home。"
+    r = _awake_then(vmops.checkpoint, name) if target == "sandbox" else _home_checkpoints(obj={"name": name})
+    if "error" in r:
+        return f"建检查点失败：{r['error']}"
+    return "检查点已建：" + json.dumps(r, ensure_ascii=False)
+
+
+@tool
+@spec.declare("read")
+def list_checkpoints(target: str = "") -> str:
+    """列出已有的检查点。target 填 sandbox 或 home，留空则两个都列。"""
+    if target and target not in CHECKPOINT_TARGETS:
+        return "target 只能是 sandbox 或 home，或留空。"
+    out = []
+    for t in ([target] if target else CHECKPOINT_TARGETS):
+        r = _awake_then(vmops.checkpoints) if t == "sandbox" else _home_checkpoints()
+        if "error" in r:
+            out.append(f"{t}：列检查点失败：{r['error']}")
+        elif not r["checkpoints"]:
+            out.append(f"{t}：没有检查点")
+        else:
+            out.append(f"{t}：\n" + "\n".join(
+                json.dumps(c, ensure_ascii=False) for c in r["checkpoints"]))
+    return "\n".join(out)
+
+
+@tool
+@spec.declare("write", content=lambda target, checkpoint_id, **_: approval.action_content(
+                  f"{target}_checkpoint_restore", {"checkpoint_id": checkpoint_id}),
+              precheck=lambda target, **_: None if target in CHECKPOINT_TARGETS
+              else "target 只能是 sandbox 或 home。")
+def restore_checkpoint(target: str, checkpoint_id: str) -> str:
+    """把一个环境恢复到某个检查点。破坏性操作：检查点之后的改动全部丢失；
+    target=sandbox 时沙箱里所有会话和进程也会被停掉。只在用户明确要求回滚时用，
+    checkpoint_id 从 list_checkpoints 取。另一个环境不受影响。"""
+    r = (_awake_then(vmops.restore, checkpoint_id) if target == "sandbox" else
+         _home_checkpoints(f"/{urllib.parse.quote(checkpoint_id, safe='')}/restore", {}))
+    if "error" in r:
+        return f"恢复失败：{r['error']}"
+    return f"{target} 已恢复到检查点 {r['restored']}，共 {r['files']} 个文件。"

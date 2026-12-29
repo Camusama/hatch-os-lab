@@ -127,7 +127,7 @@ cells.db.connect = _down
 check("读不到就说读不到", cells._activity(), {"vm": None, "fs": None})
 cells.db.connect = _real
 
-from agent import hub  # noqa: E402
+from agent import tasks as hub  # noqa: E402
 _long = "python3 -c \"print('a', 'b')\"\n" + "x" * 500
 check("任务卡拿得到完整命令", hub._full_command({"tool": "sandbox_exec", "input": str({"command": _long})}), _long)
 check("截断过的旧记录不冒充完整", hub._full_command({"tool": "sandbox_exec", "input": "{'command': 'ab…"}), None)

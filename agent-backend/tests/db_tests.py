@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""要真库才测得出来的：任务登记的映射与删除竞争、VM 授权与审计。由 tests/run_db.sh 调用，只许对一次性库跑。"""
+import faulthandler
+import os
+import pathlib
+import sys
+import threading
+import time
+
+faulthandler.dump_traceback_later(60, exit=True)   # 卡住就报在哪，不无限等
+DSN = os.environ["TEST_DATABASE_URL"]
+assert "127.0.0.1" in DSN, "只许对着本地一次性库跑"
+os.environ.update(DATABASE_URL=DSN, SUBAGENT_BASE_URL="http://127.0.0.1:9", AGENT_LOOP_EVENTS_FILE=os.devnull)
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+from agent import conversations, db, forks, maintenance, schema, tasks, vmops, vmprovider  # noqa: E402
+from agent.policy import approval  # noqa: E402
+
+BAD = 0
+
+
+def check(name, got, want=True):
+    global BAD
+    BAD += got != want
+    print(("PASS  " if got == want else f"FAIL  {got!r} != {want!r}  ") + name, flush=True)
+
+
+def q(sql, *a):
+    with db.connect(autocommit=True) as c:
+        cur = c.execute(sql, a)
+        return cur.fetchall() if cur.description else None
+
+
+check("迁移跑完，版本对得上", schema.missing(), [])
+q("insert into conversations (thread_id, kind, title) values ('m','main','主对话'), ('s','side','侧聊 1')")
+
+
+def sub(sid, parent="s"):
+    q("insert into subconversations (id, parent_thread_id, child_thread_id, task, status, progress, provenance) "
+      "values (%s,%s,%s,'算数','running',null,'{\"title\": \"算\"}')", sid, parent, "c-" + sid)
+
+
+def mirror(sid, waiting=False, **cols):
+    with db.connect() as c:
+        if cols:
+            c.execute("update subconversations set " + ", ".join(f"{k}=%s" for k in cols) + " where id=%s", (*cols.values(), sid))
+        tasks.mirror(c, sid, waiting)
+
+
+# ---- 映射
+sub("a")
+mirror("a")
+mirror("a", progress="第 1 步")
+mirror("a", waiting=True, progress="等你审批")
+mirror("a", waiting=True, progress="等你审批")
+mirror("a", status="done", result_summary="42")
+check("每次状态变化记一条，重复的不记", [e["status"] for e in tasks.task_events("a")],
+      ["queued", "working", "waiting_user", "done"])
+before = q("select count(*), max(updated_at) from agent_tasks")
+for _ in range(3):
+    got = tasks.list_tasks("s")
+check("读列表拿得到结果", [(t["status"], t["title"], t["result"]) for t in got], [("done", "算", "42")])
+check("读列表不写库", q("select count(*), max(updated_at) from agent_tasks"), before)
+check("子对话里登记的工具任务不留孤儿行", (tasks.task_start("peer", "x", "c-a"), q("select count(*) from agent_tasks where kind='peer'")), ("", [(0,)]))
+
+# ---- 删除时有人正在写进度：删干净，不会写回来（2026-12-28 界面上实测到过）
+for i in range(12):
+    tid = f"race{i}"
+    q("insert into conversations (thread_id, kind, title) values (%s,'side','竞争')", tid)
+    sub(f"r{i}", tid)
+    mirror(f"r{i}", progress="第 1 步")
+    stop = threading.Event()
+
+    def writer(sid=f"r{i}"):
+        n = 0
+        while not stop.is_set():
+            n += 1
+            try:
+                mirror(sid, progress=f"第 {n} 步", status="done" if n > 3 else "running")
+            except Exception as exc:
+                print("写入方报错", exc)
+
+    ts = [threading.Thread(target=writer, daemon=True) for _ in range(2)]
+    [t.start() for t in ts]
+    time.sleep(0.02 * (i % 4))
+    conversations.delete_conversation(tid)
+    time.sleep(0.03)
+    stop.set()
+    [t.join() for t in ts]
+check("边写边删 12 次：没有残留任务", q("select count(*) from agent_tasks where conversation_id like 'race%%'"), [(0,)])
+check("也没有悬空的事件", q("select count(*) from agent_task_events where task_id not in (select id from agent_tasks)"), [(0,)])
+try:
+    conversations.delete_conversation("m")
+    check("主对话不可删", False)
+except conversations.MainNotDeletable:
+    check("主对话不可删", True)
+q("insert into checkpoints (thread_id, checkpoint_ns, checkpoint_id, checkpoint, metadata) values ('loose','','1','{}','{}'), ('c-a','','1','{}','{}')")
+check("没有登记的残留线程能删，子对话的不能单独删",
+      (conversations.delete_conversation("loose"), conversations.delete_conversation("c-a")), (True, False))
+q("update subconversations set status='cancelled' where id like 'r%%'")
+for (sid,) in q("select id from subconversations where id like 'r%%'"):
+    conversations.drop_leftover(sid)
+conversations.drop_leftover("a")
+with db.connect(autocommit=True) as c:
+    check("被叫停的收尾后不留孤儿，在用的不动", (maintenance.inventory(c)["orphan_subs"], q("select id from subconversations")), ([], [("a",)]))
+
+# ---- VM 授权与审计
+ran = []
+
+
+class Fake(vmprovider.VMProvider):
+    name = "fake"
+
+    def exec(self, cell, cmd, session=None, timeout=15):
+        ran.append((cell, cmd))
+        return {"exit": 0, "output": "ok"}
+
+
+vmprovider.get_provider = lambda: Fake()
+last = lambda: q("select action, backend, level, verdict, reason from vm_audit order by id desc limit 1")[0]  # noqa: E731
+check("默认等级放行，并留下审计", (vmops.execute("main", "ls", None)["output"], last()), ("ok", ("sandbox_exec", "fake", "approve-for-me", "allow", "level")))
+q("update approval_levels set level='ask' where subject='default'")
+check("ask 没批过：不执行，审计记下", ("error" in vmops.execute("main", "rm x", None), last()[2:], len(ran)), (True, ("ask", "ask", "needs_approval"), 1))
+q("insert into approved_commands (cmd_sha256) values (%s)", approval.digest("[env=main] rm x"))
+check("批过：执行", vmops.execute("main", "rm x", None).get("output"), "ok")
+q("insert into approval_levels values ('caller:main-agent','sealed')")
+check("封住：只读的也不许", "error" in vmops.skills() and last()[4] == "sealed")
+q("delete from approval_levels where subject='caller:main-agent'")
+q("update approval_levels set level='approve-for-me' where subject='default'")
+q("delete from grants where target='sandbox_exec'")
+check("不在范围内：不执行", ("error" in vmops.execute("main", "ls", None), last()[4], len(ran)), (True, "scope", 2))
+q("insert into grants (caller, action, target) values ('main-agent','allowed_action','sandbox_exec')")
+q("alter table vm_audit rename to vm_audit_x")
+check("审计写不进去：不执行", ("error" in vmops.execute("main", "ls", None), len(ran)), (True, 2))
+q("alter table vm_audit_x rename to vm_audit")
+check("不存在的副本：不执行", ("error" in vmops.execute("fork-00000000", "ls", None), len(ran)), (True, 2))
+
+# ---- 复制：登记、上限、清理
+made = []
+
+
+class Forky(Fake):
+    local_resources = True
+    parse_checkpoint = staticmethod(lambda raw: raw)
+    fork_handle = staticmethod(lambda fid: "h:" + fid)
+    fork = lambda self, cell, handle, ck="": made.append(handle)  # noqa: E731
+    probe = lambda self, cell: {}  # noqa: E731
+    destroy_fork = lambda self, handle: made.remove(handle)  # noqa: E731
+
+
+vmprovider.get_provider = vmprovider.by_handle = lambda *_a: Forky()
+out = forks.create("甲", "")
+fid = made[0][2:]
+check("建成并登记", (out.startswith("已建好独立沙箱"), q("select status, container from forks where id=%s", fid)), (True, [("running", "h:" + fid)]))
+check("第二台到上限", ("denied" in (forks.precheck("") or "") or "上限" in forks.create("乙", ""), len(made)), (True, 1))
+check("删掉", (forks.drop(fid).startswith("已删除"), made, q("select status from forks where id=%s", fid)), (True, [], [("dropped",)]))
+Forky.fork = lambda self, cell, handle, ck="": (made.append(handle), 1 / 0)
+check("建到一半失败：清理干净", ("已清理" in forks.create("丙", ""), made, q("select status from forks where name='丙'")), (True, [], [("failed",)]))
+print("失败", BAD, flush=True)
+os._exit(bool(BAD))

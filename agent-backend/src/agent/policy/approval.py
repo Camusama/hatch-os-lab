@@ -23,15 +23,16 @@ DEFAULT_LEVEL = "approve-for-me"                       # 库读得到、但没�
 #   external  会对外发出东西（消息、电话、网络请求、登录）
 EFFECTS = ("read", "internal", "additive", "write", "external")
 
-# sentinel 的动作 → 性质；表里没有的按 external
-SENTINEL_EFFECTS = {
+# 动作 → 性质（sentinel 与 agent/vmops.py 用）；表里没有的按 external
+ACTION_EFFECTS = {
     **dict.fromkeys(("infer", "safety", "verify_proof", "verify_ticket", "sandbox_skills",
                      "sandbox_files", "sandbox_journal", "sandbox_sessions", "sandbox_processes",
                      "sandbox_checkpoint_list", "home_checkpoint_list"), "read"),
     **dict.fromkeys(("sandbox_checkpoint_create", "home_checkpoint_create"), "additive"),
     **dict.fromkeys(("sandbox_exec", "sandbox_skill_save", "sandbox_skill_run",
                      "sandbox_checkpoint_restore", "sandbox_checkpoint_delete",
-                     "home_checkpoint_restore", "home_checkpoint_delete"), "write"),
+                     "home_checkpoint_restore", "home_checkpoint_delete",
+                     "vm_fork", "vm_fork_drop"), "write"),
 }
 
 
@@ -56,6 +57,16 @@ def decide(level, effect, approved=False):
     return ("allow", "exempt") if approved else ("ask", "needs_approval")
 
 
+def decide_call(level, allowed_actions, action, approved=False):
+    """一个调用方要做一个动作：先看它是不是被整个封住，再看范围，最后按性质裁决。
+    sentinel 和 VM 执行层（agent/vmops.py）走的是同一个函数。"""
+    if normalize(level) == "sealed":
+        return "deny", "sealed"
+    if action not in allowed_actions:
+        return "deny", "scope"
+    return decide(level, ACTION_EFFECTS.get(action, "external"), approved)
+
+
 def is_loosening(old, new):
     """从 old 改到 new 是不是放宽。查不到现在的等级时按放宽算。"""
     if old is None:
@@ -71,6 +82,10 @@ def action_content(action, payload, env="main"):
         return f"[env={env}] skill {payload.get('name', '')} {payload.get('args', '')}"
     if action.endswith("_checkpoint_restore"):
         return f"{action.split('_', 1)[0]} {payload.get('checkpoint_id', '')}"
+    if action == "vm_fork":
+        return f"fork_sandbox {payload.get('name', '')} {payload.get('checkpoint', '')}"
+    if action == "vm_fork_drop":
+        return f"drop_fork {payload.get('fork_id', '')}"
     prefix = f"[env={env}] " if action.startswith("sandbox_") else ""
     return prefix + action + " " + json.dumps(payload, ensure_ascii=False, sort_keys=True)
 

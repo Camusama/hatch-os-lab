@@ -1,0 +1,121 @@
+"""动 VM 的唯一入口：provider 之上固定多走一步「授权 + 审计」，换哪个后端都一样。
+
+顺序：认出目标 → 授权（范围 + 调用方等级 + 批文）→ 记审计 → 交给 provider。
+授权查不到或审计写不进就不执行。本地后端执行时还会再过 sentinel，那是执行面自己的一道，
+不能是唯一的一道：云端后端不经过它。
+返回值统一是字典，带 error 就是没成。
+"""
+
+import logging
+
+from agent import db, runctx, vmprovider
+from agent.policy import approval
+
+_log = logging.getLogger(__name__)
+CALLER = "main-agent"
+
+
+def locate(env: str):
+    """env（main 或 fork-<id>）→ (provider, 该 provider 认得的 cell 句柄)。句柄不透明，只原样传回去。"""
+    if env == "main":
+        return vmprovider.get_provider(), "sandbox"
+    with db.connect() as c:
+        row = c.execute("select container from forks where id=%s and status='running'", (env,)).fetchone()
+    if not row:
+        raise LookupError(f"环境 {env} 不存在或已删除")
+    return vmprovider.by_handle(row[0]), row[0]
+
+
+def _authorize(backend: str, action: str, env: str, payload: dict) -> str | None:
+    """放行返回 None，否则返回原因。裁决与审计在同一次连接里做完。"""
+    sha = approval.digest(approval.action_content(action, payload, env))
+    try:
+        with db.connect() as c:
+            allowed = [r[0] for r in c.execute(
+                "select target from grants where caller=%s and action='allowed_action'", (CALLER,)).fetchall()]
+            levels = dict(c.execute("select subject, level from approval_levels where subject = any(%s)",
+                                    (["default", f"caller:{CALLER}"],)).fetchall())
+            level = levels.get(f"caller:{CALLER}", levels.get("default", approval.DEFAULT_LEVEL))
+            verdict, reason = approval.decide_call(level, allowed, action)
+            if verdict == "ask":
+                ok = c.execute("select 1 from approved_commands where cmd_sha256=%s", (sha,)).fetchone()
+                verdict, reason = approval.decide_call(level, allowed, action, bool(ok))
+            c.execute("insert into vm_audit (caller, action, env, backend, level, verdict, reason, content_sha256, "
+                      "thread_id) values (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                      (CALLER, action, env, backend, level, verdict, reason, sha, runctx.thread_id() or None))
+    except Exception as exc:
+        _log.warning("VM 操作 %s 的授权或审计没做成，不执行：%s", action, exc)
+        return "后台暂时查不到权限或记不了审计，为安全起见没有执行"
+    if verdict == "allow":
+        return None
+    return {"scope": f"{action} 不在允许范围内", "sealed": "这个调用方被整个封住了"}.get(
+        reason, f"{action} 没有得到批准")
+
+
+def _call(action: str, env: str, payload: dict, fn) -> dict:
+    try:
+        provider, cell = locate(env)
+    except Exception as exc:
+        return {"error": str(exc)[:300]}
+    refused = _authorize(provider.name, action, env, payload)
+    if refused:
+        return {"error": refused, "refused": True}
+    try:
+        return fn(provider, cell)
+    except Exception as exc:
+        return {"error": str(exc)[:300]}
+
+
+def execute(env: str, cmd: str, session: str | None) -> dict:
+    return _call("sandbox_exec", env, {"cmd": cmd}, lambda p, c: p.exec(c, cmd, session=session))
+
+
+def skills() -> dict:
+    return _call("sandbox_skills", "main", {}, lambda p, c: {"skills": p.skills(c)})
+
+
+def save_skill(name: str, content: str) -> dict:
+    return _call("sandbox_skill_save", "main", {"name": name, "content": content},
+                 lambda p, c: p.save_skill(c, name, content))
+
+
+def run_skill(env: str, name: str, args: str) -> dict:
+    return _call("sandbox_skill_run", env, {"name": name, "args": args},
+                 lambda p, c: p.run_skill(c, name, args))
+
+
+def checkpoints() -> dict:
+    return _call("sandbox_checkpoint_list", "main", {}, lambda p, c: {"checkpoints": p.list_checkpoints(c)})
+
+
+def checkpoint(name: str) -> dict:
+    return _call("sandbox_checkpoint_create", "main", {"name": name}, lambda p, c: p.checkpoint(c, name))
+
+
+def restore(checkpoint_id: str) -> dict:
+    return _call("sandbox_checkpoint_restore", "main", {"checkpoint_id": checkpoint_id},
+                 lambda p, c: p.restore(c, checkpoint_id))
+
+
+def fork(handle: str, name: str, from_checkpoint: str) -> dict:
+    """按事先登记好的句柄把主 VM 复制一台。"""
+    return _call("vm_fork", "main", {"name": name, "checkpoint": from_checkpoint},
+                 lambda p, c: {"forked": p.fork(c, handle, from_checkpoint)})
+
+
+def drop_fork(fork_id: str, handle: str) -> dict:
+    refused = _authorize(vmprovider.by_handle(handle).name, "vm_fork_drop", fork_id, {"fork_id": fork_id})
+    if refused:
+        return {"error": refused, "refused": True}
+    return destroy(handle)
+
+
+def destroy(handle: str) -> dict:
+    """只拆机器，不再授权：给「建到一半失败」的清理用。"""
+    try:
+        vmprovider.by_handle(handle).destroy_fork(handle)
+        return {}
+    except Exception as exc:
+        return {"error": str(exc)[:300]}
+
+

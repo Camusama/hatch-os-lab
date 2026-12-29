@@ -183,8 +183,7 @@ services:
   # 要用时：docker compose --profile offline-seed up -d postgres
   postgres:
     profiles: [offline-seed]
-    build: services/postgres
-    image: hatch-postgres:16
+    image: postgres:16-alpine   # 起来之后用 db/migrate.py 建表
     container_name: hatch-postgres
     restart: unless-stopped
     environment:

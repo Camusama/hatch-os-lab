@@ -1,4 +1,4 @@
-"""三档自适应 pace：协调器（graph.py::_warden_loop）的运行节奏。
+"""三档自适应 pace：协调器（warden.py）的运行节奏。
 
 对照 OpenMausBot 的原值 {busy: 250, parked: 10000, idle: 3600000}（毫秒，见
 docs/openmausbot-audit.md 附录）。原来我们是 20 秒定步；现在按条件在三档间切：
@@ -51,19 +51,6 @@ def sweep_min_s() -> float:
     return _f("PACE_SWEEP_MIN_S", 2)
 
 
-_STATE_SCHEMA = """
-create table if not exists pace_state (
-  id int primary key check (id = 1),
-  tier text not null, since timestamptz not null default now(),
-  reason text not null default '', intervals_ms jsonb not null default '{}'::jsonb,
-  conditions jsonb not null default '{}'::jsonb,
-  last_wake_reason text, last_wake_at timestamptz,
-  wakes bigint not null default 0, switches bigint not null default 0, ticks bigint not null default 0,
-  last_tick_at timestamptz, history jsonb not null default '[]'::jsonb,
-  holder text, updated_at timestamptz not null default now()
-)"""
-
-
 # ------------------------------------------------------------------ 唤醒（任何副本调用）
 _wconn = None
 _wlock = threading.Lock()
@@ -111,6 +98,30 @@ def decide(running_active: int, waiting: int, since_activity_s: float,
     return "idle", f"无运行/挂起的子对话，已 {since_activity_s:.0f}s 无活动"
 
 
+def read_state() -> dict:
+    """给 GET /hub/pace：协调器最近写下的状态。只读。"""
+    from agent import db
+    with db.connect(autocommit=True) as c:
+        r = c.execute(
+            "select tier, extract(epoch from since)::float8, reason, intervals_ms, conditions, "
+            "last_wake_reason, extract(epoch from last_wake_at)::float8, wakes, switches, ticks, "
+            "extract(epoch from last_tick_at)::float8, history, holder, "
+            "extract(epoch from updated_at)::float8, extract(epoch from now())::float8 "
+            "from pace_state where id=1").fetchone()
+    if not r:
+        return {"tier": None, "note": "协调器尚未写入状态（无副本当选或刚启动）",
+                "intervals_ms": intervals_ms()}
+    return {"tier": r[0], "since": r[1], "reason": r[2], "intervals_ms": r[3],
+            "conditions": r[4], "last_wake_reason": r[5], "last_wake_at": r[6],
+            "wakes": r[7], "switches": r[8], "ticks": r[9], "last_tick_at": r[10],
+            "history": r[11], "coordinator": r[12], "state_updated_at": r[13],
+            "now": r[14], "busy_linger_s": busy_linger_s(),
+            "sweep_min_s": sweep_min_s(),
+            "rules": {"busy": "有 running 的子对话在干活，或刚有活动（余温内）",
+                      "parked": "无在干活的子对话，但有线程挂在审批卡上等主人（24 小时内）",
+                      "idle": "无运行/挂起的子对话且活动余温已过；新事件经 NOTIFY 唤醒回 busy"}}
+
+
 class Coordinator:
     """协调器所在副本里的 pace 状态机（单例，warden 线程独占使用）。"""
 
@@ -129,7 +140,6 @@ class Coordinator:
         self._listener = None
         self._int_cache: dict[str, tuple[float, bool]] = {}
         self._last_sweep = 0.0
-        self._ensured = False
         self._pend = None
 
     # -- PG 连接
@@ -146,9 +156,6 @@ class Coordinator:
         if not force and now - self._written < _f("PACE_STATE_WRITE_S", 15):
             return
         self._written = now
-        if not self._ensured:
-            c.execute(_STATE_SCHEMA)
-            self._ensured = True
         c.execute(
             "insert into pace_state (id, tier, since, reason, intervals_ms, conditions, "
             "last_wake_reason, last_wake_at, wakes, switches, ticks, last_tick_at, history, "

@@ -8,7 +8,7 @@ Supabase 的会话模式连接池（:5432）客户端名额很少，派单后主
 pg_advisory_xact_lock 与 NOTIFY 可以。
 
 归属隔离也在这一层：鉴权中间件把登录者的 UID 放进 current_uid，此后同一请求里的
-每条语句都以 app_user 角色 + auth.uid()=UID 执行，由 RLS 过滤（见 db/auth-rls.sql），
+每条语句都以 app_user 角色 + auth.uid()=UID 执行，由 RLS 过滤（见 db/migrations/0004_owner_rls.sql），
 业务查询不用、也不许自己写归属条件。后台进程没有 UID，按原连接角色执行，
 新行的 owner_uid 由列默认值填成主人。
 """
@@ -16,7 +16,6 @@ import contextvars
 import json
 import os
 import random
-import re
 import time
 
 import psycopg
@@ -24,7 +23,6 @@ from psycopg.pq import TransactionStatus
 
 current_uid: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_uid", default=None)
 _SCOPE = "select set_config('role', %s, true), set_config('request.jwt.claims', %s, true)"
-_DDL = re.compile(r"\s*(create|alter)\s", re.I)
 
 
 class _ScopedCursor(psycopg.Cursor):
@@ -36,11 +34,9 @@ class _ScopedCursor(psycopg.Cursor):
         if uid is None:
             return super().execute(query, params, **kw)
         conn = self.connection
-        # 首次建表这类 DDL 是代码里的固定语句，不含用户数据，app_user 也无权执行
-        role = "none" if isinstance(query, str) and _DDL.match(query) else "app_user"
 
         def run():
-            psycopg.Cursor(conn).execute(_SCOPE, (role, json.dumps({"sub": uid})))
+            psycopg.Cursor(conn).execute(_SCOPE, ("app_user", json.dumps({"sub": uid})))
             return super(_ScopedCursor, self).execute(query, params, **kw)
 
         if conn.autocommit and conn.info.transaction_status == TransactionStatus.IDLE:

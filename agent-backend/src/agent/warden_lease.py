@@ -26,18 +26,6 @@ _log = logging.getLogger(__name__)
 TTL_S = float(os.environ.get("WARDEN_LEASE_TTL_S", "15"))
 NAME = "warden"
 
-DDL = """
-create table if not exists warden_lease (
-  name text primary key,
-  holder text not null,
-  epoch bigint not null default 1,
-  expires_at timestamptz not null,
-  acquired_at timestamptz not null default now(),
-  renewed_at timestamptz not null default now()
-);
-alter table warden_lease enable row level security;
-"""
-
 
 class Lease:
     def __init__(self, connect, holder: str, ttl_s: float | None = None):
@@ -48,10 +36,6 @@ class Lease:
         self._lost = threading.Event()
         self._stop = threading.Event()
         self._hb: threading.Thread | None = None
-
-    def ensure_table(self) -> None:
-        with self._connect() as c:
-            c.execute(DDL)
 
     def try_acquire(self) -> bool:
         """抢租约。成功返回 True 并起心跳线程。"""

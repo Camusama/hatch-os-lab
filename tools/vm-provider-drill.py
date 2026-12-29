@@ -7,7 +7,7 @@ cell，不直接碰 docker / compose / fly——这正是 runtime 层（graph.py
   sprites       VM_BACKEND=sprites 全流程：建机 → exec → 写/读文件 →
                 冷停/启动验持久 → 检查点/恢复验 → 冷停下恢复 →
                 fork 验独立 → 销毁零残留。每步计时。
-  graph-sprites 经 graph.py 的 runtime 分发函数走主链路（审批门之后的
+  graph-sprites 经 agent/vmops.py 走主链路（审批门之后的
                 同一条路）：_sprites_target / _exec_via_provider /
                 _checkpoint_api，证明接线真的通到 provider。
   local         默认后端冒烟：probe/exec/文件分块进出/检查点建+列/
@@ -185,32 +185,26 @@ def drill_graph():
     print(f"# graph-sprites drill — main={main}")
     p.create("sandbox")
     try:
-        import agent.graph as g
-        print("PASS [import graph] graph.py 在 sprites 模式下可导入")
-        t = g._sprites_target("main")
-        expect(t is not None and t[0].name == "sprites" and t[1] == "sandbox",
-               f"_sprites_target(main) 返回 {t}")
-        print("PASS [_sprites_target] main -> (sprites, sandbox)")
-        out = step("graph _exec_via_provider", lambda: g._exec_via_provider(
-            p, "sandbox", "main", "echo graph-path-ok", "main"))
-        expect(out and "graph-path-ok" in out and "exit=0" in out, f"输出异常：{out}")
+        from agent import vmops
+        out = step("vmops 执行（授权 + 审计 + provider）", lambda: vmops.execute("main", "echo ops-path-ok", "main"))
+        expect(out and "ops-path-ok" in out.get("output", ""), f"输出异常：{out}")
+        step("技能：存、列、跑", lambda: expect(
+            "saved" in vmops.save_skill("hi.py", "import sys; print('hi', sys.argv[1])")
+            and any(s["name"] == "hi.py" for s in vmops.skills()["skills"])
+            and "hi 1" in vmops.run_skill("main", "hi", "1")["output"], "技能没跑通") and "hi.py")
         home = p.exec("sandbox", "echo $HOME")["output"].strip().splitlines()[-1]
         path = f"{home}/vp-graph/f.txt"
         p.write_file("sandbox", path, b"graph checkpoint test\n")
-        meta = step("graph _checkpoint_api 建", lambda: g._checkpoint_api(
-            "sandbox", obj={"name": "graph-drill"}))
+        meta = step("vmops 建检查点", lambda: vmops.checkpoint("graph-drill"))
         expect(meta and meta.get("id"), f"返回无 id：{meta}")
-        lst = g._checkpoint_api("sandbox")
-        expect(any(c["id"] == meta["id"] for c in lst.get("checkpoints", [])),
+        expect(any(c["id"] == meta["id"] for c in vmops.checkpoints().get("checkpoints", [])),
                "列表里没有刚建的检查点")
-        print(f"PASS [graph _checkpoint_api 列] 含 {meta['id']}")
         p.exec("sandbox", f"rm {path}")
-        r = step("graph _checkpoint_api 恢复", lambda: g._checkpoint_api(
-            "sandbox", f"/{meta['id']}/restore", {}))
+        r = step("vmops 恢复", lambda: vmops.restore(meta["id"]))
         expect(r and r.get("restored") == meta["id"], f"恢复返回异常：{r}")
         expect(p.read_file("sandbox", path) == b"graph checkpoint test\n",
                "恢复后文件内容不对")
-        print("PASS [graph 恢复验真] 文件回到检查点状态")
+        print("PASS [恢复验真] 文件回到检查点状态")
     finally:
         try:
             p.destroy("sandbox")
@@ -253,30 +247,23 @@ def drill_local():
         any(c["id"] == meta["id"] for c in p.list_checkpoints("sandbox")),
         "列表里没有") and f"含 {meta['id']}（只建+列，不动现网恢复）")
 
-    hexid = uuid.uuid4().hex[:8]
-    made = {}
+    fork_id = f"fork-{uuid.uuid4().hex[:8]}"
+    handle = p.fork_handle(fork_id)
 
     def fork_and_clean():
-        m = p.fork_machine(hexid, "")
-        made.update(m)
-        expect(m["container"] in p.list_cells(), "容器没起来")
-        # 未登记的 fork 被 sentinel 拒绝路由——这正是分层：机器活归
-        # provider，登记/路由归 runtime（graph.py 的 fork_sandbox）。
-        r = p.exec(m["fork_id"], "echo fork-ok")
-        expect("error" in r and "denied_env" in str(r),
-               f"未登记 fork 不该被路由，却返回了：{r}")
-        p.destroy_fork(m["container"], m["ws_volume"], m["skills_volume"])
-        expect(m["container"] not in p.list_cells(), "容器还在")
-        return (f"fork {m['fork_id']} 机器建成；未登记时 sentinel 按 "
-                "denied_env 拒绝路由（登记归 runtime 层）；销毁后无残留")
+        p.fork("sandbox", handle)
+        expect(handle in p.list_cells(), "容器没起来")
+        # 未登记的 fork 被 sentinel 拒绝路由：机器活归 provider，登记与路由归 agent/forks.py
+        r = p.exec(handle, "echo fork-ok")
+        expect("error" in r and "not available" in str(r), f"未登记 fork 不该被路由，却返回了：{r}")
+        p.destroy_fork(handle)
+        expect(handle not in p.list_cells(), "容器还在")
+        return f"{fork_id} 机器建成；未登记时 sentinel 拒绝路由；销毁后无残留"
     try:
-        step("fork_machine 建/用/销", fork_and_clean)
+        step("fork 建/用/销", fork_and_clean)
     finally:
-        if made and made["container"] in p.list_cells():
-            try:
-                p.destroy_fork(made["container"], made["ws_volume"], made["skills_volume"])
-            except Exception as exc:
-                print(f"cleanup fork: {exc}")
+        if handle in p.list_cells():
+            p.destroy_fork(handle)
 
 
 if __name__ == "__main__":

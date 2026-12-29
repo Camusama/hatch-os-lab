@@ -66,7 +66,7 @@ pending / applied / conflict 的哪一态。
 | `checkpoint_writes` | thread_id, checkpoint_ns, checkpoint_id, task_id, idx, channel, type, blob, task_path | **待定写入**：一个超步内各任务已经算出、但尚未并入下一步快照的增量——崩溃恢复时先看这里，知道哪步算到一半 |
 | `checkpoint_migrations` | v | saver 的 schema 版本（多副本启动时必须错峰建表，见 cluster 脚本注释） |
 
-系统状态（同库，lab 自有 schema，见 `services/postgres/10-init.sql`）：
+系统状态（同库，lab 自有 schema，见 `db/migrations/0001_lab.sql`）：
 
 | 表 | 装什么 |
 |---|---|

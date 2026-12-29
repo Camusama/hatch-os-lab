@@ -57,7 +57,7 @@ agent 行为」的范围里；我们的前端 + 语音管道是等价的
 
 1. **Agent 层六张表的 DDL 不在仓库**（只在我方临时脚本里，
    graph.py 里没有一句 create table）→ 已整理为
-   `agent-backend/db/schema.sql`（幂等，可重复执行）。
+   `db/migrations/`（2026-12-28 起是唯一的建表来源）。
 2. **Custom Agent 种子不在仓库**（researcher/summarizer 的
    AGENT.md 只活在家目录卷里，仓库 find 为零）→ 已收进
    `agent-backend/seeds/agents/`，附安装说明。

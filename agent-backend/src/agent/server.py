@@ -3,20 +3,25 @@
 langgraph.json 指向两样东西：http.app = app，graphs.agent = graph。
 别的模块（含 graph.py）import 都没有副作用，脚本和测试可以放心用。
 """
+import asyncio
 import contextlib
+import os
 
+from agent import schema, warden
 from agent.auth import AuthMiddleware
-from agent.graph import build_graph, start_warden, stop_warden
-from agent.hub import build_app
+from agent.api import build_app
+from agent.graph import build_graph
 
 
 @contextlib.asynccontextmanager
 async def lifespan(_app):
-    start_warden()
+    if os.environ.get("DATABASE_URL"):
+        await asyncio.to_thread(schema.check)   # 库的结构落后就不启动，不边跑边补
+    warden.start()
     try:
         yield
     finally:
-        stop_warden()
+        warden.stop()
 
 
 app = build_app(lifespan)

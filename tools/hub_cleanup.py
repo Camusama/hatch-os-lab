@@ -5,7 +5,7 @@
   agent-backend/.venv/bin/python tools/hub_cleanup.py            # 只盘点，不改库
   agent-backend/.venv/bin/python tools/hub_cleanup.py --apply    # 先备份被删行到 --backup 目录，再清理
 
-判定规则全部在 agent/hub.py 的 inventory()/purge_orphans()：
+判定规则全部在 agent/maintenance.py 的 inventory()/purge_orphans()：
   - 孤儿任务：agent_tasks.conversation_id 为空或不在 conversations；
   - 孤儿子对话：subconversations.parent_thread_id 不在 conversations（含 probe-parent-thread 之类测试残留）；
   - 悬空事件：agent_task_events 指向上述任务/子对话，或指向已不存在的任务；
@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "agent-backend" / "src"))
 from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(ROOT / "agent-backend" / ".env")
-from agent import db, hub, lg_store  # noqa: E402
+from agent import db, lg_store, maintenance as hub  # noqa: E402
 
 
 def backup(c, inv, dest: pathlib.Path):

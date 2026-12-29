@@ -147,7 +147,7 @@ T
 
 deploy() {
   render
-  git -C "$ROOT" diff --quiet HEAD -- docker-compose.yml docker-compose.override.yml services livedisk/v1 deploy/vps agent-backend/db \
+  git -C "$ROOT" diff --quiet HEAD -- docker-compose.yml docker-compose.override.yml services livedisk/v1 deploy/vps db \
     || say "注意：有未提交的改动，部署的是已提交的 HEAD，不含它们"
   local rev; rev=$(git -C "$ROOT" rev-parse --short HEAD)
   say "目标 $TARGET，版本 $rev，库 $([ -n "$PROFILES" ] && echo 自带 || echo 托管)，家目录 $HB"
@@ -156,8 +156,8 @@ deploy() {
   local su=""; [ "$who" = root ] || su="sudo -n"
   r "$su bash -s -- $who $DIR $HB" <"$HERE/remote-bootstrap.sh"
   # 只传 git 里已提交的文件：本机未跟踪的东西（含一切密钥文件）不可能混进去
-  git -C "$ROOT" archive HEAD docker-compose.yml docker-compose.override.yml services livedisk/v1 deploy/vps agent-backend/db/schema.sql \
-    | r "cd $DIR && rm -rf services livedisk deploy agent-backend docker-compose*.yml && tar xf - && echo $rev > REVISION"
+  git -C "$ROOT" archive HEAD docker-compose.yml docker-compose.override.yml services livedisk/v1 deploy/vps db \
+    | r "cd $DIR && rm -rf services livedisk deploy agent-backend db docker-compose*.yml && tar xf - && echo $rev > REVISION"
   r "umask 077; cat > $DIR/.env" <"$STACK"
   # 新开的 ssh 会话才带上刚加的 docker 组
   r "${CREATE:+LIVEDISK_CREATE=1 }bash $DIR/deploy/vps/remote-up.sh"

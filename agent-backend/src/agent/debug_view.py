@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import urllib.error
 
-from agent import db, lg_client, lg_store, loop_events, schema
+from agent import db, lg_client, lg_store, loop_events
 
 
 def _clean(d: dict) -> dict:
@@ -114,7 +114,6 @@ def _pace(c, first, last) -> list[dict]:
 
 
 def message_debug(tid: str, mid: str) -> dict | None:
-    schema.ensure()
     with db.connect(autocommit=True) as c:
         msgs = _find_messages(c, tid, mid)
         turn = _turn(msgs, mid)

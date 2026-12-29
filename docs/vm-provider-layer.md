@@ -120,18 +120,15 @@ Sprites provider：
 - **exec 无状态**：没有本地守护进程那样的持久会话，cwd/环境变量/后台
   进程不跨 exec 保留。runtime 层依赖会话的只有技能与交互式 shell
   习惯；命令自包含时无差别。
-- **技能三件套未接入**：`save_skill / run_skill / list_skills` 在
-  sprites 模式下会明确回绝并说明（技能库仍是本地沙箱的 /skills 卷，
-  与 sprite 不互通），不会静默打到本地沙箱。这是已知缺口，不是
-  已完成项。
+- **技能**：`skills / save_skill / run_skill` 是接口方法（2026-12-28）。没有守护进程的后端用
+  `vm_base.py` 的通用实现，脚本存在 VM 家目录的 `.hatch-skills/`。云端这条只用假 fly 测过，没在真 sprite 上跑。
 - **文件传输慢**：write/read 经 exec 分块 base64，100KB 要十几秒；
   只适合小文件与验收级数据量。大文件应走对象存储（R2/livedisk 那条
   线），不要经 provider 搬。本地 provider 同理受守护进程输出截断
   约束，分块后可用但同样不是为大文件设计的。
-- **审计路径不同（重要）**：本地 exec 经 edge → sentinel，有 scope
-  校验与审计；Sprites 的机器不在本地网络里，exec 经 provider 直达，
-  **不经 sentinel**。审批门（exec_gate）仍在 runtime 层生效，但
-  sentinel 的那层网络审计在 sprites 模式下没有等价物。
+- **授权与审计**：每次动 VM 都先过 `agent/vmops.py`：范围 → 等级 → 批文 → 写 `vm_audit` → 交给 provider，
+  查不到或记不下就不执行，换哪个后端都一样（2026-12-28）。本地 exec 之后还会再过一次 sentinel，
+  那是执行面自己的一道；云端不经 sentinel，但上面那步不会少。
 - **网络**：sprite 自带公网 URL（info 实测：url_settings 为
   auth=sprite、private_access=admins）；出网不经本地 egress-gate
   白名单。Sprites 之间另有 services / service grants 体系（info 的

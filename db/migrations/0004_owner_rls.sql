@@ -1,8 +1,7 @@
+-- requires: supabase
 -- 登录后的数据归属：每行一个 owner_uid，RLS 按 auth.uid() 隔离，存量回填到主人。
--- 用法：psql "$DATABASE_URL" -v owner_uid=<主人在 auth.users 里的 id> -f agent-backend/db/auth-rls.sql
--- 幂等，可重复执行；以后新增业务表，把表名加进下面的列表再跑一次。
-\set ON_ERROR_STOP on
-begin;
+-- 只在有 auth.users 的库（Supabase）上执行；主人 UID 由迁移脚本从 AUTH_OWNER_UID 传入。
+-- 以后新增业务表要归属隔离的，新写一个迁移，照下面的循环加。
 set local lock_timeout = '10s';
 
 -- 主人（单行）。外键保证 UID 真实存在，且主人账号不会被误删。
@@ -11,13 +10,14 @@ create table if not exists app_owner (
   uid uuid not null references auth.users (id) on delete restrict
 );
 alter table app_owner enable row level security;
-insert into app_owner (uid) values (:'owner_uid') on conflict (id) do nothing;
-select uid = :'owner_uid'::uuid as owner_matches from app_owner \gset
-\if :owner_matches
-\else
-  \echo '主人已是另一个 UID，拒绝改动归属'
-  select 'owner mismatch'::int;
-\endif
+do $$
+declare want uuid := current_setting('app.owner_uid')::uuid;
+begin
+  insert into public.app_owner (uid) values (want) on conflict (id) do nothing;
+  if (select uid from public.app_owner) <> want then
+    raise exception '主人已是另一个 UID，拒绝改动归属';
+  end if;
+end $$;
 
 -- 请求内的执行角色：受 RLS 约束、不能登录，也没授给 authenticator，Data API 用不了它
 do $$ begin
@@ -78,4 +78,3 @@ revoke execute on function app_default_owner() from public, anon, authenticated;
 grant execute on function app_default_owner() to app_user, service_role;
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 alter default privileges in schema public revoke all on sequences from anon, authenticated;
-commit;

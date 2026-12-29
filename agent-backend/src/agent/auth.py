@@ -1,6 +1,6 @@
 """统一鉴权中间件：编排服务（:2024 / 各副本）唯一的一道门。
 
-langgraph.json 的 http.app 指向 server.py 的 app（= hub.app 套上这里的中间件），LangGraph 把它挂在
+langgraph.json 的 http.app 指向 server.py 的 app（= api.py 的接口套上这里的中间件），LangGraph 把它挂在
 最外层，所以 /hub/*、/threads、/runs、/docs、/info 等全部端点都先过这里；业务代码不改。
 只放行 GET /ok（存活探测，只回 {"ok":true}）和 CORS 预检（OPTIONS，不执行任何处理函数）。
 

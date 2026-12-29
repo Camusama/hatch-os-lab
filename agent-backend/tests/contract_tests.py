@@ -19,9 +19,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SVC = ROOT / "services"
 sys.path.insert(0, str(ROOT / "agent-backend/src"))
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
-from agent import edge_client, graph as g, home_client, runctx  # noqa: E402
+from agent import cells, edge_client, forks, home_client, runctx, vmops, vmprovider  # noqa: E402
 from agent.policy import approval as P, gate  # noqa: E402
-from agent.tools import spec  # noqa: E402
+from agent.tools import registry as g, spec  # noqa: E402
 
 BAD = 0
 
@@ -81,9 +81,11 @@ check("没声明的新工具按「对外」过闸", (spec.arm([brand_new])[0].in
 # ---- 4 编排层送审的原文 = sentinel 按实际请求体算出的原文
 gate.exec_gate = lambda a, c, e: asked.append((a, c, e))
 sent = []
-g._ensure_cell_awake = g._wake_fork = lambda *_a: None
-g._sprites_target = lambda env: None
-g._touch_cell = lambda *_a: None
+forks.awake = lambda *_a: None
+cells.touch = lambda *_a: None
+authed = []
+vmops._authorize = lambda backend, action, env, payload: authed.append((action, env, payload))
+vmops.locate = lambda env: (vmprovider.LocalProvider(), "sandbox" if env == "main" else "hatch-sandbox-" + env[5:])
 home_client.archive = lambda *_a: None
 edge_client.request = lambda path, obj, **k: sent.append((path, obj)) or {"output": "", "saved": 1, "restored": "c", "files": 1}
 for name, a, action, env in (
@@ -99,6 +101,10 @@ for name, a, action, env in (
     if "/checkpoints/" in path:   # edge 从路径里取编号
         body = {"checkpoint_id": path.split("/")[3]}
     check(f"批文原文一致：{name} {a}", asked[-1][1], P.action_content(action, body, env))
+    if action.startswith("sandbox_"):
+        check(f"执行层授权算的也是同一份：{name}", asked[-1][1], P.action_content(*(authed[-1][i] for i in (0, 2, 1))))
+check("复制与删除副本的原文", [P.action_content("vm_fork", {"name": "a", "checkpoint": ""}),
+      P.action_content("vm_fork_drop", {"fork_id": "fork-1"})], ["fork_sandbox a ", "drop_fork fork-1"])
 check("环境不同，批文不通用", P.action_content("sandbox_exec", {"cmd": "ls"}) !=
       P.action_content("sandbox_exec", {"cmd": "ls"}, "fork-12345678"))
 

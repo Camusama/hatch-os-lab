@@ -1,6 +1,6 @@
 # Warden 租约锁与接班（2026-12-27）
 
-代码：`agent-backend/src/agent/warden_lease.py`，`graph.py::_warden_loop / _warden_master`。表：`warden_lease`。
+代码：`agent-backend/src/agent/warden_lease.py`，`warden.py / _warden_master`。表：`warden_lease`。
 
 **旧缺口**：协调器靠一次性 `pg_try_advisory_lock`；抢不到的副本 warden 线程直接退出。
 持锁副本死了锁会释放，但没有任何副本还在抢——不重启就没有协调器。

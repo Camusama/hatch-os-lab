@@ -39,6 +39,9 @@ if [ "$1" = "stop" ]; then
   exit 0
 fi
 
+# 建表只在这里（db/migrate.py）；服务自己只核对版本，落后就不启动
+.venv/bin/python ../db/migrate.py || { echo "迁移没成功，不启动" >&2; exit 1; }
+
 # 必须先起第一个副本、等它把 PG 里的 checkpoint 迁移做完，其余副本再起：
 # 四个一起起会同时写 checkpoint_migrations，三个会撞唯一键当场退出
 # （2026-12-25 实测）。迁移落完之后 setup 是幂等的，谁先谁后无所谓。

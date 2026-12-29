@@ -1,10 +1,4 @@
--- agent-backend 的业务 schema（Super Agent 层 + Agent 层五件套）
--- 目标库：与 LangGraph checkpoints 同一个 Postgres（本项目用 Supabase）。
--- 应用：psql "$DATABASE_URL" -f agent-backend/db/schema.sql
--- 幂等：全部 if not exists / on conflict do nothing，可重复执行。
--- 注：hatch-os-lab 本体的四张系统表（connections/grants/rules/messages）
--- 在 services/postgres/10-init.sql 里，对托管 PG 也执行同一份即可。
-
+-- agent-backend 的业务表：子对话、审批、例行任务、对话与任务登记、cell 与 fork、协调器。
 create table if not exists subconversations (
   id text primary key,
   parent_thread_id text not null,
@@ -87,7 +81,6 @@ insert into routine_state values ('daily-brief', 'subs', '0') on conflict do not
 
 -- cell 休眠 / 唤醒：warden 停闲置的 cell，编排层工具按需叫醒。
 -- cell = compose 的 service 名；runtime-cell 不登记 = 不休眠。
--- services/postgres/10-init.sql 里有同一份。
 create table if not exists cell_activity (
   cell text primary key,
   last_activity_at timestamptz,
@@ -104,7 +97,6 @@ insert into cell_activity (cell, last_activity_at) values
 
 -- fork 沙箱登记：id = 路由用的 env 名（fork-<8 位 hex>）。sentinel 只放行
 -- status='running' 的行；容器与卷由编排层用 docker CLI 管，不在 compose 里。
--- services/postgres/10-init.sql 与 agent-backend/db/schema.sql 各有一份。
 create table if not exists forks (
   id text primary key,
   name text,
@@ -121,7 +113,7 @@ alter table forks enable row level security;
 -- 子对话指定的沙箱环境，空 = 主沙箱
 alter table if exists subconversations add column if not exists sandbox_env text;
 
--- 主对话 / 侧聊 / 任务登记（src/agent/hub.py 首次使用时也会自建，这里留一份便于审阅）
+-- 主对话 / 侧聊 / 任务登记
 create table if not exists conversations (
   thread_id text primary key,
   kind text not null check (kind in ('main','side')),
@@ -143,7 +135,6 @@ create table if not exists agent_task_events (
 );
 
 -- 自适应节奏的当前状态（单行，id=1；协调器每次档位切换或每 PACE_STATE_WRITE_S 秒写一次）。
--- 运行时也会 CREATE TABLE IF NOT EXISTS，这里只为让 schema 与代码一致。
 create table if not exists pace_state (
   id int primary key check (id = 1),
   tier text not null, since timestamptz not null default now(),
@@ -156,7 +147,7 @@ create table if not exists pace_state (
 );
 
 -- warden 租约锁（见 src/agent/warden_lease.py）：持有者每 TTL/3 续期，
--- 过期后别的副本可接管，epoch 每次易主 +1。代码启动时也会 create if not exists。
+-- 过期后别的副本可接管，epoch 每次易主 +1。
 create table if not exists warden_lease (
   name text primary key,
   holder text not null,
@@ -167,7 +158,22 @@ create table if not exists warden_lease (
 );
 alter table warden_lease enable row level security;
 
--- 派单模式（docs/dispatch-mode.md；hub.py 首次使用时也会自加）
+-- 派单模式（docs/dispatch-mode.md）
 alter table if exists conversations add column if not exists rev bigint not null default 0;
 alter table if exists subconversations add column if not exists reported_at timestamptz;
 alter table if exists subconversations add column if not exists woke_at timestamptz;
+create index if not exists agent_tasks_conv on agent_tasks (conversation_id, created_at desc);
+create index if not exists agent_task_events_task on agent_task_events (task_id, id);
+
+-- 统一事件日志（src/agent/loop_events.py）
+create table if not exists loop_events (
+  id bigserial primary key,
+  ts timestamptz not null default now(),
+  thread_id text not null,
+  kind text not null,
+  step integer,
+  run_id text,
+  payload jsonb not null default '{}'::jsonb
+);
+create index if not exists loop_events_thread on loop_events (thread_id, id);
+create index if not exists loop_events_touched on loop_events ((payload->>'target'), id) where kind = 'touched';

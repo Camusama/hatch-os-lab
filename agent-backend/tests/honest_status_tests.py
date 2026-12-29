@@ -46,7 +46,9 @@ os.environ["HOME_API_URL"] = f"http://127.0.0.1:{srv.server_port}"
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull   # 别把模拟动作写进真的事件日志
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from agent import db, deny_ledger as L, edge_client, graph as G, hub as H, runctx  # noqa: E402
+from agent import cells, db, deny_ledger as L, edge_client, forks, runctx, tasks as H  # noqa: E402
+from agent.policy import decisions as D  # noqa: E402
+from agent.tools import forks as TF, home as G, peers as P, registry  # noqa: E402,F401
 from agent.policy import gate  # noqa: E402
 
 BAD = 0
@@ -98,51 +100,51 @@ class _PG:
 
 db.connect = lambda *a, **k: _PG()
 runctx.thread_id = lambda: "th"
-G._fork_counts = lambda c: (1, 1)
-out = G.fork_sandbox.invoke({"name": "第二台"})
+forks.counts = lambda c: (1, 1)
+out = TF.fork_sandbox.invoke({"name": "第二台"})
 check("复制到上限 → 工具仍返回结构化拒绝", L.parse_denied(out) and "fork_cap_reached" in out, out)
 check("复制到上限 → 面板是失败，不是已完成", rows["status"] == "failed", rows)
 check("面板上是大白话，不是内部 JSON", rows["result"].startswith("没有新建") and "{" not in rows["result"]
       and "fork" not in rows["result"], rows)
 seen = iter([(0, 0), (1, 1)])   # 预查时还有空位，登记时已被别人占掉
 L.fork_latch_reset("th")
-G._fork_counts = lambda c: next(seen)
+forks.counts = lambda c: next(seen)
 gate.exec_gate = lambda a, c, e: None
-G.fork_sandbox.invoke({"name": "并发"})
+TF.fork_sandbox.invoke({"name": "并发"})
 check("并发抢占时被拒 → 同样是失败", rows["status"] == "failed" and rows["result"].startswith("没有新建"), rows)
 L.fork_latch_reset("th")
-G._fork_counts = lambda c: (0, 0)
+forks.counts = lambda c: (0, 0)
 for reason in ("sealed", "owner_denied"):
     gate.exec_gate = lambda a, c, e, r=reason: L.record_denial("x" + r, a, c, r, r)
-    G.fork_sandbox.invoke({"name": "n"})
+    TF.fork_sandbox.invoke({"name": "n"})
     check(f"{reason} 拒绝 → 失败", rows["status"] == "failed" and rows["result"].startswith("没有执行"), rows)
 gate.exec_gate = lambda a, c, e: None
-G.fork_sandbox.invoke({"name": "n", "from_checkpoint": "乱写"})
+TF.fork_sandbox.invoke({"name": "n", "from_checkpoint": "乱写"})
 check("参数不对、没建成 → 失败", rows["status"] == "failed", rows)
 
-G._ensure_cell_awake = lambda cell: None
-G._touch_cell = lambda cell: None
+cells.ensure_awake = lambda cell: None
+cells.touch = lambda cell: None
 edge_client.request = lambda path, *a, **k: {"bob_reply": "错误处理要写在最外层。"}
-G.ask_peer.invoke({"question": "q"})
+P.ask_peer.invoke({"question": "q"})
 check("回答里碰巧有「错误」二字，仍是完成", rows["status"] == "done", rows)
 edge_client.request = lambda path, *a, **k: {"error": "down"}
-G.ask_peer.invoke({"question": "q"})
+P.ask_peer.invoke({"question": "q"})
 check("问不通 → 失败", rows["status"] == "failed", rows)
 send = {"error": "down"}
 edge_client.request = lambda path, *a, **k: ({"decision": "approved", "hash": "h" * 64} if "propose" in path else send)
-G.message_peer.invoke({"content": "hi"})
+P.message_peer.invoke({"content": "hi"})
 check("审查过了但没送达 → 失败", rows["status"] == "failed" and "没有送达" in rows["result"], rows)
 send = {"ok": True}
-G.message_peer.invoke({"content": "hi"})
+P.message_peer.invoke({"content": "hi"})
 check("真送达 → 完成", rows["status"] == "done", rows)
 
 # ---- 3 子任务：run 正常收尾不等于办成
 deny = {"type": "tool", "content": L.record_denial("c", "sandbox_exec", "x", "sealed", "sealed")}
 good = {"type": "tool", "content": "$ echo 42\n42"}
-check("自己汇报没办成 → 失败", G._child_not_done([good], "**没办成：** 网络不通"))
-check("最后一次动手被拒 → 失败", G._child_not_done([deny], "大概是 42"))
-check("被拒后换办法办成 → 完成", not G._child_not_done([deny, good], "是 42"))
-check("正常办成 → 完成", not G._child_not_done([good], "是 42"))
-check("没用工具的回答 → 完成", not G._child_not_done([], "巴黎"))
+check("自己汇报没办成 → 失败", D.not_done([good], "**没办成：** 网络不通"))
+check("最后一次动手被拒 → 失败", D.not_done([deny], "大概是 42"))
+check("被拒后换办法办成 → 完成", not D.not_done([deny, good], "是 42"))
+check("正常办成 → 完成", not D.not_done([good], "是 42"))
+check("没用工具的回答 → 完成", not D.not_done([], "巴黎"))
 check("普通 JSON 结果不当成拒绝", L.parse_denied('{"denied": false}') is None and L.parse_denied("{坏的") is None)
 sys.exit(1 if BAD else 0)

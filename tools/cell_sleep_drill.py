@@ -9,7 +9,7 @@ SECS = float(sys.argv[1]) if len(sys.argv) > 1 else 10.0
 sys.path.insert(0, str(ROOT / "agent-backend/src")); os.chdir(ROOT / "agent-backend")
 from dotenv import load_dotenv; load_dotenv(".env")
 os.environ["CELL_IDLE_SLEEP_MINUTES"] = str(SECS / 60)
-from agent import db, graph as g   # import 不会起协调器，短阈值只在本进程里用
+from agent import cells, db, warden   # import 不会起协调器，短阈值只在本进程里用
 
 def q(sql):
     with db.connect() as c: return c.execute(sql).fetchall()
@@ -30,11 +30,11 @@ try:
         time.sleep(2)
     say(f"pace=idle，用时 {time.time()-t0:.0f}s；开始按 {SECS:g}s 阈值走正式休眠流程")
     for _ in range(6):
-        g._cell_sleep_round()
+        warden.cell_sleep_round()
         if q("select state from cell_activity where cell='sandbox'") == [("sleeping",)]: break
         time.sleep(5)
     state = q("select state from cell_activity where cell='sandbox'")[0][0]
-    probe = g._cell_probe("sandbox")
+    probe = cells.probe("sandbox")
     ok = state == "sleeping" and "error" in probe
     done(0 if ok else 1, "已睡下" if ok else "没睡下", f"state={state} 探活={'不通' if 'error' in probe else '仍通'} 共 {time.time()-t0:.0f}s")
 except Exception as exc:

@@ -29,8 +29,8 @@ fi
 if [[ ",$(val COMPOSE_PROFILES)," == *,offline-seed,* ]]; then
   say "自带 postgres"
   docker compose up -d --wait postgres
-  # schema 幂等，每次都补一遍，新增的表就跟着代码走
-  docker exec -i hatch-postgres psql -q -v ON_ERROR_STOP=1 -U hatch -d hatch <agent-backend/db/schema.sql 2>&1 | grep -v NOTICE || true
+  say "建表（只执行没跑过的迁移）"
+  docker compose run --rm --no-deps -T -v "$PWD/db:/db:ro" --entrypoint python3 sentinel /db/migrate.py
 fi
 
 say "家目录服务（$HB）"

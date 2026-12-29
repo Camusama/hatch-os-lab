@@ -7,7 +7,7 @@ import sys
 import urllib.error
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import db, graph as g, home_client, lg_client, runctx  # noqa: E402
+from agent import db, home_client, lg_client, routines as g, runctx  # noqa: E402
 
 BAD = 0
 
@@ -87,7 +87,7 @@ def reset(**kw):
 
 
 reset()
-g._run_routine("daily-brief")
+g.run("daily-brief")
 check("JSON 行进了简报材料", "周报" in CALLS[-1][1]["input"]["messages"][0]["content"], True)
 check("用原 id 补登记", (CALLS[0][1]["thread_id"], CALLS[0][1]["if_exists"]), ("old", "do_nothing"))
 check("写进原对话", CALLS[1][0], "/threads/old/runs/wait")
@@ -95,21 +95,21 @@ check("行内特殊换行符不拆行，游标到 1", STATE["inbox"], "1")
 check("文件层记一笔", len(TOUCHED), 1)
 check("成功后排到 24 小时后", (R["due"], R["attempts"]), (1440, 0))
 NOW[0] = 1440
-g._run_routine("daily-brief")
+g.run("daily-brief")
 check("没有新内容：不记、不发", (len(TOUCHED), len(CALLS)), (1, 2))
 
 reset()
 RUN["out"] = urllib.error.HTTPError("u", 404, "Not Found", {}, None)
 for t in range(0, 1440):
     NOW[0] = t
-    g._run_routine("daily-brief")
+    g.run("daily-brief")
 check("24 小时内一直失败：只试 3 次", len(EVENTS), 3)
 check("第 3 次标明放弃", [e[2]["gave_up"] for e in EVENTS], [False, False, True])
 check("失败原因留在表里", "404" in R["err"], True)
 check("同一批内容重试只记一笔", len(TOUCHED), 1)
 check("失败不推进游标", STATE["inbox"], "0")
 NOW[0], RUN["out"] = 1500, {"messages": [{"type": "ai", "content": "简报"}]}
-g._run_routine("daily-brief")
+g.run("daily-brief")
 check("下个周期恢复后同一批补上", (STATE["inbox"], EVENTS[-1][2]["outcome"]), ("1", "succeeded"))
 
 for name, out in (("run 出错但回 200", {"__error__": {"error": "X"}}),
@@ -117,25 +117,25 @@ for name, out in (("run 出错但回 200", {"__error__": {"error": "X"}}),
                   ("没写出简报", {"messages": [{"type": "human", "content": "x"}]})):
     reset()
     RUN["out"] = out
-    g._run_routine("daily-brief")
+    g.run("daily-brief")
     check(name + "：算失败", (EVENTS[-1][2]["outcome"], STATE["inbox"]), ("failed", "0"))
 
 reset()
 HOME["raw"] = '{"error": "not a file"}'
-g._run_routine("daily-brief")
+g.run("daily-brief")
 check("文件还没有：不是失败", (EVENTS, R["due"]), ([], 1440))
 reset()
 HOME["raw"] = "家目录 API 出错：timed out"
-g._run_routine("daily-brief")
+g.run("daily-brief")
 check("文件服务连不上：算失败，不当成没有新内容", EVENTS[-1][2]["outcome"], "failed")
 
 reset(claimed_note=None)
 R["claimed"] = 10
-g._run_routine("daily-brief")
+g.run("daily-brief")
 check("已有一次在跑：不重复启动", CALLS, [])
 reset()
 STATE["inbox"] = "9"
-g._run_routine("daily-brief")
+g.run("daily-brief")
 check("家目录重置过：从头读", STATE["inbox"], "1")
 
 print("失败", BAD)
