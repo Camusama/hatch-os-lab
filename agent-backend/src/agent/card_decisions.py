@@ -1,8 +1,11 @@
 """一张等人决定的卡只能决定一次：先把决定落库，落成了才放行续跑；第二次起直接回「已经决定过了」。
 
 续跑（command.resume）不管从哪来——聊天里的卡、右侧面板、子对话答复——都是往 /threads/<id>/runs*
-发一个 POST，所以门就放在这里（DecideOnce 中间件）。不能只看线程现在停没停：请求可以带着旧的历史位置，
-从旧卡那里把已经批过的那一步重跑一遍。
+发一个 POST，所以门就放在这里（DecideOnce 中间件）。
+
+续跑一律从线程的最新位置接着走，请求里带来的历史位置一概不用：新卡是从流里先到页面的，那一刻页面手里的
+位置还是上一张卡的，照它续跑就会把上一张批过的那一步再执行一遍（点拒绝也一样）。
+也因此只收眼前挂着的卡：卡已经不在了，从最新位置续跑就不是它那一步了。
 
 幂等键 = (线程, 卡的编号)。编号是 LangGraph 给每次停顿的 id，同一张卡不变，下一张一定不同；
 内容哈希不行：同一内容可以正当地再问一次（比如上次点了拒绝）。
@@ -13,12 +16,15 @@ import datetime as dt
 import json
 import logging
 import re
+import time
 
 from agent import db, lg_client
 
 _log = logging.getLogger(__name__)
 _RUNS = re.compile(r"/threads/([^/]+)/runs(?:/stream|/wait)?/?")
 _CARD_ID = re.compile(r"[0-9a-f]{32}")
+_POSITION = ("checkpoint", "checkpoint_id", "checkpoint_ns", "checkpoint_map")   # 历史位置在请求里的几种写法
+_SETTLE_S = 8   # 卡先到页面、后落库：线程还在跑时最多等这么久
 _WORDS = {"approve": "批准", "reject": "拒绝"}
 
 # 这次请求已经过了门。thread_owner.py 据此拦下从别的口子进来的续跑
@@ -63,6 +69,19 @@ def forget(c, thread_ids: list[str]) -> None:
     c.execute("delete from card_decisions where thread_id = any(%s)", (thread_ids,))
 
 
+def _hanging(thread_id: str, card_ids) -> bool:
+    """这些卡现在是不是都挂在线程的最新位置上。先看在不在跑、再看卡：反过来会漏掉两次查询之间刚落库的。"""
+    until = time.monotonic() + _SETTLE_S
+    while True:
+        running = lg_client.has_active_run(thread_id)
+        cards = lg_client.pending_interrupts(lg_client.get(f"/threads/{thread_id}/state", timeout=5))
+        if set(card_ids) <= {c.get("id") or c.get("interrupt_id") for c in cards}:
+            return True
+        if not running or time.monotonic() > until:
+            return False
+        time.sleep(0.2)
+
+
 def _surely_not_started(thread_id: str, status: int | None, since: dt.datetime) -> bool:
     """4xx 是编排服务明确没收。别的失败说不准，去看有没有新的 run；看不出来就当已经起了：宁可卡点不动，不可做两次。"""
     if status and 400 <= status < 500:
@@ -84,10 +103,18 @@ def _undo_if_not_started(thread_id: str, card_ids: list[str], status: int | None
 
 
 def _resume_of(body: bytes):
+    """（续跑的答复, 去掉历史位置后的请求体）；不是续跑就是 (None, 原样)。"""
     try:
-        return (json.loads(body).get("command") or {}).get("resume")
-    except (ValueError, AttributeError):   # 不是合法请求：交给编排服务去报错
-        return None
+        run = json.loads(body)
+        resume = (run.get("command") or {}).get("resume")
+        if resume is None:
+            return None, body
+        for part in (run, (run.get("config") or {}).get("configurable"), run.get("context")):
+            for key in _POSITION if part else ():
+                part.pop(key, None)
+        return resume, json.dumps(run).encode()
+    except (ValueError, AttributeError, TypeError):   # 不是合法请求：交给编排服务去报错
+        return None, body
 
 
 class DecideOnce:
@@ -106,7 +133,7 @@ class DecideOnce:
             if message["type"] == "http.disconnect":
                 return
             body, more = body + message.get("body", b""), message.get("more_body", False)
-        resume = _resume_of(body)
+        resume, body = _resume_of(body)
         if resume is None:
             return await self.app(scope, _replay(body, receive), send)
         await self._decide(at[1], resume, scope, _replay(body, receive), send)
@@ -123,6 +150,16 @@ class DecideOnce:
         except Exception as exc:
             _log.warning("决定没有落库，不放行：%s", exc)
             return await _refuse(send, 503, "decision_not_saved", "你的决定没有存下，这次没有执行，请再点一次")
+        try:
+            hanging = await asyncio.to_thread(_hanging, thread_id, resume)
+        except Exception as exc:
+            _log.warning("卡还在不在查不到，不放行：%s", exc)
+            hanging = None
+        if not hanging:
+            await asyncio.to_thread(release, thread_id, list(resume))
+            if hanging is None:
+                return await _refuse(send, 503, "card_not_checked", "暂时查不到这张卡，这次没有执行，请再点一次")
+            return await _refuse(send, 409, "card_gone", "这张卡已经不在了，这次没有执行。请看最新的对话")
         status = None
 
         async def watch(message):

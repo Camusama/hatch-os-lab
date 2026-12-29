@@ -163,6 +163,9 @@ invariants:
   - id: INV-09
     text: 同一张卡（线程 + interrupt id）的决定只生效一次；先落库再放行续跑，重复的回 409 already_decided，被批的步骤不重跑（card_decisions.py）
     test: null
+  - id: INV-11
+    text: 一张卡的决定只作用于它自己那一步：续跑一律从线程最新位置接着走，请求带来的历史位置不用；卡不在最新位置上就回 409 card_gone，什么都不执行（card_decisions.py，tests/card_decisions_db_tests.py 测）
+    test: null
 
 schemas:
   approval_request_gate: # exec_gate 在 ask 档抛出的 interrupt 负载

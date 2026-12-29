@@ -3,9 +3,12 @@ import { toast } from "sonner";
 import { refusalOf } from "@/lib/refusal";
 import { useStreamContext } from "@/providers/stream";
 
+/** 点了审批卡但没有执行：已经决定过、卡已经不在了、暂时查不到卡。 */
+const REREAD = new Set(["already_decided", "card_gone", "card_not_checked"]);
+
 /**
  * 这一轮出错时弹一次提示；同一句错误在恢复之前不重复弹。
- * 审批卡已经决定过的不算出错：照实说一声，再重读对话（页面上那张是旧卡）。
+ * 这次点击没有执行的不算出错：照实说一声，再重读对话（页面上那张可能是旧卡）。
  */
 export function useStreamErrorToast(reread: () => void) {
   const { error } = useStreamContext();
@@ -19,7 +22,7 @@ export function useStreamErrorToast(reread: () => void) {
     if (!message || shownMessage.current === message) return;
     shownMessage.current = message;
     const refusal = refusalOf(message);
-    if (refusal?.code === "already_decided") {
+    if (refusal && REREAD.has(refusal.code)) {
       toast.info(refusal.message, { closeButton: true });
       reread();
       return;

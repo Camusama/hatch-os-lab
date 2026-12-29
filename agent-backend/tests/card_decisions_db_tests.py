@@ -41,6 +41,7 @@ def q(sql, *a):
 ran = []            # 替身真正收下的续跑
 answer = [200]      # 替身回什么码；"boom" = 直接抛异常
 runs_seen = []      # 替身里这条线程最近的 run
+hanging = []        # 替身里现在挂着的卡
 
 
 async def create_run(req):
@@ -55,9 +56,17 @@ async def create_run(req):
 app = Starlette(routes=[Route("/threads/{tid}/runs" + tail, create_run, methods=["POST"]) for tail in ("", "/stream", "/wait")])
 app.add_middleware(card_decisions.DecideOnce)
 http = TestClient(app, raise_server_exceptions=False)
-lg_client.get = lambda path, timeout=30: list(runs_seen)
-
 A, B, C = "a" * 32, "b" * 32, "c" * 32
+hanging[:] = [A, B, C]
+
+
+def server(path, timeout=30):
+    if path.endswith("/state"):
+        return {"tasks": [{"interrupts": [{"id": i} for i in hanging]}]}
+    return list(runs_seen)
+
+
+lg_client.get = server
 YES, NO = {"decision": "approve", "hash": "h"}, {"decision": "reject", "hash": "h"}
 
 
@@ -75,6 +84,35 @@ check("换个口子再来也一样", [decide({A: YES}, tail=t).status_code for t
 check("下一张卡、别的线程照常", (decide({B: NO}).status_code, decide({A: YES}, tid="t2").status_code), (200, 200))
 check("一次带两张、其中一张决定过：整次不收，另一张不受影响", (decide({A: YES, C: YES}).status_code, decide({C: YES}).status_code), (409, 200))
 check("提问的答复同样只收一次", [decide({A: {"answer": "表格"}}, tid="ask").status_code for _ in range(2)], [200, 409])
+
+# ---- 每张卡只管自己那一步
+ran.clear()
+OLD = {"checkpoint_id": "旧位置", "checkpoint_ns": "", "checkpoint_map": {}}
+r = decide({A: YES}, tid="pos", checkpoint=OLD, checkpoint_id="旧位置", context=dict(OLD), config={"configurable": {**OLD, "subconversation_id": "s"}, "recursion_limit": 9}, stream_mode=["values"])
+check("带来的历史位置一概去掉，别的原样", (r.status_code, ran[0][1]), (200, {"assistant_id": "agent", "command": {"resume": {A: YES}}, "context": {}, "config": {"configurable": {"subconversation_id": "s"}, "recursion_limit": 9}, "stream_mode": ["values"]}))
+http.post("/threads/pos/runs/stream", json={"input": {}, "checkpoint": OLD})
+check("不是续跑的请求（改旧消息、重新回答）照旧带位置", ran[1][1], {"input": {}, "checkpoint": OLD})
+hanging[:] = [B]
+r = decide({A: YES}, tid="gone", checkpoint=OLD)
+check("卡已经不在了：批准、拒绝都不执行", (r.status_code, r.json()["error"], decide({A: NO}, tid="gone").status_code, len(ran)), (409, "card_gone", 409, 2))
+check("两张里有一张不在：整次不收", (decide({A: YES, B: YES}, tid="gone").status_code, len(ran)), (409, 2))
+check("没执行就不留决定", q("select count(*) from card_decisions where thread_id='gone'"), [(0,)])
+hanging[:], runs_seen[:] = [], [{"status": "running", "created_at": "2026-01-01T00:00:00+00:00"}]
+threading.Timer(0.5, lambda: hanging.append(A)).start()
+check("卡先到页面、还没落库：等它落好再放行", (decide({A: YES}, tid="early").status_code, len(ran)), (200, 3))
+hanging[:], card_decisions._SETTLE_S = [], 0.3
+check("一直在跑、卡一直没出现：不执行", (decide({A: YES}, tid="never").json()["error"], len(ran)), ("card_gone", 3))
+
+
+def no_answer(path, timeout=30):
+    raise OSError("查不到")
+
+
+lg_client.get = no_answer
+r = decide({A: YES}, tid="blind")
+lg_client.get = server
+hanging[:], runs_seen[:] = [A, B, C], []
+check("卡在不在查不到：不执行，之后还能点", (r.status_code, r.json()["error"], decide({A: YES}, tid="blind").status_code), (503, "card_not_checked", 200))
 
 # ---- 真的同时来
 ran.clear()
