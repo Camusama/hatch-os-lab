@@ -33,7 +33,7 @@ export function ConversationRail({ open, onClose }: { open: boolean; onClose: ()
     );
   };
 
-  const item = (c: { thread_id: string; title: string }, icon: React.ReactNode, testid: string) => (
+  const item = (c: { thread_id: string; title: string }, icon: React.ReactNode, testid: string, deletable = false) => (
     <button
       key={c.thread_id}
       data-testid={testid}
@@ -46,6 +46,8 @@ export function ConversationRail({ open, onClose }: { open: boolean; onClose: ()
         "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] text-ink-secondary transition-colors hover:bg-menu-hover hover:text-ink",
         (threadId === c.thread_id || pendingSideId === c.thread_id) &&
           "bg-raised text-ink hover:bg-raised",
+        // 抽屉形态下删除按钮常显，给它让出位置，不压标题和角标
+        deletable && "max-xl:pr-12",
       )}
     >
       {icon}
@@ -108,7 +110,7 @@ export function ConversationRail({ open, onClose }: { open: boolean; onClose: ()
         )}
         {sides.map((s) => (
           <div key={s.thread_id} className="group relative">
-            {item(s, <MessageSquare className="size-4 shrink-0" />, `rail-side-${s.thread_id}`)}
+            {item(s, <MessageSquare className="size-4 shrink-0" />, `rail-side-${s.thread_id}`, s.thread_id !== pendingSideId)}
             {s.thread_id === pendingSideId ? null : confirming === s.thread_id ? (
               <div
                 data-testid={`rail-confirm-${s.thread_id}`}
@@ -117,7 +119,7 @@ export function ConversationRail({ open, onClose }: { open: boolean; onClose: ()
                 <span className="text-ink-secondary mr-auto pl-1">删除这条侧聊？</span>
                 <button
                   data-testid={`rail-delete-yes-${s.thread_id}`}
-                  className="bg-danger rounded-md px-2 py-1 text-white hover:opacity-90"
+                  className="bg-danger rounded-md px-2 py-1 text-white hover:opacity-90 max-xl:h-8 max-xl:px-3"
                   onClick={async () => {
                     setConfirming(null);
                     await deleteSide(s.thread_id);
@@ -127,7 +129,7 @@ export function ConversationRail({ open, onClose }: { open: boolean; onClose: ()
                 </button>
                 <button
                   data-testid={`rail-delete-no-${s.thread_id}`}
-                  className="hover:bg-menu-active rounded-md px-2 py-1"
+                  className="hover:bg-menu-active rounded-md px-2 py-1 max-xl:h-8 max-xl:px-3"
                   onClick={() => setConfirming(null)}
                 >
                   取消
@@ -137,8 +139,9 @@ export function ConversationRail({ open, onClose }: { open: boolean; onClose: ()
               <button
                 data-testid={`rail-delete-${s.thread_id}`}
                 title="删除这条侧聊"
+                aria-label="删除这条侧聊"
                 onClick={() => setConfirming(s.thread_id)}
-                className="text-ink-tertiary hover:text-danger hover:bg-menu-active absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 opacity-0 group-hover:opacity-100 focus:opacity-100"
+                className="text-ink-tertiary hover:text-danger hover:bg-menu-active absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1 opacity-0 group-hover:opacity-100 focus:opacity-100 max-xl:right-0 max-xl:flex max-xl:size-9 max-xl:items-center max-xl:justify-center max-xl:opacity-100"
               >
                 <Trash2 className="size-3.5" />
               </button>
