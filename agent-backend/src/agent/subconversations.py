@@ -81,8 +81,9 @@ def running_before(c, sub_id: str, thread: str) -> str | None:
 
 
 def agent_and_env(sub_id: str) -> tuple[str, str]:
+    """(帮手, 命令在哪个环境跑)。环境是 fork-<id>，或派出时定下的算力端 host / cloud；空 = 主沙箱。"""
     with db.connect() as c:
-        agent, env = c.execute("select agent_name, sandbox_env from subconversations "
+        agent, env = c.execute("select agent_name, coalesce(sandbox_env, provenance->>'compute') from subconversations "
                                "where id=%s", (sub_id,)).fetchone() or ("", "")
     return agent or "", env or ""
 

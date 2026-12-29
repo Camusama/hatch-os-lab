@@ -29,10 +29,20 @@ def dispatch_scope() -> str:
         return ""
 
 
+_WHERE = {
+    "host": ("\n\n本任务的命令直接在用户自己的 Mac 上跑，不在沙箱里，从专用文件夹 ~/hatch-local-workspace 开始。"
+             "照常用 sandbox_exec，不用传 env；每条新命令系统会先请用户批准，所以尽量合成少数几条。"
+             "脚本型技能、沙箱存档和复制在这里用不了；沙箱里的文件这里看不见。"),
+    "cloud": "\n\n本任务的命令在云端机器上跑，照常用 sandbox_exec，不用传 env；本机沙箱里的文件那里看不见。"}
+
+
 def _task_message(task: str, persona: str, sandbox_env: str) -> str:
     """派给子对话的那条任务消息。"""
-    env = (f"\n\n本任务的沙箱环境是 env={sandbox_env}，调用 sandbox_exec / run_skill "
-           f"时必须带参数 env=\"{sandbox_env}\"（只对本任务有效）。" if sandbox_env else "")
+    if sandbox_env in _WHERE:
+        env = _WHERE[sandbox_env]
+    else:
+        env = (f"\n\n本任务的沙箱环境是 env={sandbox_env}，调用 sandbox_exec / run_skill "
+               f"时必须带参数 env=\"{sandbox_env}\"（只对本任务有效）。" if sandbox_env else "")
     return ((persona + "\n\n") if persona else "") + "任务：" + task + env + (
         "\n\n（你是被主对话派出的子对话，独立完成这个任务，"
         "最后用一段简洁中文汇报结果。不要再派子对话。"

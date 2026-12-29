@@ -5,7 +5,7 @@ import urllib.parse
 
 from langchain_core.tools import tool
 
-from agent import cells, edge_client, forks, home_client, runctx, vmops
+from agent import cells, computes, edge_client, forks, home_client, runctx, vmops
 from agent.policy import approval
 from agent.tools import spec
 
@@ -15,6 +15,8 @@ def _record_use(env: str, op: str, detail: str) -> None:
     if env == "main":
         cells.touch(cells.VM)
         runctx.record_touch("vm", op, detail)
+    elif env in computes.LABEL:
+        runctx.record_touch(env, op, detail)
     elif env.startswith("fork-"):
         cells.touch(env)
 
@@ -25,14 +27,18 @@ def _exec_error(r: dict) -> str:
 
 
 @tool
-@spec.declare("write", content=lambda command, env, **_: approval.action_content(
-    "sandbox_exec", {"cmd": command}, env or "main"))
+@spec.declare(lambda env, **_: "host" if env == "host" else "write",
+              content=lambda command, env, **_: approval.action_content("sandbox_exec", {"cmd": command}, env or "main"),
+              pin=computes.pin_env)
 def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extra) -> str:
-    """在 Sandbox 里执行一条 shell 命令（隔离的执行面，独立网络，
-    碰不到密钥与家目录）。session 是持久会话：同一 session 里
+    """执行一条 shell 命令。在哪跑由这条对话现在的算力端决定，结果末尾的 env 写明是哪一端：
+    main = 沙箱（默认；隔离的执行面，独立网络，碰不到密钥与家目录）；
+    host = 用户自己的 Mac（不在沙箱里，从专用文件夹 ~/hatch-local-workspace 开始，每条新命令系统会先请用户批准；
+    每条命令各自独立，cwd、变量、后台进程都不保留）；cloud = 云端机器。换端用 switch_compute。
+    下面两个参数只对沙箱有意义。session 是持久会话：同一 session 里
     cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
     命令有超时（默认 15 秒），输出过长会截断并存档。
-    env 选在哪个沙箱里跑：main 是主沙箱，fork-<id> 是 fork_sandbox 建的独立沙箱。"""
+    env 不用填；只有要在 fork_sandbox 建的独立沙箱里跑时才填 fork-<id>。"""
     env = env or "main"
     asleep = forks.awake(env)
     if asleep:
@@ -47,7 +53,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extr
 
 @tool
 @spec.declare("write", content=lambda name, content, **_: approval.action_content(
-    "sandbox_skill_save", {"name": name, "content": content}))
+    "sandbox_skill_save", {"name": name, "content": content}), pin=computes.sandbox_only)
 def save_skill(name: str, content: str) -> str:
     """把一个脚本存进技能库（持久存储），以后用 run_skill 在 Sandbox 里跑。
     name 带扩展名：.py 用 python3 跑，其余按 shell 脚本跑。"""
@@ -72,7 +78,8 @@ def _skill_args(skill_args: str, extra: dict) -> str:
 
 @tool
 @spec.declare("write", content=lambda name, skill_args, env, **kw: approval.action_content(
-    "sandbox_skill_run", {"name": name, "args": _skill_args(skill_args, kw)}, env or "main"))
+    "sandbox_skill_run", {"name": name, "args": _skill_args(skill_args, kw)}, env or "main"),
+              pin=computes.sandbox_only)
 def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> str:
     """在 Sandbox 里运行技能库中的一个技能，skill_args 是传给技能脚本的命令行参数字符串（参数名不能叫 args：LangChain 会把它改名成 v__args 导致参数丢失）。
     env 选在哪个沙箱里跑：main 是主沙箱，fork-<id> 是 fork_sandbox 建的独立沙箱
@@ -91,7 +98,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
 
 
 @tool
-@spec.declare("read")
+@spec.declare("read", pin=computes.sandbox_only)
 def list_skills() -> str:
     """列出 VM 技能库里已保存的脚本型技能（<名>.py）。技能库在 VM 里，这一步会叫醒 VM。
     找技能先用 list_home_skills（不需要 VM），那里没有对得上的、又确实要跑脚本时才用这个。"""
@@ -109,6 +116,11 @@ CHECKPOINT_TIMEOUT_S = 140   # 打包可能较久
 CHECKPOINT_TARGETS = ("sandbox", "home")
 
 
+def _pin_target(target: str, **_) -> dict | str:
+    """家目录的存档与算力端无关，沙箱的存档要在沙箱端做。"""
+    return computes.sandbox_only() if target == "sandbox" else {}
+
+
 def _home_checkpoints(suffix: str = "", obj: dict | None = None) -> dict:
     """家目录的存档归 fileserver 管，它不休眠。打包可能较久，超时放宽。"""
     return edge_client.request(f"/home/checkpoints{suffix}", obj, main_agent=True,
@@ -121,7 +133,7 @@ def _awake_then(fn, *args) -> dict:
 
 
 @tool
-@spec.declare("additive", content=lambda target, name, **_: f"{target} 建存档 {name}".strip())
+@spec.declare("additive", content=lambda target, name, **_: f"{target} 建存档 {name}".strip(), pin=_pin_target)
 def create_checkpoint(target: str, name: str = "") -> str:
     """给一个环境建检查点（存档），以后可用 restore_checkpoint 回到这个时间点。
     target=sandbox：沙箱的 /workspace 与技能库 /skills；target=home：家目录。
@@ -142,6 +154,10 @@ def list_checkpoints(target: str = "") -> str:
         return "target 只能是 sandbox 或 home，或留空。"
     out = []
     for t in ([target] if target else CHECKPOINT_TARGETS):
+        blocked = _pin_target(t)
+        if isinstance(blocked, str):
+            out.append(blocked)
+            continue
         r = _awake_then(vmops.checkpoints) if t == "sandbox" else _home_checkpoints()
         if "error" in r:
             out.append(f"{t}：列检查点失败：{r['error']}")
@@ -157,7 +173,7 @@ def list_checkpoints(target: str = "") -> str:
 @spec.declare("write", content=lambda target, checkpoint_id, **_: approval.action_content(
                   f"{target}_checkpoint_restore", {"checkpoint_id": checkpoint_id}),
               precheck=lambda target, **_: None if target in CHECKPOINT_TARGETS
-              else "target 只能是 sandbox 或 home。")
+              else "target 只能是 sandbox 或 home。", pin=_pin_target)
 def restore_checkpoint(target: str, checkpoint_id: str) -> str:
     """把一个环境恢复到某个检查点。破坏性操作：检查点之后的改动全部丢失；
     target=sandbox 时沙箱里所有会话和进程也会被停掉。只在用户明确要求回滚时用，

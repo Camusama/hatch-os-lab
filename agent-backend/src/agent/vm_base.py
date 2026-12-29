@@ -16,6 +16,10 @@ class VMProvider:
     def manages(self, cell: str) -> bool:
         raise NotImplementedError
 
+    def missing(self) -> str:
+        """没配好的原因，空 = 可以用。"""
+        return ""
+
     # ---- 生命周期 ----
     def start(self, cell: str) -> str | None:
         raise NotImplementedError

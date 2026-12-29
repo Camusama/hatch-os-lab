@@ -18,6 +18,9 @@
                                      Sprites 本尊（整机 FS 检查点、fork、
                                      冷停/唤醒都是它原生能力）。
 
+按对话选端（computes.py）时另有两个去处，与 VM_BACKEND 无关：host 是本地电脑（vm_host.py），
+cloud 是云端那台主机器。compute_target() 把端名翻成 (provider, cell)。
+
 provider 内部细节（CLI 语法、docker 参数、compose 服务名、检查点编号
 格式、Sprites 的 v1/v2 版本号）不得漏到接口以上：runtime 只拿不透明的
 cell 名与检查点 id，格式由各 provider 自己解释。
@@ -47,6 +50,7 @@ cell 名与检查点 id，格式由各 provider 自己解释。
 - fork_handle(fork_id) -> 句柄；fork(cell, 句柄, from_checkpoint)；destroy_fork(句柄)
                                      机器级克隆。句柄不透明，可以当 cell 传给
                                      exec / probe；登记与路由在 agent/forks.py。
+- missing() -> str                   没配好的原因，空 = 可以用（给「选算力端」用）
 - 能力差异用属性表达（local_resources 等），上层不看后端叫什么名字。
 
 令牌与凭据：Sprites 走 fly CLI 的本地登录态（或环境里的 FLY_API_TOKEN，
@@ -54,14 +58,19 @@ fly CLI 自己认）；本模块不读、不存任何令牌。VM_BACKEND 只从�
 默认 local。
 """
 import os
+import time
 
 from agent.vm_base import VMProvider
+from agent.vm_host import HostProvider
 from agent.vm_local import LocalProvider, VpsProvider
 from agent.vm_sprites import SpritesProvider
 
 _local: LocalProvider | None = None
 _sprites: SpritesProvider | None = None
 _selected: VMProvider | None = None
+_host = HostProvider()
+_cloud_checked: tuple[float, str] = (0.0, "")   # (什么时候查的, 不能用的原因)
+CLOUD_CHECK_S = 300
 
 
 def _backend() -> str:
@@ -106,3 +115,26 @@ def provider_for(cell: str) -> VMProvider:
 def by_handle(handle: str) -> VMProvider:
     """fork 句柄 → 建它的那个 provider。后端切换之后，存量的 fork 仍找得到主人。"""
     return local_provider() if LocalProvider.owns_handle(LocalProvider, handle) else sprites_provider()
+
+
+def compute_target(compute: str) -> tuple[VMProvider, str]:
+    """算力端（computes.py 的 host / cloud）→ (provider, 该 provider 认得的 cell)。没配好就抛异常，绝不落到别的端。"""
+    why = missing(compute)
+    if why:
+        raise RuntimeError(f"没有执行：{why}")
+    return (_host, "host") if compute == "host" else (sprites_provider(), "sandbox")
+
+
+def missing(compute: str) -> str:
+    """这个端没配好的原因，空 = 可以选。云端要走网络，结果记几分钟。"""
+    global _cloud_checked
+    if compute != "cloud":
+        return _host.missing() if compute == "host" else ""
+    at, why = _cloud_checked
+    if not at or time.monotonic() - at > CLOUD_CHECK_S:
+        try:
+            why = sprites_provider().missing()
+        except RuntimeError:   # 连命令行工具都没有
+            why = "未配置：没有装云端的命令行工具"
+        _cloud_checked = (time.monotonic(), why)
+    return why

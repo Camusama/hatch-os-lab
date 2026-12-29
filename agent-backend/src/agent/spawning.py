@@ -5,7 +5,7 @@ import threading
 import uuid
 from dataclasses import dataclass
 
-from agent import (custom_agents, db, decide, dispatch, lg_client, pace, runctx, subagents, subconversations,
+from agent import (computes, custom_agents, db, decide, dispatch, lg_client, pace, runctx, subagents, subconversations,
                    teammates)
 from agent.policy import decisions, gate
 
@@ -22,6 +22,7 @@ class Request:
     batch: str         # 同一轮派出的算一批，一起唤醒
     chain: int         # 这个请求已经连续派了几轮
     reply: str         # 结果怎么回来，见 dispatch.REPLIES
+    compute: str = computes.DEFAULT   # 命令在哪一端跑，派出时定死
     continues: str = ""   # 接着哪个已结束的子对话做
     thread: str = ""      # 那个子对话的线程，这次还在上面跑
 
@@ -29,6 +30,7 @@ class Request:
     def fingerprint(self) -> str:
         """同一任务派进不同的 fork 是并行尝试，接着不同的旧任务做也是两件事，都算进指纹。"""
         env = f"\n[env={self.sandbox_env}]" if self.sandbox_env else ""
+        env += f"\n[compute={self.compute}]" if self.compute != computes.DEFAULT else ""
         env += f"\n[thread={self.thread}]" if self.thread else ""
         return hashlib.sha256((self.task + env).encode()).hexdigest()
 
@@ -65,6 +67,8 @@ def _register(req: Request, sub_id: str, agent: str, level: str, decided_by: str
     provenance = {"parent_thread_id": req.parent, "agent_name": agent or None,
                   "task_sha256": req.fingerprint, "decided_by": decided_by,
                   "batch": req.batch, "chain": req.chain, "title": req.title.strip()[:60]}
+    if req.compute != computes.DEFAULT:
+        provenance["compute"] = req.compute
     if req.continues:
         provenance["continues"] = req.continues
     with db.connect() as c:
@@ -85,6 +89,8 @@ def _register(req: Request, sub_id: str, agent: str, level: str, decided_by: str
 
 def _early_refusal(req: Request) -> str | None:
     """先查一遍注定不派的，省掉选帮手那次模型调用；登记时在锁里还会再查。"""
+    if req.sandbox_env and req.compute != computes.DEFAULT:
+        return f"派子对话失败：这条对话现在用的是{computes.LABEL[req.compute]}，{req.sandbox_env} 在沙箱那边。要用它，先切回沙箱。"
     with db.connect() as c:
         if req.sandbox_env and not c.execute("select 1 from forks where id=%s and status='running'",
                                              (req.sandbox_env,)).fetchone():
@@ -111,7 +117,8 @@ def spawn(task: str, agent: str, wake: bool, sandbox_env: str, title: str, reply
     if refusal:
         return refusal
     agent = "" if agent in ("default", "_default") else agent
-    req = Request(parent, task, title, wake, "" if sandbox_env == "main" else sandbox_env, batch, chain, reply)
+    req = Request(parent, task, title, wake, "" if sandbox_env == "main" else sandbox_env, batch, chain, reply,
+                  computes.current())
     refusal = _early_refusal(req)
     if refusal:
         return refusal
@@ -142,7 +149,8 @@ def follow_up(sub_id: str, task: str, title: str, reply: str) -> str:
         return f"没有派出：{sub_id} 还在跑。要补充或改要求，用 message_subconversation 把话补给它。"
     if not thread:
         return f"没有派出：{sub_id} 没有真正开始过，没有上下文可接。用 spawn_subconversation 新派一个。"
-    req = Request(parent, task, title, True, sandbox_env, batch, chain, reply, continues=sub_id, thread=thread)
+    req = Request(parent, task, title, True, sandbox_env, batch, chain, reply, computes.current(),
+                  continues=sub_id, thread=thread)
     refusal = _early_refusal(req)
     if refusal:
         return refusal
@@ -171,5 +179,6 @@ def _launch(req: Request, agent: str, persona: str, decided_by: str) -> str:
     back = dispatch.REPLIES[req.reply] if req.wake or req.reply != "resume" else "做完只贴结果卡"
     return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}，继承等级 {level}，回报方式 {req.reply}：{back}"
             f"{'，接着 ' + req.continues + ' 原来的对话做，之前的过程它都记得' if req.continues else ''}"
-            f"{'，沙箱环境 ' + req.sandbox_env if req.sandbox_env else ''}）。它独立执行中；"
+            f"{'，沙箱环境 ' + req.sandbox_env if req.sandbox_env else ''}"
+            f"{'，命令在' + computes.LABEL[req.compute] + '跑' if req.compute != computes.DEFAULT else ''}）。它独立执行中；"
             "现在告诉用户派了什么，然后结束本轮，不要轮询。")

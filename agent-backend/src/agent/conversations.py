@@ -123,6 +123,7 @@ def _delete_loose_thread(c, tid: str) -> bool:
     if not purge_threads(c, [tid]).get("checkpoints"):
         return False
     c.execute("delete from approval_levels where subject=%s", (f"thread:{tid}",))
+    c.execute("delete from thread_compute where thread_id=%s", (tid,))
     _forget_thread(tid)
     return True
 
@@ -175,6 +176,7 @@ def delete_conversation(tid: str) -> bool:
                       "where id = any(%s)", (running,))
         _delete_tasks(c, tid, [sub_id for sub_id, _thread in finished])
         c.execute("delete from conversations where thread_id=%s", (tid,))
+        c.execute("delete from thread_compute where thread_id=%s", (tid,))
         threads = [tid] + [thread for _id, thread in finished if thread]
         c.execute("delete from approval_levels where subject = any(%s)", ([f"thread:{t}" for t in threads],))
         gone = _purgeable(c, threads)

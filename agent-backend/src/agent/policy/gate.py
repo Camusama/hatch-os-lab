@@ -4,11 +4,14 @@
 MCP 工具由 mcp_tools.py 调 exec_gate。
 """
 import logging
+import re
 
 from agent import db, deny_ledger, runctx
 from agent.policy import approval
 
 _log = logging.getLogger(__name__)
+ASK_REASON = "当前审批等级 ask：该动作需主人批准（批过一次后，同一内容下次免问）"
+HOST_REASON = "这条命令会直接在你的 Mac 上跑，不在沙箱里，所以不管什么等级都要你先批准（批过一次后，同一条命令下次免问）"
 
 
 def _level_in(c, tid: str, sub_id: str) -> str:
@@ -70,6 +73,14 @@ def remember_approval(sha: str, action: str) -> None:
         _log.warning("批文没有存下，下次同一内容会再问：%s", exc)
 
 
+def _approves(answer, sha: str, effect: str) -> bool:
+    """这个答复批的是不是眼前这一条。带了核对码就必须对得上：弹卡之后内容可能变了（比如换了算力端）。
+    在主人电脑上跑的，必须带核对码。"""
+    if not isinstance(answer, dict) or answer.get("decision") != "approve":
+        return False
+    return answer.get("hash", None if effect == "host" else sha) == sha
+
+
 def _ask_owner(action: str, content: str, sha: str, facts: dict) -> tuple[str, str]:
     """弹审批卡等主人决定，返回 (verdict, reason)。第一次走到这里会中断整个 run，
     主人点了之后从头重跑，interrupt 直接返回他的决定。"""
@@ -77,11 +88,11 @@ def _ask_owner(action: str, content: str, sha: str, facts: dict) -> tuple[str, s
     try:
         answer = interrupt({"type": "approval_request", "action": action,
                             "content": content, "hash": sha,
-                            "reason": "当前审批等级 ask：该动作需主人批准（批过一次后，同一内容下次免问）"})
+                            "reason": HOST_REASON if facts["effect"] == "host" else ASK_REASON})
     except BaseException:
         runctx.record_event("tool_gated", verdict="ask", **facts)
         raise
-    if isinstance(answer, dict) and answer.get("decision") == "approve":
+    if _approves(answer, sha, facts["effect"]):
         remember_approval(sha, action)
         return "allow", "owner_approved"
     return "deny", "owner_denied"
@@ -105,7 +116,9 @@ def exec_gate(action: str, content: str, effect: str = "external") -> str | None
     if verdict == "ask":   # 要问主人的，先看以前批过没有
         verdict, reason = approval.decide(level, effect, is_approved(sha))
     facts = {"action": action, "level": level, "effect": effect}
-    if level == "ask":
+    if where := re.match(r"\[env=([^\]]+)\]", content):
+        facts["env"] = where[1]
+    if level == "ask" or effect == "host":
         facts["hash"] = sha[:16]
     if verdict == "ask":
         verdict, reason = _ask_owner(action, content, sha, facts)

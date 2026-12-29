@@ -113,9 +113,10 @@ class _Rows:
 
 _t = _dt.datetime(2026, 12, 28, tzinfo=_dt.timezone.utc)
 _real = cells.db.connect
-cells.db.connect = lambda *a, **k: _Rows([(i, _t, "exec", f"c{i}", "vm") for i in range(5)] + [(9, _t, "read", "a.md", "fs")])
-_a = arch_status._activity()
+cells.db.connect = lambda *a, **k: _Rows([(i, _t, "exec", f"c{i}", "vm") for i in range(5)] + [(8, _t, "exec", "mac", "host")] + [(9, _t, "read", "a.md", "fs")])
+_a = arch_status._activity("")
 check("VM 只留最近 3 条、新的在前", [x["detail"] for x in _a["vm"]], ["c4", "c3", "c2"])
+check("本地电脑的命令单独一份，不混进 VM", ([x["detail"] for x in _a["host"]], _a["cloud"]), (["mac"], []))
 check("文件的记录不混进 VM", [x["detail"] for x in _a["fs"]], ["a.md"])
 
 
@@ -124,7 +125,7 @@ def _down(*a, **k):
 
 
 cells.db.connect = _down
-check("读不到就说读不到", arch_status._activity(), {"vm": None, "fs": None})
+check("读不到就说读不到", arch_status._activity("t"), dict.fromkeys(("compute", "vm", "host", "cloud", "fs")))
 cells.db.connect = _real
 
 # ---- 动手前的唤醒：查不到睡醒登记就不放行，和审批的「查不到就拒绝」同向

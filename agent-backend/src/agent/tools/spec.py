@@ -3,7 +3,7 @@
     @spec.declare("write", content=lambda path, **_: f"write_home_file {path}")
     def write_home_file(...): ...
 
-arm() 按声明给每个工具套上（由外到内）：任务登记 → 前置检查 → 审批闸门 → 工具本体。
+arm() 按声明给每个工具套上（由外到内）：任务登记 → 前置检查 → 定死参数 → 审批闸门 → 工具本体。
 工具本体不许自己调闸门；没有声明的工具按 external 过闸，不会漏。
 """
 import functools
@@ -24,6 +24,8 @@ class Spec:
     content: Callable[..., str] | None = None
     # 注定办不成的先说：返回字符串就直接作为结果，不去问主人
     precheck: Callable[..., str | None] | None = None
+    # 过闸之前把某些参数定死：返回要改的参数，或一句不能办的原因。之后送审的和执行的是同一组参数
+    pin: Callable[..., dict | str] | None = None
     # (种类, 标题函数, 成功判定)：登记进右侧任务面板，见 task_tracking.tracked
     track: tuple | None = None
 
@@ -31,9 +33,9 @@ class Spec:
 SPECS: dict[str, Spec] = {}
 
 
-def declare(effect, *, content=None, precheck=None, track=None):
+def declare(effect, *, content=None, precheck=None, pin=None, track=None):
     def deco(fn):
-        SPECS[fn.__name__] = Spec(effect, content, precheck, track)
+        SPECS[fn.__name__] = Spec(effect, content, precheck, pin, track)
         return fn
     return deco
 
@@ -53,6 +55,12 @@ def _wrap(name: str, fn, spec: Spec):
             early = spec.precheck(**args)
             if early:
                 return early
+        if spec.pin:
+            pinned = spec.pin(**args)
+            if isinstance(pinned, str):
+                return pinned
+            args.update(pinned)
+            a, kw = (), args
         effect = spec.effect(**args) if callable(spec.effect) else spec.effect
         content = (spec.content(**args) if spec.content else
                    f"{name} " + json.dumps(args, ensure_ascii=False, sort_keys=True, default=str))

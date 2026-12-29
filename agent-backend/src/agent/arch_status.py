@@ -8,7 +8,7 @@ import logging
 import time
 import urllib.error
 
-from agent import cells, db, home_client, lg_client, vmprovider
+from agent import cells, computes, db, home_client, lg_client, vmprovider
 
 _log = logging.getLogger(__name__)
 RECENT_MAX = 3
@@ -34,14 +34,15 @@ def _recent(c, target: str) -> list[dict]:
     return [{"id": r[0], "at": r[1].isoformat(), "op": r[2], "detail": r[3]} for r in rows]
 
 
-def _activity() -> dict:
+def _activity(tid: str) -> dict:
     """读不到就给 None，界面照实说读不到，不当成「没有动作」。"""
     try:
         with db.connect() as c:
-            return {t: _recent(c, t) for t in ("vm", "fs")}
+            return {"compute": computes.of_thread(c, tid) if tid else None,
+                    **{t: _recent(c, t) for t in ("vm", "host", "cloud", "fs")}}
     except Exception as exc:
         _log.warning("读最近动作失败：%s", exc)
-        return {"vm": None, "fs": None}
+        return dict.fromkeys(("compute", "vm", "host", "cloud", "fs"))
 
 
 def _vm() -> dict:
@@ -78,14 +79,18 @@ def _fs() -> dict:
         return {"state": "disconnected", "reason": "文件服务没有响应"}
 
 
-def arch_status() -> dict:
+def arch_status(tid: str = "") -> dict:
+    """tid 是界面上打开的对话：选哪个算力端是按对话的，其余是全局实况。最近命令按端分开。"""
     try:
         vm = _vm()
     except Exception as exc:
         _log.warning("读 VM 状态失败：%s", exc)
         vm = {"cell": cells.VM, "state": "unknown"}
-    act = _activity()
-    return {"vm": {**vm, "recent": act["vm"]}, "fs": {**_fs(), "recent": act["fs"]}}
+    act = _activity(tid)
+    return {"vm": {**vm, "recent": act["vm"]},
+            "compute": {"current": act["compute"], "options": computes.options(),
+                        "recent": {"host": act["host"], "cloud": act["cloud"]}},
+            "fs": {**_fs(), "recent": act["fs"]}}
 
 
 def _busy() -> str | None:

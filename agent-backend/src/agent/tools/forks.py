@@ -3,7 +3,7 @@ import json
 
 from langchain_core.tools import tool
 
-from agent import forks
+from agent import computes, forks
 from agent.policy import approval
 from agent.tools import spec
 
@@ -11,7 +11,7 @@ from agent.tools import spec
 @tool
 @spec.declare("write", content=lambda name, from_checkpoint, **_: approval.action_content(
                   "vm_fork", {"name": name, "checkpoint": from_checkpoint.strip()}),
-              precheck=lambda from_checkpoint, **_: forks.precheck(from_checkpoint),
+              precheck=lambda from_checkpoint, **_: forks.precheck(from_checkpoint), pin=computes.sandbox_only,
               track=("fork", lambda name="", from_checkpoint="", **_: f"fork 沙箱 {name}"[:200],
                      lambda out: out.startswith("已建好独立沙箱")))
 def fork_sandbox(name: str, from_checkpoint: str = "") -> str:

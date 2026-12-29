@@ -4,6 +4,7 @@ import faulthandler
 import os
 import pathlib
 import sys
+import tempfile
 import threading
 import time
 
@@ -12,7 +13,7 @@ DSN = os.environ["TEST_DATABASE_URL"]
 assert "127.0.0.1" in DSN, "只许对着本地一次性库跑"
 os.environ.update(DATABASE_URL=DSN, SUBAGENT_BASE_URL="http://127.0.0.1:9", AGENT_LOOP_EVENTS_FILE=os.devnull)
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import child_reports, conversations, db, forks, lg_client, mailbox, maintenance, schema, subconversations, tasks, vmops, vmprovider  # noqa: E402
+from agent import child_reports, computes, conversations, db, forks, lg_client, mailbox, maintenance, runctx, schema, subconversations, tasks, vmops, vmprovider  # noqa: E402
 from agent.policy import approval  # noqa: E402
 
 BAD = 0
@@ -209,6 +210,41 @@ q("alter table vm_audit rename to vm_audit_x")
 check("审计写不进去：不执行", ("error" in vmops.execute("main", "ls", None), len(ran)), (True, 2))
 q("alter table vm_audit_x rename to vm_audit")
 check("不存在的副本：不执行", ("error" in vmops.execute("fork-00000000", "ls", None), len(ran)), (True, 2))
+
+# ---- 算力端：按对话选、单独授权、审计写明在哪一端
+vmprovider._host.missing = lambda: ''   # CI 不在 Mac 上
+q("insert into conversations (thread_id, kind, title) values ('k','side','换端的'), ('k2','side','没换的')")
+real_tid, real_sub = runctx.thread_id, runctx.sub_id
+here = lambda tid, sid="": (setattr(runctx, "thread_id", lambda: tid), setattr(runctx, "sub_id", lambda: sid))  # noqa: E731
+now = lambda tid, sid="": (here(tid, sid), computes.current())[1]  # noqa: E731
+check("默认是沙箱", now("k"), "sandbox")
+computes.switch("k", "host")
+check("切换只影响这条对话", (now("k"), now("k2")), ("host", "sandbox"))
+with db.connect() as c:
+    check("面板读到的也一样；不是界面上的对话没有", (computes.of_thread(c, "k"), computes.of_thread(c, "k2"), computes.of_thread(c, "nope")), ("host", "sandbox", None))
+sub("kid", "k")
+q("update subconversations set provenance='{\"compute\": \"host\"}' where id='kid'")
+computes.switch("k", "sandbox")
+check("派出去的任务按派出时的端，主对话再切不影响它", (now("c-kid", "kid"), subconversations.agent_and_env("kid")[1], now("k")), ("host", "host", "sandbox"))
+runctx.thread_id, runctx.sub_id = real_tid, real_sub
+os.environ["HOST_WORKSPACE"] = tempfile.mkdtemp()
+n = len(ran)
+for lvl in ("full", "approve-for-me", "ask"):
+    q("update approval_levels set level=%s where subject='default'", lvl)
+    check(f"本地电脑，{lvl} 档没批过：执行层自己也不执行，审计写明端", ("error" in vmops.execute("host", "echo hi", None), last()),
+          (True, ("host_exec", "host", lvl, "ask", "needs_approval")))
+q("insert into approved_commands (cmd_sha256) values (%s)", approval.digest("[env=main] echo hi"))
+check("沙箱那边批过的不算", "error" in vmops.execute("host", "echo hi", None))
+q("insert into approved_commands (cmd_sha256) values (%s)", approval.digest("[env=host] echo hi"))
+check("批过才跑，审计写明端", (vmops.execute("host", "echo hi", None)["output"], last(), q("select env from vm_audit order by id desc limit 1")),
+      ("hi\n", ("host_exec", "host", "ask", "allow", "exempt"), [("host",)]))
+q("update approval_levels set level='sealed' where subject='default'")
+check("一律拒绝：批过也不跑", ("error" in vmops.execute("host", "echo hi", None), last()[3:]), (True, ("deny", "sealed")))
+q("update approval_levels set level='approve-for-me' where subject='default'")
+check("全程没有碰沙箱后端", len(ran), n)
+computes.switch("k", "host")
+conversations.delete_conversation("k")
+check("删对话：选的端一起删", q("select count(*) from thread_compute where thread_id='k'"), [(0,)])
 
 # ---- 复制：登记、上限、清理
 made = []

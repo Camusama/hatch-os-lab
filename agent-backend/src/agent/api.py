@@ -9,7 +9,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from agent import (approval_levels, arch_info, arch_status, conversations, debug_view, deny_ledger, dispatch_info,
+from agent import (approval_levels, arch_info, arch_status, computes, conversations, debug_view, deny_ledger, dispatch_info,
                    engines, pace, system_view, task_progress, tasks)
 
 STREAM_POLL_S = 1.0
@@ -150,11 +150,16 @@ async def approval_level(req: Request):
 
 
 async def get_arch(req: Request):
-    return await _json(arch_status.arch_status)
+    return await _json(arch_status.arch_status, req.query_params.get("thread", ""))
 
 
 async def get_arch_info(req: Request):
     return await _json(arch_info.info)
+
+
+async def switch_compute(req: Request):
+    body = await req.json()
+    return await _json_with_status(computes.switch_by_owner, req.path_params["tid"], str(body.get("compute", "")))
 
 
 async def sleep_vm(req: Request):
@@ -199,7 +204,9 @@ ROUTES = [
     Route("/hub/connections/{id}/{action}", switch_connection, methods=["POST"]),
     # 审批等级 {subject, level}，level 为 null = 跟随默认
     Route("/hub/approval-levels", approval_level, methods=["GET", "POST"]),
-    # 架构状态：VM 睡醒 + 文件层连着没有（实况）
+    # 这条对话的命令换到哪一端跑 {compute}；正在回复或等批准时 409
+    Route("/hub/conversations/{tid}/compute", switch_compute, methods=["POST"]),
+    # 架构状态：VM 睡醒 + 文件层连着没有（实况）+ ?thread= 那条对话用哪个算力端
     Route("/hub/arch", get_arch, methods=["GET"]),
     # info 弹窗：镜像、容器、端口、路径，现查容器
     Route("/hub/arch/info", get_arch_info, methods=["GET"]),

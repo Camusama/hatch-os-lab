@@ -1,9 +1,9 @@
-"""管这条对话自己的工具：审批等级、立刻跑例行任务。"""
+"""管这条对话自己的工具：审批等级、命令在哪跑、立刻跑例行任务。"""
 import logging
 
 from langchain_core.tools import tool
 
-from agent import pace, routines, runctx
+from agent import computes, pace, routines, runctx
 from agent.policy import approval, gate
 from agent.tools import spec
 
@@ -13,7 +13,7 @@ _log = logging.getLogger(__name__)
 @tool
 @spec.declare("internal")
 def set_thread_level(level: str) -> str:
-    """把当前对话的审批等级改严。由松到严：full 全放行；approve-for-me 只读与安全动作自动过、
+    """把当前对话的审批等级改严。由松到严：full 全放行（在用户自己电脑上跑的新命令除外，那些不管哪一档都要先批）；approve-for-me 只读与安全动作自动过、
     敏感的扣卡（默认）；ask 一切执行/对外动作都要主人批准（批过的内容下次免问）；
     sealed 一切执行/对外动作一律拒绝。只能往更严改；要放宽，请用户自己到
     「设置 → 权限 → 审批等级」改。子对话会继承派出时父对话的等级。"""
@@ -52,3 +52,28 @@ def run_routine_now(name: str = "daily-brief") -> str:
         return f"没有名为 {name} 的 routine。"
     pace.wake(f"run_routine_now:{name}")
     return f"已把 routine {name} 设为立即运行，协调器会被立刻唤醒接手（忙时约 2 秒内）。"
+
+
+@tool
+@spec.declare("internal")
+def switch_compute(target: str = "") -> str:
+    """看或换这条对话的命令在哪跑。target：sandbox 沙箱（默认）、host 用户自己的 Mac、cloud 云端；留空只查看。
+    只在用户明确要求时才切，不要因为一端办不成就自己换到另一端。立刻生效，下一条命令就在新的那端跑。
+    各端是独立的环境，文件互相看不见、也不同步，切换不搬任何文件。"""
+    try:
+        now = computes.current()
+        if not target:
+            return f"现在在{computes.LABEL[now]}跑。可选：" + "；".join(
+                f"{o['id']}（{o['label']}{'' if o['ready'] else '，' + o['reason']}）" for o in computes.options())
+        if runctx.sub_id():
+            return "没有切换：任务在哪跑是派出时定好的，只有主对话能切。"
+        computes.switch(runctx.thread_id(), target)
+    except computes.Unavailable as exc:
+        return f"没有切换，现在还是原来那端。{exc}"
+    except Exception as exc:
+        _log.warning("算力端没切成：%s", exc)
+        return "没有切换：后台暂时连不上。"
+    if target == now:
+        return f"没有变化：本来就在{computes.LABEL[now]}。"
+    extra = "从用户 Mac 上的专用文件夹 ~/hatch-local-workspace 开始，每条新命令系统会先请用户批准。" if target == "host" else ""
+    return f"已切到{computes.LABEL[target]}（原来是{computes.LABEL[now]}）。{extra}两边的文件互相看不见，也没有搬动任何文件。"

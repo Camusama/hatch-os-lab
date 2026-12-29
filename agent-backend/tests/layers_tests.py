@@ -73,11 +73,11 @@ def text(m): return files[m].read_text()
 
 check("动 VM 只经 vmops（授权 + 审计）；睡醒与只读查看除外",
       sorted(m for m in graph if "agent.vmprovider" in graph[m]),
-      ["agent.arch_info", "agent.arch_status", "agent.cells", "agent.forks", "agent.vmops"])
-check("各后端的实现只有注册表认识", sorted(m for m in graph if graph[m] & {"agent.vm_local", "agent.vm_sprites"}),
+      ["agent.arch_info", "agent.arch_status", "agent.cells", "agent.computes", "agent.forks", "agent.vmops"])
+check("各后端的实现只有注册表认识", sorted(m for m in graph if graph[m] & {"agent.vm_local", "agent.vm_sprites", "agent.vm_host"}),
       ["agent.vmprovider"])
-check("只有 docker_cli 起 docker 子进程，云端 provider 起 fly", sorted(m for m in files if "subprocess" in text(m)),
-      ["agent.docker_cli", "agent.vm_sprites"])
+check("只有这几处起子进程：docker_cli 起 docker，云端 provider 起 fly，本地电脑端跑用户的命令", sorted(m for m in files if "subprocess" in text(m)),
+      ["agent.docker_cli", "agent.vm_host", "agent.vm_sprites"])
 check("上层不看后端叫什么名字", sorted(m for m in files if m not in ("agent.vmprovider", "agent.vm_sprites") and "sprite" in text(m).lower()), [])
 check("运行时不建表", sorted(m for m in files if "create table" in text(m).lower()), [])
 check("检查点表的 SQL 只在 lg_store", sorted(m for m in files if m != "agent.lg_store"
@@ -86,7 +86,7 @@ check("单个文件不超过 400 行", sorted(m for m in files if text(m).count(
 
 # ---- 工具只管说明和措辞；决策不碰 I/O；接口只做转换
 NOT_FOR_TOOLS = {f"agent.{m}" for m in ("db", "lg_client", "lg_store", "docker_cli", "vmprovider", "vm_base", "vm_local",
-                                        "vm_sprites")}
+                                        "vm_sprites", "vm_host")}
 check("工具不直接碰库、编排服务和 VM 后端",
       {m: sorted(graph[m] & NOT_FOR_TOOLS) for m in files if m.startswith("agent.tools.") and graph[m] & NOT_FOR_TOOLS}, {})
 trees = {m: ast.parse(text(m)) for m in files}
@@ -120,7 +120,7 @@ WRITERS = {
     "cell_activity": "cells forks warden", "conversations": "conversations", "decide_log": "decide", "dispatch_mail": "mailbox", "forks": "forks",
     "loop_events": "conversations loop_events", "pace_state": "pace", "routine_state": "routines", "routines": "routines",
     "subconversations": "child_reports conversations maintenance policy.gate subconversations", "teammates": "teammates",
-    "vm_audit": "vmops", "warden_lease": "warden_lease"}
+    "thread_compute": "computes conversations", "vm_audit": "vmops", "warden_lease": "warden_lease"}
 
 
 def sql_of(m: str) -> str:

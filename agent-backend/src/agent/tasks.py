@@ -97,7 +97,7 @@ def decide_task(task_id: str, interrupt_id: str, decision: str) -> tuple[dict, i
     lg_client.request("POST", f"/threads/{row[0]}/runs", {
         "assistant_id": lg_client.ASSISTANT, "multitask_strategy": "reject",
         "config": {"configurable": {"subconversation_id": task_id}},
-        "command": {"resume": {interrupt_id: {"decision": decision}}}})
+        "command": {"resume": {interrupt_id: {"decision": decision, "hash": (card["value"] or {}).get("hash")}}}})
     return {"ok": True}, 200
 
 

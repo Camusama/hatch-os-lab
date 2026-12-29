@@ -15,9 +15,11 @@ CALLER = "main-agent"
 
 
 def locate(env: str):
-    """env（main 或 fork-<id>）→ (provider, 该 provider 认得的 cell 句柄)。句柄不透明，只原样传回去。"""
+    """env（main、fork-<id>，或算力端 host / cloud）→ (provider, 该 provider 认得的 cell 句柄)。句柄不透明，只原样传回去。"""
     if env == "main":
         return vmprovider.get_provider(), "sandbox"
+    if not env.startswith("fork-"):
+        return vmprovider.compute_target(env)
     with db.connect() as c:
         row = c.execute("select container from forks where id=%s and status='running'", (env,)).fetchone()
     if not row:
@@ -66,7 +68,8 @@ def _call(action: str, env: str, payload: dict, fn) -> dict:
 
 
 def execute(env: str, cmd: str, session: str | None) -> dict:
-    return _call("sandbox_exec", env, {"cmd": cmd}, lambda p, c: p.exec(c, cmd, session=session))
+    """env=host 在主人的电脑上跑，是单独的动作：单独授权，没批过的一律不执行。"""
+    return _call("host_exec" if env == "host" else "sandbox_exec", env, {"cmd": cmd}, lambda p, c: p.exec(c, cmd, session=session))
 
 
 def skills() -> dict:

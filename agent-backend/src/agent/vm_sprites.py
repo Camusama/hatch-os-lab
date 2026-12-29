@@ -76,6 +76,15 @@ class SpritesProvider(VMProvider):
         except ValueError:
             return None
 
+    def missing(self) -> str:
+        try:
+            rc, _, err = self._run(["info", "-s", self._main, "--json", *self._org_args()], timeout=10)
+        except RuntimeError:
+            return "未配置：云端没有响应"
+        if rc == 0:
+            return ""
+        return "未配置：云端还没有建机器" if "not found" in err else "未配置：云端账号没有登录或没开通"
+
     def start(self, cell: str) -> str | None:
         info = self.info(cell)
         if info is None:

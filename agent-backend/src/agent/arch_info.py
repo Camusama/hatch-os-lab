@@ -3,13 +3,14 @@
 镜像名、容器名、端口、路径每次都现查容器，查不到就报 error，不留写死的备用值。
 只有「怎么提供服务」是固定文案，改了实现要跟着改：
 - 睡与醒：cells.py；命令通路：services/edge → services/sentinel → services/sandbox
+- 三个算力端：computes.py、vm_host.py；本地电脑每条新命令都要批：policy/approval.py 的 host
 - 写入先暂存再落盘、要看 runtime-cell 心跳：services/fileserver/staging.py 的 apply_pending
 """
 import logging
 import os
 import urllib.parse
 
-from agent import cells, containers, edge_client, home_client, vmprovider
+from agent import cells, computes, containers, edge_client, home_client, vmprovider
 
 _log = logging.getLogger(__name__)
 
@@ -55,6 +56,19 @@ def _mapped(p: dict) -> str:
     return f"宿主机 {p['host_ip']}:{p['host_port']} → 容器 {p['container_port']}"
 
 
+def _ends() -> list[dict]:
+    """命令能在哪几端跑。照实写：沙箱就是本机的容器，不是真的云。"""
+    cloud = next(o for o in computes.options() if o["id"] == "cloud")
+    return [
+        {"label": "沙箱（默认）", "value": "上面这些容器。它顶的是「云端沙箱」的位置，但其实就在这台 Mac 上，不是真的云。"},
+        {"label": "本地电脑", "value": "直接在你的 Mac 上跑，不在沙箱里，从 ~/hatch-local-workspace 开始。它有你这个账号的全部权限，"
+                                   "所以不管审批等级多松，每条新命令都要你先批准；选了「一律拒绝」就一条都不跑。"},
+        {"label": "云端", "value": "已配置，可以选。" if cloud["ready"] else cloud["reason"] + "，所以不能选。"},
+        {"label": "文件", "value": "几端是各自独立的环境，文件互相看不见，也不做同步。切换只决定以后的命令在哪跑，不搬文件。"},
+        {"label": "只在沙箱里有", "value": "脚本型技能、留底和恢复、复制一台。"},
+        {"label": "怎么切", "value": "按对话选：在面板上点，或直接跟主对话说。已经派出去的任务不受影响，还在派它时的那一端。"}]
+
+
 def vm_info() -> dict:
     if vmprovider.provider_for(cells.VM) is not vmprovider.local_provider():
         raise LookupError("VM 不在本栈的容器里")
@@ -84,7 +98,7 @@ def vm_info() -> dict:
         how.append("它没有挂家目录，家目录由文件层读写。")
     paths = [{"label": "卷", "value": f"{m['path']} ← {m['source']}"} for m in box["mounts"]]
     paths.append({"label": "启停用的套接字", "value": containers.host()})
-    return {"containers": boxes, "how": how, "ports": ports, "paths": paths}
+    return {"containers": boxes, "how": how, "ports": ports, "paths": paths, "ends": _ends()}
 
 
 def fs_info() -> dict:
@@ -109,6 +123,7 @@ def fs_info() -> dict:
     paths += [{"label": "活盘套接字", "value": s} for s in live["sockets"]]
     return {"containers": boxes, "ports": ports, "paths": paths, "how": [
         "独立于 VM：VM 睡着也能读写，读写文件不会叫醒它。",
+        "不属于任何一个算力端：命令切到哪一端跑，后台都照样读写这里；而沙箱和本地电脑里跑的命令都看不到它。",
         "读：后端经接口直接读家目录。",
         "写：先进暂存队列，再由文件服务写进家目录，通常几秒；要 runtime-cell 的心跳在才会写入。",
         "家目录是一块活盘，数据存在 Cloudflare R2。"]}

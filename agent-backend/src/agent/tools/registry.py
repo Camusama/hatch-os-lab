@@ -13,4 +13,4 @@ TOOLS = spec.arm([
     dispatching.answer_subconversation, dispatching.ask_requester,
     dispatching.list_custom_agents, dispatching.stop_subconversation,
     dispatching.list_teammates, dispatching.reset_teammate,
-    control.set_thread_level, control.get_thread_level, control.run_routine_now])
+    control.set_thread_level, control.get_thread_level, control.switch_compute, control.run_routine_now])

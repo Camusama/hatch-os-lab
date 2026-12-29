@@ -15,7 +15,7 @@ kind 全集（EVENT_KINDS）：
   message          用户/助手消息（role + 预览 + 助手的 tool_calls 名）
   step             一次模型调用开始（step = langgraph superstep）
   tool_proposed    模型提出工具调用（工具名 + 参数预览）
-  tool_gated       闸门裁决（action / verdict: allow|deny|ask / reason / level）
+  tool_gated       闸门裁决（action / verdict: allow|deny|ask / reason / level；跑命令的另有 env = 在哪一端）
   tool_executed    工具执行完（ok / 输出预览 / 字节数）；原始输出只在这里的预览里
   interrupted      run 被审批卡挡住
   resumed          被 resume
@@ -28,8 +28,9 @@ kind 全集（EVENT_KINDS）：
   parent_woken     同一轮派出的都齐了，唤醒主对话合成答复（children / run）
   dispatch_required  主对话一轮里动手次数用完，要求派单（budget）
   step_limit       步数上限临近/触发（remaining_steps）
-  touched          真的动过 VM 或文件层（target: vm|fs / op / detail）；执行成功后才写，
+  touched          真的动过 VM 或文件层（target: vm|host|cloud|fs / op / detail）；执行成功后才写，
                    给界面「架构状态」用，不算任务步骤
+  compute_switched 这条对话的命令换到哪一端跑（to: sandbox|host|cloud）
   pace_switch      协调器切档（from / to / reason / conditions；thread_id 固定为 "-"）
   routine          例行任务跑完一次（outcome: succeeded|failed / attempt / gave_up / error；thread_id 固定为 "-"）
   run_finished     终止（outcome: succeeded|failed|interrupted|step_limit，带原因）
@@ -49,7 +50,7 @@ EVENT_KINDS = (
     "run_started", "message", "step", "tool_proposed", "tool_gated",
     "tool_executed", "interrupted", "resumed", "compaction",
     "child_spawned", "child_finished", "parent_woken", "amended", "question_asked", "question_answered", "dispatch_required", "step_limit", "run_finished",
-    "pace_switch", "touched", "routine",
+    "pace_switch", "touched", "routine", "compute_switched",
 )
 
 _FILE = Path(os.environ.get(
