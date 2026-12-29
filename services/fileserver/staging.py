@@ -19,9 +19,15 @@ STAGED.mkdir(parents=True, exist_ok=True)
 APPLY_EVERY_S = 3
 
 
+def _next_ms():
+    """登记号的时间部分：总比已有的都大，同一毫秒内的两次、时钟往回拨都不会乱序。"""
+    newest = max((int(f.name.split("-")[0]) for f in STAGED.glob("*-*.json")), default=0)
+    return max(int(time.time() * 1000), newest + 1)
+
+
 def enqueue(rel, content, expected_sha256):
     """排队一次写入，返回登记号。文件名顺序就是入队顺序，所以编号要在锁内取。"""
-    staged_id = f"{int(time.time() * 1000)}-{os.urandom(3).hex()}"
+    staged_id = f"{_next_ms()}-{os.urandom(3).hex()}"
     _save(STAGED / f"{staged_id}.json",
           {"id": staged_id, "path": rel, "content": content,
            "expected_sha256": expected_sha256,

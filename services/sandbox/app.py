@@ -180,8 +180,9 @@ class Handler(JsonHandler):
 
     def _list_files(self):
         relative = self.path.split("path=", 1)[-1] if "path=" in self.path else ""
-        target = os.path.normpath(os.path.join(runner.WORKSPACE, relative))
-        if not target.startswith(runner.WORKSPACE) or not os.path.isdir(target):
+        target = os.path.realpath(os.path.join(runner.WORKSPACE, relative))
+        inside = target == runner.WORKSPACE or target.startswith(runner.WORKSPACE + os.sep)
+        if not inside or not os.path.isdir(target):
             self.send_json(400, {"error": "bad path"})
             return
         self.send_json(200, {"path": relative or "/", "entries": sorted(os.listdir(target))})

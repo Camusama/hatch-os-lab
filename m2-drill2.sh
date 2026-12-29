@@ -6,12 +6,13 @@ cd ~/hatch-os-lab || exit 1
 export PATH=/opt/homebrew/bin:$PATH
 # docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
+MAIN_TOK=$(sed -n 's/^MAIN_AGENT_TOKEN=//p' .env)   # 读收件箱要主 agent 口令
 EV=/tmp/m2-evidence.log
 : > "$EV"
 say() { echo "[$(date +%T)] $*" >> "$EV"; }
 
 cnt() {
-  curl -s --max-time 3 http://localhost:18088/inbox 2>/dev/null \
+  curl -s --max-time 3 -H "X-Main-Agent-Token: $MAIN_TOK" http://localhost:18088/inbox 2>/dev/null \
     | python3 -c "import json,sys
 try:
     d = json.load(sys.stdin)['inbox']

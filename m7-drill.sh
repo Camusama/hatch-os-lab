@@ -15,6 +15,7 @@ cd ~/hatch-os-lab || exit 1
 export PATH=/opt/homebrew/bin:$PATH
 # docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
+MAIN_TOK=$(sed -n 's/^MAIN_AGENT_TOKEN=//p' .env)   # 读收件箱要主 agent 口令
 EV=/tmp/m7-evidence.log
 : > "$EV"
 say() { echo "[$(date +%T)] $*" | tee -a "$EV"; }
@@ -92,7 +93,7 @@ say "-- 阶段 5：断言"
 FAIL=0
 for i in $(seq -w 1 $STEPS); do
   P="$TAG-$i"
-  C=$(curl -s -m 5 http://localhost:18088/inbox | python3 -c "
+  C=$(curl -s -m 5 -H "X-Main-Agent-Token: $MAIN_TOK" http://localhost:18088/inbox | python3 -c "
 import json, sys
 d = json.load(sys.stdin)['inbox']
 print(sum(1 for m in d if m.get('payload') == '$P'))")

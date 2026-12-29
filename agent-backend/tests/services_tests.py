@@ -97,7 +97,7 @@ def status(method, path, headers=None, body=None):
 
 
 GUARDED = [*(("GET", p) for p in edge.SANDBOX_READS), *(("POST", p) for p in edge.SANDBOX_WRITES),
-           ("GET", "/status"), ("POST", "/human-decision"), ("POST", "/deliver"),
+           ("GET", "/status"), ("GET", "/policy"), ("GET", "/audit"), ("GET", "/inbox"), ("POST", "/human-decision"), ("POST", "/deliver"),
            *((m, f"/{t}/checkpoints{rest}") for t in ("sandbox", "home")
              for m, rest in (("GET", ""), ("POST", ""), ("POST", "/c1/restore"), ("DELETE", "/c1")))]
 check("不带口令：主 agent 专属的路由和投递一律 403", {status(*route) for route in GUARDED}, {403})
@@ -107,6 +107,9 @@ main = {"X-Main-Agent-Token": "main"}
 check("带口令放行，并按路径换成受审的动作名",
       (status("POST", "/sandbox/exec?env=fork-1", main, {"cmd": "ls", "timeout": 30}), asked.pop()),
       (200, ("/call", {"action": "sandbox_exec", "env": "fork-1", "payload": {"cmd": "ls", "timeout": 30}}, 40)))
+
+check("策略、审计、收件箱：带口令照常", [status("GET", p, main) for p in ("/policy", "/audit", "/inbox")], [200] * 3)
+check("口令不对也是 403", status("GET", "/inbox", {"X-Main-Agent-Token": "x"}), 403)
 
 # ---- 4 命令时限：edge 与 sentinel 各算一份，口径要一样
 for name in ("httpjson", "transport", "upstream", "peer_session"):

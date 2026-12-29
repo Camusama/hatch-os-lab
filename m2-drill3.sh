@@ -7,6 +7,7 @@ cd ~/hatch-os-lab || exit 1
 export PATH=/opt/homebrew/bin:$PATH
 # docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
+MAIN_TOK=$(sed -n 's/^MAIN_AGENT_TOKEN=//p' .env)   # 读收件箱要主 agent 口令
 EV=/tmp/m2-evidence3.log
 : > "$EV"
 say() { echo "[$(date +%T)] $*" >> "$EV"; }
@@ -25,7 +26,7 @@ say "等待行数: $(grep -c '等待' /tmp/m2d-orch.log)"
 grep '等待' /tmp/m2d-orch.log | head -2 >> "$EV"
 sleep 3
 for p in M2定版一 M2定版二 M2定版三; do
-  n=$(curl -s http://localhost:18088/inbox | python3 -c "import json,sys
+  n=$(curl -s -H "X-Main-Agent-Token: $MAIN_TOK" http://localhost:18088/inbox | python3 -c "import json,sys
 d = json.load(sys.stdin)['inbox']
 print(sum(1 for m in d if m['payload'] == sys.argv[1]))" "$p")
   say "计数 $p: $n"

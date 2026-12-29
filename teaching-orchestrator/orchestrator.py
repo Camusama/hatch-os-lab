@@ -18,6 +18,7 @@ import argparse
 import http.client
 import json
 import os
+import pathlib
 import re
 import sys
 import time
@@ -26,6 +27,9 @@ import urllib.request
 import uuid
 
 EDGE = "http://localhost:18088"
+ENV_FILE = pathlib.Path(__file__).resolve().parents[1] / ".env"   # 口令只在仓库根 .env；读收件箱要用
+TOKEN = next((line.partition("=")[2].strip() for line in ENV_FILE.read_text().splitlines()
+              if line.startswith("MAIN_AGENT_TOKEN=")), "")
 STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json")
 RETRY_INTERVAL = 2   # VM 连不上时，每隔几秒再试
 MAX_WAIT = 180       # 一次故障最多等多少秒
@@ -62,7 +66,8 @@ class GaveUp(Exception):
 def request(path, obj=None, timeout=15):
     data = None if obj is None else json.dumps(obj).encode()
     req = urllib.request.Request(
-        EDGE + path, data=data, headers={"Content-Type": "application/json"})
+        EDGE + path, data=data,
+        headers={"Content-Type": "application/json", "X-Main-Agent-Token": TOKEN})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())

@@ -19,7 +19,7 @@ _current_lease: warden_lease.Lease | None = None   # 本副本的租约，正常
 
 def _refresh_cell_activity(names):
     """从各 cell 自己的记录里取最近活动时间，只增不减；取不到就保留旧值。"""
-    inbox = (edge_client.request("/inbox", None, method="GET").get("inbox") or []
+    inbox = (edge_client.request("/inbox", None, main_agent=True, method="GET").get("inbox") or []
              if any(cell.startswith("peer-") for cell in names) else [])
     for cell in names:
         records = cells.probe(cell)

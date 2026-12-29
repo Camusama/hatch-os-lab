@@ -8,19 +8,20 @@
 用法：python3 teaching-orchestrator/agent.py
 """
 import json
+import pathlib
 import sys
 import urllib.request
 
 EDGE = "http://localhost:18088"
+ENV_FILE = pathlib.Path(__file__).resolve().parents[1] / ".env"   # 口令只在仓库根 .env；读收件箱要用
+TOKEN = next((line.partition("=")[2].strip() for line in ENV_FILE.read_text().splitlines()
+              if line.startswith("MAIN_AGENT_TOKEN=")), "")
 
 
 def call(path, obj=None):
-    if obj is None:
-        with urllib.request.urlopen(EDGE + path, timeout=15) as r:
-            return json.loads(r.read())
     req = urllib.request.Request(
-        EDGE + path, data=json.dumps(obj).encode(),
-        headers={"Content-Type": "application/json"})
+        EDGE + path, data=None if obj is None else json.dumps(obj).encode(),
+        headers={"Content-Type": "application/json", "X-Main-Agent-Token": TOKEN})
     with urllib.request.urlopen(req, timeout=15) as r:
         return json.loads(r.read())
 

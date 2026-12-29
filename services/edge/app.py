@@ -63,9 +63,12 @@ class Handler(JsonHandler):
             if self._is_main_agent():
                 self._fetch(lambda: ask_sentinel("/status"))
         elif self.path in ("/policy", "/audit"):
-            self._fetch(lambda: ask_sentinel(self.path))
+            # 同伴和 edge 同网，不验口令的话它也读得到；收件箱同理
+            if self._is_main_agent():
+                self._fetch(lambda: ask_sentinel(self.path))
         elif self.path == "/inbox":
-            self._fetch(lambda: call(RUNTIME + "/inbox"))
+            if self._is_main_agent():
+                self._fetch(lambda: call(RUNTIME + "/inbox"))
         elif self.path == "/loginagent-health":
             self._fetch(lambda: call(LOGINAGENT + "/health"))
         elif self.path.startswith("/received-"):

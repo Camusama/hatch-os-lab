@@ -13,6 +13,9 @@ import time
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+INBOX = urllib.request.Request("http://localhost:18088/inbox", headers={"X-Main-Agent-Token": next(
+    (line.partition("=")[2].strip() for line in (ROOT / ".env").read_text().splitlines()
+     if line.startswith("MAIN_AGENT_TOKEN=")), "")})   # 口令只在仓库根 .env
 LANDED = "/tmp/m7-landed.txt"
 WATCH_S = 180
 POLL_S = 0.01   # 一步只要约 9 毫秒，盯得慢就错过了
@@ -28,7 +31,7 @@ DOCKER_ENV = {
 def inbox_payloads():
     """收件箱里全部消息的内容；这一次没读到就当是空的，下一轮再读。"""
     try:
-        with urllib.request.urlopen("http://localhost:18088/inbox", timeout=3) as r:
+        with urllib.request.urlopen(INBOX, timeout=3) as r:
             return [str(m.get("payload", "")) for m in json.load(r)["inbox"]]
     except Exception:
         return []

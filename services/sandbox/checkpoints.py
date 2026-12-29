@@ -8,6 +8,7 @@ transport.py 同一做法），改动时两边一起改。
 调用方负责在 restore 前停掉目标环境的活动；本模块的锁只保证
 建 / 恢复 / 删三者互斥。
 """
+import copy
 import json
 import os
 import re
@@ -112,8 +113,9 @@ class Store:
 
     @staticmethod
     def _relative_members(members, arc):
-        """归档里属于 arc 这一支的条目，名字改成相对 arc 的路径（就地改），好直接解到目标目录。"""
-        inside = [m for m in members if m.name == arc or m.name.startswith(arc + "/")]
+        """归档里属于 arc 这一支的条目，名字改成相对 arc 的路径，好直接解到目标目录。
+        改的是副本：就地改的话，workspace/skills/x 改名成 skills/x，会被当成 skills 那一支再解一遍。"""
+        inside = [copy.copy(m) for m in members if m.name == arc or m.name.startswith(arc + "/")]
         for m in inside:
             m.name = m.name[len(arc):].lstrip("/") or "."
             if m.islnk():  # 硬链接目标也是归档内路径
