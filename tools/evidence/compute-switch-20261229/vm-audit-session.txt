@@ -1,0 +1,64 @@
+225 14:24:29 host_exec host host approve-for-me allow exempt A
+226 14:24:47 sandbox_exec main local approve-for-me allow level B
+227 14:30:47 sandbox_exec main local approve-for-me allow level B1
+228 14:31:05 sandbox_exec main local approve-for-me allow level B7
+229 14:31:17 sandbox_exec main local approve-for-me allow level B19 的任务
+230 14:31:20 sandbox_exec main local approve-for-me allow level B20 的任务
+231 14:31:28 sandbox_exec main local approve-for-me allow level B2 的任务
+232 14:31:31 sandbox_exec main local approve-for-me allow level B2 的任务
+233 14:31:36 sandbox_exec main local approve-for-me allow level B21-作废 的任务
+234 14:31:42 sandbox_exec main local approve-for-me allow level B21-作废 的任务
+235 14:31:44 sandbox_exec main local approve-for-me allow level B2 的任务
+236 14:31:52 sandbox_exec main local approve-for-me allow level B21-作废 的任务
+237 14:31:55 sandbox_exec main local approve-for-me allow level B21-作废 的任务
+238 14:31:57 sandbox_exec main local approve-for-me allow level B2 的任务
+239 14:32:02 sandbox_exec main local approve-for-me allow level B2 的任务
+240 14:32:06 sandbox_exec main local approve-for-me allow level B21-作废 的任务
+241 14:32:16 sandbox_exec main local approve-for-me allow level B2 的任务
+242 14:32:30 sandbox_exec main local approve-for-me allow level B5
+243 14:32:40 sandbox_checkpoint_create main local approve-for-me allow level B7
+244 14:32:46 sandbox_exec main local approve-for-me allow level B23
+245 14:32:56 sandbox_exec main local approve-for-me allow level B21 的任务
+246 14:33:09 sandbox_exec main local approve-for-me allow level B21 的任务
+247 14:33:45 host_exec host host approve-for-me allow exempt B24a
+248 14:33:59 sandbox_exec main local approve-for-me allow level B7
+249 14:34:20 host_exec host host approve-for-me allow exempt B23
+250 14:34:29 host_exec host host approve-for-me allow exempt B23
+251 14:34:43 sandbox_exec main local approve-for-me allow level B23
+252 14:34:53 sandbox_checkpoint_restore main local approve-for-me allow level B7
+253 14:34:56 sandbox_exec main local approve-for-me allow level B7
+254 14:35:20 vm_fork main local approve-for-me allow level B7
+255 14:35:25 sandbox_exec fork-e6f58ef0 local approve-for-me allow level B7
+256 14:35:26 host_exec host host approve-for-me allow exempt B24a
+257 14:35:28 sandbox_exec main local approve-for-me allow level B7
+258 14:37:08 vm_fork_drop fork-e6f58ef0 local approve-for-me allow level B7
+259 14:37:49 vm_fork main local approve-for-me allow level B8b
+260 14:37:54 sandbox_exec main local approve-for-me allow level B8b
+261 14:37:59 sandbox_exec fork-689d8847 local approve-for-me allow level B8b
+262 14:38:03 sandbox_exec fork-689d8847 local approve-for-me allow level B8b
+263 14:38:10 sandbox_exec main local approve-for-me allow level B8b
+264 14:38:13 sandbox_exec fork-689d8847 local approve-for-me allow level B8b
+265 14:39:08 vm_fork_drop fork-689d8847 local approve-for-me allow level B8b
+266 14:42:07 sandbox_exec main local approve-for-me allow level B14 的任务
+267 14:42:09 sandbox_exec main local approve-for-me allow level B14 的任务
+268 14:42:38 sandbox_exec main local approve-for-me allow level B15
+269 14:42:54 sandbox_exec main local approve-for-me allow level B15 的任务
+270 14:42:58 sandbox_exec main local approve-for-me allow level B15 的任务
+271 14:43:10 sandbox_exec main local approve-for-me allow level B15 的任务
+272 14:43:22 sandbox_exec main local approve-for-me allow level B15 的任务
+273 14:43:35 sandbox_exec main local approve-for-me allow level B15 的任务
+274 14:44:12 sandbox_exec main local approve-for-me allow level B15
+275 14:45:16 sandbox_exec main local approve-for-me allow level B11 的任务
+
+# 闸门记录（本地电脑端）
+14:24:21 host ask None A
+14:24:29 host allow owner_approved A
+14:33:18 host deny sealed B24b
+14:33:23 host ask None B24a
+14:33:45 host allow owner_approved B24a
+14:34:09 host ask None B23
+14:34:19 host allow owner_approved B23
+14:34:27 host ask None B23
+14:34:29 host allow owner_approved B23
+14:35:22 host ask None B24a
+14:35:26 host allow owner_approved B24a

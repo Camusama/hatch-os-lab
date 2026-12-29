@@ -1,0 +1,23 @@
+# B8b 第一句里，复制机上的同一条删除命令执行了两次（2026-12-29，太平洋时间，线上版本 97aa6f5 的后端）
+# 14:37:58 批准第 3 张卡 → 执行 → 弹出第 4 张新卡；14:38:02 点第 4 张卡的批准，却先把第 3 张的命令又跑了一遍（exempt）
+14:37:57.168 tool_gated - ask  
+14:37:57.185 interrupted 01a2c3f3-fbd9   
+14:37:57.221 run_finished 01a2c3f3-edc1   
+14:37:57.988 run_started 01a2c3f4-015a   
+14:37:58.769 tool_gated - allow owner_approved 
+14:37:59.691 tool_executed 01a2c3f4-01a1   $ cat /workspace/购物清单.txt && rm /workspace/购物清单.txt; echo ---; ls -la /workspace ⏎ 牛奶 ⏎ 鸡蛋 ⏎ 面包 ⏎ --- ⏎ total 
+14:38:01.975 tool_gated - ask  
+14:38:01.994 interrupted 01a2c3f4-0eba   
+14:38:02.030 run_finished 01a2c3f4-015a   
+14:38:02.423 run_started 01a2c3f4-12ae   
+14:38:03.063 tool_gated - allow exempt 
+14:38:04.002 tool_executed 01a2c3f4-12e9   $ cat /workspace/购物清单.txt && rm /workspace/购物清单.txt; echo ---; ls -la /workspace ⏎ cat: can't open '/workspace
+14:38:08.726 tool_gated - ask  
+14:38:08.742 interrupted 01a2c3f4-2914   
+14:38:08.780 run_finished 01a2c3f4-12ae   
+14:38:09.247 run_started 01a2c3f4-2d59   
+14:38:10.037 tool_gated - allow owner_approved 
+14:38:10.558 tool_executed 01a2c3f4-2d97   $ ls -la /workspace; cat /workspace/购物清单.txt ⏎ total 28 ⏎ drwxr-xr-x    5 root     root          4096 Dec 29 2
+# vm_audit
+261 14:37:59.373 fork-689d8847 allow b1848009a0
+262 14:38:03.653 fork-689d8847 allow b1848009a0

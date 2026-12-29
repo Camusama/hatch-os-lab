@@ -1,0 +1,20 @@
+## A 在本地、B 在沙箱时
+thread_compute 全表: [('01a2c3e7-0246', 'host', '有归属')]
+侧聊 9 01a2c3e7-0246 端= host | 沙箱: [] | 本地: ['if command -v sw_vers >/dev/null 2>&1; then sw_vers; else ca']
+侧聊 10 01a2c3e7-039d 端= sandbox | 沙箱: ['cat /etc/os-release; uname -srm'] | 本地: []
+主对话 01a2b634-c058 端= sandbox | 沙箱: [] | 本地: []
+225 host_exec host host allow exempt 01a2c3e7-0246
+226 sandbox_exec main local allow level 01a2c3e7-039d
+## B23 切到本地时，别的对话
+thread_compute 全表: [('01a2c3e7-0246', 'sandbox', '有归属'), ('01a2c3eb-2faf', 'host', '有归属'), ('01a2c3eb-30fb', 'host', '有归属'), ('01a2c3eb-2e5f', 'host', '有归属')]
+侧聊 62 01a2c3eb-2e5f 端= host | 沙箱: ["printf '%s\\n' '我在你那边' > mark-a.txt && cat mark-a.txt && pwd "] | 本地: ['pwd; ls -la; ls -l mark-a.txt', "printf '%s\\n' '我在 Mac 上' > mark-b.txt && cat mark-b.txt && p"]
+侧聊 9 01a2c3e7-0246 端= sandbox | 沙箱: [] | 本地: ['if command -v sw_vers >/dev/null 2>&1; then sw_vers; else ca']
+侧聊 10 01a2c3e7-039d 端= sandbox | 沙箱: ['cat /etc/os-release; uname -srm'] | 本地: []
+侧聊 55 01a2c3eb-23d6 端= sandbox | 沙箱: ["cd /workspace && sed -i 's/^面包$/蛋糕/' 购物清单.txt && echo '红酒 1瓶", 'cd /workspace && if [ -e 购物清单.txt ]; then echo "已存在,未改动:"; e'] | 本地: []
+侧聊 63 01a2c3eb-2faf 端= host | 沙箱: [] | 本地: ['sw_vers']
+侧聊 64 01a2c3eb-30fb 端= host | 沙箱: [] | 本地: []
+主对话 01a2b634-c058 端= sandbox | 沙箱: [] | 本地: []
+## 派出去的任务算在派它的对话里
+thread_compute 全表: [('01a2c3e7-0246', 'sandbox', '有归属'), ('01a2c3eb-2faf', 'host', '有归属'), ('01a2c3eb-30fb', 'host', '有归属'), ('01a2c3eb-2e5f', 'sandbox', '有归属')]
+侧聊 66 01a2c3eb-3480 端= sandbox | 沙箱: ['sleep 10; date', 'L=$(mktemp /tmp/sleep50.XXXXXX); echo "LOG=$L"; nohup sh -c ', 'python3 -c "n=3**100; print(n, len(str(n)))"'] | 本地: []
+侧聊 58 01a2c3eb-2906 端= sandbox | 沙箱: ['python3 -c "print(17**9)"'] | 本地: []
