@@ -10,9 +10,20 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import urllib.error
+from typing import NamedTuple
 
 from agent import db, lg_client, lg_store, loop_events
+
+
+class Event(NamedTuple):
+    id: int
+    ts: dt.datetime
+    kind: str
+    step: int | None
+    run_id: str | None
+    payload: dict
 
 
 def _clean(d: dict) -> dict:
@@ -44,6 +55,7 @@ def _find_messages(c, tid: str, mid: str) -> list[dict]:
 
 
 def _turn(msgs: list[dict], mid: str) -> list[dict]:
+    """这条消息所属的一轮；消息不在列表里返回空。"""
     i = next((n for n, m in enumerate(msgs) if m.get("id") == mid), None)
     if i is None:
         return []
@@ -59,27 +71,28 @@ def _run_ids(c, tid: str, turn: list[dict]) -> list[str]:
     return lg_store.runs_of_messages(c, tid, ids) if ids else []
 
 
-def _events(c, tid: str, run_ids: list[str]) -> tuple[list[str], list[tuple]]:
+def _events(c, tid: str, run_ids: list[str]) -> tuple[list[str], list[Event]]:
     """这些 run 各自从 run_started 到同线程下一个 run_started 之前的事件。
     紧跟其后、标明是续跑（resume）的 run 也算进来：它可能没产生新检查点。"""
     starts = c.execute(
         "select id, run_id, payload->>'resume' from loop_events "
         "where thread_id=%s and kind='run_started' order by id", (tid,)).fetchall()
-    runs, windows, follow = list(run_ids), [], False
-    for n, (eid, rid, resume) in enumerate(starts):
-        mine = rid in run_ids or (follow and resume == "true")
-        follow = mine
-        if not mine:
+    runs, windows, previous_is_ours = list(run_ids), [], False
+    for n, (event_id, run_id, resume) in enumerate(starts):
+        ours = run_id in run_ids or (previous_is_ours and resume == "true")
+        previous_is_ours = ours
+        if not ours:
             continue
-        if rid not in runs:
-            runs.append(rid)
-        windows.append((eid, starts[n + 1][0] if n + 1 < len(starts) else None))
-    rows = []
-    for a, b in windows:
-        rows += c.execute(
+        if run_id not in runs:
+            runs.append(run_id)
+        windows.append((event_id, starts[n + 1][0] if n + 1 < len(starts) else None))
+    events = []
+    for first_id, end_id in windows:
+        events += [Event(*r) for r in c.execute(
             "select id, ts, kind, step, run_id, payload from loop_events where thread_id=%s and kind <> 'touched' "
-            "and id >= %s and (%s::bigint is null or id < %s) order by id", (tid, a, b, b)).fetchall()
-    return runs, rows
+            "and id >= %s and (%s::bigint is null or id < %s) order by id",
+            (tid, first_id, end_id, end_id)).fetchall()]
+    return runs, events
 
 
 def _run_api(tid: str, rid: str) -> dict | None:
@@ -96,10 +109,10 @@ def _run_api(tid: str, rid: str) -> dict | None:
 
 
 def _checkpoints(c, tid: str, runs: list[str]) -> list[dict]:
-    rows = lg_store.of_runs(c, tid, runs)
-    return [_clean({"checkpoint_id": r[0], "parent_checkpoint_id": r[1], "ts": r[2],
-                    "run_id": r[3].get("run_id"), "step": r[3].get("step"),
-                    "source": r[3].get("source"), "metadata": r[3]}) for r in rows]
+    return [_clean({"checkpoint_id": checkpoint_id, "parent_checkpoint_id": parent_id, "ts": ts,
+                    "run_id": meta.get("run_id"), "step": meta.get("step"),
+                    "source": meta.get("source"), "metadata": meta})
+            for checkpoint_id, parent_id, ts, meta in lg_store.of_runs(c, tid, runs)]
 
 
 def _pace(c, first, last) -> list[dict]:
@@ -113,121 +126,166 @@ def _pace(c, first, last) -> list[dict]:
     return [{"at": t.isoformat(), **p} for t, p in cur]
 
 
-def message_debug(tid: str, mid: str) -> dict | None:
-    with db.connect(autocommit=True) as c:
-        msgs = _find_messages(c, tid, mid)
-        turn = _turn(msgs, mid)
-        if not turn:
-            return None
-        runs, ev = _events(c, tid, _run_ids(c, tid, turn))
-        cps = _checkpoints(c, tid, runs)
-        signals = lg_store.signals(c, tid, [k["checkpoint_id"] for k in cps])
-        first = min((r[1] for r in ev), default=None)
-        last = max((r[1] for r in ev), default=None)
-        pace = _pace(c, first, last)
+class _Clock:
+    """按 run_id 找一次动作（run、模型调用或工具调用）的开始与结束事件。"""
 
-    began = {r[4]: r for r in ev if r[2] in ("step", "tool_proposed", "run_started") and r[4]}
-    ended = {r[4]: r for r in ev if r[4] and (
-        r[2] in ("tool_executed", "run_finished")
-        or (r[2] == "message" and r[5].get("role") == "assistant"))}
+    def __init__(self, events: list[Event]):
+        self.began = {e.run_id: e for e in events if e.run_id and e.kind in ("step", "tool_proposed", "run_started")}
+        self.ended = {e.run_id: e for e in events if e.run_id and (
+            e.kind in ("tool_executed", "run_finished")
+            or (e.kind == "message" and e.payload.get("role") == "assistant"))}
 
-    # 停在审批卡上的 run，平台也按正常结束记；看它最后一次闸门裁决是不是 ask
-    asking, cur = {}, None
-    for r in ev:
-        if r[2] == "run_started":
-            cur = r[4]
-        asking[cur] = loop_events.asking_after(r[2], r[5], asking.get(cur, False))
+    def span(self, run_id: str | None) -> tuple[Event | None, Event | None]:
+        return self.began.get(run_id), self.ended.get(run_id)
 
-    run_out, errors = [], []
-    for rid in runs:
-        s, f, api = began.get(rid), ended.get(rid), _run_api(tid, rid)
-        meta = next((k["metadata"] for k in cps if k["run_id"] == rid), {})
-        p = s[5] if s else {}
-        run_out.append(_clean({
-            "run_id": rid, "status": (api or {}).get("status"),
-            "started_at": s[1].isoformat() if s else None,
-            "finished_at": f[1].isoformat() if f else None,
-            "duration_ms": _ms(s and s[1], f and f[1]),
-            "outcome": f[5].get("outcome") if f else None,
-            "engine": p.get("engine"), "loop": p.get("loop"), "model": p.get("model"),
-            "resume": p.get("resume"), "paused_for_approval": asking.get(rid) or None,
+
+def _times(start: Event | None, end: Event | None) -> dict:
+    return {"started_at": start.ts.isoformat() if start else None,
+            "finished_at": end.ts.isoformat() if end else None,
+            "duration_ms": _ms(start and start.ts, end and end.ts)}
+
+
+def _paused_runs(events: list[Event]) -> set[str]:
+    """停在审批卡上的 run。平台也按正常结束记，只能看它最后一次闸门裁决是不是 ask。"""
+    asking, current = {}, None
+    for e in events:
+        if e.kind == "run_started":
+            current = e.run_id
+        asking[current] = loop_events.asking_after(e.kind, e.payload, asking.get(current, False))
+    return {run_id for run_id, paused in asking.items() if paused}
+
+
+def _run_rows(tid: str, runs: list[str], events: list[Event], checkpoints: list[dict],
+              clock: _Clock) -> tuple[list[dict], list[dict]]:
+    """(每个 run 一行, run 级别的报错)。"""
+    rows, errors = [], []
+    paused = _paused_runs(events)
+    for run_id in runs:
+        start, end = clock.span(run_id)
+        api = _run_api(tid, run_id)
+        status = (api or {}).get("status")
+        meta = next((k["metadata"] for k in checkpoints if k["run_id"] == run_id), {})
+        about = start.payload if start else {}
+        rows.append(_clean({
+            "run_id": run_id, "status": status, **_times(start, end),
+            "outcome": end.payload.get("outcome") if end else None,
+            "engine": about.get("engine"), "loop": about.get("loop"), "model": about.get("model"),
+            "resume": about.get("resume"), "paused_for_approval": True if run_id in paused else None,
             "replica": meta.get("langgraph_api_url"),
             "attempt": meta.get("run_attempt"), "langgraph_version": meta.get("langgraph_version"),
             "subconversation_id": meta.get("subconversation_id"), "raw": api}))
-        if f and f[5].get("error"):
-            errors.append({"at": f[1].isoformat(), "source": "run", "run_id": rid, "error": f[5]["error"]})
-        elif (api or {}).get("status") in ("error", "timeout"):
-            errors.append({"source": "run", "run_id": rid, "error": f"run 状态为 {api['status']}"})
+        if end and end.payload.get("error"):
+            errors.append({"at": end.ts.isoformat(), "source": "run", "run_id": run_id,
+                           "error": end.payload["error"]})
+        elif status in ("error", "timeout"):
+            errors.append({"source": "run", "run_id": run_id, "error": f"run 状态为 {status}"})
+    return rows, errors
 
-    llm, tools = [], []
-    results = {m.get("tool_call_id"): m for m in turn if m.get("type") == "tool"}
-    calls = [tc for m in turn if m.get("type") == "ai" for tc in (m.get("tool_calls") or [])]
-    proposed = [r for r in ev if r[2] == "tool_proposed"]
+
+def _model_run_id(message_id: str) -> str | None:
+    """LangChain 给模型回复的 id 形如 lc_run--<模型调用 run_id>[-序号]。"""
+    return message_id.removeprefix("lc_run--")[:36] if message_id.startswith("lc_run--") else None
+
+
+def _model_rows(turn: list[dict], clock: _Clock) -> list[dict]:
+    """这一轮的每次模型调用一行。"""
+    rows = []
     for m in turn:
         if m.get("type") != "ai":
             continue
-        # LangChain 给模型回复的 id 形如 lc_run--<模型调用 run_id>[-序号]
-        mm = m.get("id") or ""
-        lid = mm.removeprefix("lc_run--")[:36] if mm.startswith("lc_run--") else None
-        rm = m.get("response_metadata") or {}
-        s, f = began.get(lid), ended.get(lid)
-        if m.get("usage_metadata") or rm or s:
-            llm.append(_clean({
-                "message_id": mm, "model": rm.get("model_name"), "finish_reason": rm.get("finish_reason"),
-                "usage": m.get("usage_metadata"), "step": s[3] if s else None,
-                "input_messages": s[5].get("input_messages") if s else None,
-                "started_at": s[1].isoformat() if s else None,
-                "finished_at": f[1].isoformat() if f else None,
-                "duration_ms": _ms(s and s[1], f and f[1]),
-                "tool_calls": [t.get("name") for t in m.get("tool_calls") or []] or None}))
-        for tc in m.get("tool_calls") or []:
-            res = results.get(tc.get("id"))
-            hits = [r for r in proposed if r[5].get("tool_call_id") == tc.get("id")]
-            if not hits:   # 旧记录没存调用 id：只有这一轮里同名调用唯一时才敢对上
-                same = [r for r in proposed if r[5].get("tool") == tc.get("name")]
-                if len(same) == 1 and not same[0][5].get("tool_call_id") \
-                        and sum(x.get("name") == tc.get("name") for x in calls) == 1:
-                    hits = same
-            # 审批后续跑会从头再调一次工具，以真正执行完的那次为准
-            s = next((r for r in reversed(hits) if r[4] in ended), hits[-1] if hits else None)
-            f = ended.get(s[4]) if s else None
-            tools.append(_clean({
-                "tool_call_id": tc.get("id"), "name": tc.get("name"), "args": tc.get("args"),
-                "status": res.get("status") if res else None,
-                "result": res.get("content") if res else None,
-                "result_bytes": f[5].get("bytes") if f else None,
-                "attempts": len(hits) if len(hits) > 1 else None,
-                "started_at": s[1].isoformat() if s else None,
-                "finished_at": f[1].isoformat() if f else None,
-                "duration_ms": _ms(s and s[1], f and f[1])}))
-            if res and res.get("status") == "error":
-                errors.append(_clean({"at": f[1].isoformat() if f else None, "source": "tool",
-                                      "tool": tc.get("name"), "error": res.get("content")}))
-    errors += [{"source": "node", "error": s["value"]} for s in signals if s["kind"] == "error"]
+        meta = m.get("response_metadata") or {}
+        start, end = clock.span(_model_run_id(m.get("id") or ""))
+        if not (m.get("usage_metadata") or meta or start):
+            continue
+        rows.append(_clean({
+            "message_id": m.get("id") or "", "model": meta.get("model_name"), "finish_reason": meta.get("finish_reason"),
+            "usage": m.get("usage_metadata"), "step": start.step if start else None,
+            "input_messages": start.payload.get("input_messages") if start else None,
+            **_times(start, end),
+            "tool_calls": [t.get("name") for t in m.get("tool_calls") or []] or None}))
+    return rows
 
-    usages = [x["usage"] for x in llm if x.get("usage")]
-    total = lambda k: sum(u.get(k) or 0 for u in usages)
-    detail = lambda k: sum((u.get("input_token_details") or {}).get(k) or 0 for u in usages)
-    msum = lambda xs: sum(x["duration_ms"] for x in xs if "duration_ms" in x) \
-        if any("duration_ms" in x for x in xs) else None
+
+def _proposals_of(call: dict, calls: list[dict], proposed: list[Event]) -> list[Event]:
+    """这次工具调用对应的 tool_proposed 事件；审批后续跑会从头再调一次，所以可能不止一条。"""
+    hits = [e for e in proposed if e.payload.get("tool_call_id") == call.get("id")]
+    if hits:
+        return hits
+    # 旧记录没存调用 id：只有这一轮里同名调用唯一时才敢对上
+    same_name = [e for e in proposed if e.payload.get("tool") == call.get("name")]
+    only_one = len(same_name) == 1 and sum(c.get("name") == call.get("name") for c in calls) == 1
+    return same_name if only_one and not same_name[0].payload.get("tool_call_id") else []
+
+
+def _tool_rows(turn: list[dict], events: list[Event], clock: _Clock) -> tuple[list[dict], list[dict]]:
+    """(每次工具调用一行, 工具级别的报错)。"""
+    rows, errors = [], []
+    results = {m.get("tool_call_id"): m for m in turn if m.get("type") == "tool"}
+    calls = [call for m in turn if m.get("type") == "ai" for call in (m.get("tool_calls") or [])]
+    proposed = [e for e in events if e.kind == "tool_proposed"]
+    for call in calls:
+        result = results.get(call.get("id"))
+        hits = _proposals_of(call, calls, proposed)
+        # 重调过的以真正执行完的那次为准
+        start = next((e for e in reversed(hits) if e.run_id in clock.ended), hits[-1] if hits else None)
+        end = clock.ended.get(start.run_id) if start else None
+        rows.append(_clean({
+            "tool_call_id": call.get("id"), "name": call.get("name"), "args": call.get("args"),
+            "status": result.get("status") if result else None,
+            "result": result.get("content") if result else None,
+            "result_bytes": end.payload.get("bytes") if end else None,
+            "attempts": len(hits) if len(hits) > 1 else None,
+            **_times(start, end)}))
+        if result and result.get("status") == "error":
+            errors.append(_clean({"at": end.ts.isoformat() if end else None, "source": "tool",
+                                  "tool": call.get("name"), "error": result.get("content")}))
+    return rows, errors
+
+
+def _total_ms(rows: list[dict]) -> int | None:
+    known = [r["duration_ms"] for r in rows if "duration_ms" in r]
+    return sum(known) if known else None
+
+
+def _totals(runs: list[dict], model_calls: list[dict], tools: list[dict]) -> dict:
+    out = {"run_ms": _total_ms(runs), "model_ms": _total_ms(model_calls), "tool_ms": _total_ms(tools)}
+    usages = [x["usage"] for x in model_calls if x.get("usage")]
+    if usages:
+        for k in ("input_tokens", "output_tokens", "total_tokens"):
+            out[k] = sum(u.get(k) or 0 for u in usages)
+        out["cache_read_tokens"] = sum((u.get("input_token_details") or {}).get("cache_read") or 0 for u in usages)
+    return _clean(out)
+
+
+def message_debug(tid: str, mid: str) -> dict | None:
+    with db.connect(autocommit=True) as c:
+        turn = _turn(_find_messages(c, tid, mid), mid)
+        if not turn:
+            return None
+        runs, events = _events(c, tid, _run_ids(c, tid, turn))
+        checkpoints = _checkpoints(c, tid, runs)
+        signals = lg_store.signals(c, tid, [k["checkpoint_id"] for k in checkpoints])
+        times = [e.ts for e in events]
+        pace = _pace(c, min(times, default=None), max(times, default=None))
+
+    clock = _Clock(events)
+    run_rows, run_errors = _run_rows(tid, runs, events, checkpoints, clock)
+    model_rows = _model_rows(turn, clock)
+    tool_rows, tool_errors = _tool_rows(turn, events, clock)
+    node_errors = [{"source": "node", "error": s["value"]} for s in signals if s["kind"] == "error"]
     return {
         "thread_id": tid,
         "message": next(m for m in turn if m.get("id") == mid),
         "turn_messages": turn,
-        "runs": run_out,
-        "llm_calls": llm,
-        "tools": tools,
-        "totals": _clean({
-            "run_ms": msum(run_out), "model_ms": msum(llm), "tool_ms": msum(tools),
-            "input_tokens": total("input_tokens") if usages else None,
-            "output_tokens": total("output_tokens") if usages else None,
-            "total_tokens": total("total_tokens") if usages else None,
-            "cache_read_tokens": detail("cache_read") if usages else None}),
-        "gates": [{"at": r[1].isoformat(), **r[5]} for r in ev if r[2] == "tool_gated"],
+        "runs": run_rows,
+        "llm_calls": model_rows,
+        "tools": tool_rows,
+        "totals": _totals(run_rows, model_rows, tool_rows),
+        "gates": [{"at": e.ts.isoformat(), **e.payload} for e in events if e.kind == "tool_gated"],
         "approvals": [s for s in signals if s["kind"] != "error"],
-        "errors": errors,
+        "errors": run_errors + tool_errors + node_errors,
         "pace": pace,
-        "checkpoints": cps,
-        "events": [_clean({"id": r[0], "at": r[1].isoformat(), "kind": r[2], "step": r[3],
-                           "run_id": r[4], "payload": r[5]}) for r in ev],
+        "checkpoints": checkpoints,
+        "events": [_clean({"id": e.id, "at": e.ts.isoformat(), "kind": e.kind, "step": e.step,
+                           "run_id": e.run_id, "payload": e.payload}) for e in events],
     }

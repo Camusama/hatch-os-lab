@@ -12,6 +12,7 @@ import json
 from dataclasses import dataclass
 from typing import Callable
 
+from agent import task_tracking
 from agent.policy import approval, gate
 
 
@@ -23,7 +24,7 @@ class Spec:
     content: Callable[..., str] | None = None
     # 注定办不成的先说：返回字符串就直接作为结果，不去问主人
     precheck: Callable[..., str | None] | None = None
-    # (种类, 标题函数, 成功判定)：登记进右侧任务面板，见 tasks.tracked
+    # (种类, 标题函数, 成功判定)：登记进右侧任务面板，见 task_tracking.tracked
     track: tuple | None = None
 
 
@@ -58,8 +59,7 @@ def _wrap(name: str, fn, spec: Spec):
         return gate.exec_gate(name, content, effect) or fn(*a, **kw)
 
     if spec.track:
-        from agent import tasks
-        return tasks.tracked(*spec.track)(gated)
+        return task_tracking.tracked(*spec.track)(gated)
     return gated
 
 

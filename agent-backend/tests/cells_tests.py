@@ -10,7 +10,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import cells  # noqa: E402
+from agent import arch_status, cells  # noqa: E402
 
 BAD = 0
 
@@ -21,7 +21,7 @@ def check(name, got, want):
     print(("PASS  " if got == want else f"FAIL  {got!r} != {want!r}  ") + name)
 
 
-V = cells.vm_state
+V = arch_status.vm_state
 check("登记醒、容器开着", V("running", None, None, True), "running")
 check("登记睡、容器停了", V("sleeping", None, None, False), "sleeping")
 check("登记醒、容器却停了：不冒充运行", V("running", None, None, False), "stopped")
@@ -52,15 +52,15 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 os.environ["HOME_API_URL"] = f"http://127.0.0.1:{srv.server_port}"
 routes.update({"/list": (200, {"entries": ["memory/"]}),
                "/staged": (200, {"staged": [{"status": "applied"}, {"status": "pending"}]})})
-fs = cells._fs()
+fs = arch_status._fs()
 check("文件层连着", (fs["state"], fs["pending_writes"]), ("connected", 1))
 routes["/list"] = (200, {"entries": []})
-check("卷没挂上（根是空的）", cells._fs()["state"], "disconnected")
+check("卷没挂上（根是空的）", arch_status._fs()["state"], "disconnected")
 routes["/list"] = (403, {"error": "bad token"})
-check("口令不对", cells._fs()["state"], "disconnected")
+check("口令不对", arch_status._fs()["state"], "disconnected")
 srv.shutdown()
 srv.server_close()
-check("服务不在", cells._fs()["state"], "disconnected")
+check("服务不在", arch_status._fs()["state"], "disconnected")
 
 calls = []
 
@@ -77,15 +77,15 @@ class Conn:
 
 
 cells.db.connect = lambda *a, **k: Conn()
-cells.arch_status = lambda: {"ok": 1}
+arch_status.arch_status = lambda: {"ok": 1}
 cells.sleep_cell = lambda cell, idle: calls.append((cell, idle)) or (True, None)
 
 
 def hib(state, busy=None):
     calls.clear()
-    cells._vm = lambda: {"state": state}
-    cells._busy = lambda: busy
-    return cells.hibernate()[1], list(calls)
+    arch_status._vm = lambda: {"state": state}
+    arch_status._busy = lambda: busy
+    return arch_status.hibernate()[1], list(calls)
 
 
 check("醒着且空闲：走 sleep_cell", hib("running"), (200, [("sandbox", 0)]))
@@ -114,7 +114,7 @@ class _Rows:
 _t = _dt.datetime(2026, 12, 28, tzinfo=_dt.timezone.utc)
 _real = cells.db.connect
 cells.db.connect = lambda *a, **k: _Rows([(i, _t, "exec", f"c{i}", "vm") for i in range(5)] + [(9, _t, "read", "a.md", "fs")])
-_a = cells._activity()
+_a = arch_status._activity()
 check("VM 只留最近 3 条、新的在前", [x["detail"] for x in _a["vm"]], ["c4", "c3", "c2"])
 check("文件的记录不混进 VM", [x["detail"] for x in _a["fs"]], ["a.md"])
 
@@ -124,17 +124,17 @@ def _down(*a, **k):
 
 
 cells.db.connect = _down
-check("读不到就说读不到", cells._activity(), {"vm": None, "fs": None})
+check("读不到就说读不到", arch_status._activity(), {"vm": None, "fs": None})
 cells.db.connect = _real
 
-from agent import tasks as hub  # noqa: E402
+from agent import task_progress  # noqa: E402
 _long = "python3 -c \"print('a', 'b')\"\n" + "x" * 500
-check("任务卡拿得到完整命令", hub._full_command({"tool": "sandbox_exec", "input": str({"command": _long})}), _long)
-check("截断过的旧记录不冒充完整", hub._full_command({"tool": "sandbox_exec", "input": "{'command': 'ab…"}), None)
+check("任务卡拿得到完整命令", task_progress.full_command({"tool": "sandbox_exec", "input": str({"command": _long})}), _long)
+check("截断过的旧记录不冒充完整", task_progress.full_command({"tool": "sandbox_exec", "input": "{'command': 'ab…"}), None)
 
 # ---- info 弹窗：从容器里读出的原文 → 端口、挂载、套接字
-from agent import archinfo  # noqa: E402
-_live = archinfo.parse_live(
+from agent import arch_info  # noqa: E402
+_live = arch_info.parse_live(
     "/dev/nbd0 /export/home ext4 rw 0 0\n@@\n  sl local rem st\n"
     "   0: 00000000:2133 00000000:0000 0A 0\n   1: 0B00007F:9F99 00000000:0000 0A 0\n"
     "   2: 00000000:1F49 00000000:0000 01 0\n"
@@ -143,9 +143,9 @@ _live = archinfo.parse_live(
 check("只算对外监听的端口，回环和已建立的连接不算", _live["ports"], [2049, 8499])
 check("挂载与套接字", (_live["mounts"], _live["sockets"]),
       ([("/dev/nbd0", "/export/home", "ext4")], ["/run/livedisk.sock"]))
-archinfo.vm_info = lambda: 1 / 0
-archinfo.fs_info = lambda: {"containers": []}
-check("一边查不到不连累另一边，也不给写死的值", archinfo.info(),
+arch_info.vm_info = lambda: 1 / 0
+arch_info.fs_info = lambda: {"containers": []}
+check("一边查不到不连累另一边，也不给写死的值", arch_info.info(),
       {"vm": {"error": "暂时查不到容器信息"}, "fs": {"containers": []}})
 
 print("\n失败", BAD)

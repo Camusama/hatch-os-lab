@@ -69,7 +69,7 @@ def text(m): return files[m].read_text()
 
 check("动 VM 只经 vmops（授权 + 审计）；睡醒与只读查看除外",
       sorted(m for m in graph if "agent.vmprovider" in graph[m]),
-      ["agent.archinfo", "agent.cells", "agent.forks", "agent.vmops"])
+      ["agent.arch_info", "agent.arch_status", "agent.cells", "agent.forks", "agent.vmops"])
 check("各后端的实现只有注册表认识", sorted(m for m in graph if graph[m] & {"agent.vm_local", "agent.vm_sprites"}),
       ["agent.vmprovider"])
 check("只有 docker_cli 起 docker 子进程，云端 provider 起 fly", sorted(m for m in files if "subprocess" in text(m)),

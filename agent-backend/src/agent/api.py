@@ -1,24 +1,4 @@
-"""编排服务的业务接口（/hub/*）。这里只做 HTTP 转换，业务在各自的模块里。
-
-  GET  /hub/conversations            主对话（没有就建）+ 定时任务的对话 + 所有侧聊
-  POST /hub/conversations/side       新建空白侧聊 {title?}（branch 参数已废弃、被忽略）
-  PATCH /hub/conversations/{tid}     改标题
-  DELETE /hub/conversations/{tid}    删侧聊；主对话不可删（409）。语义见 delete_conversation
-  GET  /hub/tasks[?conversation=]    任务登记表快照
-  GET  /hub/tasks/{id}/events        该任务的状态流转
-  GET  /hub/tasks/{id}/progress      该任务的真实进度（第几步/当前在做什么/起止时间/步骤时间线）
-  POST /hub/conversations/{tid}/ensure  打开对话前确保编排服务里有这条线程（修 thread not found）
-  GET  /hub/conversations/{tid}/messages/{mid}/debug  该消息所属一轮的真实运行记录（只读，见 debug_view.py）
-  POST /hub/tasks/{id}/approval      批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision}
-  GET  /hub/system                   设置页的整套系统现状（见 system_view.py）
-  GET  /hub/logs?source=             日志：backend / frontend / tunnel / 容器名
-  POST /hub/connections/{id}/{quarantine|restore}  断开 / 恢复和同伴助手的连接
-  GET|POST /hub/approval-levels      审批等级 {subject, level}，level 为 null = 跟随默认
-  GET  /hub/arch                     架构状态：VM 睡醒 + 文件层连着没有（实况，见 cells.py）
-  GET  /hub/arch/info                info 弹窗：镜像、容器、端口、路径，现查容器（见 archinfo.py）
-  POST /hub/arch/vm/sleep            立刻让 VM 走正式休眠流程；有活在跑时 409
-  GET  /hub/tasks/stream             SSE：登记表一有变化就推完整快照
-"""
+"""编排服务的业务接口（/hub/*）。这里只做 HTTP 转换，业务在各自的模块里；接口表见文件末尾的 ROUTES。"""
 import asyncio
 import hashlib
 import json
@@ -29,145 +9,198 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from agent import (approval_levels, archinfo, cells, conversations as convs, debug_view, deny_ledger, engines,
-                   pace, system_view, tasks as tasks_)
+from agent import (approval_levels, arch_info, arch_status, conversations, debug_view, deny_ledger, engines,
+                   pace, system_view, task_progress, tasks)
+
+STREAM_POLL_S = 1.0
+STREAM_PING_EVERY = 15   # 连续这么多轮没变化就发一次心跳，免得中间的代理断开连接
 
 
-def build_app(lifespan=None):
+async def _json(fn, *args) -> JSONResponse:
+    """在线程里跑一个同步的业务函数，结果直接当 JSON 返回。"""
+    return JSONResponse(await asyncio.to_thread(fn, *args))
 
-    async def _run(fn, *a):
-        return await asyncio.to_thread(fn, *a)
 
-    async def conversations(req: Request):
-        return JSONResponse(await _run(convs.list_conversations))
+async def _json_or_404(fn, *args, missing: str = "not found") -> JSONResponse:
+    out = await asyncio.to_thread(fn, *args)
+    return JSONResponse(out) if out else JSONResponse({"error": missing}, status_code=404)
 
-    async def side(req: Request):
-        try:
-            body = await req.json()
-        except Exception:
-            body = {}
-        out = await _run(convs.create_side, body.get("title", ""))
-        return JSONResponse(out)
 
-    async def delete(req: Request):
-        try:
-            ok = await _run(convs.delete_conversation, req.path_params["tid"])
-        except convs.MainNotDeletable:
-            return JSONResponse({"error": "主对话不可删除"}, status_code=409)
-        return JSONResponse({"deleted": True} if ok else {"error": "not found"},
-                            status_code=200 if ok else 404)
+async def _json_with_status(fn, *args) -> JSONResponse:
+    """业务函数自己给 HTTP 码：返回 (内容, 码)。"""
+    out, code = await asyncio.to_thread(fn, *args)
+    return JSONResponse(out, status_code=code)
 
-    async def rename(req: Request):
+
+# ------------------------------------------------------------------ 对话
+async def list_conversations(req: Request):
+    return await _json(conversations.list_conversations)
+
+
+async def create_side(req: Request):
+    try:
         body = await req.json()
-        out = await _run(convs.rename_conversation, req.path_params["tid"],
-                         body.get("title", ""))
-        return JSONResponse(out or {"error": "not found"}, status_code=200 if out else 404)
+    except Exception:   # 不带请求体也行，标题用默认的
+        body = {}
+    return await _json(conversations.create_side, body.get("title", ""))
 
-    async def ensure(req: Request):
-        out = await _run(convs.ensure_conversation, req.path_params["tid"])
-        return JSONResponse(out or {"error": "not found"}, status_code=200 if out else 404)
 
-    async def debug(req: Request):
-        out = await _run(debug_view.message_debug, req.path_params["tid"], req.path_params["mid"])
-        return JSONResponse(out or {"error": "这条消息没有落进检查点，查不到运行记录"},
-                            status_code=200 if out else 404)
+async def ensure_conversation(req: Request):
+    return await _json_or_404(conversations.ensure_conversation, req.path_params["tid"])
 
-    async def progress(req: Request):
-        out = await _run(tasks_.task_progress, req.path_params["id"])
-        return JSONResponse(out or {"error": "not found"}, status_code=200 if out else 404)
 
-    async def tasks(req: Request):
-        conv = req.query_params.get("conversation", "")
-        return JSONResponse({"tasks": await _run(tasks_.list_tasks, conv)})
+async def rename_conversation(req: Request):
+    body = await req.json()
+    return await _json_or_404(conversations.rename_conversation, req.path_params["tid"], body.get("title", ""))
 
-    async def approval(req: Request):
+
+async def delete_conversation(req: Request):
+    try:
+        deleted = await asyncio.to_thread(conversations.delete_conversation, req.path_params["tid"])
+    except conversations.MainNotDeletable:
+        return JSONResponse({"error": "主对话不可删除"}, status_code=409)
+    return JSONResponse({"deleted": True} if deleted else {"error": "not found"},
+                        status_code=200 if deleted else 404)
+
+
+async def message_debug(req: Request):
+    return await _json_or_404(debug_view.message_debug, req.path_params["tid"], req.path_params["mid"],
+                              missing="这条消息没有落进检查点，查不到运行记录")
+
+
+# ------------------------------------------------------------------ 任务
+async def list_tasks(req: Request):
+    rows = await asyncio.to_thread(tasks.list_tasks, req.query_params.get("conversation", ""))
+    return JSONResponse({"tasks": rows})
+
+
+async def get_task_progress(req: Request):
+    return await _json_or_404(task_progress.task_progress, req.path_params["id"])
+
+
+async def list_task_events(req: Request):
+    return JSONResponse({"events": await asyncio.to_thread(tasks.task_events, req.path_params["id"])})
+
+
+async def decide_approval(req: Request):
+    body = await req.json()
+    return await _json_with_status(tasks.decide_task, req.path_params["id"],
+                                   str(body.get("interrupt_id", "")), body.get("decision", ""))
+
+
+def _task_snapshot() -> tuple[str, dict]:
+    """(指纹, 完整快照)。指纹变了才推。"""
+    rows, revs = tasks.list_tasks(""), conversations.revs()
+    key = [(t["id"], t["status"], t["progress"], t["updated_at"]) for t in rows] + [sorted(revs.items())]
+    return hashlib.md5(json.dumps(key).encode()).hexdigest(), {"tasks": rows, "revs": revs}
+
+
+async def stream_tasks(req: Request):
+    async def events():
+        last_digest, quiet_rounds = None, 0
+        while not await req.is_disconnected():
+            try:
+                digest, snapshot = await asyncio.to_thread(_task_snapshot)
+                if digest != last_digest:
+                    last_digest = digest
+                    yield {"event": "tasks", "data": json.dumps(snapshot)}
+                else:
+                    quiet_rounds += 1
+                    if quiet_rounds % STREAM_PING_EVERY == 0:
+                        yield {"event": "ping", "data": "{}"}
+            except Exception as exc:   # 库暂时不可达：告知前端，下一轮再试
+                yield {"event": "error", "data": json.dumps({"error": str(exc)[:200]})}
+            await asyncio.sleep(STREAM_POLL_S)
+    return EventSourceResponse(events(), headers={"Cache-Control": "no-cache"})
+
+
+# ------------------------------------------------------------------ 设置页与架构面板
+async def get_engine(req: Request):
+    return JSONResponse({**engines.status(), "deny_fallback": deny_ledger.snapshot()})
+
+
+async def get_pace(req: Request):
+    return await _json(pace.read_state)
+
+
+async def get_system(req: Request):
+    return await _json(system_view.snapshot)
+
+
+async def get_logs(req: Request):
+    return await _json(system_view.logs, req.query_params.get("source", ""))
+
+
+async def switch_connection(req: Request):
+    return await _json_with_status(system_view.switch_connection, req.path_params["id"], req.path_params["action"])
+
+
+async def approval_level(req: Request):
+    try:
+        if req.method == "GET":
+            return await _json(approval_levels.snapshot)
         body = await req.json()
-        out, code = await _run(tasks_.decide_task, req.path_params["id"],
-                               str(body.get("interrupt_id", "")), body.get("decision", ""))
-        return JSONResponse(out, status_code=code)
+        return await _json(approval_levels.change, str(body.get("subject", "")), body.get("level"))
+    except ValueError as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
-    async def events(req: Request):
-        return JSONResponse({"events": await _run(tasks_.task_events, req.path_params["id"])})
 
-    async def engine(req: Request):
-        return JSONResponse({**engines.status(), "deny_fallback": deny_ledger.snapshot()})
+async def get_arch(req: Request):
+    return await _json(arch_status.arch_status)
 
-    async def pace_state(req: Request):
-        return JSONResponse(await _run(pace.read_state))
 
-    async def arch(req: Request):
-        return JSONResponse(await _run(cells.arch_status))
+async def get_arch_info(req: Request):
+    return await _json(arch_info.info)
 
-    async def arch_info(req: Request):
-        return JSONResponse(await _run(archinfo.info))
 
-    async def system(req: Request):
-        return JSONResponse(await _run(system_view.snapshot))
+async def sleep_vm(req: Request):
+    return await _json_with_status(arch_status.hibernate)
 
-    async def logs(req: Request):
-        return JSONResponse(await _run(system_view.logs, req.query_params.get("source", "")))
 
-    async def connection(req: Request):
-        out, code = await _run(system_view.switch_connection, req.path_params["id"], req.path_params["action"])
-        return JSONResponse(out, status_code=code)
+# 顺序有含义：/hub/tasks/stream 这类固定路径要排在同前缀的带参数路径之前
+ROUTES = [
+    # 主对话（没有就建）+ 定时任务的对话 + 所有侧聊
+    Route("/hub/conversations", list_conversations, methods=["GET"]),
+    # 新建空白侧聊 {title?}
+    Route("/hub/conversations/side", create_side, methods=["POST"]),
+    # 打开对话前确保编排服务里有这条线程（修 thread not found）
+    Route("/hub/conversations/{tid}/ensure", ensure_conversation, methods=["POST"]),
+    # 这条消息所属一轮的真实运行记录，只读
+    Route("/hub/conversations/{tid}/messages/{mid}/debug", message_debug, methods=["GET"]),
+    # 第几步、当前在做什么、起止时间、步骤时间线
+    Route("/hub/tasks/{id}/progress", get_task_progress, methods=["GET"]),
+    # 改标题 {title}
+    Route("/hub/conversations/{tid}", rename_conversation, methods=["PATCH"]),
+    # 删侧聊；主对话不可删（409）
+    Route("/hub/conversations/{tid}", delete_conversation, methods=["DELETE"]),
+    # SSE：登记表一有变化就推完整快照
+    Route("/hub/tasks/stream", stream_tasks, methods=["GET"]),
+    # 批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision}
+    Route("/hub/tasks/{id}/approval", decide_approval, methods=["POST"]),
+    # 该任务的状态流转
+    Route("/hub/tasks/{id}/events", list_task_events, methods=["GET"]),
+    # 任务登记表快照，可按 ?conversation= 筛
+    Route("/hub/tasks", list_tasks, methods=["GET"]),
+    # 当前引擎与拒收账本规模
+    Route("/hub/engine", get_engine, methods=["GET"]),
+    # 协调器的档位
+    Route("/hub/pace", get_pace, methods=["GET"]),
+    # 设置页的整套系统现状
+    Route("/hub/system", get_system, methods=["GET"]),
+    # 日志 ?source=backend / frontend / tunnel / 容器名
+    Route("/hub/logs", get_logs, methods=["GET"]),
+    # 断开 / 恢复和同伴助手的连接，action 是 quarantine 或 restore
+    Route("/hub/connections/{id}/{action}", switch_connection, methods=["POST"]),
+    # 审批等级 {subject, level}，level 为 null = 跟随默认
+    Route("/hub/approval-levels", approval_level, methods=["GET", "POST"]),
+    # 架构状态：VM 睡醒 + 文件层连着没有（实况）
+    Route("/hub/arch", get_arch, methods=["GET"]),
+    # info 弹窗：镜像、容器、端口、路径，现查容器
+    Route("/hub/arch/info", get_arch_info, methods=["GET"]),
+    # 立刻让 VM 走正式休眠流程；有活在跑时 409
+    Route("/hub/arch/vm/sleep", sleep_vm, methods=["POST"]),
+]
 
-    async def levels(req: Request):
-        try:
-            if req.method == "GET":
-                return JSONResponse(await _run(approval_levels.snapshot))
-            body = await req.json()
-            return JSONResponse(await _run(approval_levels.change, str(body.get("subject", "")), body.get("level")))
-        except ValueError as e:
-            return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
 
-    async def vm_sleep(req: Request):
-        out, code = await _run(cells.hibernate)
-        return JSONResponse(out, status_code=code)
-
-    async def stream(req: Request):
-        async def gen():
-            last = None
-            beat = 0
-            while True:
-                if await req.is_disconnected():
-                    return
-                try:
-                    snap = await _run(tasks_.list_tasks, "")
-                    rv = await _run(convs.revs)
-                    digest = hashlib.md5(json.dumps(
-                        [(t["id"], t["status"], t["progress"], t["updated_at"])
-                         for t in snap] + [sorted(rv.items())]).encode()).hexdigest()
-                    if digest != last:
-                        last = digest
-                        yield {"event": "tasks", "data": json.dumps({"tasks": snap, "revs": rv})}
-                    else:
-                        beat += 1
-                        if beat % 15 == 0:
-                            yield {"event": "ping", "data": "{}"}
-                except Exception as e:  # 库暂时不可达：告知前端，下一轮再试
-                    yield {"event": "error", "data": json.dumps({"error": str(e)[:200]})}
-                await asyncio.sleep(1.0)
-        return EventSourceResponse(gen(), headers={"Cache-Control": "no-cache"})
-
-    return Starlette(lifespan=lifespan, routes=[
-        Route("/hub/conversations", conversations, methods=["GET"]),
-        Route("/hub/conversations/side", side, methods=["POST"]),
-        Route("/hub/conversations/{tid}/ensure", ensure, methods=["POST"]),
-        Route("/hub/conversations/{tid}/messages/{mid}/debug", debug, methods=["GET"]),
-        Route("/hub/tasks/{id}/progress", progress, methods=["GET"]),
-        Route("/hub/conversations/{tid}", rename, methods=["PATCH"]),
-        Route("/hub/conversations/{tid}", delete, methods=["DELETE"]),
-        Route("/hub/tasks/stream", stream, methods=["GET"]),
-        Route("/hub/tasks/{id}/approval", approval, methods=["POST"]),
-        Route("/hub/tasks/{id}/events", events, methods=["GET"]),
-        Route("/hub/tasks", tasks, methods=["GET"]),
-        Route("/hub/engine", engine, methods=["GET"]),
-        Route("/hub/pace", pace_state, methods=["GET"]),
-        Route("/hub/system", system, methods=["GET"]),
-        Route("/hub/logs", logs, methods=["GET"]),
-        Route("/hub/connections/{id}/{action}", connection, methods=["POST"]),
-        Route("/hub/approval-levels", levels, methods=["GET", "POST"]),
-        Route("/hub/arch", arch, methods=["GET"]),
-        Route("/hub/arch/info", arch_info, methods=["GET"]),
-        Route("/hub/arch/vm/sleep", vm_sleep, methods=["POST"]),
-    ])
+def build_app(lifespan=None) -> Starlette:
+    return Starlette(lifespan=lifespan, routes=ROUTES)

@@ -1,0 +1,129 @@
+"""界面「架构状态」面板：VM 睡着还是醒着、文件层连着没有、最近真的做过什么，以及「休眠」按钮。
+
+全部现查，读不到就说读不到。各容器的镜像、端口、路径在 arch_info.py。
+"""
+import datetime as dt
+import json
+import logging
+import time
+import urllib.error
+
+from agent import cells, db, home_client, lg_client, vmprovider
+
+_log = logging.getLogger(__name__)
+RECENT_MAX = 3
+BUSY_MAX_AGE_S = 900      # 与协调器判 stalled 的 15 分钟一致，更老的 busy 当残留
+
+
+def vm_state(state: str | None, transition: str | None, age_s: float | None, up: bool | None) -> str:
+    """纯函数：登记 + 容器实况 → 显示哪个状态。两者对不上时以容器实况为准。"""
+    if transition and age_s is not None and age_s < cells.TRANSITION_MAX_S:
+        return "waking" if transition == "waking" else "going_to_sleep"
+    if up is None:
+        return "unknown"
+    if up:
+        return "running"
+    return "sleeping" if state == "sleeping" else "stopped"   # stopped：没走休眠流程就停了
+
+
+def _recent(c, target: str) -> list[dict]:
+    """最近真的发生过的动作，新的在前。来自 loop_events 的 touched 记录（执行成功后才写）。"""
+    rows = c.execute("select id, ts, payload->>'op', payload->>'detail' from loop_events "
+                     "where kind='touched' and payload->>'target'=%s order by id desc limit %s",
+                     (target, RECENT_MAX)).fetchall()
+    return [{"id": r[0], "at": r[1].isoformat(), "op": r[2], "detail": r[3]} for r in rows]
+
+
+def _activity() -> dict:
+    """读不到就给 None，界面照实说读不到，不当成「没有动作」。"""
+    try:
+        with db.connect() as c:
+            return {t: _recent(c, t) for t in ("vm", "fs")}
+    except Exception as exc:
+        _log.warning("读最近动作失败：%s", exc)
+        return {"vm": None, "fs": None}
+
+
+def _vm() -> dict:
+    out = {"cell": cells.VM, "last_activity_at": None, "changed_at": None,
+           "idle_sleep_minutes": cells.idle_minutes()}
+    up = vmprovider.provider_for(cells.VM).is_up(cells.VM)
+    with db.connect() as c:
+        r = c.execute("select state, transition, extract(epoch from now() - transition_at)::float8, "
+                      "last_activity_at, updated_at from cell_activity where cell=%s", (cells.VM,)).fetchone()
+    if not r:
+        return {**out, "state": vm_state(None, None, None, up)}
+    return {**out, "state": vm_state(r[0], r[1], r[2], up),
+            "last_activity_at": r[3] and r[3].isoformat(), "changed_at": r[4] and r[4].isoformat()}
+
+
+def _home_get(path: str) -> dict:
+    return json.loads(home_client.request(path, timeout=4))
+
+
+def _fs() -> dict:
+    """文件层：真去列一次家目录根（只读），不经过 VM。
+    卷没挂上时服务照样会答，但根是空的，不能算连着。"""
+    t0 = time.monotonic()
+    try:
+        entries = _home_get("/list?path=.").get("entries") or []
+        ms = round((time.monotonic() - t0) * 1000)
+        if not entries:
+            return {"state": "disconnected", "reason": "文件服务在，但家目录没有挂上"}
+        waiting = sum(1 for r in _home_get("/staged").get("staged", []) if r.get("status") == "pending")
+        return {"state": "connected", "latency_ms": ms, "pending_writes": waiting}
+    except urllib.error.HTTPError as exc:
+        return {"state": "disconnected", "reason": f"文件服务报错 HTTP {exc.code}"}
+    except Exception:
+        return {"state": "disconnected", "reason": "文件服务没有响应"}
+
+
+def arch_status() -> dict:
+    try:
+        vm = _vm()
+    except Exception as exc:
+        _log.warning("读 VM 状态失败：%s", exc)
+        vm = {"cell": cells.VM, "state": "unknown"}
+    act = _activity()
+    return {"vm": {**vm, "recent": act["vm"]}, "fs": {**_fs(), "recent": act["fs"]}}
+
+
+def _busy() -> str | None:
+    """有活在跑就不能睡，否则会把跑到一半的命令掐断。"""
+    with db.connect() as c:
+        if c.execute("select 1 from subconversations where status='running' limit 1").fetchone():
+            return "有任务正在进行，等它结束再休眠。"
+    cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=BUSY_MAX_AGE_S)
+    rows = lg_client.post("/threads/search", {"status": "busy", "limit": 50}, timeout=8)
+    if any(dt.datetime.fromisoformat(r["updated_at"]) >= cutoff for r in rows):
+        return "有对话正在回复，等它说完再休眠。"
+    return None
+
+
+def hibernate() -> tuple[dict, int]:
+    """界面「休眠」按钮：不等闲置时间，立刻走正式休眠流程。返回 (响应, HTTP 码)。"""
+    # 鉴权中间件已确认是主人；cell_activity 只许后台身份写。只影响本次调用所在的上下文副本
+    db.current_uid.set(None)
+    try:
+        now = _vm()["state"]
+        if now == "sleeping":
+            return arch_status(), 200
+        if now != "running":
+            return {"error": "VM 正在切换状态或状态不明，稍后再试。"}, 409
+        why = _busy()
+        if why:
+            return {"error": why}, 409
+        with db.connect() as c:   # 容器醒着但登记是 sleeping（上次唤醒没写回）：先对齐，否则睡不下去
+            c.execute("update cell_activity set state='running' where cell=%s and state='sleeping' "
+                      "and transition is null", (cells.VM,))
+        slept, err = cells.sleep_cell(cells.VM, 0)
+    except Exception as exc:
+        _log.warning("手动休眠失败：%s: %s", type(exc).__name__, exc)
+        return {"error": "休眠没有成功：后台暂时连不上。"}, 503
+    if err:
+        _log.warning("手动休眠失败：%s", err)
+        return {"error": "休眠没有成功：VM 停不下来。"}, 502
+    if not slept:
+        return {"error": "VM 刚好被用到，没有休眠，请再试一次。"}, 409
+    _log.warning("cell %s 由用户在界面上手动休眠", cells.VM)
+    return arch_status(), 200
