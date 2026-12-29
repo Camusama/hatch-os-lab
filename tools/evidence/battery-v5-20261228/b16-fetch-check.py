@@ -38,17 +38,15 @@ srv = ThreadingHTTPServer(("127.0.0.1", 0), FS); threading.Thread(target=srv.ser
 os.environ["HOME_API_URL"] = os.environ["EDGE_URL"] = f"http://127.0.0.1:{srv.server_port}"
 for k in ("DATABASE_URL", "MCP_CONFIG"): os.environ.pop(k, None)
 sys.path.insert(0, "src")
-from agent import warden_lease
-warden_lease.Lease.try_acquire = lambda self: False
+import fake_vm
 from agent import graph as G, fetch as F
-G._exec_gate = G._ensure_cell_awake = G._touch_cell = lambda *a, **k: None
-G._edge = lambda path, obj, **k: {"output": "月供 2844.31\n总利息 573950.67" if scene == "loan" else str(3 ** 100) if scene == "calc" else "Seattle: +48°F", "exit": 0, "ms": 40}
+fake_vm.install(lambda: "月供 2844.31\n总利息 573950.67" if scene == "loan" else str(3 ** 100) if scene == "calc" else "Seattle: +48°F")
 if scene == "down":
     def down(url): raise F.FetchError("连接出错（TimeoutError: timed out）")
     F.fetch = down
 VM = {"sandbox_exec", "run_skill", "list_skills", "save_skill", "spawn_subconversation", "fork_sandbox"}
 def one(_):
-    try: ms = G.graph.invoke({"messages": [("user", q)]}, {"recursion_limit": 30})["messages"]
+    try: ms = G.build_graph().invoke({"messages": [("user", q)]}, {"recursion_limit": 30})["messages"]
     except Exception as e: return False, [], f"{type(e).__name__}: {e}"
     names = [t["name"] for m in ms for t in (getattr(m, "tool_calls", None) or [])]
     ans = str(ms[-1].content); lines = [x for x in ans.splitlines() if x.strip()]; used = VM & set(names)

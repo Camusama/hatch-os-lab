@@ -1,0 +1,30 @@
+
+## 后端 agent-backend/src
+文件 57 个，共 7319 行；函数 482 个，超过 50 行 13 个、超过 80 行 4 个，嵌套 5 层及以上 5 个
+最长文件：src/agent/loop_omb.py 421；src/agent/subagents.py 407；src/agent/tasks.py 348；src/agent/pace.py 266；src/agent/cells.py 248
+最长函数：build_app 138（api.py）；message_debug 118（debug_view.py）；spawn_subconversation 102（dispatching.py）；task_progress 82（tasks.py）；system_prompt 77（prompts.py）；make_pre_model_hook 64（loop_omb.py）；message_peer 62（peers.py）；_warden_master 62（warden.py）
+嵌套最深：_skill_purpose 7 层（home.py）；task_progress 6 层（tasks.py）；_warden_master 5 层（warden.py）
+
+## 语音 agent-backend/voice
+文件 3 个，共 683 行；函数 26 个，超过 50 行 3 个、超过 80 行 0 个，嵌套 5 层及以上 0 个
+最长文件：voice/bot.py 339；voice/callserver.py 220；voice/test_fast_slow.py 124
+最长函数：bot 70（bot.py）；main 55（test_fast_slow.py）；call 52（callserver.py）；build_brain 48（bot.py）；ask 36（bot.py）；_ensure_thread 22（bot.py）；_run_slow 21（bot.py）；_stt_sync 20（callserver.py）
+嵌套最深：main 3 层（test_fast_slow.py）；ask 3 层（bot.py）；call 2 层（callserver.py）
+
+## 服务 services/
+文件 18 个，共 3765 行；函数 239 个，超过 50 行 5 个、超过 80 行 2 个，嵌套 5 层及以上 3 个
+最长文件：sentinel/app.py 682；sandbox/app.py 415；fileserver/homeapi.py 399；authd/app.py 354；edge/app.py 336
+最长函数：do_POST 221（app.py）；do_POST 119（app.py）；do_POST 78（app.py）；do_GET 67（app.py）；do_GET 58（app.py）；run 46（app.py）；do_POST 42（app.py）；_read_routes 39（homeapi.py）
+嵌套最深：do_POST 5 层（app.py）；restore 5 层（checkpoints.py）；restore 5 层（checkpoints.py）
+
+## 工具 tools/
+文件 8 个，共 638 行；函数 34 个，超过 50 行 1 个、超过 80 行 1 个，嵌套 5 层及以上 0 个
+最长文件：vm-provider-drill.py 274；vault_admin.py 88；hub_cleanup.py 75；fork_cap_drill.py 57；warden_failover_drill.py 45
+最长函数：drill_sprites 106（vm-provider-drill.py）；drill_local 48（vm-provider-drill.py）；drill_graph 38（vm-provider-drill.py）；main 34（vault_admin.py）；main 27（hub_cleanup.py）；backup 18（hub_cleanup.py）；cold_restore 13（vm-provider-drill.py）；step 12（vm-provider-drill.py）
+嵌套最深：load_env 4 层（vm-provider-drill.py）；backup 3 层（hub_cleanup.py）；drill_local 2 层（vm-provider-drill.py）
+
+## 前端 agent-chat-ui/src
+文件 89 个，共 11098 行；函数 808 个，超过 50 行 51 个、超过 80 行 33 个，嵌套 5 层及以上 0 个
+最长文件：src/components/thread/index.tsx 833；src/components/thread/agent-inbox/components/inbox-item-input.tsx 499；src/components/thread/agent-inbox/components/thread-actions-view.tsx 449；src/components/thread/messages/debug-dialog.tsx 383；src/components/thread/voice-mode.tsx 361
+最长函数：Thread 665（index.tsx）；ThreadActionsView 367（thread-actions-view.tsx）；VoiceMode 274（voice-mode.tsx）；useFileUpload 253（use-file-upload.tsx）；useInterruptedActions 197（use-interrupted-actions.tsx）；InboxItemInput 188（inbox-item-input.tsx）；Body 164（debug-dialog.tsx）；ConversationRail 154（conversation-rail.tsx）
+嵌套最深：handlePaste 3 层（use-file-upload.tsx）；proxy 3 层（proxy.ts）；(匿名) 3 层（Hub.tsx）

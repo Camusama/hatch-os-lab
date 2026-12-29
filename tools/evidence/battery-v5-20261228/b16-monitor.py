@@ -1,13 +1,13 @@
-"""B16 期间盯着 VM：每秒一次，记界面同源状态（cells.arch_status）和容器实况，另收 docker start 事件。只读。
+"""B16 期间盯着 VM：每秒一次，记界面同源状态（arch_status.arch_status）和容器实况，另收 docker start 事件。只读。
     cd agent-backend && .venv/bin/python ../tools/evidence/battery-v5-20261228/b16-monitor.py 最长秒数 停止文件"""
 import os, subprocess, sys, time
 from dotenv import load_dotenv
 load_dotenv(".env"); sys.path.insert(0, "src")
-from agent import cells
+from agent import arch_status
 D = ["docker", "-H", "unix://" + os.path.expanduser("~/.colima-hatch/docker.sock")]
 now = lambda: time.strftime("%H:%M:%S")
 def look():
-    a = cells.arch_status()
+    a = arch_status.arch_status()
     c = subprocess.run(D + ["inspect", "-f", "{{.State.Status}} StartedAt={{.State.StartedAt}}", "hatch-sandbox"], capture_output=True, text=True).stdout.strip()
     return f"VM={a['vm']['state']} FS={'connected' if a['fs'].get('connected', a['fs'].get('state') == 'connected') else a['fs']} 容器={c}"
 t0, last, n, seen = time.time(), None, 0, set()

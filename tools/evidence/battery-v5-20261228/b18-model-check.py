@@ -29,13 +29,9 @@ srv = ThreadingHTTPServer(("127.0.0.1", 0), FS); threading.Thread(target=srv.ser
 os.environ["HOME_API_URL"] = os.environ["EDGE_URL"] = f"http://127.0.0.1:{srv.server_port}"
 for k in ("DATABASE_URL", "MCP_CONFIG"): os.environ.pop(k, None)
 sys.path.insert(0, "src")
-from agent import warden_lease
-warden_lease.Lease.try_acquire = lambda self: False
+import fake_vm
 from agent import graph as G
-G._exec_gate = lambda *a, **k: None
-G._ensure_cell_awake = lambda *a, **k: None
-G._touch_cell = lambda *a, **k: None
-G._edge = lambda path, obj, **k: {"output": time.strftime("%Y-%m-%d %A"), "exit": 0, "ms": 40}
+fake_vm.install(lambda: time.strftime("%Y-%m-%d %A"))
 # (用户的话, 该读的说明书)；None = 不该看清单；"-" = 该看清单、但没有对得上的
 CASES = [
  ("帮我写封英文信给物业，说厨房水槽漏水请他们这周来修", "english-letter"),
@@ -54,7 +50,7 @@ CASES = [
 ]
 def one(c):
     t = time.time()
-    try: ms = G.graph.invoke({"messages": [("user", c[0])]}, {"recursion_limit": 30})["messages"]
+    try: ms = G.build_graph().invoke({"messages": [("user", c[0])]}, {"recursion_limit": 30})["messages"]
     except Exception as e: return c, None, f"{type(e).__name__}: {e}", time.time() - t
     return c, [(t_["name"], t_["args"]) for m in ms for t_ in (getattr(m, "tool_calls", None) or [])], ms[-1].content, time.time() - t
 bad = 0

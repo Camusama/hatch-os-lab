@@ -1,0 +1,30 @@
+
+## 后端 agent-backend/src
+文件 76 个，共 7902 行；函数 593 个，超过 50 行 1 个、超过 80 行 0 个，嵌套 5 层及以上 0 个
+最长文件：src/agent/debug_view.py 291；src/agent/pace.py 259；src/agent/conversations.py 250；src/agent/vm_local.py 225；src/agent/vm_sprites.py 218
+最长函数：system_prompt 77（prompts.py）；spawn 41（spawning.py）；delete_conversation 37（conversations.py）；_guard 33（mcp_tools.py）；ensure_awake 32（cells.py）；message_debug 32（debug_view.py）；decide 31（decide.py）；task_progress 31（task_progress.py）
+嵌套最深：_coordinate 4 层（warden.py）；awake 4 层（forks.py）；_warden_loop 4 层（warden.py）
+
+## 语音 agent-backend/voice
+文件 5 个，共 696 行；函数 36 个，超过 50 行 1 个、超过 80 行 0 个，嵌套 5 层及以上 0 个
+最长文件：voice/bot.py 237；voice/callserver.py 216；voice/test_fast_slow.py 120；voice/slow_brain.py 90；voice/call_prep.py 33
+最长函数：main 51（test_fast_slow.py）；call 30（callserver.py）；bot 23（bot.py）；build_brain 21（bot.py）；_run_slow 21（bot.py）；_transcribe 20（callserver.py）；ask 20（slow_brain.py）；build_pipeline 18（bot.py）
+嵌套最深：last_reply 3 层（slow_brain.py）；_run_slow 2 层（bot.py）；ask 2 层（slow_brain.py）
+
+## 服务 services/
+文件 38 个，共 4043 行；函数 314 个，超过 50 行 0 个、超过 80 行 0 个，嵌套 5 层及以上 0 个
+最长文件：authd/app.py 364；sentinel/app.py 324；sandbox/app.py 225；edge/app.py 213；authd/store.py 211
+最长函数：create 31（checkpoints.py）；create 31（checkpoints.py）；__init__ 30（store.py）；_send 29（app.py）；import_legacy 27（approval_store.py）；do_GET 26（app.py）；_transport_message 26（app.py）；_proxy_http 25（app.py）
+嵌套最深：create 4 层（checkpoints.py）；create 4 层（checkpoints.py）；pipe 4 层（app.py）
+
+## 工具 tools/
+文件 9 个，共 922 行；函数 72 个，超过 50 行 0 个、超过 80 行 0 个，嵌套 5 层及以上 0 个
+最长文件：vm_provider_drill.py 337；fork_cap_drill.py 122；warden_failover_drill.py 100；cell_sleep_drill.py 93；vault_admin.py 88
+最长函数：main 34（vault_admin.py）；drill 33（fork_cap_drill.py）；drill_sprites 31（vm_provider_drill.py）；main 27（hub_cleanup.py）；main 24（warden_failover_drill.py）；drill_vmops 22（vm_provider_drill.py）；drill_local 21（vm_provider_drill.py）；backup 18（hub_cleanup.py）
+嵌套最深：main 4 层（m7_watcher.py）；backup 3 层（hub_cleanup.py）；main 2 层（vault_admin.py）
+
+## 前端 agent-chat-ui/src
+文件 122 个，共 9992 行；函数 789 个，超过 50 行 48 个、超过 80 行 1 个，嵌套 5 层及以上 0 个
+最长文件：src/components/thread/debug/debug-report.tsx 336；src/lib/plain-words.ts 327；src/components/settings-panel.tsx 303；src/components/thread/markdown-text.tsx 259；src/components/thread/conversation-rail.tsx 252
+最长函数：LangGraphLogoSVG 102（langgraph.tsx）；TaskPanel 79（task-panel.tsx）；VaultForm 76（vault-form.tsx）；ConnectForm 75（connect-form.tsx）；Thread 73（index.tsx）；ChatView 72（chat-view.tsx）；TaskCard 72（task-card.tsx）；HubProvider 71（hub.tsx）
+嵌套最深：proxy 3 层（proxy.ts）；plainResult 3 层（plain-words.ts）；submit 2 层（vault-form.tsx）
