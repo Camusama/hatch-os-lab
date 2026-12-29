@@ -1,5 +1,6 @@
 "use client";
 
+import { decideTask, taskProgress } from "@/lib/api/hub";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryState } from "nuqs";
 import { XIcon } from "lucide-react";
@@ -72,12 +73,7 @@ function TaskApproval({ taskId, a, onDone }: { taskId: string; a: Approval; onDo
     setBusy(true);
     setErr("");
     try {
-      const r = await fetch(`/api/hub/tasks/${taskId}/approval`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ interrupt_id: a.interrupt_id, decision }),
-      });
-      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `HTTP ${r.status}`);
+      await decideTask(taskId, a.interrupt_id, decision);
     } catch (e) {
       setErr(String((e as Error).message));
       setBusy(false);
@@ -117,9 +113,7 @@ function TaskProgress({ t }: { t: HubTask }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
-        const r = await fetch(`/api/hub/tasks/${t.id}/progress`, { cache: "no-store" });
-        if (!r.ok) throw new Error(String(r.status));
-        const j = (await r.json()) as Progress;
+        const j = await taskProgress<Progress>(t.id);
         if (off) return;
         setP(j);
         setErr(false);

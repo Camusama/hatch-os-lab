@@ -16,30 +16,17 @@ import {
 } from "react";
 import { useQueryState } from "nuqs";
 import { toast } from "sonner";
+import {
+  createSideConversation,
+  deleteConversation,
+  listConversations,
+  watchTasks,
+  type Conversation,
+  type HubTask,
+  type TaskStatus,
+} from "@/lib/api/hub";
 
-export type Conversation = {
-  thread_id: string;
-  kind: "main" | "side" | "routine";
-  parent_thread_id: string | null;
-  title: string;
-  created_at: string | null;
-};
-
-export type TaskStatus = "queued" | "working" | "waiting_user" | "done" | "failed";
-
-export type HubTask = {
-  id: string;
-  kind: string;
-  conversation_id: string | null;
-  title: string;
-  status: TaskStatus;
-  progress: string | null;
-  result: string | null;
-  ref_id: string | null;
-  created_at: string;
-  updated_at: string;
-  finished_at: string | null;
-};
+export type { Conversation, HubTask, TaskStatus };
 
 type HubCtx = {
   main: Conversation | null;
@@ -73,9 +60,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
 
   const refreshConversations = useCallback(async () => {
     try {
-      const r = await fetch("/api/hub/conversations", { cache: "no-store" });
-      if (!r.ok) return;
-      const j = await r.json();
+      const j = await listConversations();
       setMain(j.main);
       setRoutines(j.routines ?? []);
       // 占位条还没对上真实 id 时保留它，避免被一次刷新冲掉（对齐后由 createSide 换成真条目）
@@ -97,48 +82,28 @@ export function HubProvider({ children }: { children: ReactNode }) {
   }, [refreshConversations]);
 
   // 任务登记表：SSE 实时推送，断线自动重连
-  useEffect(() => {
-    let es: EventSource | null = null;
-    let closed = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const open = () => {
-      es = new EventSource("/api/hub/tasks/stream");
-      es.onopen = () => setLive(true);
-      es.addEventListener("tasks", (ev) => {
-        try {
-          const j = JSON.parse((ev as MessageEvent).data);
-          setTasks(j.tasks ?? []);
-          setRevs(j.revs ?? {});
-        } catch {}
-      });
-      es.onerror = () => {
-        setLive(false);
-        es?.close();
-        if (!closed) timer = setTimeout(open, 2000);
-      };
-    };
-    open();
-    return () => {
-      closed = true;
-      if (timer) clearTimeout(timer);
-      es?.close();
-    };
-  }, []);
+  useEffect(
+    () =>
+      watchTasks({
+        live: setLive,
+        tasks: (t, r) => {
+          setTasks(t);
+          setRevs(r);
+        },
+      }),
+    [],
+  );
 
   // 新建侧聊：点 + 立刻在列表里出现一条空白占位并选中（不等后端、不等第一条消息），
   // 后端返回真实 id 后把占位换成真条目（按 thread_id 去重，不会重复、不留幽灵条目）；
   // 后端失败则撤掉占位并提示。
   const createSide = useCallback(async () => {
     if (pendingRef.current) return null; // 上一次还没对上，忽略连点
-    const nums = sides
-      .map((x) => /^侧聊 (\d+)$/.exec(x.title)?.[1])
-      .filter(Boolean)
-      .map(Number);
     const pending: Conversation = {
       thread_id: `pending-${Date.now()}`,
       kind: "side",
       parent_thread_id: main?.thread_id ?? null,
-      title: `侧聊 ${Math.max(0, ...nums) + 1}`,
+      title: "新侧聊…", // 名字由后端起，对上真实 id 时一起换
       created_at: new Date().toISOString(),
     };
     pendingRef.current = pending;
@@ -146,13 +111,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
     setSides((prev) => [...prev, pending]);
     setThreadId(null); // 立刻切到空白对话区
     try {
-      const r = await fetch("/api/hub/conversations/side", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const conv = (await r.json()) as Conversation;
+      const conv = await createSideConversation();
       pendingRef.current = null;
       setSides((prev) => [
         ...prev.filter((x) => x.thread_id !== pending.thread_id && x.thread_id !== conv.thread_id),
@@ -170,16 +129,17 @@ export function HubProvider({ children }: { children: ReactNode }) {
       toast.error("新建侧聊失败", { description: String(e), richColors: true });
       return null;
     }
-  }, [main, sides, refreshConversations, setThreadId]);
+  }, [main, refreshConversations, setThreadId]);
 
   // 删除侧聊：成功后立刻更新列表；删的正是当前打开的那条 → 回到主对话。
   // 后端说「已不存在」（404，比如别处已删）也按删除成功处理，列表里不留死条目。
   const deleteSide = useCallback(
     async (tid: string) => {
-      const r = await fetch(`/api/hub/conversations/${encodeURIComponent(tid)}`, {
-        method: "DELETE",
-      });
-      if (!r.ok && r.status !== 404) return false;
+      try {
+        await deleteConversation(tid);
+      } catch {
+        return false;
+      }
       setSides((prev) => prev.filter((s) => s.thread_id !== tid));
       setTasks((prev) => prev.filter((t) => t.conversation_id !== tid));
       const cur = new URLSearchParams(window.location.search).get("threadId");
@@ -199,7 +159,6 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t);
   }, [threadId, main, routines, sides, pendingSideId, setThreadId]);
 
-  void threadId;
   return (
     <Ctx.Provider
       value={{ main, routines, sides, tasks, revs, live, pendingSideId, createSide, deleteSide, refreshConversations }}

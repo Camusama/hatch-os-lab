@@ -1,5 +1,5 @@
 import { Interrupt } from "@langchain/langgraph-sdk";
-import { HITLRequest } from "@/components/thread/agent-inbox/types";
+import { HITLRequest } from "@/lib/agent-inbox-types";
 
 export function isAgentInboxInterruptSchema(
   value: unknown,

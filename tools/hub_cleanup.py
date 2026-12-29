@@ -13,14 +13,14 @@
     队友线程、例行任务简报线程，且最近 10 分钟没有事件（避免误伤进行中的线程）。
 现存对话、它们名下的任务与子对话、队友与例行任务线程一概不动。
 """
-import argparse, datetime, json, os, pathlib, sys
+import argparse, datetime, json, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "agent-backend" / "src"))
 from dotenv import load_dotenv  # noqa: E402
 
 load_dotenv(ROOT / "agent-backend" / ".env")
-from agent import db, hub  # noqa: E402
+from agent import db, hub, lg_store  # noqa: E402
 
 
 def backup(c, inv, dest: pathlib.Path):
@@ -32,9 +32,7 @@ def backup(c, inv, dest: pathlib.Path):
         "agent_task_events": ("select * from agent_task_events where task_id = any(%s)", (ids,)),
         "subconversations": ("select * from subconversations where id = any(%s)", (inv["orphan_subs"],)),
         "loop_events": ("select * from loop_events where thread_id = any(%s)", (dead,)),
-        "checkpoints": ("select * from checkpoints where thread_id = any(%s)", (dead,)),
-        "checkpoint_writes": ("select * from checkpoint_writes where thread_id = any(%s)", (dead,)),
-        "checkpoint_blobs": ("select * from checkpoint_blobs where thread_id = any(%s)", (dead,)),
+        **{t: (f"select * from {t} where thread_id = any(%s)", (dead,)) for t in lg_store.TABLES},
     }
     for name, (sql, args) in q.items():
         cur = c.execute(sql, args)

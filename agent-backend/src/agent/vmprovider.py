@@ -53,28 +53,13 @@ fly CLI 自己认）；本模块不读、不存任何令牌。VM_BACKEND 只从�
 import base64
 import json
 import os
-import pathlib
 import re
 import shlex
 import shutil
 import subprocess
 import time
 
-from agent import edge_client
-
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
-
-# hatch 栈的 docker 落点：唯一配置点。读环境变量 DOCKER_HOST，无则默认专用 VM
-# ~/.colima-hatch。所有 docker / docker compose 子进程都经 _docker_env() 显式带上它，
-# 绝不依赖系统默认 docker context（那是 homelab 的日常指向，不许动）。
-_DEFAULT_DOCKER_HOST = "unix://" + str(pathlib.Path.home() / ".colima-hatch/default/docker.sock")
-
-
-def _docker_env() -> dict:
-    env = dict(os.environ)
-    env["DOCKER_HOST"] = os.environ.get("DOCKER_HOST") or _DEFAULT_DOCKER_HOST
-    return env
-
+from agent import docker_cli, edge_client
 
 _CHUNK = 6000  # base64 字符数/次 exec：低于本地守护进程 8000 字的截断线
 
@@ -100,18 +85,6 @@ class VMProvider:
 
     def is_up(self, cell: str) -> bool | None:
         """机器此刻开着没有，只看不动、不进 cell。None = 查不到。"""
-        raise NotImplementedError
-
-    # ---- 只读查看（界面 info 弹窗用，见 archinfo.py） ----
-    def containers(self) -> dict[str, dict]:
-        """整套栈的容器现状，按服务名索引。"""
-        raise NotImplementedError
-
-    def read_live(self, container: str, sh: str) -> str:
-        """在运行中的容器里跑一条只读命令。"""
-        raise NotImplementedError
-
-    def docker_host(self) -> str:
         raise NotImplementedError
 
     def create(self, cell: str) -> dict:
@@ -189,21 +162,16 @@ class LocalProvider(VMProvider):
     def manages(self, cell: str) -> bool:
         return True  # 本地 provider 是兜底：任何 compose cell 都归它管
 
-    def _docker_env(self) -> dict:
-        return _docker_env()
-
     def _compose(self, verb: str, cell: str) -> str | None:
         """docker compose stop/start 一个 cell。成功返回 None，失败返回原因。
         fork-<hexid> 不在 compose 里，是 docker 动态容器 hatch-sandbox-<hexid>，
         直接 docker start/stop（卷与容器都保留，休眠只释放内存）。"""
-        cmd = (["docker", verb, f"hatch-sandbox-{cell.removeprefix('fork-')}"]
-               if cell.startswith("fork-") else ["docker", "compose", verb, cell])
         try:
-            p = subprocess.run(cmd, cwd=_REPO_ROOT, env=self._docker_env(),
-                               capture_output=True, text=True, timeout=60)
-        except (OSError, subprocess.TimeoutExpired) as exc:
+            docker_cli.run(*((verb, f"hatch-sandbox-{cell.removeprefix('fork-')}")
+                             if cell.startswith("fork-") else ("compose", verb, cell)))
+        except RuntimeError as exc:
             return str(exc)
-        return None if p.returncode == 0 else p.stderr.strip()[-300:] or f"exit {p.returncode}"
+        return None
 
     def start(self, cell: str) -> str | None:
         return self._compose("start", cell)
@@ -215,45 +183,9 @@ class LocalProvider(VMProvider):
         name = (f"hatch-sandbox-{cell.removeprefix('fork-')}" if cell.startswith("fork-")
                 else f"hatch-{cell}")
         try:
-            p = subprocess.run(["docker", "inspect", "-f", "{{.State.Running}}", name],
-                               env=self._docker_env(), capture_output=True, text=True, timeout=5)
-        except (OSError, subprocess.TimeoutExpired):
+            return docker_cli.run("inspect", "-f", "{{.State.Running}}", name, timeout=5).strip() == "true"
+        except RuntimeError:
             return None
-        return p.stdout.strip() == "true" if p.returncode == 0 else None
-
-    # 容器环境变量里有口令，只有这几个允许带出 provider
-    _ENV_SHOWN = ("DEV", "VOL", "HTTP_PROXY")
-
-    def containers(self) -> dict[str, dict]:
-        ids = self._docker("ps", "-aq", "--filter", "label=com.docker.compose.service", timeout=8).split()
-        raw = json.loads(self._docker("inspect", *ids, timeout=8)) if ids else []
-        label = "com.docker.compose."
-        project = next((c["Config"]["Labels"][label + "project"] for c in raw
-                        if c["Name"] == "/hatch-sandbox"), None)
-        out = {}
-        for c in raw:
-            labels = c["Config"]["Labels"]
-            if labels[label + "project"] != project:
-                continue
-            env = dict(e.split("=", 1) for e in c["Config"]["Env"] or [] if "=" in e)
-            # 停着的容器 NetworkSettings 里没有端口，用配置里的映射
-            binds = c["HostConfig"]["PortBindings"] or {}
-            out[labels[label + "service"]] = {
-                "name": c["Name"].lstrip("/"), "image": c["Config"]["Image"],
-                "running": c["State"]["Running"],
-                "ports": [{"host_ip": b["HostIp"] or "0.0.0.0", "host_port": int(b["HostPort"]),
-                           "container_port": int(k.split("/")[0])}
-                          for k, bs in binds.items() for b in bs or [] if b["HostPort"]],
-                "mounts": [{"path": m["Destination"], "source": m.get("Name") or m["Source"]}
-                           for m in sorted(c["Mounts"], key=lambda m: m["Destination"])],
-                "env": {k: env[k] for k in self._ENV_SHOWN if k in env}}
-        return out
-
-    def read_live(self, container: str, sh: str) -> str:
-        return self._docker("exec", container, "sh", "-c", sh, timeout=8)
-
-    def docker_host(self) -> str:
-        return self._docker_env()["DOCKER_HOST"]
 
     def probe(self, cell: str) -> dict:
         """经 edge 探一个 cell，返回里没有 error 就是通了。"""
@@ -268,13 +200,7 @@ class LocalProvider(VMProvider):
 
     def create(self, cell: str) -> dict:
         """命名 cell 是 compose 服务：up -d 即建并启动（幂等）。"""
-        try:
-            p = subprocess.run(["docker", "compose", "up", "-d", cell], cwd=_REPO_ROOT, env=self._docker_env(),
-                               capture_output=True, text=True, timeout=120)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise RuntimeError(f"compose up {cell}：{exc}") from exc
-        if p.returncode:
-            raise RuntimeError(f"compose up {cell}：{p.stderr.strip()[-300:]}")
+        docker_cli.run("compose", "up", "-d", cell, timeout=120)
         return {"name": cell, "status": "running"}
 
     def destroy(self, cell: str) -> str | None:
@@ -283,10 +209,8 @@ class LocalProvider(VMProvider):
 
     def list_cells(self) -> list[str]:
         try:
-            p = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], env=self._docker_env(),
-                               capture_output=True, text=True, timeout=30)
-            return [ln.strip() for ln in p.stdout.splitlines() if ln.strip()]
-        except (OSError, subprocess.TimeoutExpired):
+            return docker_cli.run("ps", "--format", "{{.Names}}", timeout=30).split()
+        except RuntimeError:
             return []
 
     # -- exec：cell 名即路由——sandbox 是主沙箱，fork-<id> 是 fork 沙箱 --
@@ -333,17 +257,6 @@ class LocalProvider(VMProvider):
         return r
 
     # -- fork 机器活：compose 定义翻译 + 建卷 + 灌数据 + docker run --
-    def _docker(self, *args: str, timeout: int = 60) -> str:
-        """跑一条 docker 命令，返回 stdout；失败抛 RuntimeError。"""
-        try:
-            p = subprocess.run(["docker", *args], cwd=_REPO_ROOT, env=self._docker_env(),
-                               capture_output=True, text=True, timeout=timeout)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise RuntimeError(f"docker {args[0]}：{exc}"[:300]) from exc
-        if p.returncode:
-            raise RuntimeError(f"docker {args[0]}：{p.stderr.strip()[-300:]}")
-        return p.stdout
-
     def _fork_run_args(self, cfg: dict, hexid: str, ws: str, skills: str) -> list[str]:
         """把 compose 里 sandbox 服务的定义翻成 docker run 参数，不另存一份。
         出现这里不认识的字段就报错：宁可 fork 不成，也不能悄悄少一条隔离设置。"""
@@ -379,7 +292,7 @@ class LocalProvider(VMProvider):
         if checkpoint:
             # 用沙箱镜像里的 checkpoints.py，不用 alpine 的 tar：busybox 不认归档里的
             # PAX 头，中文名和超长文件名会解错
-            self._docker("run", "--rm", "--network", "none",
+            docker_cli.run("run", "--rm", "--network", "none",
                          "-v", f"{vols['checkpoints_data']['name']}:/checkpoints:ro",
                          "-v", f"{ws}:/workspace", "-v", f"{skills}:/skills",
                          cfg["services"]["sandbox"]["image"], "python3", "-c",
@@ -387,7 +300,7 @@ class LocalProvider(VMProvider):
                          "{'workspace': '/workspace', 'skills': '/skills'}).restore(sys.argv[1])",
                          checkpoint, timeout=120)
         else:
-            self._docker("run", "--rm", "--network", "none",
+            docker_cli.run("run", "--rm", "--network", "none",
                          "-v", f"{vols['sandbox_ws']['name']}:/from/ws:ro",
                          "-v", f"{vols['sandbox_skills']['name']}:/from/skills:ro",
                          "-v", f"{ws}:/to/ws", "-v", f"{skills}:/to/skills",
@@ -400,19 +313,19 @@ class LocalProvider(VMProvider):
         登记 forks 表、改 sentinel 路由状态是 runtime 层调用方的事。"""
         fork_id, container = f"fork-{hexid}", f"hatch-sandbox-{hexid}"
         ws, skills = f"{fork_id}-ws", f"{fork_id}-skills"
-        cfg = json.loads(self._docker("compose", "config", "--format", "json", "sandbox"))
+        cfg = json.loads(docker_cli.run("compose", "config", "--format", "json", "sandbox"))
         run_args = self._fork_run_args(cfg, hexid, ws, skills)
         for vol in (ws, skills):
-            self._docker("volume", "create", "--label", f"hatch.fork={fork_id}", vol)
+            docker_cli.run("volume", "create", "--label", f"hatch.fork={fork_id}", vol)
         self._fork_fill(cfg, checkpoint, ws, skills)
-        self._docker(*run_args)
+        docker_cli.run(*run_args)
         return {"fork_id": fork_id, "container": container,
                 "ws_volume": ws, "skills_volume": skills}
 
     def destroy_fork(self, container: str, *volumes: str) -> None:
         """删容器和卷；本来就不存在也算成功，可重复执行。"""
-        self._docker("rm", "-f", container)
-        self._docker("volume", "rm", "-f", *volumes)
+        docker_cli.run("rm", "-f", container)
+        docker_cli.run("volume", "rm", "-f", *volumes)
 
     def fork(self, cell: str, new_name: str, from_checkpoint: str = "") -> str:
         raise RuntimeError("本地 fork 要带 forks 表登记，走 fork_machine + runtime 登记")
@@ -433,7 +346,7 @@ class VpsProvider(LocalProvider):
     def __init__(self):
         host = os.environ.get("DOCKER_HOST", "")
         self._stack_env = os.environ.get("VPS_STACK_ENV", "")
-        if not host or host == _DEFAULT_DOCKER_HOST:
+        if not host or host == docker_cli.DEFAULT_HOST:
             raise RuntimeError("VM_BACKEND=vps 但 DOCKER_HOST 没指向 VPS；"
                                "用 deploy/vps/hatch-vps.sh consume <目标> on 配置")
         if not os.path.isfile(self._stack_env):
@@ -442,17 +355,6 @@ class VpsProvider(LocalProvider):
                                "DATABASE_URL") if not os.environ.get(k)]
         if missing:
             raise RuntimeError(f"VM_BACKEND=vps 缺配置：{', '.join(missing)}")
-
-    def _docker_env(self) -> dict:
-        env = dict(os.environ)
-        # stack.env 里每个变量都以它为准：compose 里进程环境优先于 env 文件，
-        # 本进程恰好有同名变量时，解析结果会和 VPS 上那份不一致
-        with open(self._stack_env, encoding="utf-8") as f:
-            for line in f:
-                k, eq, v = line.strip().partition("=")
-                if eq and not k.startswith("#"):
-                    env[k] = v[1:-1] if v[:1] == v[-1:] == "'" and len(v) > 1 else v
-        return env
 
 
 # ================= Sprites provider：fly CLI 消费 Sprites 本尊 =================

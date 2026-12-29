@@ -438,6 +438,10 @@ class H(BaseHTTPRequestHandler):
                 with open(AUDIT_PATH) as f:
                     lines = [json.loads(x) for x in f if x.strip()]
             self._json(200, {"audit": lines})
+        elif self.path == "/status":
+            # 给「架构状态」弹窗：命令实际转发到哪里
+            u = urllib.parse.urlsplit(SANDBOX)
+            self._json(200, {"sandbox": {"host": u.hostname, "port": u.port}})
         elif self.path == "/policy":
             # 给设置页「权限」看的只读视图：每个 caller 的 scope 原样公布
             self._json(200, {"policy": current_policy(), "source": PROVIDER["source"],

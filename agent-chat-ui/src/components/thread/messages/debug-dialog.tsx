@@ -1,5 +1,6 @@
 "use client";
 
+import { messageDebug } from "@/lib/api/hub";
 import { useEffect, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Bug, ChevronRight, LoaderCircle, XIcon } from "lucide-react";
@@ -320,14 +321,8 @@ function Loader({ tid, mid }: { tid: string; mid: string }) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const ac = new AbortController();
-    fetch(`/api/hub/conversations/${encodeURIComponent(tid)}/messages/${encodeURIComponent(mid)}/debug`, {
-      signal: ac.signal,
-    })
-      .then(async (r) => {
-        const body = await r.json();
-        if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
-        setData(body);
-      })
+    messageDebug<DebugData>(tid, mid, ac.signal)
+      .then(setData)
       .catch((e) => {
         if (!ac.signal.aborted) setError(e instanceof Error ? e.message : String(e));
       });

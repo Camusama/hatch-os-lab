@@ -1,0 +1,90 @@
+import { api, ApiError, seg } from "./client";
+
+export type Conversation = {
+  thread_id: string;
+  kind: "main" | "side" | "routine";
+  parent_thread_id: string | null;
+  title: string;
+  created_at: string | null;
+};
+
+export type TaskStatus = "queued" | "working" | "waiting_user" | "done" | "failed";
+
+export type HubTask = {
+  id: string;
+  kind: string;
+  conversation_id: string | null;
+  title: string;
+  status: TaskStatus;
+  progress: string | null;
+  result: string | null;
+  ref_id: string | null;
+  created_at: string;
+  updated_at: string;
+  finished_at: string | null;
+};
+
+type ConversationList = { main: Conversation; routines?: Conversation[]; sides?: Conversation[] };
+
+export const listConversations = () => api<ConversationList>("hub/conversations");
+/** 名字由后端起（侧聊 N），规则只有那一份 */
+export const createSideConversation = () => api<Conversation>("hub/conversations/side", { method: "POST", body: {} });
+
+/** 删对话的唯一入口。已经不存在（404）返回 false；主对话不可删等拒绝会抛错。 */
+export async function deleteConversation(tid: string): Promise<boolean> {
+  try {
+    await api(`hub/conversations/${seg(tid)}`, { method: "DELETE" });
+    return true;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return false;
+    throw e;
+  }
+}
+
+/** 打开前确保编排服务里有这条线程。返回 false = 对话已被删。 */
+export async function ensureConversation(tid: string): Promise<boolean> {
+  try {
+    await api(`hub/conversations/${seg(tid)}/ensure`, { method: "POST" });
+    return true;
+  } catch (e) {
+    return !(e instanceof ApiError && e.status === 404); // 后端暂不可达：照常尝试
+  }
+}
+
+export const messageDebug = <T>(tid: string, mid: string, signal: AbortSignal) =>
+  api<T>(`hub/conversations/${seg(tid)}/messages/${seg(mid)}/debug`, { signal });
+
+export const taskProgress = <T>(id: string) => api<T>(`hub/tasks/${seg(id)}/progress`);
+export const decideTask = (id: string, interruptId: string, decision: "approve" | "reject") =>
+  api(`hub/tasks/${seg(id)}/approval`, { method: "POST", body: { interrupt_id: interruptId, decision } });
+
+/** 任务登记表的实时流，断线自动重连。返回关闭函数。 */
+export function watchTasks(on: {
+  tasks: (tasks: HubTask[], revs: Record<string, number>) => void;
+  live: (live: boolean) => void;
+}): () => void {
+  let es: EventSource | null = null;
+  let closed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const open = () => {
+    es = new EventSource("/api/hub/tasks/stream");
+    es.onopen = () => on.live(true);
+    es.addEventListener("tasks", (ev) => {
+      try {
+        const j = JSON.parse((ev as MessageEvent).data);
+        on.tasks(j.tasks ?? [], j.revs ?? {});
+      } catch {}
+    });
+    es.onerror = () => {
+      on.live(false);
+      es?.close();
+      if (!closed) timer = setTimeout(open, 2000);
+    };
+  };
+  open();
+  return () => {
+    closed = true;
+    if (timer) clearTimeout(timer);
+    es?.close();
+  };
+}

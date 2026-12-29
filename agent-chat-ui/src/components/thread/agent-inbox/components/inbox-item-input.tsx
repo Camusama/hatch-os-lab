@@ -1,5 +1,5 @@
 import React from "react";
-import { DecisionWithEdits, SubmitType, HITLRequest } from "../types";
+import { DecisionWithEdits, SubmitType, HITLRequest } from "@/lib/agent-inbox-types";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";

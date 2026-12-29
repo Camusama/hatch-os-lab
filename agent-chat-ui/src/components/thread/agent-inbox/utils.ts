@@ -7,7 +7,7 @@ import {
   DecisionWithEdits,
   HITLRequest,
   SubmitType,
-} from "./types";
+} from "@/lib/agent-inbox-types";
 
 export function prettifyText(action: string) {
   return startCase(action.replace(/_/g, " "));

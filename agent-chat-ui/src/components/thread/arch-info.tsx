@@ -1,5 +1,6 @@
 "use client";
 
+import { loadArchInfo } from "@/lib/api/system";
 import { type ReactNode, useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { InfoIcon, XIcon } from "lucide-react";
@@ -72,9 +73,7 @@ function Body({ id }: { id: "vm" | "fs" }) {
     const loop = async () => {
       let next: Info;
       try {
-        const r = await fetch("/api/hub/arch/info", { cache: "no-store", signal: AbortSignal.timeout(20000) });
-        if (!r.ok) throw new Error(String(r.status));
-        next = (await r.json())[id];
+        next = (await loadArchInfo<Record<"vm" | "fs", Info>>())[id];
       } catch {
         next = { error: "暂时查不到容器信息" };
       }

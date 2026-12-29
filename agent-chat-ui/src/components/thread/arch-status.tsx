@@ -1,5 +1,6 @@
 "use client";
 
+import { loadArch, sleepVm } from "@/lib/api/system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ArchInfo } from "./arch-info";
@@ -115,9 +116,7 @@ export function ArchStatus() {
   const load = useCallback(async () => {
     const n = ++seq.current;
     try {
-      const r = await fetch("/api/hub/arch", { cache: "no-store", signal: AbortSignal.timeout(15000) });
-      if (!r.ok) throw new Error(String(r.status));
-      const j = (await r.json()) as Arch;
+      const j = await loadArch<Arch>();
       if (n !== seq.current) return;
       setArch(j);
       setFailed(false);
@@ -152,8 +151,7 @@ export function ArchStatus() {
     setBusy(true);
     setErr("");
     try {
-      const r = await fetch("/api/hub/arch/vm/sleep", { method: "POST" });
-      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `HTTP ${r.status}`);
+      await sleepVm();
     } catch (e) {
       setErr((e as Error).message);
     }

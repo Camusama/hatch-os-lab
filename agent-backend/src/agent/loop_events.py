@@ -133,6 +133,14 @@ def emit(kind: str, thread_id: str | None, step: int | None = None,
         return None
 
 
+def asking_after(kind: str, payload: dict, asking: bool) -> bool:
+    """纯函数：看到这条事件之后，run 是不是停在审批卡上。
+    挂在卡上的 run 平台也按正常结束记，只能看它最后一次闸门裁决是不是 ask。"""
+    if kind == "tool_gated":
+        return payload.get("verdict") == "ask"
+    return False if kind in ("step", "tool_executed") else asking
+
+
 def tail(thread_id: str | None = None, n: int = 50) -> list[dict]:
     """读 JSONL 末尾 n 条（可按 thread 过滤），供调试与测试用。"""
     try:

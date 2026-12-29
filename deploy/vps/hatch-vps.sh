@@ -138,9 +138,7 @@ HOME_API_TOKEN=$(sval HOME_API_TOKEN)
 DATABASE_URL=$db
 T
     block "$UENV" <<T
-EDGE_URL=http://127.0.0.1:28088
 VAULT_ADMIN_URL=http://127.0.0.1:28081
-MAIN_AGENT_TOKEN=$(sval MAIN_AGENT_TOKEN)
 VAULT_ADMIN_TOKEN=$(sval VAULT_ADMIN_TOKEN)
 T
     say "重启编排层后生效：agent-backend/cluster/run-cluster.sh stop && agent-backend/cluster/run-cluster.sh" ;;

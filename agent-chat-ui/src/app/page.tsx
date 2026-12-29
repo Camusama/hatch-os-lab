@@ -2,7 +2,6 @@
 
 import { Thread } from "@/components/thread";
 import { StreamProvider } from "@/providers/Stream";
-import { ThreadProvider } from "@/providers/Thread";
 import { HubProvider } from "@/providers/Hub";
 import { ArtifactProvider } from "@/components/thread/artifact";
 import { Toaster } from "@/components/ui/sonner";
@@ -12,15 +11,13 @@ export default function DemoPage(): React.ReactNode {
   return (
     <React.Suspense fallback={<div>Loading (layout)...</div>}>
       <Toaster />
-      <ThreadProvider>
-        <HubProvider>
+      <HubProvider>
         <StreamProvider>
           <ArtifactProvider>
             <Thread />
           </ArtifactProvider>
         </StreamProvider>
-        </HubProvider>
-      </ThreadProvider>
+      </HubProvider>
     </React.Suspense>
   );
 }

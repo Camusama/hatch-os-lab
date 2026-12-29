@@ -40,7 +40,7 @@ VOICE_BOT_URL = os.environ.get("VOICE_BOT_URL", "http://localhost:7860").rstrip(
 _log = logging.getLogger(__name__)
 
 from agent import vmprovider as _vmprovider
-from agent import db, edge_client, home_client, lg_client, runctx, schema
+from agent import cells, db, edge_client, home_client, lg_client, runctx, schema
 from agent.policy import approval, gate
 from agent.tools import spec
 
@@ -1794,15 +1794,15 @@ def _refresh_cell_activity(cells):
 
 def _cell_sleep_round():
     """停掉闲置超过 CELL_IDLE_SLEEP_MINUTES 的 cell。加锁与停机见 cells.sleep_cell。"""
-    minutes = float(os.environ.get("CELL_IDLE_SLEEP_MINUTES", "15"))
+    minutes = cells.idle_minutes()
     with db.connect() as c:
-        cells = [r[0] for r in c.execute(
+        awake = [r[0] for r in c.execute(
             "select cell from cell_activity where state='running'").fetchall()]
     try:
-        _refresh_cell_activity(cells)
+        _refresh_cell_activity(awake)
     except Exception as exc:
         _log.warning("cell 活动时间刷新失败：%s", exc)
-    for cell in cells:
+    for cell in awake:
         slept, err = _sleep_cell(cell, minutes * 60)
         if err:
             _log.warning("cell %s 停机失败，下轮重试：%s", cell, err)
@@ -1882,11 +1882,10 @@ def _warden_master(lease, holder):
                               "from routines where enabled").fetchone()
                 if r and r[0] is not None:
                     caps.append(float(r[0]))
-                minutes = float(os.environ.get("CELL_IDLE_SLEEP_MINUTES", "15"))
                 r = c.execute("select min(extract(epoch from coalesce(last_activity_at, now()) "
                               "- now())) from cell_activity where state='running'").fetchone()
                 if r and r[0] is not None:
-                    caps.append(float(r[0]) + minutes * 60 + 1)
+                    caps.append(float(r[0]) + cells.idle_minutes() * 60 + 1)
                 deadline = min(caps) if caps else None
                 tier = coord.update(c, conds)
         except Exception:

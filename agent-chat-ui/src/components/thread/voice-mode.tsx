@@ -1,5 +1,6 @@
 "use client";
 
+import { speechToText, textToSpeech } from "@/lib/api/voice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, Square, XIcon } from "lucide-react";
 import type { Message } from "@langchain/langgraph-sdk";
@@ -210,13 +211,7 @@ export function VoiceMode({
       src.start();
       const rendered = await off.startRendering();
       const wav = encodeWav(rendered.getChannelData(0), 16000);
-      const r = await fetch("/api/voice", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "stt", audio_b64: bufToB64(wav) }),
-      });
-      const d = (await r.json()) as { text?: string };
-      const text = (d.text ?? "").trim();
+      const text = await speechToText(bufToB64(wav));
       if (!text) {
         void startListening();
         return;
@@ -252,14 +247,9 @@ export function VoiceMode({
     void (async () => {
       try {
         setPhase("speaking");
-        const r = await fetch("/api/voice", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "tts", text }),
-        });
-        const d = (await r.json()) as { audio_b64?: string };
-        if (!d.audio_b64) throw new Error("no audio");
-        const bin = Uint8Array.from(atob(d.audio_b64), (c) => c.charCodeAt(0));
+        const audio = await textToSpeech(text);
+        if (!audio) throw new Error("no audio");
+        const bin = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
         const url = URL.createObjectURL(
           new Blob([bin.buffer as ArrayBuffer], { type: "audio/wav" }),
         );

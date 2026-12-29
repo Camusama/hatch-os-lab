@@ -10,13 +10,9 @@
 """
 from __future__ import annotations
 
-import json
 import urllib.error
 
-from agent import db, lg_client, schema
-
-_SIGNAL_CHANNELS = ("__interrupt__", "__resume__", "__error__")
-_NULL_TASK = "00000000-0000-0000-0000-000000000000"
+from agent import db, lg_client, lg_store, loop_events, schema
 
 
 def _clean(d: dict) -> dict:
@@ -25,11 +21,6 @@ def _clean(d: dict) -> dict:
 
 def _ms(a, b):
     return round((b - a).total_seconds() * 1000) if a and b else None
-
-
-def _jsonable(v):
-    return json.loads(json.dumps(v, ensure_ascii=False, default=lambda o: (
-        o.model_dump() if hasattr(o, "model_dump") else getattr(o, "__dict__", None) or str(o))))
 
 
 def _state(tid: str, checkpoint_id: str | None = None) -> list[dict]:
@@ -48,14 +39,8 @@ def _find_messages(c, tid: str, mid: str) -> list[dict]:
     msgs = _state(tid)
     if any(m.get("id") == mid for m in msgs):
         return msgs
-    row = c.execute(
-        "select k.checkpoint_id from checkpoints k where k.thread_id=%s and k.checkpoint_ns='' "
-        "and k.metadata->>'run_id' in (select p.metadata->>'run_id' from checkpoint_writes w "
-        "  join checkpoints p using (thread_id, checkpoint_ns, checkpoint_id) "
-        "  where w.thread_id=%s and w.channel='messages' "
-        "  and position(convert_to(%s,'UTF8') in w.blob) > 0) "
-        "order by k.checkpoint_id desc limit 1", (tid, tid, mid)).fetchone()
-    return _state(tid, row[0]) if row else []
+    cid = lg_store.last_checkpoint_of_writer(c, tid, mid)
+    return _state(tid, cid) if cid else []
 
 
 def _turn(msgs: list[dict], mid: str) -> list[dict]:
@@ -68,22 +53,10 @@ def _turn(msgs: list[dict], mid: str) -> list[dict]:
 
 
 def _run_ids(c, tid: str, turn: list[dict]) -> list[str]:
-    """产生这些消息的 run。写入挂在「上一个」检查点上，所以续跑的 run 要看它的下一个检查点。
-    重新生成会让多个 run 共用同一条 human 消息，因此有回复时只按回复归属。"""
+    """重新生成会让多个 run 共用同一条 human 消息，因此有回复时只按回复归属。"""
     made = [m["id"] for m in turn if m.get("type") != "human" and m.get("id")]
     ids = made or [m["id"] for m in turn if m.get("id")]
-    if not ids:
-        return []
-    rows = c.execute(
-        "with hit as (select distinct w.checkpoint_id from checkpoint_writes w "
-        "  where w.thread_id=%s and w.checkpoint_ns='' and w.channel='messages' and exists "
-        "  (select 1 from unnest(%s::text[]) x where position(convert_to(x,'UTF8') in w.blob) > 0)) "
-        "select k.metadata->>'run_id' r, min(k.checkpoint_id) from checkpoints k "
-        "where k.thread_id=%s and k.checkpoint_ns='' and k.metadata->>'run_id' is not null and ("
-        "  k.checkpoint_id in (select checkpoint_id from hit) or "
-        "  (k.parent_checkpoint_id in (select checkpoint_id from hit) and k.metadata->>'source'='loop')) "
-        "group by 1 order by 2", (tid, ids, tid)).fetchall()
-    return [r[0] for r in rows]
+    return lg_store.runs_of_messages(c, tid, ids) if ids else []
 
 
 def _events(c, tid: str, run_ids: list[str]) -> tuple[list[str], list[tuple]]:
@@ -123,37 +96,10 @@ def _run_api(tid: str, rid: str) -> dict | None:
 
 
 def _checkpoints(c, tid: str, runs: list[str]) -> list[dict]:
-    rows = c.execute(
-        "select checkpoint_id, parent_checkpoint_id, checkpoint->>'ts', metadata from checkpoints "
-        "where thread_id=%s and checkpoint_ns='' and metadata->>'run_id' = any(%s) "
-        "order by checkpoint_id", (tid, runs)).fetchall()
+    rows = lg_store.of_runs(c, tid, runs)
     return [_clean({"checkpoint_id": r[0], "parent_checkpoint_id": r[1], "ts": r[2],
                     "run_id": r[3].get("run_id"), "step": r[3].get("step"),
                     "source": r[3].get("source"), "metadata": r[3]}) for r in rows]
-
-
-def _signals(c, tid: str, cps: list[dict]) -> list[dict]:
-    """审批卡（__interrupt__）、主人的决定（__resume__）、节点报错（__error__）的原文。"""
-    from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
-    serde = JsonPlusSerializer()
-    by_id = {k["checkpoint_id"]: k for k in cps}
-    rows = c.execute(
-        "select checkpoint_id, task_id, channel, type, blob from checkpoint_writes "
-        "where thread_id=%s and checkpoint_ns='' and checkpoint_id = any(%s) "
-        "and channel = any(%s) order by checkpoint_id, idx",
-        (tid, list(by_id), list(_SIGNAL_CHANNELS))).fetchall()
-    # 同一个决定平台写两份：全局一份（空任务号）、任务一份；有任务那份就不重复列
-    owned = {r[0] for r in rows if r[2] == "__resume__" and r[1] != _NULL_TASK}
-    out = []
-    for cid, task, ch, typ, blob in rows:
-        if ch == "__resume__" and task == _NULL_TASK and cid in owned:
-            continue
-        try:
-            val = _jsonable(serde.loads_typed((typ, bytes(blob))))
-        except Exception as e:
-            val = f"（无法解码：{type(e).__name__}）"
-        out.append({"kind": ch.strip("_"), "checkpoint_id": cid, "task_id": task, "value": val})
-    return sorted(out, key=lambda x: (x["checkpoint_id"], x["kind"] == "resume"))
 
 
 def _pace(c, first, last) -> list[dict]:
@@ -176,7 +122,7 @@ def message_debug(tid: str, mid: str) -> dict | None:
             return None
         runs, ev = _events(c, tid, _run_ids(c, tid, turn))
         cps = _checkpoints(c, tid, runs)
-        signals = _signals(c, tid, cps)
+        signals = lg_store.signals(c, tid, [k["checkpoint_id"] for k in cps])
         first = min((r[1] for r in ev), default=None)
         last = max((r[1] for r in ev), default=None)
         pace = _pace(c, first, last)
@@ -191,10 +137,7 @@ def message_debug(tid: str, mid: str) -> dict | None:
     for r in ev:
         if r[2] == "run_started":
             cur = r[4]
-        elif r[2] == "tool_gated":
-            asking[cur] = r[5].get("verdict") == "ask"
-        elif r[2] in ("step", "tool_executed"):
-            asking[cur] = False
+        asking[cur] = loop_events.asking_after(r[2], r[5], asking.get(cur, False))
 
     run_out, errors = [], []
     for rid in runs:

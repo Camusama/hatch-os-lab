@@ -27,6 +27,10 @@ HTTP 接口（由 langgraph.json 的 http.app 挂在编排服务上，任一副�
   POST /hub/conversations/{tid}/ensure  打开对话前确保编排服务里有这条线程（修 thread not found）
   GET  /hub/conversations/{tid}/messages/{mid}/debug  该消息所属一轮的真实运行记录（只读，见 debug_view.py）
   POST /hub/tasks/{id}/approval      批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision}
+  GET  /hub/system                   设置页的整套系统现状（见 system_view.py）
+  GET  /hub/logs?source=             日志：backend / frontend / tunnel / 容器名
+  POST /hub/connections/{id}/{quarantine|restore}  断开 / 恢复和同伴助手的连接
+  GET|POST /hub/approval-levels      审批等级 {subject, level}，level 为 null = 跟随默认
   GET  /hub/arch                     架构状态：VM 睡醒 + 文件层连着没有（实况，见 cells.py）
   GET  /hub/arch/info                info 弹窗：镜像、容器、端口、路径，现查容器（见 archinfo.py）
   POST /hub/arch/vm/sleep            立刻让 VM 走正式休眠流程；有活在跑时 409
@@ -42,7 +46,7 @@ import json
 import re
 import uuid
 
-from agent import db, lg_client, schema
+from agent import db, lg_client, lg_store, loop_events, schema
 
 STATUSES = ("queued", "working", "waiting_user", "done", "failed")
 TERMINAL = ("done", "failed")
@@ -155,6 +159,23 @@ class MainNotDeletable(Exception):
     pass
 
 
+def _delete_loose_thread(c, tid: str) -> bool:
+    """不是对话、也没有被任何登记引用的线程（直连接口留下的残留）：连记录一起清掉。
+    子对话、队友、例行简报的线程不归这里删，返回 False。"""
+    if not _purge_threads(c, [tid]).get("checkpoints"):
+        return False
+    c.execute("delete from approval_levels where subject=%s", (f"thread:{tid}",))
+    _forget_thread(tid)
+    return True
+
+
+def _forget_thread(tid: str) -> None:
+    try:
+        lg_client.request("DELETE", f"/threads/{tid}", timeout=10)
+    except Exception:
+        pass  # 线程已不在或副本暂不可达：记录已删，残留线程不再被列出
+
+
 def delete_conversation(tid: str) -> bool:
     """删除一条侧聊。返回 False = 不存在；主对话抛 MainNotDeletable。
 
@@ -172,7 +193,7 @@ def delete_conversation(tid: str) -> bool:
         row = c.execute("select kind from conversations where thread_id=%s",
                         (tid,)).fetchone()
         if not row:
-            return False
+            return _delete_loose_thread(c, tid)
         if row[0] == "main":
             raise MainNotDeletable()
         subs = c.execute("select id, child_thread_id, status from subconversations "
@@ -197,44 +218,29 @@ def delete_conversation(tid: str) -> bool:
                   ([f"thread:{t}" for t in [tid] + [s_[1] for s_ in subs
                     if s_[1] and s_[2] != "running"]],))
         _purge_threads(c, [tid] + [s_[1] for s_ in subs if s_[1] and s_[2] != "running"])
-    try:
-        lg_client.request("DELETE", f"/threads/{tid}", timeout=10)
-    except Exception:
-        pass  # 线程已不在或副本暂不可达：记录已删，残留线程不再被列出
+    _forget_thread(tid)
     return True
 
 
-def _referenced_threads(c) -> set[str]:
-    """仍被引用、不许清的线程：现存对话、仍登记的子对话的线程、队友线程、例行任务简报线程。"""
-    out: set[str] = set()
-    for sql in ("select thread_id from conversations",
-                "select child_thread_id from subconversations",
-                "select thread_id from teammates",
-                "select brief_thread_id from routines"):
-        try:
-            out |= {r[0] for r in c.execute(sql).fetchall() if r[0]}
-        except Exception:
-            pass  # 表不存在（全新库）
-    return out
-
-
-_THREAD_TABLES = ("checkpoint_writes", "checkpoint_blobs", "checkpoints", "loop_events")
+def _kept_threads(c, live_only: bool = False) -> set[str]:
+    """不许清的线程：现存对话、登记着的子对话、队友、例行简报。
+    live_only：子对话只算父对话还在的那些（盘点孤儿时用）。"""
+    subs = "select child_thread_id from subconversations"
+    if live_only:
+        subs += " where parent_thread_id in (select thread_id from conversations)"
+    return {r[0] for r in c.execute(
+        "select thread_id from conversations union select thread_id from teammates "
+        f"union select brief_thread_id from routines union {subs}").fetchall() if r[0]}
 
 
 def _purge_threads(c, tids: list[str]) -> dict:
     """删这些线程的 checkpoint 与事件日志；仍被引用的线程一律跳过。"""
-    keep = _referenced_threads(c)
+    keep = _kept_threads(c)
     todo = [t for t in dict.fromkeys(tids) if t and t not in keep]
-    counts = {}
     if not todo:
-        return counts
-    for t in _THREAD_TABLES:
-        try:
-            cur = c.execute(f"delete from {t} where thread_id = any(%s)", (todo,))
-            counts[t] = cur.rowcount
-        except Exception:
-            counts[t] = 0
-    return counts
+        return {}
+    return {**lg_store.purge(c, todo), "loop_events": c.execute(
+        "delete from loop_events where thread_id = any(%s)", (todo,)).rowcount}
 
 
 def rename_conversation(tid: str, title: str) -> dict | None:
@@ -462,16 +468,8 @@ def inventory(c) -> dict:
     ).fetchall()
     orphan_sub_ids = [r[0] for r in orphan_subs]
     # 孤儿子对话的线程：仅当没有被「留下的」行引用时才清
-    keep_after = {r[0] for r in c.execute("select thread_id from conversations").fetchall()}
-    for sql in ("select thread_id from teammates", "select brief_thread_id from routines"):
-        try:
-            keep_after |= {r[0] for r in c.execute(sql).fetchall() if r[0]}
-        except Exception:
-            pass
-    for (t,) in c.execute("select child_thread_id from subconversations "
-                          f"where parent_thread_id in {live}").fetchall():
-        keep_after.add(t)
-    cp_threads = {r[0] for r in c.execute("select distinct thread_id from checkpoints").fetchall()}
+    keep_after = _kept_threads(c, live_only=True)
+    cp_threads = set(lg_store.thread_ids(c))
     ev_threads = {r[0] for r in c.execute("select distinct thread_id from loop_events").fetchall()}
     recent = {r[0] for r in c.execute(
         "select distinct thread_id from loop_events where ts > now() - interval '10 minutes'"
@@ -502,7 +500,7 @@ def inventory(c) -> dict:
 def counts(c) -> dict:
     out = {}
     for t in ("conversations", "agent_tasks", "agent_task_events", "subconversations",
-              "checkpoints", "checkpoint_blobs", "checkpoint_writes", "loop_events"):
+              "loop_events", *lg_store.TABLES):
         try:
             out[t] = c.execute(f"select count(*) from {t}").fetchone()[0]
         except Exception:
@@ -635,11 +633,8 @@ def task_progress(task_id: str) -> dict | None:
                     if kind == "tool_proposed":
                         tool_name[run_id] = p.get("tool")
                     label = _step_label(kind, p)
-                    if kind == "tool_gated":
-                        asking = p.get("verdict") == "ask"
-                    elif kind in ("step", "tool_executed"):
-                        asking = False
-                    elif kind == "run_finished" and asking:
+                    asking = loop_events.asking_after(kind, p, asking)
+                    if kind == "run_finished" and asking:
                         label = "停下等你审批"   # 挂在审批卡上的 run 也以 succeeded 收尾
                     if kind == "tool_executed" and tool_name.get(run_id):
                         label = f"工具 {tool_name[run_id]} 返回" + ("" if p.get("ok", True) else "（失败）")
@@ -803,6 +798,29 @@ def build_app(lifespan=None):
         from agent import archinfo
         return JSONResponse(await _run(archinfo.info))
 
+    async def system(req: Request):
+        from agent import system_view
+        return JSONResponse(await _run(system_view.snapshot))
+
+    async def logs(req: Request):
+        from agent import system_view
+        return JSONResponse(await _run(system_view.logs, req.query_params.get("source", "")))
+
+    async def connection(req: Request):
+        from agent import system_view
+        out, code = await _run(system_view.switch_connection, req.path_params["id"], req.path_params["action"])
+        return JSONResponse(out, status_code=code)
+
+    async def levels(req: Request):
+        from agent import approval_levels
+        try:
+            if req.method == "GET":
+                return JSONResponse(await _run(approval_levels.snapshot))
+            body = await req.json()
+            return JSONResponse(await _run(approval_levels.change, str(body.get("subject", "")), body.get("level")))
+        except ValueError as e:
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+
     async def vm_sleep(req: Request):
         from agent import cells
         out, code = await _run(cells.hibernate)
@@ -847,6 +865,10 @@ def build_app(lifespan=None):
         Route("/hub/tasks", tasks, methods=["GET"]),
         Route("/hub/engine", engine, methods=["GET"]),
         Route("/hub/pace", pace_state, methods=["GET"]),
+        Route("/hub/system", system, methods=["GET"]),
+        Route("/hub/logs", logs, methods=["GET"]),
+        Route("/hub/connections/{id}/{action}", connection, methods=["POST"]),
+        Route("/hub/approval-levels", levels, methods=["GET", "POST"]),
         Route("/hub/arch", arch, methods=["GET"]),
         Route("/hub/arch/info", arch_info, methods=["GET"]),
         Route("/hub/arch/vm/sleep", vm_sleep, methods=["POST"]),

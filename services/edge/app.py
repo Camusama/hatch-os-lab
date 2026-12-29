@@ -217,6 +217,13 @@ class H(BaseHTTPRequestHandler):
                 self._json(d.code, d.body)
             except Exception as e:
                 self._json(502, {"error": str(e)})
+        elif self.path == "/status":
+            if not self._main_agent():
+                return
+            try:
+                self._json(200, ask_sentinel("/status"))
+            except Exception as e:
+                self._json(502, {"error": str(e)})
         elif self.path == "/loginagent-health":
             try:
                 self._json(200, call("http://loginagent:8008/health"))

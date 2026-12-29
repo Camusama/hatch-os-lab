@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Decision, DecisionWithEdits, HITLRequest, SubmitType } from "../types";
+import { Decision, DecisionWithEdits, HITLRequest, SubmitType } from "@/lib/agent-inbox-types";
 import { buildDecisionFromState, createDefaultHumanResponse } from "../utils";
 
 interface UseInterruptedActionsInput {

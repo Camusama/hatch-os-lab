@@ -364,8 +364,8 @@ export function Thread() {
     const context =
       Object.keys(artifactContext).length > 0 ? artifactContext : undefined;
 
-    // 正在回复时也能发：先排队，不打断当前这轮
-    if (isLoading && threadId)
+    // 正在回复、或对话还没装载好时也能发：先排队，轮到了自动发出，不会落到别的线程上
+    if (threadId && (isLoading || stream.loadedThreadId !== threadId))
       setOutbox((q) => [...q, { tid: threadId, message: newHumanMessage, context }]);
     else submitHuman(newHumanMessage, context);
 

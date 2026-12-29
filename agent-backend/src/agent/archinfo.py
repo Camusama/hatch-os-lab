@@ -7,10 +7,9 @@
 """
 import logging
 import os
-import re
 import urllib.parse
 
-from agent import cells, edge_client, home_client, vmprovider
+from agent import cells, containers, edge_client, home_client, vmprovider
 
 _log = logging.getLogger(__name__)
 
@@ -57,17 +56,15 @@ def _mapped(p: dict) -> str:
 
 
 def vm_info() -> dict:
-    p = vmprovider.provider_for(cells.VM)
-    cs = p.containers()
+    if vmprovider.provider_for(cells.VM) is not vmprovider.local_provider():
+        raise LookupError("VM 不在本栈的容器里")
+    cs = containers.inspect_all()
     box, sentinel = cs[cells.VM], cs["sentinel"]
     edge, edge_port = _publisher(cs, _port_of("EDGE_URL", edge_client.DEFAULT_URL))
-    # 睡着时容器里没有进程可查，端口取 sentinel 转发命令时真正用的地址
-    route = re.search(r"http://sandbox:(\d+)", p.read_live(sentinel["name"], "cat /app/app.py"))
-    if not route:
-        raise LookupError("sentinel 里找不到 VM 的地址")
-    port = int(route[1])
+    # 睡着时容器里没有进程可查，端口由 sentinel 报：就是它转发命令时真正用的地址
+    port = edge_client.request("/status", None, main_agent=True, method="GET")["sandbox"]["port"]
     if box["running"]:
-        now = "正在监听" if port in parse_live(p.read_live(box["name"], _LIVE))["ports"] else "没有在监听"
+        now = "正在监听" if port in parse_live(containers.read_live(box["name"], _LIVE))["ports"] else "没有在监听"
     else:
         now = "VM 睡着，暂时没在监听"
     boxes = [_box(box, "命令在这里面跑"), _box(edge, "入口，接后端发来的命令"),
@@ -86,15 +83,14 @@ def vm_info() -> dict:
     if not any(m["path"].startswith(("/home", "/export")) for m in box["mounts"]):
         how.append("它没有挂家目录，家目录由文件层读写。")
     paths = [{"label": "卷", "value": f"{m['path']} ← {m['source']}"} for m in box["mounts"]]
-    paths.append({"label": "启停用的套接字", "value": p.docker_host()})
+    paths.append({"label": "启停用的套接字", "value": containers.host()})
     return {"containers": boxes, "how": how, "ports": ports, "paths": paths}
 
 
 def fs_info() -> dict:
-    p = vmprovider.provider_for("runtime-cell")   # 文件层不在云端 VM 里时，这里会落回本地
-    cs = p.containers()
+    cs = containers.inspect_all()
     srv, api = _publisher(cs, _port_of("HOME_API_URL", home_client.DEFAULT_URL))
-    live = parse_live(p.read_live(srv["name"], _LIVE))
+    live = parse_live(containers.read_live(srv["name"], _LIVE))
     disk = next((m for m in live["mounts"] if m[0] == srv["env"].get("DEV")), None)
     if not disk:
         raise LookupError("家目录的盘没有挂上")
@@ -108,7 +104,7 @@ def fs_info() -> dict:
         boxes.append(_box(rt, "常驻，挂着同一份家目录并报心跳"))
         if rt["running"]:
             paths += [{"label": f"{rt['name']} 的挂载", "value": f"{m[1]} ← {m[0]}"}
-                      for m in parse_live(p.read_live(rt["name"], _LIVE))["mounts"] if m[2].startswith("nfs")]
+                      for m in parse_live(containers.read_live(rt["name"], _LIVE))["mounts"] if m[2].startswith("nfs")]
     paths += [{"label": "卷", "value": f"{m['path']} ← {m['source']}"} for m in srv["mounts"]]
     paths += [{"label": "活盘套接字", "value": s} for s in live["sockets"]]
     return {"containers": boxes, "ports": ports, "paths": paths, "how": [

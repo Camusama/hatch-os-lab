@@ -1,0 +1,34 @@
+name: checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --frozen --python 3.12
+        working-directory: agent-backend
+      # 含「服务间各存一份的文件必须逐字相同」、分层、审批契约（contract_tests / layers_tests）
+      - run: agent-backend/tests/run_all.sh
+      - run: agent-backend/tests/run_db.sh
+        env:
+          DOCKER_HOST: unix:///var/run/docker.sock
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent-chat-ui
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: agent-chat-ui/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm exec tsc --noEmit
+      - run: node --experimental-strip-types scripts/layers.test.mts
+      - run: node --experimental-strip-types scripts/plain-words.test.mts
