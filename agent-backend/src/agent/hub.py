@@ -17,7 +17,7 @@ _run_child 一行都不用改，也不会漏登。
 peer / fork 这类同步工具由 graph.py 里的 @tracked 装饰器登记。
 
 HTTP 接口（由 langgraph.json 的 http.app 挂在编排服务上，任一副本都能答）：
-  GET  /hub/conversations            主对话（没有就建）+ 所有侧聊
+  GET  /hub/conversations            主对话（没有就建）+ 定时任务的对话 + 所有侧聊
   POST /hub/conversations/side       新建空白侧聊 {title?}（branch 参数已废弃、被忽略）
   PATCH /hub/conversations/{tid}     改标题
   DELETE /hub/conversations/{tid}    删侧聊；主对话不可删（409）。语义见 delete_conversation
@@ -160,15 +160,30 @@ def _reregister(conv: dict):
         pass
 
 
+_ROUTINE_TITLES = {"daily-brief": "每日简报"}
+
+
+def routine_conversations() -> list[dict]:
+    """定时任务自己写的对话（每日简报）。直接读 routines 表，不进 conversations：
+    那张表里的对话能删、能改名，还受主对话的派单护栏管，都会影响定时写入。"""
+    with _pg() as c:
+        rows = c.execute("select brief_thread_id, name from routines "
+                         "where brief_thread_id is not null order by name").fetchall()
+    return [{"thread_id": tid, "kind": "routine", "parent_thread_id": None,
+             "title": _ROUTINE_TITLES.get(name, name), "created_at": None}
+            for tid, name in rows]
+
+
 def list_conversations() -> dict:
     main = ensure_main()
+    routines = routine_conversations()
     with _pg() as c:
         rows = c.execute(f"select {_CONV_COLS} from conversations "
                          "where kind='side' order by created_at").fetchall()
     sides = [_conv_row(r) for r in rows]
-    for conv in [main, *sides]:
+    for conv in [main, *routines, *sides]:
         _reregister(conv)
-    return {"main": main, "sides": sides}
+    return {"main": main, "routines": routines, "sides": sides}
 
 
 def ensure_conversation(tid: str) -> dict | None:
@@ -178,10 +193,10 @@ def ensure_conversation(tid: str) -> dict | None:
     with _pg() as c:
         row = c.execute(f"select {_CONV_COLS} from conversations where thread_id=%s",
                         (tid,)).fetchone()
-    if not row:
-        return None
-    conv = _conv_row(row)
-    _reregister(conv)
+    conv = _conv_row(row) if row else next(
+        (r for r in routine_conversations() if r["thread_id"] == tid), None)
+    if conv:
+        _reregister(conv)
     return conv
 
 
@@ -422,8 +437,12 @@ def bump_rev(tid: str) -> None:
 
 
 def revs() -> dict[str, int]:
+    """每条对话的版本号，变了前端就重读。定时任务的对话用最近一次成功的时间当版本号。"""
     with _pg() as c:
-        return dict(c.execute("select thread_id, rev from conversations where rev > 0").fetchall())
+        return dict(c.execute(
+            "select thread_id, rev from conversations where rev > 0 union all "
+            "select brief_thread_id, extract(epoch from last_ok_at)::bigint from routines "
+            "where brief_thread_id is not null and last_ok_at is not null").fetchall())
 
 
 def _child_approval(child_tid) -> dict | None:

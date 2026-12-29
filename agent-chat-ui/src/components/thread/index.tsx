@@ -402,10 +402,13 @@ export function Thread() {
   };
 
   const chatStarted = !!threadId || !!messages.length;
+  // 定时任务写的对话只读：发消息、改旧消息、重新回答都会改动它的历史，影响下一次写入
+  const routine = hub.routines.find((x) => x.thread_id === threadId);
+  const readOnly = !!routine;
   const convTitle =
     !threadId || threadId === hub.main?.thread_id
       ? "主对话"
-      : (hub.sides.find((x) => x.thread_id === threadId)?.title ?? "侧聊");
+      : (routine?.title ?? hub.sides.find((x) => x.thread_id === threadId)?.title ?? "侧聊");
   const hasNoAIOrToolMessages = !messages.find(
     (m) => m.type === "ai" || m.type === "tool",
   );
@@ -527,7 +530,9 @@ export function Thread() {
                       data-testid="empty-hint"
                       className="text-ink-tertiary pt-[22vh] text-center text-[15px]"
                     >
-                      {threadId && threadId !== hub.main?.thread_id
+                      {readOnly
+                        ? "还没有内容，定时任务跑过后会写在这里"
+                        : threadId && threadId !== hub.main?.thread_id
                         ? "这是一条空白侧聊，随便问点什么"
                         : "有什么可以帮你？"}
                     </div>
@@ -540,13 +545,14 @@ export function Thread() {
                           key={message.id || `${message.type}-${index}`}
                           message={message}
                           isLoading={isLoading}
+                          readOnly={readOnly}
                         />
                       ) : (
                         <AssistantMessage
                           key={message.id || `${message.type}-${index}`}
                           message={message}
                           isLoading={isLoading}
-                          handleRegenerate={handleRegenerate}
+                          handleRegenerate={readOnly ? undefined : handleRegenerate}
                         />
                       ),
                     )}
@@ -575,10 +581,19 @@ export function Thread() {
 
                   <ScrollToBottom className="animate-in fade-in-0 zoom-in-95 bg-menu text-ink-secondary hover:text-ink shadow-float absolute bottom-full left-1/2 mb-4 h-8 -translate-x-1/2 gap-1.5 rounded-full border-0 px-3 text-[13px] ring-[0.5px] ring-ink/10" />
 
+                  {readOnly && (
+                    <div
+                      data-testid="routine-readonly"
+                      className="text-ink-tertiary mx-auto w-full max-w-[47rem] px-4 py-2 text-center text-[13px]"
+                    >
+                      这条对话由系统定时写入，只能查看。想追问，请到主对话里说。
+                    </div>
+                  )}
                   <div
                     ref={dropRef}
                     className={cn(
                       "composer-shell bg-composer shadow-composer relative z-10 mx-auto w-full max-w-[47rem] rounded-[22px] p-2 ring-[0.5px] transition-shadow",
+                      readOnly && "hidden", // 只藏不卸载：拖放上传的监听挂在这个元素上
                       dragOver
                         ? "ring-brand ring-2"
                         : "ring-ink/10 focus-within:ring-ink/20 hover:ring-ink/20",

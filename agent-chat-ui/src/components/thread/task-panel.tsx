@@ -235,10 +235,10 @@ function TaskCard({ t, convName }: { t: HubTask; convName: string }) {
 
 /** 右栏：只显示当前对话派出的任务（任务名 / 真实状态 / 所属对话），状态实时变化，完成后带结果。1280 以下是抽屉。 */
 export function TaskPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { tasks: allTasks, main, sides, live } = useHub();
+  const { tasks: allTasks, main, routines, sides, live } = useHub();
   const [threadId] = useQueryState("threadId");
   const name = (id: string | null) =>
-    !id ? "—" : id === main?.thread_id ? "主对话" : (sides.find((s) => s.thread_id === id)?.title ?? "侧聊");
+    !id ? "—" : id === main?.thread_id ? "主对话" : ([...routines, ...sides].find((s) => s.thread_id === id)?.title ?? "侧聊");
   const tasks = allTasks.filter((t) => !!threadId && t.conversation_id === threadId);
   const active = tasks.filter((t) => ["queued", "working", "waiting_user"].includes(t.status));
   const finished = tasks.filter((t) => t.status === "done" || t.status === "failed");

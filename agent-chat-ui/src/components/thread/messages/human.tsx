@@ -37,9 +37,12 @@ function EditableContent({
 export function HumanMessage({
   message,
   isLoading,
+  readOnly = false,
 }: {
   message: Message;
   isLoading: boolean;
+  /** 定时任务的对话：这里的「用户消息」其实是系统交给助手的材料，收起显示，不可编辑 */
+  readOnly?: boolean;
 }) {
   const thread = useStreamContext();
   const meta = thread.getMessagesMetadata(message);
@@ -72,6 +75,15 @@ export function HumanMessage({
       },
     );
   };
+
+  if (readOnly) {
+    return (
+      <details data-testid="routine-material" className="text-ink-tertiary text-[13px]">
+        <summary className="hover:text-ink w-fit cursor-pointer">系统交给助手的材料</summary>
+        <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{contentString}</p>
+      </details>
+    );
+  }
 
   return (
     <div

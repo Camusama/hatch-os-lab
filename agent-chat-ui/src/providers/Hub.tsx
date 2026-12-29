@@ -2,7 +2,7 @@
 
 /**
  * 对话与任务的前端状态（对照 MausBot）：
- *  - conversations：一条主对话 + 若干侧聊（用 + 从主对话分出来）；
+ *  - conversations：一条主对话 + 若干侧聊（用 + 从主对话分出来）+ 定时任务写的对话（只读）；
  *  - tasks：派出去的任务登记表，经 SSE 实时更新，右侧面板读它。
  */
 import {
@@ -19,10 +19,10 @@ import { toast } from "sonner";
 
 export type Conversation = {
   thread_id: string;
-  kind: "main" | "side";
+  kind: "main" | "side" | "routine";
   parent_thread_id: string | null;
   title: string;
-  created_at: string;
+  created_at: string | null;
 };
 
 export type TaskStatus = "queued" | "working" | "waiting_user" | "done" | "failed";
@@ -43,6 +43,8 @@ export type HubTask = {
 
 type HubCtx = {
   main: Conversation | null;
+  /** 定时任务写的对话（每日简报）：只能看，不能发消息、不能删 */
+  routines: Conversation[];
   sides: Conversation[];
   tasks: HubTask[];
   /** 每条对话的版本号：后台写入结果卡 / 合成答复时 +1 */
@@ -60,6 +62,7 @@ const Ctx = createContext<HubCtx | undefined>(undefined);
 export function HubProvider({ children }: { children: ReactNode }) {
   const [threadId, setThreadId] = useQueryState("threadId");
   const [main, setMain] = useState<Conversation | null>(null);
+  const [routines, setRoutines] = useState<Conversation[]>([]);
   const [sides, setSides] = useState<Conversation[]>([]);
   const [tasks, setTasks] = useState<HubTask[]>([]);
   const [revs, setRevs] = useState<Record<string, number>>({});
@@ -74,6 +77,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       if (!r.ok) return;
       const j = await r.json();
       setMain(j.main);
+      setRoutines(j.routines ?? []);
       // 占位条还没对上真实 id 时保留它，避免被一次刷新冲掉（对齐后由 createSide 换成真条目）
       const real: Conversation[] = j.sides ?? [];
       setSides(pendingRef.current ? [...real, pendingRef.current] : real);
@@ -189,16 +193,16 @@ export function HubProvider({ children }: { children: ReactNode }) {
   // 当前打开的对话已不在列表里（别处删了/清库）→ 回到主对话，不停在 404 的空白页
   useEffect(() => {
     if (!threadId || !main || pendingSideId) return;
-    if (threadId === main.thread_id || sides.some((s) => s.thread_id === threadId)) return;
+    if ([main, ...routines, ...sides].some((c) => c.thread_id === threadId)) return;
     if (!bootRef.current) return;
     const t = setTimeout(() => void setThreadId(main.thread_id), 300);
     return () => clearTimeout(t);
-  }, [threadId, main, sides, pendingSideId, setThreadId]);
+  }, [threadId, main, routines, sides, pendingSideId, setThreadId]);
 
   void threadId;
   return (
     <Ctx.Provider
-      value={{ main, sides, tasks, revs, live, pendingSideId, createSide, deleteSide, refreshConversations }}
+      value={{ main, routines, sides, tasks, revs, live, pendingSideId, createSide, deleteSide, refreshConversations }}
     >
       {children}
     </Ctx.Provider>

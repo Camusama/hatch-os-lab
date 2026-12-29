@@ -161,7 +161,8 @@ export function AssistantMessage({
 }: {
   message: Message | undefined;
   isLoading: boolean;
-  handleRegenerate: (parentCheckpoint: Checkpoint | null | undefined) => void;
+  /** 不传 = 只读对话，不显示「重新回答」 */
+  handleRegenerate?: (parentCheckpoint: Checkpoint | null | undefined) => void;
 }) {
   const content = message?.content ?? [];
   const contentString = getContentString(content);
@@ -280,7 +281,7 @@ export function AssistantMessage({
                 messageId={message?.id}
                 isLoading={isLoading}
                 isAiMessage={true}
-                handleRegenerate={() => handleRegenerate(parentCheckpoint)}
+                handleRegenerate={handleRegenerate && (() => handleRegenerate(parentCheckpoint))}
               />
             </div>
           </>
