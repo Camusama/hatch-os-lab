@@ -60,6 +60,11 @@ def ended(parent: str, sub_id: str) -> tuple | None:
                          "from subconversations where id=%s and parent_thread_id=%s", (sub_id, parent)).fetchone()
 
 
+def ids_of(c, parent: str) -> list[str]:
+    """这条对话派出去的任务。"""
+    return [r[0] for r in c.execute("select id from subconversations where parent_thread_id=%s", (parent,)).fetchall()]
+
+
 def lock(c, sub_id: str) -> None:
     """锁住登记行直到事务结束：收尾和补话不会互相错过。"""
     c.execute("select 1 from subconversations where id=%s for update", (sub_id,))

@@ -157,6 +157,8 @@ for t in ("pace_state", "cell_activity"):
     except Exception as e:
         check(f"请求内不能写 {t}", type(e).__name__, "InsufficientPrivilege")
 check("主人 /hub/pace 有档位", get("/hub/pace", token()).json()["tier"], "idle")
+rows(OWNER, "insert into thread_compute (thread_id, compute) values (%s, 'host') returning 1", side["thread_id"])
+check("每条对话选的端：归主人，换个 UID 看不到", [rows(u, "select compute, owner_uid::text from thread_compute") for u in (OWNER, OTHER)], [[("host", OWNER)], []])
 check("换个 UID 改不动", rows(OTHER, "update conversations set title='x' returning 1"), [])
 try:
     rows(OTHER, "insert into conversations (thread_id, kind, owner_uid) values ('z','side',%s) returning 1", OWNER)

@@ -59,5 +59,6 @@ def record_event(kind, /, **payload) -> None:
 
 def record_touch(target: str, op: str, detail: str) -> None:
     """记一笔真的发生过的动作（target: vm | host | cloud | fs），给界面「架构状态」显示。
-    只在动作成功之后调；被拦下、没跑成、没读到的都不记。"""
-    record_event("touched", target=target, op=op, detail=detail[:300])
+    只在动作成功之后调；被拦下、没跑成、没读到的都不记。
+    带上任务编号：常驻队友的线程是几条对话共用的，光看线程分不出是替谁跑的。"""
+    record_event("touched", target=target, op=op, detail=detail[:300], sub_id=sub_id() or None)

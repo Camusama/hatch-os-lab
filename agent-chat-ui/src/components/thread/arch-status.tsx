@@ -125,15 +125,15 @@ function RecentList({ id, title, items, empty }: { id: string; title?: string; i
   );
 }
 
-/** 只看当前选中那一端的最近命令；没得选的对话按默认端（沙箱）。 */
+/** 只看这条对话（含它派出去的任务）在当前选中那一端的最近命令；没得选的对话按默认端（沙箱）。 */
 function recentOf(arch: Arch | null): { id: string; title: string; items?: RecentActions } {
   switch (arch?.compute?.current) {
     case "host":
-      return { id: "host", title: "本地电脑上最近的命令", items: arch.compute.recent.host };
+      return { id: "host", title: "这条对话在本地电脑上最近的命令", items: arch.compute.recent.host };
     case "cloud":
-      return { id: "cloud", title: "云端最近的命令", items: arch.compute.recent.cloud };
+      return { id: "cloud", title: "这条对话在云端最近的命令", items: arch.compute.recent.cloud };
     default:
-      return { id: "vm", title: "沙箱里最近的命令", items: arch?.vm.recent };
+      return { id: "vm", title: "这条对话在沙箱里最近的命令", items: arch?.vm.recent };
   }
 }
 

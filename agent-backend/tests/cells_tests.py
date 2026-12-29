@@ -107,17 +107,23 @@ class _Rows:
     def __enter__(self): return self
     def __exit__(self, *a): return False
     def execute(self, q, a):
-        got = [r for r in reversed(self.rows) if r[4] == a[0]][:a[1]]
+        if "subconversations" in q:
+            return type("R", (), {"fetchall": lambda _s: [("kid",)]})()
+        if "thread_compute" in q:
+            return type("R", (), {"fetchone": lambda _s: ("host",)})()
+        got = [r for r in reversed(self.rows) if r[4] == a[0] and (len(a) == 2 or r[5] in (a[1], *a[2]))][:a[-1]]
         return type("R", (), {"fetchall": lambda _s: [r[:4] for r in got]})()
 
 
 _t = _dt.datetime(2026, 12, 28, tzinfo=_dt.timezone.utc)
 _real = cells.db.connect
-cells.db.connect = lambda *a, **k: _Rows([(i, _t, "exec", f"c{i}", "vm") for i in range(5)] + [(8, _t, "exec", "mac", "host")] + [(9, _t, "read", "a.md", "fs")])
-_a = arch_status._activity("")
-check("VM 只留最近 3 条、新的在前", [x["detail"] for x in _a["vm"]], ["c4", "c3", "c2"])
+cells.db.connect = lambda *a, **k: _Rows([(i, _t, "exec", f"c{i}", "vm", "kid" if i == 3 else "t") for i in range(5)] + [(6, _t, "exec", "x", "vm", "别的对话"),
+    (7, _t, "exec", "y", "host", "别的对话"), (8, _t, "exec", "mac", "host", "t"), (9, _t, "read", "a.md", "fs", "别的对话")])
+_a = arch_status._activity("t")
+check("VM 只留最近 3 条、新的在前；算上派出去的任务，不算别的对话", [x["detail"] for x in _a["vm"]], ["c4", "c3", "c2"])
 check("本地电脑的命令单独一份，不混进 VM", ([x["detail"] for x in _a["host"]], _a["cloud"]), (["mac"], []))
-check("文件的记录不混进 VM", [x["detail"] for x in _a["fs"]], ["a.md"])
+check("文件的记录不混进 VM，也不分对话", [x["detail"] for x in _a["fs"]], ["a.md"])
+check("没打开对话：不拿别的对话的命令充数", [arch_status._activity("")[k] for k in ("vm", "host", "cloud")], [[], [], []])
 
 
 def _down(*a, **k):

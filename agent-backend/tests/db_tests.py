@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """要真库才测得出来的：任务登记的映射与删除竞争、VM 授权与审计。由 tests/run_db.sh 调用，只许对一次性库跑。"""
 import faulthandler
+import json
 import os
 import pathlib
 import sys
@@ -13,7 +14,7 @@ DSN = os.environ["TEST_DATABASE_URL"]
 assert "127.0.0.1" in DSN, "只许对着本地一次性库跑"
 os.environ.update(DATABASE_URL=DSN, SUBAGENT_BASE_URL="http://127.0.0.1:9", AGENT_LOOP_EVENTS_FILE=os.devnull)
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import child_reports, computes, conversations, db, forks, lg_client, mailbox, maintenance, runctx, schema, subconversations, tasks, vmops, vmprovider  # noqa: E402
+from agent import arch_status, child_reports, computes, conversations, db, forks, lg_client, mailbox, maintenance, runctx, schema, subconversations, tasks, vmops, vmprovider  # noqa: E402
 from agent.policy import approval  # noqa: E402
 
 BAD = 0
@@ -226,6 +227,17 @@ sub("kid", "k")
 q("update subconversations set provenance='{\"compute\": \"host\"}' where id='kid'")
 computes.switch("k", "sandbox")
 check("派出去的任务按派出时的端，主对话再切不影响它", (now("c-kid", "kid"), subconversations.agent_and_env("kid")[1], now("k")), ("host", "host", "sandbox"))
+# 面板的最近命令也按对话：A 在本地、B 在沙箱，各看各的；派出去的任务算在派它的那条里
+for t, target, cmd, sid in (("k", "host", "甲在本地", None), ("c-kid", "host", "甲派的任务", "kid"), ("k2", "vm", "乙在沙箱", None),
+                            ("c-kid", "host", "同一个队友替别的对话跑的", "别人的任务")):
+    q("insert into loop_events (thread_id, kind, payload) values (%s, 'touched', %s)", t,
+      json.dumps({"target": target, "op": "exec", "detail": cmd, "sub_id": sid}))
+seen = lambda t: {k: [x["detail"] for x in arch_status._activity(t)[k]] for k in ("vm", "host")}  # noqa: E731
+check("最近命令：甲只看到自己和它派的任务", seen("k"), {"vm": [], "host": ["甲派的任务", "甲在本地"]})
+check("最近命令：乙只看到自己的", seen("k2"), {"vm": ["乙在沙箱"], "host": []})
+q("insert into conversations (thread_id, kind, title) values ('k3','side','新开的')")
+check("别的对话切过之后，新对话仍从沙箱开始", (computes.switch("k", "host"), now("k3"), now("k2"))[1:], ("sandbox", "sandbox"))
+computes.switch("k", "sandbox")
 runctx.thread_id, runctx.sub_id = real_tid, real_sub
 os.environ["HOST_WORKSPACE"] = tempfile.mkdtemp()
 n = len(ran)

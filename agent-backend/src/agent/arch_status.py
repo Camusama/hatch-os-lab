@@ -8,7 +8,7 @@ import logging
 import time
 import urllib.error
 
-from agent import cells, computes, db, home_client, lg_client, vmprovider
+from agent import cells, computes, db, home_client, lg_client, subconversations, vmprovider
 
 _log = logging.getLogger(__name__)
 RECENT_MAX = 3
@@ -31,15 +31,30 @@ def _recent(c, target: str) -> list[dict]:
     rows = c.execute("select id, ts, payload->>'op', payload->>'detail' from loop_events "
                      "where kind='touched' and payload->>'target'=%s order by id desc limit %s",
                      (target, RECENT_MAX)).fetchall()
+    return _shown(rows)
+
+
+def _recent_of(c, target: str, tid: str, subs: list[str]) -> list[dict]:
+    """同上，只要这条对话自己跑的，和它派出去的任务（subs）跑的。"""
+    rows = c.execute("select id, ts, payload->>'op', payload->>'detail' from loop_events "
+                     "where kind='touched' and payload->>'target'=%s "
+                     "and (thread_id=%s or payload->>'sub_id' = any(%s)) order by id desc limit %s",
+                     (target, tid, subs, RECENT_MAX)).fetchall()
+    return _shown(rows)
+
+
+def _shown(rows: list[tuple]) -> list[dict]:
     return [{"id": r[0], "at": r[1].isoformat(), "op": r[2], "detail": r[3]} for r in rows]
 
 
 def _activity(tid: str) -> dict:
-    """读不到就给 None，界面照实说读不到，不当成「没有动作」。"""
+    """读不到就给 None，界面照实说读不到，不当成「没有动作」。
+    各端的命令只列这条对话的（含它派出去的任务），别的对话在跑什么不混进来；文件层是大家共用的，不分对话。"""
     try:
         with db.connect() as c:
+            subs = subconversations.ids_of(c, tid) if tid else []
             return {"compute": computes.of_thread(c, tid) if tid else None,
-                    **{t: _recent(c, t) for t in ("vm", "host", "cloud", "fs")}}
+                    **{t: _recent_of(c, t, tid, subs) for t in ("vm", "host", "cloud")}, "fs": _recent(c, "fs")}
     except Exception as exc:
         _log.warning("读最近动作失败：%s", exc)
         return dict.fromkeys(("compute", "vm", "host", "cloud", "fs"))
@@ -80,7 +95,7 @@ def _fs() -> dict:
 
 
 def arch_status(tid: str = "") -> dict:
-    """tid 是界面上打开的对话：选哪个算力端是按对话的，其余是全局实况。最近命令按端分开。"""
+    """tid 是界面上打开的对话：选哪个算力端、最近跑过哪些命令是按对话的，其余是全局实况。"""
     try:
         vm = _vm()
     except Exception as exc:
