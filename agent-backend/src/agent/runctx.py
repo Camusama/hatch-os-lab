@@ -39,7 +39,7 @@ def turn_ref() -> tuple[str, int]:
 EVENTS_ON = loop_settings.agent_loop() == "omb"
 
 
-def record_event_to(tid, kind, **payload) -> None:
+def record_event_to(tid, kind, /, **payload) -> None:
     """往指定线程写一条事件（仅 omb loop）；任何失败都不影响一轮。"""
     if not EVENTS_ON:
         return
@@ -50,7 +50,7 @@ def record_event_to(tid, kind, **payload) -> None:
         _log.debug("事件 %s 没记下：%s", kind, exc)
 
 
-def record_event(kind, **payload) -> None:
+def record_event(kind, /, **payload) -> None:
     """同上，写到当前线程，并带上引擎名。"""
     if EVENTS_ON:
         from agent import engines

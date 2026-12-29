@@ -50,7 +50,7 @@ def load_skill(name: str) -> str:
         out = home_look("read", f"skills/{name}/SKILL.md")
     except Exception as e:
         return f"加载技能失败：{e}"
-    if "not a file" in str(out)[:200]:
+    if home_client.is_missing_file(out):
         # 家目录只存指令型技能（skills/<名>/SKILL.md）；weather 这类执行型技能是
         # 沙箱技能库里的 <名>.py，走 list_skills / run_skill，不在这里。
         return (f"家目录里没有指令型技能「{name}」（skills/{name}/SKILL.md 不存在）。\n"

@@ -93,9 +93,10 @@ def _pg_insert(row: dict) -> bool:
         return False
 
 
-def emit(kind: str, thread_id: str | None, step: int | None = None,
+def emit(kind: str, thread_id: str | None, /, step: int | None = None,
          run_id: str | None = None, **payload) -> dict | None:
-    """写一条事件。返回写下的行（便于测试），任何失败返回 None，绝不抛。"""
+    """写一条事件。返回写下的行（便于测试），任何失败返回 None，绝不抛。
+    前两个只能按位置传：payload 里也会有叫 kind 的字段，否则重名，在进函数之前就抛错。"""
     try:
         if kind not in EVENT_KINDS:
             payload["_unknown_kind"] = kind

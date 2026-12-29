@@ -11,7 +11,7 @@ langgraph.json 的 http.app 指向 server.py 的 app（= api.py 的接口套上�
       不带 UID，数据层按后台身份执行。令牌只在 .env 里，
       由 lg_client.py 显式带上；别处发出的请求不会带。
 
-配置缺失一律拒绝，不回落成放行。凭证验完就从请求头里摘掉，不进 run 配置、检查点和日志。
+配置缺失一律拒绝，不回落成放行；登录公钥拉不到也拒绝，但回 503 而不是「令牌无效」。凭证验完就从请求头里摘掉，不进 run 配置、检查点和日志。
 """
 from __future__ import annotations
 
@@ -54,7 +54,10 @@ def verify_user(token: str) -> str:
                             algorithms=["ES256", "RS256"], audience="authenticated",
                             issuer=f"{base}/auth/v1",
                             options={"require": ["exp", "sub", "iss", "aud"]})
-    except Exception as exc:   # 公钥拉不到也会走到这里，日志里分得清
+    except jwt.PyJWKClientConnectionError as exc:   # 令牌没验成，不是令牌不对：别让用户白白重新登录
+        _log.warning("登录公钥拉不到，这次没法验令牌：%s", exc)
+        raise Denied(503, "auth_unavailable") from None
+    except Exception as exc:
         _log.info("登录令牌没通过校验：%s: %s", type(exc).__name__, exc)
         raise Denied(401, "invalid_token") from None
     allowed = {e.strip().lower() for e in _env("AUTH_ALLOWED_EMAILS").split(",") if e.strip()}

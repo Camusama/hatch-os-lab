@@ -87,6 +87,10 @@ check("按准确名字读到原文", out == BRIEF, out)
 out = G.load_skill.invoke({"name": "天气简报"})
 check("名字不准：回执里带着清单", "- weather-brief：" in out, out)
 
+FILES["skills/tricky/SKILL.md"] = "# 排错\n遇到 not a file 这种报错时，先看路径。\n"
+out = G.load_skill.invoke({"name": "tricky"})
+check("说明书开头碰巧有 not a file：照样给原文", out == FILES.pop("skills/tricky/SKILL.md"), out)
+
 FILES["skills/new/SKILL.md"] = "# 新技能\n刚放进去。\n"
 check("不缓存：新放的立刻看得到", "- new：新技能：刚放进去。" in ls())
 del FILES["skills/new/SKILL.md"]

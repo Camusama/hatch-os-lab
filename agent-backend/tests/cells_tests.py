@@ -127,6 +127,61 @@ cells.db.connect = _down
 check("读不到就说读不到", arch_status._activity(), {"vm": None, "fs": None})
 cells.db.connect = _real
 
+# ---- 动手前的唤醒：查不到睡醒登记就不放行，和审批的「查不到就拒绝」同向
+from agent import forks  # noqa: E402
+
+
+class Db:
+    """cell_activity 与 forks 两张表的替身，只认 ensure_awake / forks.awake 用到的几条语句。"""
+
+    def __init__(self, cells_=None, forks_=None):
+        self.cells, self.forks, self.found = cells_ or {}, forks_ or {}, None
+
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def fetchone(self): return self.found
+
+    def execute(self, q, args=()):
+        key = args[-1] if args else None
+        self.found = None
+        if q.startswith("update") and "state='running' returning" in q:
+            self.found = (1,) if self.cells.get(key) == "running" else None
+        elif q.startswith("update") and "set state='running'" in q:
+            self.cells[key] = "running"
+        elif q.startswith("select state"):
+            self.found = (self.cells[key],) if key in self.cells else None
+        elif q.startswith("select container"):
+            self.found = (self.forks[key],) if key in self.forks else None
+        elif q.startswith("select count"):
+            self.found = (0,)
+        return self
+
+
+started = []
+Provider = type("Provider", (), {"start": lambda _s, c: started.append(c), "probe": lambda _s, c: {}})
+_provider_for, cells.vmprovider.provider_for = cells.vmprovider.provider_for, lambda c: Provider()
+cells.pace.wake = lambda why: None
+
+
+def wake(fn, name, db):
+    """(放行了没有, 启动过谁)"""
+    started.clear()
+    cells.db.connect = (lambda *a, **k: db) if db else _down
+    return fn(name) is None, list(started)
+
+
+check("醒着：放行，不重复启动", wake(cells.ensure_awake, "sandbox", Db({"sandbox": "running"})), (True, []))
+_db = Db({"sandbox": "sleeping"})
+check("睡着：先叫醒再放行", (wake(cells.ensure_awake, "sandbox", _db), _db.cells["sandbox"]), ((True, ["sandbox"]), "running"))
+check("库连不上：不放行，也不启动", wake(cells.ensure_awake, "sandbox", None), (False, []))
+check("没有登记：不放行", wake(cells.ensure_awake, "peer-bob", Db()), (False, []))
+check("副本，库连不上：不放行", wake(forks.awake, "fork-1", None), (False, []))
+check("本机副本没有登记：不放行", wake(forks.awake, "fork-1", Db({}, {"fork-1": "hatch-sandbox-fork-1"})), (False, []))
+check("本机副本睡着：叫醒", wake(forks.awake, "fork-1", Db({"fork-1": "sleeping"}, {"fork-1": "hatch-sandbox-fork-1"})), (True, ["fork-1"]))
+check("云端副本自己管睡醒，本来就没有登记：照常放行", wake(forks.awake, "fork-2", Db({}, {"fork-2": "cloud-machine"})), (True, []))
+check("已删除的副本：交给后面说「不存在」", wake(forks.awake, "fork-3", Db()), (True, []))
+cells.db.connect, cells.vmprovider.provider_for = _real, _provider_for
+
 from agent import task_progress  # noqa: E402
 _long = "python3 -c \"print('a', 'b')\"\n" + "x" * 500
 check("任务卡拿得到完整命令", task_progress.full_command({"tool": "sandbox_exec", "input": str({"command": _long})}), _long)

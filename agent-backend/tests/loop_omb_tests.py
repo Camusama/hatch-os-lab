@@ -241,6 +241,42 @@ def boom(x: str) -> str:
     raise ValueError("内部炸了 /secret/path.py line 3")
 
 
+@tool
+def needs_approval(x: str) -> str:
+    """停下来问主人的工具。"""
+    from langgraph.types import interrupt
+    return f"主人说：{interrupt({'type': 'approval_request'})}"
+
+
+def o7_interrupted_is_recorded():
+    """停在审批卡上要留下一条 interrupted；回调出的错会被框架吞掉，只在日志里看得到。"""
+    import logging
+    from langgraph.types import Command
+    swallowed = []
+    handler = logging.Handler()
+    handler.emit = lambda record: swallowed.append(record.getMessage())
+    log = logging.getLogger("langchain_core.callbacks.manager")
+    log.addHandler(handler)
+    for engine in ("langgraph", "toolcall"):
+        tid = f"interrupt-{engine}"
+        model = FakeModel(messages=seq(tcall("needs_approval", {"x": "1"}, "c1"), AIMessage(content="好")))
+        if engine == "langgraph":
+            app = L.build_agent(model, [needs_approval], "s", checkpointer=MemorySaver())
+        else:
+            from agent.toolcall_loop import ToolCallLoop
+            app = ToolCallLoop(model, [needs_approval], "s").compile(engine)
+            app.checkpointer = MemorySaver()
+        app.invoke({"messages": [("user", "办件事")]}, cfg(tid))
+        rows = [r for r in ev.tail(tid, 100) if r["kind"] == "interrupted"]
+        check(f"O7 {engine}：停在审批卡时记下一条「中断」",
+              [r["payload"] for r in rows] == [{"kind": "GraphInterrupt"}], str(rows))
+        app.invoke(Command(resume="批准"), cfg(tid))
+        after = [r["kind"] for r in ev.tail(tid, 100)]
+        check(f"O7 {engine}：批准后照常做完，不多记", after.count("interrupted") == 1 and "tool_executed" in after, str(after))
+    log.removeHandler(handler)
+    check("O7 回调没有报错被吞掉", not swallowed, str(swallowed))
+
+
 def o6_tool_error_is_a_result():
     """OMB：工具失败是结果，回给模型自己判断，整轮不崩，回给模型的不带 traceback。"""
     model = FakeModel(messages=seq(tcall("boom", {"x": "1"}, "e1"), AIMessage(content="那个工具失败了，我换个办法。")))
@@ -253,7 +289,8 @@ def o6_tool_error_is_a_result():
 
 def main():
     for f in (o1_step_cap, o1b_wrapup_note_reaches_model, o2_model_timeout, o3_compaction,
-              o3b_pairing_after_fold, o3c_thrash_guard, o5_tool_view_bound, o4_event_log, o4b_emit_never_raises, o6_tool_error_is_a_result):
+              o3b_pairing_after_fold, o3c_thrash_guard, o5_tool_view_bound, o4_event_log, o4b_emit_never_raises, o6_tool_error_is_a_result,
+              o7_interrupted_is_recorded):
         try:
             f()
         except Exception as e:  # noqa: BLE001

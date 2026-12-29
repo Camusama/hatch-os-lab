@@ -45,6 +45,13 @@ def _refusal(c) -> str | None:
     return decisions.fork_refusal(*counts(c), MAX_LIVE, MAX_RUNNING)
 
 
+def _needs_record(c, env: str) -> bool:
+    """没有睡醒登记算不算异常。云端的机器自己管睡醒，本来就不登记；
+    已删除或不存在的，交给 vmops.locate 说清楚，它只认在用的，不会放行。"""
+    row = c.execute("select container from forks where id=%s and status='running'", (env,)).fetchone()
+    return bool(row) and vmprovider.by_handle(row[0]).local_resources
+
+
 def awake(env: str) -> str | None:
     """动这个环境之前先叫醒它。返回 None 表示可以动，字符串是不能动的原因。
     fork 醒来要占内存，所以受同时运行上限约束：已有别的醒着就拒绝，不硬起。"""
@@ -55,6 +62,8 @@ def awake(env: str) -> str | None:
     try:
         with db.connect() as c:
             row = c.execute("select state from cell_activity where cell=%s", (env,)).fetchone()
+            if not row and not _needs_record(c, env):
+                return None
             if row and row[0] == "sleeping":
                 c.execute("select pg_advisory_xact_lock(%s)", (_LOCK_KEY,))
                 _, running = counts(c)
@@ -65,8 +74,8 @@ def awake(env: str) -> str | None:
                             "按虚拟机内存余量定）。请先 drop_fork 掉不用的，"
                             "或等它闲置休眠后再试。本次操作没有执行。")
     except Exception as exc:
-        _log.warning("查不到 %s 的睡醒登记，先放行：%s", env, exc)
-        return None
+        _log.warning("查不到 %s 的睡醒登记，不放行：%s", env, exc)
+        return f"后台暂时查不到 {env} 是睡着还是醒着，为安全起见，本次操作没有执行。可以稍后再试。"
     return cells.ensure_awake(env)
 
 

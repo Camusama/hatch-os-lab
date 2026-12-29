@@ -24,6 +24,7 @@ KEY, ROGUE = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec
 JWK = {**json.loads(jwt.algorithms.ECAlgorithm.to_jwk(KEY.public_key())),
        "kid": "k1", "alg": "ES256", "use": "sig"}
 seen: list[tuple[str, str]] = []
+jwks_down: list[bool] = []   # 非空 = 登录公钥拉不到
 
 
 class Fake(http.server.BaseHTTPRequestHandler):
@@ -37,6 +38,8 @@ class Fake(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if jwks_down:
+            return self.send_error(500)
         self._send({"keys": [JWK]})
 
     def do_POST(self):
@@ -56,7 +59,7 @@ os.environ.update(DATABASE_URL=DSN, SUPABASE_URL=BASE, SUBAGENT_BASE_URL=BASE,
                   AUTH_OWNER_UID=OWNER, INTERNAL_API_TOKEN="test-internal")
 
 from starlette.testclient import TestClient  # noqa: E402
-from agent import db  # noqa: E402
+from agent import auth, db  # noqa: E402
 from agent.auth import AuthMiddleware  # noqa: E402
 from agent.api import build_app  # noqa: E402
 
@@ -99,6 +102,14 @@ check("iss 不对", get(auth=token(iss="https://evil/auth/v1")).status_code, 401
 check("aud 不对", get(auth=token(aud="anon")).status_code, 401)
 check("缺 exp", get(auth=token(exp=None)).status_code, 401)
 check("alg=none", get(auth="Bearer " + jwt.encode({"sub": OWNER}, None, algorithm="none")).status_code, 401)
+jwks_down.append(True)
+auth._jwks.cache_clear()
+r = get(auth=token())
+check("登录公钥拉不到：不放行，也不说成令牌无效", (r.status_code, r.json()["error"]), (503, "auth_unavailable"))
+jwks_down.clear()
+check("公钥恢复后马上可用", get(auth=token()).status_code, 200)
+r = get(auth=token(ROGUE))
+check("公钥拉得到、令牌不对：还是令牌无效", (r.status_code, r.json()["error"]), (401, "invalid_token"))
 r = get(auth=token(email="stranger@example.com"))
 check("名单外邮箱", (r.status_code, r.json()["error"]), (403, "email_not_allowed"))
 check("没有邮箱", get(auth=token(email=None)).status_code, 403)

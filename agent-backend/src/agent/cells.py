@@ -72,7 +72,8 @@ def _start_and_wait_ready(cell: str) -> str | None:
 def ensure_awake(cell: str) -> str | None:
     """动一个 cell 之前先过这里。返回 None 表示放行，返回字符串是给模型的错误。
     running 时顺手刷活动时间：这条 update 与停机抢同一把行锁，
-    所以不会出现「刚查到 running、转眼就被停」。查不到登记也放行。"""
+    所以不会出现「刚查到 running、转眼就被停」。
+    查不到登记就不放行，和审批一样：不知道它醒没醒，也没占住那把锁，可能正打在停机途中。"""
     try:
         with db.connect() as c:
             if c.execute("update cell_activity set last_activity_at=now(), updated_at=now() "
@@ -81,9 +82,12 @@ def ensure_awake(cell: str) -> str | None:
             row = c.execute("select state from cell_activity where cell=%s",
                             (cell,)).fetchone()
     except Exception as exc:
-        _log.warning("查不到 cell %s 的睡醒登记，先放行：%s", cell, exc)
-        return None
-    if not row or row[0] != "sleeping":
+        _log.warning("查不到 cell %s 的睡醒登记，不放行：%s", cell, exc)
+        return f"后台暂时查不到 {cell} 是睡着还是醒着，为安全起见，本次操作没有执行。可以稍后再试。"
+    if not row:
+        _log.warning("cell %s 没有睡醒登记，不放行", cell)
+        return f"{cell} 没有睡醒登记，不知道它能不能用，为安全起见，本次操作没有执行。"
+    if row[0] == "running":   # 刚才还睡着，这一瞬间被别的调用叫醒了
         return None
     t0 = time.monotonic()
     _mark_waking(cell)
