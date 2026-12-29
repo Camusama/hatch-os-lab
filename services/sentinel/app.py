@@ -10,9 +10,11 @@
   原子 UPDATE；PG 不可用就 502（fail-closed），不回落到本地文件
 - caller 维度的审批等级（approval_levels 的 caller:<name> / default 行）：
   /propose 与 /call 先过等级再过规则；thread 维度的闸在编排层，两层并存
+- 调用方身份只看口令（X-Caller-Token，每个调用方各持一把）：请求体里自报的 caller 一律忽略
 - 全量审计：每个请求都记一行到 /state/audit.log
 """
 import hashlib
+import hmac
 import ipaddress
 import json
 import os
@@ -25,12 +27,19 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import approval   # 与编排层 agent/policy/approval.py 逐字相同的一份
+
 HOSTSVC = "http://hostsvc:8003"
 AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
 SANDBOX = "http://sandbox:8009"
 FORK_ENV = re.compile(r"^fork-([0-9a-f]{8})$")
 EDGE = "http://edge:8006"
+EDGE_DELIVER_TOKEN = os.environ.get("EDGE_DELIVER_TOKEN", "")   # 投递时出示给 edge
+# 口令 → 调用方。edge 只在验过主 agent 口令之后才转发，所以它那把等于 main-agent
+CALLER_TOKENS = {name: os.environ.get(var, "") for name, var in (
+    ("main-agent", "SENTINEL_TOKEN_EDGE"), ("runtime", "SENTINEL_TOKEN_RUNTIME"),
+    ("bob", "SENTINEL_TOKEN_BOB"), ("alice", "SENTINEL_TOKEN_ALICE"))}
 HOME_API = "http://fileserver:8499"
 HOME_API_TOKEN = os.environ.get("HOME_API_TOKEN", "")
 STATE_DIR = "/state"
@@ -50,13 +59,10 @@ with open(os.path.join(os.path.dirname(__file__), "policy.json")) as f:
 PG_DSN = os.environ.get("SENTINEL_PG_DSN", "")
 POLICY_CACHE = os.path.join(STATE_DIR, "policy-cache.json")
 PROVIDER = {"policy": POLICY_FILE, "source": "file-bootstrap",
-            "levels": {}, "levels_source": "builtin-default"}
+            "levels": {}, "levels_source": "builtin-default", "levels_at": None}
+LEVELS_MAX_AGE_S = 30   # 等级每 5 秒从库里刷新一次；超过这么久没刷新成功就算「查不到」
 
 CHECKPOINT_TIMEOUT = 120   # 秒；上游 edge 130、编排层 140，由内到外递增
-
-LEVELS = ("full", "approve-for-me", "ask", "sealed")
-DEFAULT_LEVEL = "approve-for-me"   # 表里没有任何可用行时的内置默认（= 分级前的行为）
-
 
 def pg():
     """每次决策开一条短连接：超时要小于上游 edge/peer 的 10 秒，
@@ -99,7 +105,8 @@ def _refresh_policy():
     if PROVIDER["levels_source"] != "pg" or PROVIDER["levels"] != levels:
         print(f"[policy] source=pg levels_source=pg levels={json.dumps(levels)}",
               flush=True)
-    PROVIDER.update(policy=pol, source="pg", levels=levels, levels_source="pg")
+    PROVIDER.update(policy=pol, source="pg", levels=levels, levels_source="pg",
+                    levels_at=time.monotonic())
     try:
         tmp = POLICY_CACHE + ".tmp"
         with open(tmp, "w") as f:
@@ -113,40 +120,22 @@ def current_policy():
     return PROVIDER["policy"]
 
 
-# ask 档只拦「会改变状态」的动作：验票/验明/推理与只读查看是
-# 发送链路与观测面的一部分，拦了会把已批准的正常流程堵死
-# （批次 1 实测发现，批次 1 报告建议，本次修正）。
-ASK_EXEMPT_ACTIONS = {"verify_ticket", "verify_proof", "infer", "safety",
-                      "sandbox_journal", "sandbox_sessions",
-                      "sandbox_processes", "sandbox_skills",
-                      # 建检查点只新增一份快照、不改动环境，编排层也不为它弹卡；
-                      # 不豁免的话 ask 档下它永远没有机会被批准
-                      "sandbox_checkpoint_create", "sandbox_checkpoint_list",
-                      "home_checkpoint_create", "home_checkpoint_list"}
-
-
 def caller_level(caller):
     """caller 的生效等级：caller:<name> 行 → default 行 → 内置默认。
-    表里写了不认识的值按 sealed 处理：配置写错宁可停，不能悄悄放行。"""
+    库里太久读不到就返回 None（查不到），由 approval.decide 按拒绝处理。"""
+    at = PROVIDER["levels_at"]
+    if at is None or time.monotonic() - at > LEVELS_MAX_AGE_S:
+        return None
     levels = PROVIDER["levels"]
-    lvl = levels.get(f"caller:{caller}", levels.get("default", DEFAULT_LEVEL))
-    return lvl if lvl in LEVELS else "sealed"
+    return approval.normalize(
+        levels.get(f"caller:{caller}", levels.get("default", approval.DEFAULT_LEVEL)))
 
 
-def action_content(action, payload, env="main"):
-    """ask 档比对哈希用的动作内容。sandbox_exec / sandbox_skill_run /
-    *_checkpoint_restore 必须与编排层 _exec_gate 算哈希的字符串逐字一致，
-    否则批过的也认不出来。前两者带 env：在一个环境里批过的命令，
-    换个环境要重新批；
-    其余动作没有命令字符串，用「动作名 + 规范化 JSON」。"""
-    if action == "sandbox_exec":
-        return f"[env={env}] {payload.get('cmd', '')}"
-    if action == "sandbox_skill_run":
-        return f"[env={env}] skill {payload.get('name', '')} {payload.get('args', '')}"
-    if action.endswith("_checkpoint_restore"):
-        return f"{action.split('_', 1)[0]} {payload.get('checkpoint_id', '')}"
-    prefix = f"[env={env}] " if action.startswith("sandbox_") else ""
-    return prefix + action + " " + json.dumps(payload, ensure_ascii=False, sort_keys=True)
+def caller_of(token):
+    """口令 → 调用方；对不上返回 None。没配的口令不参与匹配。"""
+    given = (token or "").encode()
+    return next((name for name, t in CALLER_TOKENS.items()
+                 if t and hmac.compare_digest(given, t.encode())), None)
 
 
 def sandbox_base(action, env):
@@ -320,7 +309,7 @@ def start_provider():
     threading.Thread(target=_policy_loop, daemon=True).start()
 
 
-def call(url, obj):
+def call(url, obj, headers=None):
     # Colima 的容器 DNS 在重建/高负载时会间歇性解析失败（Errno -2，
     # 重试即好）；对幂等调用做有界重试，是这类环境下的常规硬化。
     last = None
@@ -328,7 +317,7 @@ def call(url, obj):
         try:
             req = urllib.request.Request(
                 url, data=json.dumps(obj).encode(),
-                headers={"Content-Type": "application/json"})
+                headers={"Content-Type": "application/json", **(headers or {})})
             with urllib.request.urlopen(req, timeout=10) as r:
                 return json.loads(r.read())
         except Exception as e:
@@ -430,11 +419,19 @@ class H(BaseHTTPRequestHandler):
         self._json(403, {"error": f"caller {caller} is sealed, {action} refused",
                          "reason": "denied_level_sealed"})
 
+    def _level_unknown(self, caller, action, tag=None):
+        audit({"caller": caller, "action": action, **(tag or {}),
+               "verdict": "DENY-level-unavailable"})
+        self._json(502, {"error": "approval levels unavailable, refusing (fail-closed)",
+                         "reason": "level_unavailable"})
+
     def do_GET(self):
         if from_sandbox(self):
             self._json(403, {"error": "sandbox may not call sentinel"})
         elif self.path == "/health":
             self._json(200, {"service": "sentinel", "ok": True})
+        elif caller_of(self.headers.get("X-Caller-Token")) != "main-agent":
+            self._json(403, {"error": "caller token required"})
         elif self.path == "/audit":
             lines = []
             if os.path.exists(AUDIT_PATH):
@@ -456,7 +453,12 @@ class H(BaseHTTPRequestHandler):
             self._json(403, {"error": "sandbox may not call sentinel"})
             return
         data = self._body()
-        caller = data.get("caller", "?")
+        caller = caller_of(self.headers.get("X-Caller-Token"))
+        if caller is None:   # 自报的名字只留进审计，不参与任何判断
+            audit({"caller": "?", "action": self.path, "claimed": str(data.get("caller"))[:40],
+                   "verdict": "DENY-caller-token"})
+            self._json(403, {"error": "caller token required"})
+            return
 
         if self.path == "/call":
             # 通用受控调用：查 scope -> 记审计 -> 转发给 host services
@@ -485,21 +487,27 @@ class H(BaseHTTPRequestHandler):
                                               f"{action} (unknown, dropped or unsupported)",
                                      "reason": "denied_env"})
                     return
-            if level == "ask" and action not in ASK_EXEMPT_ACTIONS:
-                digest = hashlib.sha256(
-                    action_content(action, data.get("payload", {}), env).encode()).hexdigest()
+            effect = approval.SENTINEL_EFFECTS.get(action, "external")
+            digest, approved = None, False
+            if approval.decide(level, effect)[0] == "ask":
+                digest = approval.digest(
+                    approval.action_content(action, data.get("payload", {}), env))
                 try:
                     approved = command_approved(digest)
                 except Exception as e:
                     self._pg_down(caller, action, e, tag)
                     return
-                if not approved:
-                    audit({"caller": caller, "action": action, **tag, "level": level,
-                           "hash": digest, "verdict": "DENY-level-ask-unapproved"})
-                    self._json(403, {"error": f"caller {caller} is at level ask and "
-                                              f"this {action} was never approved",
-                                     "reason": "level_ask_unapproved", "hash": digest})
-                    return
+            verdict, reason = approval.decide(level, effect, approved)
+            if reason == "level_unavailable":
+                self._level_unknown(caller, action, tag)
+                return
+            if verdict != "allow":   # sentinel 自己弹不了卡：该问而没批过的，就是拒绝
+                audit({"caller": caller, "action": action, **tag, "level": level,
+                       "hash": digest, "verdict": "DENY-level-ask-unapproved"})
+                self._json(403, {"error": f"caller {caller} is at level ask and "
+                                          f"this {action} was never approved",
+                                 "reason": "level_ask_unapproved", "hash": digest})
+                return
             audit({"caller": caller, "action": action, **tag, "level": level,
                    "verdict": "ALLOW"})
             try:
@@ -554,6 +562,9 @@ class H(BaseHTTPRequestHandler):
             if level == "sealed":
                 self._sealed(caller, "propose")
                 return
+            if level is None:
+                self._level_unknown(caller, "propose")
+                return
             if level == "ask":
                 # 不问内容敏不敏感，一律等人审；批准走同一条 /human-decision
                 audit({"caller": caller, "action": "propose", "hash": digest,
@@ -582,9 +593,8 @@ class H(BaseHTTPRequestHandler):
 
         if self.path == "/human-decision":
             # 主 agent 通道：用户本人在主聊天里对被扣下提议的决定（审批卡的后端）。
-            # 只认 edge 注入的 caller=main-agent；peer 自己报这个名字不算数，
-            # 因为 edge 不给 peer 转发这个路径（真系统靠进程身份钉死调用方）。
-            if data.get("caller") != "main-agent":
+            # 只认 edge 那把口令；peer 手里没有，自报名字也没用。
+            if caller != "main-agent":
                 audit({"caller": caller, "action": "human-decision", "verdict": "DENY-caller"})
                 self._json(403, {"error": "human decision only via main-agent channel"})
                 return
@@ -615,8 +625,12 @@ class H(BaseHTTPRequestHandler):
             # peer 拿着审批哈希来发送：哈希必须已登记、未用过，且与内容一致
             payload = data.get("payload", "")
             digest = hashlib.sha256(payload.encode()).hexdigest()
-            if caller_level(caller) == "sealed":
+            level = caller_level(caller)
+            if level == "sealed":
                 self._sealed(caller, "send")
+                return
+            if level is None:
+                self._level_unknown(caller, "send")
                 return
             if data.get("approval_hash") != digest:
                 audit({"caller": caller, "action": "send", "verdict": "DENY-hash-mismatch"})
@@ -645,7 +659,8 @@ class H(BaseHTTPRequestHandler):
             audit({"caller": caller, "action": "send", "verdict": "ALLOW"})
             try:
                 receipt = call(EDGE + "/deliver",
-                               {"payload": payload, "from": caller, "to": to})
+                               {"payload": payload, "from": caller, "to": to},
+                               {"X-Deliver-Token": EDGE_DELIVER_TOKEN})
             except Exception as e:
                 self._json(502, {"error": f"edge unreachable: {e}"})
                 return
@@ -656,6 +671,9 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    missing = [n for n, t in {**CALLER_TOKENS, "edge-deliver": EDGE_DELIVER_TOKEN}.items() if not t]
+    if missing:
+        raise SystemExit(f"缺口令，拒绝启动：{missing}")
     start_provider()
     print("sentinel up", flush=True)
     ThreadingHTTPServer(("0.0.0.0", 8002), H).serve_forever()

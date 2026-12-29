@@ -2,7 +2,7 @@
 """编排层（“真正的 agent”）的教学版：跑在宿主机上，不在 compose 里。
 
 它证明上一轮讨论的结论：agent 不住在沙箱里。
-这个脚本只通过 edge 的 18080 端口跟“VM”打交道 —— VM 里的容器全停了，
+这个脚本只通过 edge 的 18088 端口跟“VM”打交道 —— VM 里的容器全停了，
 它照样能运行、能报错、能等 VM 回来；VM 重建后，它重新连上即可续工。
 
 用法：python3 agent/agent.py
@@ -11,7 +11,7 @@ import json
 import sys
 import urllib.request
 
-EDGE = "http://localhost:18080"
+EDGE = "http://localhost:18088"
 
 
 def call(path, obj=None):

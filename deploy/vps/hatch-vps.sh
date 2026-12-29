@@ -46,12 +46,14 @@ r() { "${SSH[@]}" -o ControlMaster=no -o ControlPath=none "$TARGET" "$@"; }
 val() { sed -n "s/^$1=//p" "$SECRETS" | tail -1; }
 rnd() { openssl rand -hex 24; }
 
-# 密钥文件：没有就建；四个口令和库密码空着就随机补上。值从不打印。
+# 口令名单只有 tools/gen_secrets.sh 里那一份
+TOKENS=$("$ROOT/tools/gen_secrets.sh" --names)
+# 密钥文件：没有就建；口令和库密码空着就随机补上。值从不打印。
 load_secrets() {
   if git -C "$ROOT" ls-files --error-unmatch "$SECRETS" >/dev/null 2>&1; then die "$SECRETS 被 git 跟踪了，拒绝使用"; fi
   if [ ! -e "$SECRETS" ]; then (umask 077; cp "$HERE/secrets.env.example" "$SECRETS"); chmod 600 "$SECRETS"; say "已新建 $SECRETS"; fi
   local k
-  for k in MAIN_AGENT_TOKEN HOME_API_TOKEN LOGIN_AGENT_TOKEN VAULT_ADMIN_TOKEN POSTGRES_PASSWORD; do
+  for k in $TOKENS POSTGRES_PASSWORD; do
     if [ -z "$(val $k)" ]; then
       (umask 077; grep -v "^$k=" "$SECRETS" >"$SECRETS.tmp"; echo "$k=$(rnd)" >>"$SECRETS.tmp"); mv "$SECRETS.tmp" "$SECRETS"
     fi
@@ -75,7 +77,7 @@ render() {
     echo "COMPOSE_PROFILES='$PROFILES'"
     echo "HOME_BACKEND='$HB'"
     echo "LAB_PG_DSN='$DSN'"
-    for k in MAIN_AGENT_TOKEN HOME_API_TOKEN LOGIN_AGENT_TOKEN VAULT_ADMIN_TOKEN POSTGRES_PASSWORD \
+    for k in $TOKENS POSTGRES_PASSWORD \
              LIVEDISK_VOL R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY HOME_R2_SNAPSHOT_HOURS; do
       echo "$k='$(val $k)'"; done
   } >"$STACK")

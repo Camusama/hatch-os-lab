@@ -1,0 +1,79 @@
+"""审批裁决（无 I/O，只用标准库）：等级 + 动作性质 + 批过没有 → 放行 / 问主人 / 拒绝。
+
+编排层（agent/policy/gate.py）和 sentinel 用同一份：
+  agent-backend/src/agent/policy/approval.py  与  services/sentinel/approval.py
+必须逐字相同，tests/contract_tests.py 比对，改一处要同时改另一处。
+
+三条规矩：
+  - 查不到等级或批文（传 None）就拒绝，不猜；
+  - 不认识的等级按 sealed，不认识的性质按 external；
+  - 批文按内容哈希认，哈希的原文格式只在 action_content 这里定义。
+"""
+import hashlib
+import json
+
+LEVELS = ("full", "approve-for-me", "ask", "sealed")   # 由松到严，顺序有含义
+DEFAULT_LEVEL = "approve-for-me"                       # 库读得到、但没有任何一行时
+
+# 动作的性质，由轻到重：
+#   read      只读
+#   internal  只动本系统自己的登记（派任务、查进度、改严等级），不碰用户的文件、机器和外部
+#   additive  只新增一份、不改现有内容（建存档）：ask 档不问，sealed 档照样不许
+#   write     会改用户的文件或机器
+#   external  会对外发出东西（消息、电话、网络请求、登录）
+EFFECTS = ("read", "internal", "additive", "write", "external")
+
+# sentinel 的动作 → 性质；表里没有的按 external
+SENTINEL_EFFECTS = {
+    **dict.fromkeys(("infer", "safety", "verify_proof", "verify_ticket", "sandbox_skills",
+                     "sandbox_files", "sandbox_journal", "sandbox_sessions", "sandbox_processes",
+                     "sandbox_checkpoint_list", "home_checkpoint_list"), "read"),
+    **dict.fromkeys(("sandbox_checkpoint_create", "home_checkpoint_create"), "additive"),
+    **dict.fromkeys(("sandbox_exec", "sandbox_skill_save", "sandbox_skill_run",
+                     "sandbox_checkpoint_restore", "sandbox_checkpoint_delete",
+                     "home_checkpoint_restore", "home_checkpoint_delete"), "write"),
+}
+
+
+def normalize(level):
+    """None = 没查到，原样留着；写了不认识的值按 sealed：配置写错宁可停。"""
+    return level if level is None or level in LEVELS else "sealed"
+
+
+def decide(level, effect, approved=False):
+    """返回 (verdict, reason)，verdict 是 allow / ask / deny。approved：True 批过、False 没批过、None 查不到。"""
+    if effect in ("read", "internal"):
+        return "allow", "effect"
+    level = normalize(level)
+    if level is None:
+        return "deny", "level_unavailable"
+    if level == "sealed":
+        return "deny", "sealed"
+    if level != "ask" or effect == "additive":
+        return "allow", "level"
+    if approved is None:
+        return "deny", "approval_unavailable"
+    return ("allow", "exempt") if approved else ("ask", "needs_approval")
+
+
+def is_loosening(old, new):
+    """从 old 改到 new 是不是放宽。查不到现在的等级时按放宽算。"""
+    if old is None:
+        return True
+    return LEVELS.index(normalize(new)) < LEVELS.index(normalize(old))
+
+
+def action_content(action, payload, env="main"):
+    """批文哈希的原文。命令与技能带 env：在一个环境里批过，换个环境要重新批。"""
+    if action == "sandbox_exec":
+        return f"[env={env}] {payload.get('cmd', '')}"
+    if action == "sandbox_skill_run":
+        return f"[env={env}] skill {payload.get('name', '')} {payload.get('args', '')}"
+    if action.endswith("_checkpoint_restore"):
+        return f"{action.split('_', 1)[0]} {payload.get('checkpoint_id', '')}"
+    prefix = f"[env={env}] " if action.startswith("sandbox_") else ""
+    return prefix + action + " " + json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def digest(content):
+    return hashlib.sha256(content.encode()).hexdigest()

@@ -79,7 +79,7 @@ say "编排层等待行数: $WAITS（它还活着，在宿主机上等 VM 回来
 
 say "-- 阶段 3：新 VM 启动（镜像全新构建，挂回同一组卷）"
 docker compose up -d --build >> "$EV" 2>&1
-for i in $(seq 1 40); do curl -s -m 3 http://localhost:18080/health > /dev/null && break; sleep 2; done
+for i in $(seq 1 40); do curl -s -m 3 http://localhost:18088/health > /dev/null && break; sleep 2; done
 for i in $(seq 1 40); do [ "$(PSQL 'SELECT 1')" = "1" ] && break; sleep 2; done
 say "新 VM 就绪（edge + postgres 均应答）"
 
@@ -92,7 +92,7 @@ say "-- 阶段 5：断言"
 FAIL=0
 for i in $(seq -w 1 $STEPS); do
   P="$TAG-$i"
-  C=$(curl -s -m 5 http://localhost:18080/inbox | python3 -c "
+  C=$(curl -s -m 5 http://localhost:18088/inbox | python3 -c "
 import json, sys
 d = json.load(sys.stdin)['inbox']
 print(sum(1 for m in d if m.get('payload') == '$P'))")

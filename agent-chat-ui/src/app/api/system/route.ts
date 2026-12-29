@@ -12,7 +12,7 @@ import path from "path";
  * 设置页对应区块显示“不可达”，不让整个页面崩。
  * 这里不经手任何凭证明文：安全盒条目仍只走 /api/vault。
  */
-const EDGE = process.env.EDGE_URL ?? "http://localhost:18080";
+const EDGE = process.env.EDGE_URL ?? "http://localhost:18088";
 const CP = process.env.CONTROLPLANE_URL ?? "http://localhost:19090";
 const LG = process.env.HUB_API_URL ?? "http://localhost:2024";
 const LAB = process.env.HATCH_LAB_DIR ?? path.join(os.homedir(), "hatch-os-lab");

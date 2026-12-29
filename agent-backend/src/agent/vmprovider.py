@@ -199,7 +199,7 @@ class LocalProvider(VMProvider):
         if main_agent:
             headers["X-Main-Agent-Token"] = os.environ.get("MAIN_AGENT_TOKEN", "")
         req = urllib.request.Request(
-            os.environ.get("EDGE_URL", "http://localhost:18080") + path,
+            os.environ.get("EDGE_URL", "http://localhost:18088") + path,
             data=None if obj is None else json.dumps(obj).encode(),
             headers=headers, method=method)
         try:

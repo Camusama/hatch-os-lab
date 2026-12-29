@@ -52,13 +52,16 @@ for i in 1 2 3; do
     > /tmp/langgraph-rep$i.log 2>&1 &
   echo "replica $i on :$port pid $!"
 done
-sleep 8
-# 防呆：:2024 若被非 caddy 的进程占着（旧单实例残留），先清掉再起 caddy
-for pid in 20698; do
-  cmd=
-  case "" in *caddy*) ;; *) kill  2>/dev/null && echo "killed squatter on :2024 (pid )" ;; esac
+for i in 1 2 3; do
+  for t in $(seq 1 40); do curl -s -m 3 http://localhost:$((2124 + i))/ok > /dev/null && break; sleep 1; done
 done
-sleep 1
+# 防呆：:2024 若被非 caddy 的进程占着（旧单实例残留），先清掉再起 caddy
+for pid in $(lsof -tiTCP:2024 -sTCP:LISTEN 2>/dev/null); do
+  case "$(ps -o command= -p "$pid")" in
+    *caddy*) ;;
+    *) kill "$pid" 2>/dev/null && echo "killed squatter on :2024 (pid $pid)" ;;
+  esac
+done
 nohup caddy run --config cluster/Caddyfile > /tmp/caddy-cluster.log 2>&1 &
 echo "LB (caddy) on :2024 pid $!"
 sleep 2

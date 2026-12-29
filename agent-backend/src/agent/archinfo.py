@@ -60,7 +60,7 @@ def vm_info() -> dict:
     p = vmprovider.provider_for(cells.VM)
     cs = p.containers()
     box, sentinel = cs[cells.VM], cs["sentinel"]
-    edge, edge_port = _publisher(cs, _port_of("EDGE_URL", "http://localhost:18080"))
+    edge, edge_port = _publisher(cs, _port_of("EDGE_URL", "http://localhost:18088"))
     # 睡着时容器里没有进程可查，端口取 sentinel 转发命令时真正用的地址
     route = re.search(r"http://sandbox:(\d+)", p.read_live(sentinel["name"], "cat /app/app.py"))
     if not route:

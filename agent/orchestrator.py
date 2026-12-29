@@ -3,7 +3,7 @@
 
 对照原图：
 - 编排层在 VM 外：agent 是服务，sandbox 是它用的工具。本文件只认识 edge 的
-  18080 这一个海关，不知道也不直连里面的任何容器
+  18088 这一个海关，不知道也不直连里面的任何容器
 - checkpoint 是账本，不是快照：agent/state.json 只记“任务是什么、哪几步做完了、
   结果是什么”，不保存 VM 的内存或磁盘。恢复 = 翻账本接着做，不是把机器倒带
 - 状态外置，所以 VM 可换：账本在宿主机上，容器全删了重建，任务进度也不丢
@@ -25,7 +25,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-EDGE = "http://localhost:18080"
+EDGE = "http://localhost:18088"
 STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json")
 RETRY_INTERVAL = 2   # VM 连不上时，每隔几秒再试
 MAX_WAIT = 180       # 一次故障最多等多少秒

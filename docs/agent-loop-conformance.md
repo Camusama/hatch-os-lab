@@ -35,7 +35,7 @@ Mac 上 `~/hatch-os-lab` 工作区当时的 `agent-backend/src/agent/graph.py`
 | C-19 | CTX-01 截断与轮换：1500 / 800 / 2000 字、队友 80 条 | `_load_custom_agent`（793，memory 1500 字）/ `_run_child`（summary 2000、注入 800）/ TEAMMATE_MAX_MESSAGES=80（816） | 符合 | 四个数字全部在代码里是显式常量或字面量，已收进 spec |
 | C-20 | CTX-01 凭证明文不进 prompt | check_order 安全盒链；全图核查 | 部分 | 主干符合；例外是 voice_agent 直读 `~/agent-backend/voice/.env` 取 VOICE_API_TOKEN（进程内使用、不进 prompt）——凭证路径绕开了安全盒，见 C-24 |
 | C-21 | BND 向下：VM 只经 vmprovider 接口 | vmprovider.py 注册表 + graph.py 的 `_cell_lifecycle/_cell_probe/_exec_via_provider`（259） | 部分 | **G-05**：graph.py 仍按 `provider.name == "sprites"` 分支 6 处（save_skill / list_skills / run_skill / fork_sandbox / `_checkpoint_api` / `_sprites_target`），且 fork 走接口外的 `local_provider().fork_machine/destroy_fork`；sprites 下技能库类工具是「明确拒绝并指路」而不是经接口降级。接口已立、runtime 未完全收口 |
-| C-22 | BND/安全 fail-open 两处 | `_ensure_cell_awake`（90）PG 异常 return None；`_effective_level`（1310）异常回落 approve-for-me | 部分 | 都是有意写下的现状行为（注释里有理由：cell 确实醒了就放行、等级查不到回落现行行为），但方向是「故障时变宽松」。spec 已记录为 INV-06 并标待复议；测试 T7 固化了现状行为，改行为时测试要跟着改 |
+| C-22 | BND/安全 查不到时怎么办 | `cells.ensure_awake` PG 异常放行（cell 真睡着时下一步会报连不上）；`policy/gate.py` 查不到等级或批文就拒绝 | 符合 | 2026-12-28 起等级解析改为 fail-closed（INV-06），测试 T7 与 `tests/contract_tests.py` 固化 |
 | C-23 | EVT-01 统一结构化事件日志 | 无统一实现；事实来源四处（见 spec §6） | **缺失** | **G-04**：目标信封 schema 已立（loop.spec.yaml 的 loop_event）；现状最接近的是 sentinel 审计日志（独立服务），子对话 progress 是自然语言字符串（`_describe_step`，1433），没有结构化 step 事件 |
 | C-24 | 实现私货（不进 spec、但记录在案） | graph.py 多处 | — | ① `_COMPOSE_DIR`（约 62 行）是 provider 拆分后留下的死变量；② `create_react_agent` 在 langgraph 1.3.6 已打 deprecated 警告（迁往 langchain.agents.create_agent），本轮实测输出里可见；③ voice_agent 直读 voice/.env 取令牌（C-20）；④ `_describe_step` 的文案格式是事实标准、spec 只要求 progress 字段存在 + tick 心跳，不钉文案 |
 | C-25 | SM-01 等级解析顺序（五级回落） | `_effective_level`（1310） | 符合 | 顺序与 spec §1.4 逐项一致，包括「被派出的 run 只认自己那行」的防串用注释 |
@@ -74,8 +74,8 @@ Mac 上 `~/hatch-os-lab` 工作区当时的 `agent-backend/src/agent/graph.py`
 - T6（INV-05）：假 provider（name=sprites）下 main 的 exec 只经
   provider.exec，结果形状 `[exit=0 · 7ms · session=main · env=main]`
   合规；
-- T7（INV-06）：摘掉 DATABASE_URL 后 `_effective_level()` 回落
-  approve-for-me（固化现状行为）。
+- T7（INV-06）：摘掉 DATABASE_URL 后查不到等级，写动作被拒
+  （2026-12-28 起 fail-closed；此前固化的是回落 approve-for-me）。
 
 没进测试的：INV-07（派发上限，需 PG 实境，靠 C-16 的代码审查）、
 C-09/C-22 的唤醒 fail-open（需 PG 故障注入）、现网真模型链路

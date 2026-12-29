@@ -11,6 +11,7 @@
 """
 import calendar
 import hashlib
+import hmac
 import json
 import os
 import signal
@@ -299,13 +300,18 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _allowed(self):
+        """没配口令 = 一律拒绝，不回落成放行。"""
+        given = self.headers.get("X-Home-Token", "")
+        return bool(TOKEN) and hmac.compare_digest(given.encode(), TOKEN.encode())
+
     def do_DELETE(self):
-        if TOKEN and self.headers.get("X-Home-Token") != TOKEN:
+        if not self._allowed():
             return self._deny(403, "bad token")
         self._checkpoints("DELETE")
 
     def do_GET(self):
-        if TOKEN and self.headers.get("X-Home-Token") != TOKEN:
+        if not self._allowed():
             return self._deny(403, "bad token")
         if self.path in ("/checkpoints", "/snapshots/r2"):
             return self._checkpoints("GET")
@@ -354,7 +360,7 @@ class H(BaseHTTPRequestHandler):
 
 
     def do_POST(self):
-        if TOKEN and self.headers.get("X-Home-Token") != TOKEN:
+        if not self._allowed():
             return self._deny(403, "bad token")
         is_checkpoint = self.path.startswith(("/checkpoints", "/snapshots/r2"))
         if self.path != "/write" and not is_checkpoint:

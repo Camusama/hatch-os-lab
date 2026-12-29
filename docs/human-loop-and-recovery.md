@@ -136,7 +136,7 @@ VM（runtime cell）只是执行端，它坏掉时丢的只有「正在飞的那
 
 等级有两道闸，两层并存，任何一层拒绝就不执行：
 
-| | 第一道：编排层 `_exec_gate` | 第二道：sentinel |
+| | 第一道：编排层 `exec_gate` | 第二道：sentinel |
 |---|---|---|
 | 维度 | thread（这个对话） | caller（这个 cell / agent 身份） |
 | 读哪行 | `thread:<id>` → 子对话继承 → `default` | `caller:<name>` → `default` → 内置 approve-for-me |

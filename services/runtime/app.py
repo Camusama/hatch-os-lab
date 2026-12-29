@@ -23,10 +23,14 @@ os.makedirs(HOME, exist_ok=True)
 BANNED = ["密钥", "secret", "密码"]  # reviewer 的写死规则：含这些词的对外消息一律扣下
 
 
+SENTINEL_TOKEN = os.environ.get("SENTINEL_TOKEN", "")   # 本 cell 的身份口令，sentinel 凭它认人
+
+
 def call(url, obj):
-    req = urllib.request.Request(
-        url, data=json.dumps(obj).encode(), headers={"Content-Type": "application/json"}
-    )
+    headers = {"Content-Type": "application/json"}
+    if url.startswith(SENTINEL + "/"):
+        headers["X-Caller-Token"] = SENTINEL_TOKEN
+    req = urllib.request.Request(url, data=json.dumps(obj).encode(), headers=headers)
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read())
 
@@ -77,7 +81,7 @@ class H(BaseHTTPRequestHandler):
             text = data.get("text", "")
             try:
                 r = call(SENTINEL + "/call",
-                         {"caller": "runtime", "action": "infer", "payload": {"text": text}})
+                         {"action": "infer", "payload": {"text": text}})
             except Exception as e:
                 self._json(502, {"error": f"sentinel unreachable: {e}"})
                 return

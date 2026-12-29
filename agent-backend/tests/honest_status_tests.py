@@ -49,7 +49,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from agent import warden_lease  # noqa: E402
 
 warden_lease.Lease.try_acquire = lambda self: False   # 测试进程不当协调器
-from agent import deny_ledger as L, graph as G, hub as H  # noqa: E402
+from agent import deny_ledger as L, graph as G, hub as H, runctx  # noqa: E402
+from agent.policy import gate  # noqa: E402
 
 BAD = 0
 
@@ -58,6 +59,9 @@ def check(name, ok, detail=""):
     global BAD
     BAD += not ok
     print(("PASS  " if ok else "FAIL  ") + name + (f"  —— {detail}" if detail and not ok else ""))
+
+
+gate.exec_gate = lambda a, c, e: None
 
 
 # ---- 1 写备忘的回执
@@ -96,7 +100,7 @@ class _PG:
 
 
 G._sub_pg = lambda: _PG()
-G._current_thread_id = lambda: "th"
+runctx.thread_id = lambda: "th"
 G._fork_counts = lambda c: (1, 1)
 out = G.fork_sandbox.invoke({"name": "第二台"})
 check("复制到上限 → 工具仍返回结构化拒绝", L.parse_denied(out) and "fork_cap_reached" in out, out)
@@ -106,16 +110,16 @@ check("面板上是大白话，不是内部 JSON", rows["result"].startswith("�
 seen = iter([(0, 0), (1, 1)])   # 预查时还有空位，登记时已被别人占掉
 L.fork_latch_reset("th")
 G._fork_counts = lambda c: next(seen)
-G._exec_gate = lambda a, c: None
+gate.exec_gate = lambda a, c, e: None
 G.fork_sandbox.invoke({"name": "并发"})
 check("并发抢占时被拒 → 同样是失败", rows["status"] == "failed" and rows["result"].startswith("没有新建"), rows)
 L.fork_latch_reset("th")
 G._fork_counts = lambda c: (0, 0)
 for reason in ("sealed", "owner_denied"):
-    G._exec_gate = lambda a, c, r=reason: L.record_denial("x" + r, a, c, r, r)
+    gate.exec_gate = lambda a, c, e, r=reason: L.record_denial("x" + r, a, c, r, r)
     G.fork_sandbox.invoke({"name": "n"})
     check(f"{reason} 拒绝 → 失败", rows["status"] == "failed" and rows["result"].startswith("没有执行"), rows)
-G._exec_gate = lambda a, c: None
+gate.exec_gate = lambda a, c, e: None
 G.fork_sandbox.invoke({"name": "n", "from_checkpoint": "乱写"})
 check("参数不对、没建成 → 失败", rows["status"] == "failed", rows)
 

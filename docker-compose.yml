@@ -20,9 +20,9 @@ services:
     container_name: hatch-authd
     networks: [trusted]
     environment:
-      # 教学占位值。真系统走安全注入（secret manager / 平台身份），不写进 compose
-      LOGIN_AGENT_TOKEN: teaching-only-login-agent-token   # 与 loginagent 同值，只给这两个服务
-      VAULT_ADMIN_TOKEN: teaching-only-vault-admin-token   # 写入面口令，只给 authd
+      # 口令一律从根 .env 注入，缺一个就拒绝启动；生成办法见 tools/gen_secrets.sh
+      LOGIN_AGENT_TOKEN: ${LOGIN_AGENT_TOKEN:?}   # 与 loginagent 同值，只给这两个服务
+      VAULT_ADMIN_TOKEN: ${VAULT_ADMIN_TOKEN:?}   # 写入面口令，只给 authd
       AUTHD_PG_DSN: ${LAB_PG_DSN:-}
     ports:
       - "127.0.0.1:18081:8007"   # 写入面，只在宿主机回环；使用面 8001 不映射
@@ -36,7 +36,7 @@ services:
     container_name: hatch-loginagent
     networks: [trusted]
     environment:
-      LOGIN_AGENT_TOKEN: teaching-only-login-agent-token   # 教学占位值，真系统走安全注入
+      LOGIN_AGENT_TOKEN: ${LOGIN_AGENT_TOKEN:?}
 
   sentinel:
     build: ./services/sentinel
@@ -45,7 +45,13 @@ services:
     container_name: hatch-sentinel
     environment:
       SENTINEL_PG_DSN: ${LAB_PG_DSN:-}
-      HOME_API_TOKEN: ${HOME_API_TOKEN:-}   # 转发家目录检查点请求时出示给 fileserver
+      HOME_API_TOKEN: ${HOME_API_TOKEN:?}   # 转发家目录检查点请求时出示给 fileserver
+      # 每个调用方一把身份口令，sentinel 只凭它认人；最后一把是投递时出示给 edge 的
+      SENTINEL_TOKEN_EDGE: ${SENTINEL_TOKEN_EDGE:?}
+      SENTINEL_TOKEN_RUNTIME: ${SENTINEL_TOKEN_RUNTIME:?}
+      SENTINEL_TOKEN_BOB: ${SENTINEL_TOKEN_BOB:?}
+      SENTINEL_TOKEN_ALICE: ${SENTINEL_TOKEN_ALICE:?}
+      EDGE_DELIVER_TOKEN: ${EDGE_DELIVER_TOKEN:?}
     networks: [trusted, peerzone, peerzone2, hostzone, sandboxzone]
     volumes:
       - state_data:/state
@@ -71,7 +77,7 @@ services:
     restart: unless-stopped
     privileged: true # 容器里要接 NBD 设备并挂 ext4，cap_add 不够
     environment:
-      HOME_API_TOKEN: ${HOME_API_TOKEN:-}
+      HOME_API_TOKEN: ${HOME_API_TOKEN:?}
       HOME_R2_SNAPSHOT_HOURS: ${HOME_R2_SNAPSHOT_HOURS:-24}   # 家目录 tar 快照上 R2 的周期
       # R2_* 留空 = 取根 .env 的同名值；活盘与 tar 快照共用
       VOL: home-prod
@@ -92,6 +98,8 @@ services:
     image: hatchos/runtime-cell:1.0
     restart: unless-stopped
     container_name: hatch-runtime
+    environment:
+      SENTINEL_TOKEN: ${SENTINEL_TOKEN_RUNTIME:?}
     networks: [trusted]
     cap_add: [SYS_ADMIN]
     security_opt: [apparmor:unconfined]
@@ -105,6 +113,7 @@ services:
     container_name: hatch-peer-bob
     environment:
       PEER_NAME: bob
+      SENTINEL_TOKEN: ${SENTINEL_TOKEN_BOB:?}
       PEER_REQUIRE_TRANSPORT: "1"   # 只收 Peer Transport 的密文问答，明文 /ask 拒绝
     networks: [peerzone]
     read_only: true
@@ -121,6 +130,7 @@ services:
     container_name: hatch-peer-alice
     environment:
       PEER_NAME: alice
+      SENTINEL_TOKEN: ${SENTINEL_TOKEN_ALICE:?}
       PEER_REQUIRE_TRANSPORT: "1"
     networks: [peerzone2]
     read_only: true
@@ -161,9 +171,12 @@ services:
     container_name: hatch-edge
     environment:
       EDGE_TRANSPORT: "1"   # 问答走 Peer Transport（握手+密文帧），见 services/edge/transport.py
+      MAIN_AGENT_TOKEN: ${MAIN_AGENT_TOKEN:?}
+      SENTINEL_TOKEN_EDGE: ${SENTINEL_TOKEN_EDGE:?}
+      EDGE_DELIVER_TOKEN: ${EDGE_DELIVER_TOKEN:?}
     networks: [trusted, peerzone, peerzone2]
     ports:
-      - "18088:8006"   # 唯一对外的端口，对照原图的唯一海关（authd 的 18081 只在回环上）
+      - "127.0.0.1:18088:8006"   # 只在宿主机回环：/audit、/inbox、/ask-* 这些路由不要口令
 
   # 只用于离线播种和 m7 演练，默认不启动：系统状态的权威是托管 PG（LAB_PG_DSN），
   # 见 docs/persistence-and-recovery.md「单一事实源定版」。

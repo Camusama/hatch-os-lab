@@ -16,11 +16,12 @@ from agent import warden_lease  # noqa: E402
 warden_lease.Lease.try_acquire = lambda self: False
 from agent import fetch as F  # noqa: E402
 from agent import graph as G  # noqa: E402
+from agent.policy import gate  # noqa: E402
 
 BAD, vm, sent = 0, [], []
 G._ensure_cell_awake = lambda *a, **k: vm.append(a) or "不许叫醒"
 G._edge = lambda *a, **k: vm.append(a) or {"error": "不许碰"}
-G._exec_gate = lambda *a, **k: None
+gate.exec_gate = lambda *a, **k: None
 OK = "https://api.open-meteo.com/v1/forecast?latitude=1&current=temperature_2m,weather_code"
 
 
@@ -97,7 +98,7 @@ for name, resp in {"跳转不跟": Resp(302), "对方报错": Resp(500, b"boom")
     check(f"算失败：{name}", out.startswith("没有取到："), out)
 
 serve(Resp())
-G._exec_gate = lambda action, content: f"拦下 {action} {content}"
+gate.exec_gate = lambda action, content, effect: f"拦下 {action} {content}"
 n = len(sent)
 check("审批闸门拦下就不发请求", get() == f"拦下 fetch_url {OK}" and len(sent) == n)
 check("全程没有碰 VM", not vm, str(vm))

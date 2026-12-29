@@ -1,20 +1,7 @@
-# VPS 叠加层：叠在 docker-compose.yml + docker-compose.override.yml 上面。只改两类东西：
-#   1. 端口一律只绑 VPS 的回环，外面经 SSH 隧道进来，不裸露任何明文 HTTP 口；
-#   2. 基础文件里写死的教学口令，换成部署时注入的值。
+# VPS 叠加层：叠在 docker-compose.yml + docker-compose.override.yml 上面。
+# 端口与口令的规矩（只绑回环、从 .env 注入、缺了拒绝启动）基础文件已经做到，这里只补自带库。
 # 不要给 sandbox 加新字段：fork 会把它的定义翻成 docker run，不认识的字段会让 fork 报错。
 services:
-  authd:
-    environment:
-      LOGIN_AGENT_TOKEN: ${LOGIN_AGENT_TOKEN:?}
-      VAULT_ADMIN_TOKEN: ${VAULT_ADMIN_TOKEN:?}
-  loginagent:
-    environment:
-      LOGIN_AGENT_TOKEN: ${LOGIN_AGENT_TOKEN:?}
-  edge:
-    environment:
-      MAIN_AGENT_TOKEN: ${MAIN_AGENT_TOKEN:?}
-    ports: !override
-      - "127.0.0.1:18088:8006"
   postgres:
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}

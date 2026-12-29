@@ -13,6 +13,7 @@ VOICE_API_TOKEN 一致（health 除外）。凭据不落日志、不回显。
 """
 import asyncio
 import base64
+import hmac
 import io
 import json
 import os
@@ -46,9 +47,8 @@ def twilio_env():
 
 def check_token(req):
     want = os.getenv("VOICE_API_TOKEN", "")
-    if not want:
-        return True  # 未设置令牌时不拦（仅本机绑定的教学环境）
-    return req.headers.get("X-Voice-Token", "") == want
+    # 没配口令 = 一律拒绝，不回落成放行
+    return bool(want) and hmac.compare_digest(req.headers.get("X-Voice-Token", "").encode(), want.encode())
 
 
 # ---------- 本地语音：STT / TTS ----------

@@ -130,7 +130,7 @@ Sprites provider：
   约束，分块后可用但同样不是为大文件设计的。
 - **审计路径不同（重要）**：本地 exec 经 edge → sentinel，有 scope
   校验与审计；Sprites 的机器不在本地网络里，exec 经 provider 直达，
-  **不经 sentinel**。审批门（_exec_gate）仍在 runtime 层生效，但
+  **不经 sentinel**。审批门（exec_gate）仍在 runtime 层生效，但
   sentinel 的那层网络审计在 sprites 模式下没有等价物。
 - **网络**：sprite 自带公网 URL（info 实测：url_settings 为
   auth=sprite、private_access=admins）；出网不经本地 egress-gate

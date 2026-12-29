@@ -10,7 +10,7 @@ count() {
   # 重建刚完成时 edge/runtime 可能瞬时 502，读到空表会误报 0，故重试几次取非零结果
   local n=0
   for _ in 1 2 3 4 5; do
-    n=$(curl -s --max-time 3 http://localhost:18080/inbox 2>/dev/null \
+    n=$(curl -s --max-time 3 http://localhost:18088/inbox 2>/dev/null \
       | python3 -c "import json,sys
 try:
     d = json.load(sys.stdin)['inbox']

@@ -24,7 +24,6 @@ import transport
 
 SENTINEL = "http://sentinel:8002"
 NAME = os.environ.get("PEER_NAME", "bob")
-CALLER = NAME
 CONNECTION = f"{NAME}-link"
 REQUIRE_TRANSPORT = os.environ.get("PEER_REQUIRE_TRANSPORT") == "1"
 MAIL = "/mail"  # 自己的信箱卷（可写）；/share 是主人共享给它的文件，只读
@@ -38,10 +37,14 @@ class UpstreamDenied(Exception):
         self.body = body
 
 
+SENTINEL_TOKEN = os.environ.get("SENTINEL_TOKEN", "")   # 本 cell 的身份口令，sentinel 凭它认人
+
+
 def call(url, obj):
-    req = urllib.request.Request(
-        url, data=json.dumps(obj).encode(), headers={"Content-Type": "application/json"}
-    )
+    headers = {"Content-Type": "application/json"}
+    if url.startswith(SENTINEL + "/"):
+        headers["X-Caller-Token"] = SENTINEL_TOKEN
+    req = urllib.request.Request(url, data=json.dumps(obj).encode(), headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.loads(r.read())
@@ -86,11 +89,11 @@ class H(BaseHTTPRequestHandler):
 
     def _infer(self, text):
         r = call(SENTINEL + "/call",
-                 {"caller": CALLER, "action": "infer", "payload": {"text": text}})
+                 {"action": "infer", "payload": {"text": text}})
         return r.get("reply", "")
 
     def _sentinel_verify(self, action, payload):
-        r = call(SENTINEL + "/call", {"caller": CALLER, "action": action, "payload": payload})
+        r = call(SENTINEL + "/call", {"action": action, "payload": payload})
         return bool(r.get("valid"))
 
     def do_POST(self):
@@ -172,7 +175,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/propose":
             try:
                 self._json(200, call(SENTINEL + "/propose",
-                                     {"caller": CALLER, "payload": data.get("payload", ""),
+                                     {"payload": data.get("payload", ""),
                                       "to": data.get("to", "user")}))
             except UpstreamDenied as d:
                 self._json(d.code, d.body)
@@ -182,7 +185,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/send":
             try:
                 self._json(200, call(SENTINEL + "/send",
-                                     {"caller": CALLER, "payload": data.get("payload", ""),
+                                     {"payload": data.get("payload", ""),
                                       "approval_hash": data.get("approval_hash", ""),
                                       "to": data.get("to", "user")}))
             except UpstreamDenied as d:
@@ -196,7 +199,7 @@ class H(BaseHTTPRequestHandler):
                                       data.get("from", ""))
             try:
                 v = call(SENTINEL + "/call",
-                         {"caller": CALLER, "action": "verify_proof",
+                         {"action": "verify_proof",
                           "payload": {"payload": payload, "proof": proof,
                                       "connection": f"{sender}-link"}})
             except Exception as e:

@@ -49,7 +49,7 @@ step_anatomy: # 单步解剖（SM-02），一个「步」= 模型调用 + 其后
   - phase: route
     rule: 无 tool_calls → run 结束（succeeded）；有 → 逐个进入工具执行
   - phase: gate
-    rule: 受闸动作先过 _exec_gate(action, content)；返回字符串 = 拒绝理由，作为工具结果回填，loop 继续（不终止 run）
+    rule: 受闸动作先过 exec_gate(action, content, effect)（装配时由 tools/spec.py 统一套上）；返回字符串 = 拒绝理由，作为工具结果回填，loop 继续（不终止 run）
   - phase: tool_prelude
     rule: 工具自有前置：按需唤醒 cell（_ensure_cell_awake）/ reviewer 提议（message_peer）等
   - phase: execute
@@ -103,20 +103,19 @@ context_assembly:
     - {what: 常驻队友 thread 消息数超限轮换, limit_messages: 80, note: "TEAMMATE_MAX_MESSAGES，超限换新 thread"}
 
 gates:
-  levels_resolution_order: # _effective_level，查不到/异常一律回落 approve-for-me（INV-06）
+  levels_resolution_order: # policy/gate.py effective_level；库连不上 = 查不到 = 拒绝（INV-06）
     - subconversations 行内等级（本次 run 是被派出的子对话时，只认自己那一行）
     - approval_levels 表 subject=thread:<thread_id> 的覆盖
     - subconversations 里 child_thread_id=本 thread 的最近一行（继承派出方）
     - approval_levels 表 subject=default
-    - 硬编码回落 approve-for-me
-  gated_actions: # 过 _exec_gate 的动作（action 名即日志/豁免表的 action）
-    - sandbox_exec
-    - run_skill
-    - message_peer # 另有 reviewer 链第二道闸（propose→sentinel 审查→held 则 interrupt）
-    - restore_checkpoint
-    - fork_sandbox
-    - drop_fork
-    - mcp_tool # MCP 工具默认过闸；readOnlyHint 且非 openWorldHint 的在加载期登记免闸（mcp_tools.py）
+    - 库读得到但一行都没有时，内置默认 approve-for-me
+  gated_actions: # 名单不在这里维护：每个工具在代码里用 @spec.declare 写明性质，装配时统一套闸门
+    read: 只读，不问（查状态、列清单、读文件）
+    internal: 只动本系统自己的登记，不问（派任务、叫停、把等级改严）
+    additive: 只新增一份（建存档）；ask 不问，sealed 不许
+    write: 改用户的文件或机器（sandbox_exec、run_skill、save_skill、write_home_file、restore_checkpoint、fork_sandbox、drop_fork）
+    external: 对外（message_peer、ask_peer、voice_agent 的打电话、fetch_url、check_order、MCP 工具）；没声明的也按这档
+    # message_peer 另有 reviewer 链第二道闸；MCP 里 readOnlyHint 且非 openWorldHint 的在加载期登记免闸
   gate_semantics:
     full: 放行
     approve-for-me: 放行（敏感消息的扣留由 message_peer 的 reviewer 链负责）
@@ -152,17 +151,17 @@ invariants:
     text: VM 消费只经 vmprovider 接口：provider 为 sprites 时 main 的 exec 走 provider.exec，不走 edge 路径；换 provider 不改 loop 代码
     test: T6
   - id: INV-06
-    text: 等级解析在登记库不可达时回落 approve-for-me（fail-open）。这是现状行为，spec 记录在案并标为待复议的安全决定
+    text: 登记库不可达时查不到等级或批文，写与对外的动作一律拒绝（fail-closed，reason=level_unavailable / approval_unavailable）；只读与内部登记不受影响。编排层与 sentinel 用同一份裁决 policy/approval.py
     test: T7
   - id: INV-07
     text: 子对话深度 ≤1、同父并行 ≤4、同父同任务重复派发合并（task_sha256 指纹含 env）——登记层执法（_spawn_refusal），需 PG，未进一致性测试，靠代码审查
     test: null
   - id: INV-08
-    text: 任何能在 interrupt 后被 resume 重跑的工具必须幂等或自带去重（message_peer 靠 propose 的内容哈希幂等；_exec_gate 靠 resume 值先行 + 豁免随后落库）
+    text: 任何能在 interrupt 后被 resume 重跑的工具必须幂等或自带去重（message_peer 靠 propose 的内容哈希幂等；exec_gate 靠 resume 值先行 + 豁免随后落库）
     test: T2
 
 schemas:
-  approval_request_gate: # _exec_gate 在 ask 档抛出的 interrupt 负载
+  approval_request_gate: # exec_gate 在 ask 档抛出的 interrupt 负载
     type: object
     additionalProperties: false
     required: [type, action, content, hash, reason]

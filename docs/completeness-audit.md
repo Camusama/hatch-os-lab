@@ -149,13 +149,13 @@ agent 行为」的范围里；我们的前端 + 语音管道是等价的
 - **可插拔引擎**：`agent/engines.py`。接口 = name / label / capabilities / build()；两个实现
   `langgraph`（原有）与 `toolcall`（手写 StateGraph，bind_tools + Send 逐个工具调用，约 100 行）。
   `AGENT_ENGINE` 在进程启动时读，**换引擎 = 重启编排副本**，没有运行时热切换。
-  `/hub/engine` 与设置页显示当前引擎、能力声明、切换方式。两者的工具都在函数体里过 `_exec_gate`，
+  `/hub/engine` 与设置页显示当前引擎、能力声明、切换方式。两者的工具都在装配时套上同一道闸门，
   toolcall 引擎下也实测了 sealed 拒收。**没做**：CLI 型原生引擎、原生子 agent 继承；toolcall 没有上下文压缩。
   `VM_BACKEND=local|sprites` 是算力层，与本项无关。
 - **拒收回落**：sentinel/闸门拒收后工具返回结构化 JSON `{denied,reason,level,attempt,hint:"换方案…"}`，
   整轮不失败；同动作同参数再提被短路（不再问闸门）；每轮上限常量 `DENY_MAX_PER_TURN=3`，
   超限返回 `exhausted:true`，模型收尾向用户说明。账本是**进程内、按线程**的，副本重启或中断续跑会清零；
-  `set_thread_level` 本身没有闸门（模型理论上能给自己提级），只靠提示词约束，未封死。
+  `set_thread_level` 只能改严，放宽只能在界面操作（2026-12-28 封死）。
   详见 docs/deny-fallback.md（含与 OpenMausBot 的对照）。
 - **三档 pace**：`agent/pace.py`。busy 250ms / parked 10s / idle 1h（`PACE_*` 可配），规则：有在跑的子对话或
   30 秒内有活动 → busy；否则有线程挂在审批卡 → parked；否则 idle。新活动经 PG NOTIFY 唤醒协调器，
@@ -164,5 +164,5 @@ agent 行为」的范围里；我们的前端 + 语音管道是等价的
   busy 档的 250ms 只在有活跃子对话时用，对远程 PG 有持续查询成本，未做压测。
 - **测试开关**：`AGENT_DENY_PROMPT=off` 仅用于验收，去掉系统提示里“被拒收时”一段，否则模型自觉不重提、短路分支触不到。
 
-仍未做：CLI 原生引擎与原生子 agent 继承、引擎运行时热切换、账本跨副本持久化、`set_thread_level` 加闸门、
+仍未做：CLI 原生引擎与原生子 agent 继承、引擎运行时热切换、账本跨副本持久化、
 pace 的 worker 独立化与压测。

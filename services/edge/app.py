@@ -24,6 +24,11 @@ AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
 PEERS = {"bob": "http://peer-bob:8005", "alice": "http://peer-alice:8005"}
 SENTINEL = "http://sentinel:8002"
+# edge 自己的身份口令：sentinel 只认口令，不看请求体里自报的 caller。
+# 验过主 agent 口令的请求才会带着它转过去，所以这把口令在 sentinel 那边就是 main-agent。
+SENTINEL_TOKEN = os.environ.get("SENTINEL_TOKEN_EDGE", "")
+DELIVER_TOKEN = os.environ.get("EDGE_DELIVER_TOKEN", "")   # 只有 sentinel 持有，见 /deliver
+MAIN_AGENT_TOKEN = os.environ.get("MAIN_AGENT_TOKEN", "")
 TRANSPORT_ON = os.environ.get("EDGE_TRANSPORT") == "1"
 CHECKPOINT_ROUTE = re.compile(r"^/(sandbox|home)/checkpoints(?:/([A-Za-z0-9-]+)(/restore)?)?$")
 _sessions = {}  # peer 名 -> 已建立的 transport 会话
@@ -96,18 +101,24 @@ class UpstreamDenied(Exception):
         self.body = body
 
 
-def call(url, obj=None, timeout=10):
+def call(url, obj=None, timeout=10, headers=None):
     try:
-        if obj is None:
-            with urllib.request.urlopen(url, timeout=timeout) as r:
-                return json.loads(r.read())
         req = urllib.request.Request(
-            url, data=json.dumps(obj).encode(), headers={"Content-Type": "application/json"}
-        )
+            url, data=None if obj is None else json.dumps(obj).encode(),
+            headers={"Content-Type": "application/json", **(headers or {})})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise UpstreamDenied(e.code, json.loads(e.read() or b"{}"))
+
+
+def ask_sentinel(path, obj=None, timeout=10):
+    return call(SENTINEL + path, obj, timeout, {"X-Caller-Token": SENTINEL_TOKEN})
+
+
+def same(given, expected):
+    """常量时间比较；没配口令 = 一律不通过。"""
+    return bool(expected) and hmac.compare_digest((given or "").encode(), expected.encode())
 
 
 class H(BaseHTTPRequestHandler):
@@ -125,6 +136,13 @@ class H(BaseHTTPRequestHandler):
     def _body(self):
         n = int(self.headers.get("Content-Length", 0))
         return json.loads(self.rfile.read(n) or b"{}")
+
+    def _main_agent(self):
+        """主 agent 专属的路由先过这里；不是就回 403 并返回 False。"""
+        if same(self.headers.get("X-Main-Agent-Token"), MAIN_AGENT_TOKEN):
+            return True
+        self._json(403, {"error": "main-agent token required"})
+        return False
 
     def _take_env(self):
         """/sandbox/* 可带 ?env=fork-<id> 选目标沙箱，不带就是 main。
@@ -146,15 +164,12 @@ class H(BaseHTTPRequestHandler):
                       }.get((method, bool(m[2]), bool(m[3])))
         if not verb:
             return False
-        expected = os.environ.get("MAIN_AGENT_TOKEN", "")
-        if not expected or self.headers.get("X-Main-Agent-Token") != expected:
-            self._json(403, {"error": "main-agent token required"})
+        if not self._main_agent():
             return True
         payload = {"checkpoint_id": m[2]} if m[2] else {"name": (data or {}).get("name", "")}
         try:
-            self._json(200, call(SENTINEL + "/call",
-                                 {"caller": "main-agent",
-                                  "action": f"{m[1]}_checkpoint_{verb}",
+            self._json(200, ask_sentinel("/call",
+                                 {"action": f"{m[1]}_checkpoint_{verb}",
                                   "env": self.env,
                                   "payload": payload}, timeout=130))
         except UpstreamDenied as d:
@@ -180,25 +195,23 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json(502, {"error": str(e)})
         elif self.path == "/sandbox/skills":
-            if self.headers.get("X-Main-Agent-Token") != os.environ.get("MAIN_AGENT_TOKEN"):
-                self._json(403, {"error": "main-agent token required"})
+            if not self._main_agent():
                 return
             try:
-                self._json(200, call(SENTINEL + "/call",
-                                     {"caller": "main-agent", "action": "sandbox_skills",
+                self._json(200, ask_sentinel("/call",
+                                     {"action": "sandbox_skills",
                                       "env": self.env, "payload": {}}))
             except UpstreamDenied as d:
                 self._json(d.code, d.body)
             except Exception as e:
                 self._json(502, {"error": str(e)})
         elif self.path in ("/sandbox/journal", "/sandbox/sessions", "/sandbox/processes"):
-            if self.headers.get("X-Main-Agent-Token") != os.environ.get("MAIN_AGENT_TOKEN"):
-                self._json(403, {"error": "main-agent token required"})
+            if not self._main_agent():
                 return
             try:
                 action = "sandbox_" + self.path.rsplit("/", 1)[-1]
-                self._json(200, call(SENTINEL + "/call",
-                                     {"caller": "main-agent", "action": action,
+                self._json(200, ask_sentinel("/call",
+                                     {"action": action,
                                       "env": self.env, "payload": {}}))
             except UpstreamDenied as d:
                 self._json(d.code, d.body)
@@ -211,12 +224,12 @@ class H(BaseHTTPRequestHandler):
                 self._json(502, {"error": str(e)})
         elif self.path == "/policy":
             try:
-                self._json(200, call(SENTINEL + "/policy"))
+                self._json(200, ask_sentinel("/policy"))
             except Exception as e:
                 self._json(502, {"error": str(e)})
         elif self.path == "/audit":
             try:
-                self._json(200, call(SENTINEL + "/audit"))
+                self._json(200, ask_sentinel("/audit"))
             except Exception as e:
                 self._json(502, {"error": str(e)})
         elif self.path.startswith("/received-"):
@@ -251,20 +264,16 @@ class H(BaseHTTPRequestHandler):
                 else:
                     self._json(200, call(PEERS[name] + "/" + action, data))
             elif self.path == "/human-decision":
-                # 审批卡的决定从主 agent 通道进来，edge 在这里注入 caller。
+                # 审批卡的决定从主 agent 通道进来，edge 带自己的口令转给 sentinel。
                 # 注意：peer 与 edge 同在 peerzone，网络层它够得着这个入口，
                 # 所以必须验主 agent 口令（只有 VM 外的主 agent 持有；
                 # 真系统靠 cgroup/进程身份钉死调用方，这里用口令是已声明的简化）。
-                expected = os.environ.get("MAIN_AGENT_TOKEN", "")
-                if not expected or self.headers.get("X-Main-Agent-Token") != expected:
-                    self._json(403, {"error": "main-agent token required"})
+                if not self._main_agent():
                     return
-                self._json(200, call(SENTINEL + "/human-decision",
-                                     {**data, "caller": "main-agent"}))
+                self._json(200, ask_sentinel("/human-decision", data))
             elif self.path.startswith("/sandbox"):
                 # 主 agent 专属：token 不对连 sentinel 的门都摸不到
-                if self.headers.get("X-Main-Agent-Token") != os.environ.get("MAIN_AGENT_TOKEN"):
-                    self._json(403, {"error": "main-agent token required"})
+                if not self._main_agent():
                     return
                 routes = {"/sandbox/exec": "sandbox_exec",
                           "/sandbox/skills": "sandbox_skill_save",
@@ -278,16 +287,20 @@ class H(BaseHTTPRequestHandler):
                     t = max(1, min(int(data.get("timeout", 15)), 60))
                 except (TypeError, ValueError):
                     t = 15
-                self._json(200, call(SENTINEL + "/call",
-                                     {"caller": "main-agent", "action": action,
+                self._json(200, ask_sentinel("/call",
+                                     {"action": action,
                                       "env": self.env, "payload": data}, timeout=t + 10))
             elif self.path == "/deliver":
                 # 内部投递：先请 authd 用发送方那条连接的钥匙签名；
                 # 收方（runtime 或另一个 peer）会再向 authd 验一次。
                 # to=user 进 runtime 的 mailbox；to=<peer> 经这里中转到那个 peer，
                 # peer 之间永远不直连。
+                # 只认 sentinel：peer 与 edge 同网，不验的话它能跳过审批直接投递、还能冒名
+                if not same(self.headers.get("X-Deliver-Token"), DELIVER_TOKEN):
+                    self._json(403, {"error": "deliver only via sentinel"})
+                    return
                 payload = data.get("payload", "")
-                sender = data.get("from", "bob")
+                sender = data["from"]
                 to = data.get("to", "user")
                 connection = f"{sender}-link"
                 proof = call(AUTHD + "/sign",

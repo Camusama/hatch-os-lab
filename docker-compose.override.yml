@@ -2,6 +2,3 @@ services:
   loginagent:
     ports:
       - "127.0.0.1:18082:8008"
-  edge:
-    environment:
-      - MAIN_AGENT_TOKEN=${MAIN_AGENT_TOKEN}

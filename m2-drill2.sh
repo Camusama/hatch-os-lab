@@ -11,7 +11,7 @@ EV=/tmp/m2-evidence.log
 say() { echo "[$(date +%T)] $*" >> "$EV"; }
 
 cnt() {
-  curl -s --max-time 3 http://localhost:18080/inbox 2>/dev/null \
+  curl -s --max-time 3 http://localhost:18088/inbox 2>/dev/null \
     | python3 -c "import json,sys
 try:
     d = json.load(sys.stdin)['inbox']

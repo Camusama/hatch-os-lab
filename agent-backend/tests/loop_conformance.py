@@ -39,7 +39,9 @@ from langgraph.errors import GraphRecursionError  # noqa: E402
 from langgraph.prebuilt import create_react_agent  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 
-import agent.graph as g  # noqa: E402  （真实 loop 代码，被测对象）
+import agent.graph as g  # noqa: E402
+from agent import engines, runctx  # noqa: E402
+from agent.policy import gate as G  # noqa: E402  （真实 loop 代码，被测对象）
 
 SPEC_PATH = os.path.join(_HERE, "..", "src", "agent", "loop.spec.yaml")
 SPEC = yaml.safe_load(open(SPEC_PATH, encoding="utf-8"))
@@ -73,8 +75,8 @@ BODY = []
 
 @tool
 def gated_exec(command: str) -> str:
-    """受闸执行（镜像 sandbox_exec 的结构：先过 _exec_gate）。"""
-    gate = g._exec_gate("sandbox_exec", command)
+    """受闸执行（与 tools/spec.py 套闸门的顺序一致：先过闸门）。"""
+    gate = G.exec_gate("sandbox_exec", command, "write")
     if gate:
         return gate
     BODY.append(command)
@@ -99,7 +101,7 @@ def t0_spec_examples():
 
 def t1_sealed_gate():
     BODY.clear()
-    g._effective_level = lambda: "sealed"  # noqa: E731
+    G.effective_level = lambda: "sealed"  # noqa: E731
     model = FakeModel(messages=iter([
         tc_ai("gated_exec", {"command": "echo hi"}, "c1"),
         AIMessage(content="final"),
@@ -118,9 +120,9 @@ def t1_sealed_gate():
 def t2_ask_gate_interrupt():
     BODY.clear()
     saved = []
-    g._effective_level = lambda: "ask"  # noqa: E731
-    g._cmd_approved = lambda sha: False
-    g._cmd_save = lambda sha, action: saved.append((sha, action))
+    G.effective_level = lambda: "ask"  # noqa: E731
+    G.cmd_approved = lambda sha: False
+    G.cmd_save = lambda sha, action: saved.append((sha, action))
     model = FakeModel(messages=iter([
         tc_ai("gated_exec", {"command": "echo hi"}, "c1"),
         AIMessage(content="final2"),
@@ -223,15 +225,15 @@ def t6_provider_boundary():
           out.replace("\n", " ")[:120])
 
 
-def t7_level_fail_open():
+def t7_level_fail_closed():
     # import 时已摘掉 DATABASE_URL 且未打任何补丁的原始函数才算数；
-    # 前面的用例改过 g._effective_level，这里从模块源码重新加载一份原函数。
+    # 前面的用例改过 G.effective_level，这里重新加载一份原函数。
     import importlib
-    import agent.graph as fresh
-    importlib.reload(fresh)
-    lvl = fresh._effective_level()
-    check("T7 INV-06 登记库不可达时等级回落 approve-for-me（现状行为）",
-          lvl == "approve-for-me", f"got {lvl}")
+    importlib.reload(G)
+    BODY.clear()
+    out = gated_exec.invoke({"command": "echo hi"})
+    check("T7 INV-06 登记库不可达时查不到等级，按拒绝处理",
+          G.effective_level() is None and "level_unavailable" in out and not BODY, out)
 
 
 def t8_gate_events_and_switch():
@@ -240,11 +242,11 @@ def t8_gate_events_and_switch():
     from pathlib import Path
     from agent import loop_events
     loop_events._FILE = Path(tempfile.mkdtemp(prefix="conf-ev-")) / "ev.jsonl"
-    old_on, old_loop = g._EV_ON, g._AGENT_LOOP
-    g._EV_ON, g._AGENT_LOOP = True, "omb"
+    old_on = runctx.EVENTS_ON
+    runctx.EVENTS_ON = True
     try:
         BODY.clear()
-        g._effective_level = lambda: "sealed"  # noqa: E731
+        G.effective_level = lambda: "sealed"  # noqa: E731
         ag = create_react_agent(FakeModel(messages=iter([
             tc_ai("gated_exec", {"command": "echo hi"}, "c1"), AIMessage(content="f")])),
             tools=[gated_exec], checkpointer=MemorySaver())
@@ -254,9 +256,9 @@ def t8_gate_events_and_switch():
         check("T8 sealed 拒绝写入 tool_gated(deny)",
               len(a) == 1 and a[0]["payload"]["verdict"] == "deny" and a[0]["payload"]["action"] == "sandbox_exec",
               json.dumps(a[0], ensure_ascii=False)[:150] if a else "")
-        g._effective_level = lambda: "ask"  # noqa: E731
-        g._cmd_approved = lambda sha: False
-        g._cmd_save = lambda sha, action: None
+        G.effective_level = lambda: "ask"  # noqa: E731
+        G.cmd_approved = lambda sha: False
+        G.cmd_save = lambda sha, action: None
         ag = create_react_agent(FakeModel(messages=iter([
             tc_ai("gated_exec", {"command": "echo hi"}, "c1"), AIMessage(content="f")])),
             tools=[gated_exec], checkpointer=MemorySaver())
@@ -265,15 +267,16 @@ def t8_gate_events_and_switch():
         ag.invoke(Command(resume={"decision": "approve"}), config=cfg)
         vs = [r["payload"]["verdict"] for r in loop_events.tail("t8b") if r["kind"] == "tool_gated"]
         check("T8 ask 档：先 ask、批准后 allow(owner_approved)，顺序正确", vs[:1] == ["ask"] and vs[-1] == "allow", f"verdicts={vs}")
-        g._AGENT_LOOP = "omb"
-        omb = g._make_agent(FakeModel(messages=iter([AIMessage(content="x")])), [gated_exec], "p")
-        g._AGENT_LOOP = "legacy"
-        old = g._make_agent(FakeModel(messages=iter([AIMessage(content="x")])), [gated_exec], "p")
+        os.environ["AGENT_LOOP"] = "omb"
+        omb = engines.build_agent(FakeModel(messages=iter([AIMessage(content="x")])), [gated_exec], "p")
+        os.environ["AGENT_LOOP"] = "legacy"
+        old = engines.build_agent(FakeModel(messages=iter([AIMessage(content="x")])), [gated_exec], "p")
         check("T9 AGENT_LOOP 开关：omb 带显式 recursion_limit，legacy 保持旧装配",
               omb.config.get("recursion_limit") is not None and not (old.config or {}).get("recursion_limit"),
               f"omb={omb.config.get('recursion_limit')} legacy={(old.config or {}).get('recursion_limit')}")
     finally:
-        g._EV_ON, g._AGENT_LOOP = old_on, old_loop
+        runctx.EVENTS_ON = old_on
+        os.environ.pop("AGENT_LOOP", None)
 
 
 def main():
@@ -286,7 +289,7 @@ def main():
     t4_step_cap()
     t5_message_pairing(state1)
     t6_provider_boundary()
-    t7_level_fail_open()
+    t7_level_fail_closed()
     t8_gate_events_and_switch()
     failed = [r for r in RESULTS if not r[1]]
     print(f"\n== {len(RESULTS) - len(failed)}/{len(RESULTS)} PASS"

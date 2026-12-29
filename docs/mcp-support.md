@@ -76,7 +76,7 @@
 - **错误**：server 报的错、进程中途退出、连不上、超时（单次 60 秒）都
   作为 error 状态的工具结果如实返回给模型，run 不会中断。
 - **审批**：server 标注为只读（`readOnlyHint`，且未标 `openWorldHint`）的
-  工具不设闸，其余包括没有标注的都走 `_exec_gate`：ask 档弹审批卡，
+  工具不设闸，其余包括没有标注的都走 `exec_gate`：ask 档弹审批卡，
   sealed 档拒绝，默认的 approve-for-me 档直接放行。只读标注由 server
   自己提供，所以只应登记信得过的 server。
 

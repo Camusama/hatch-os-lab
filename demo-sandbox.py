@@ -9,7 +9,7 @@ TOKEN = ""
 for line in open(os.path.expanduser("~/agent-backend/.env")):
     if line.startswith("MAIN_AGENT_TOKEN="):
         TOKEN = line.strip().split("=", 1)[1]
-EDGE = "http://localhost:18080"
+EDGE = "http://localhost:18088"
 
 
 def ex(path, obj):

@@ -49,7 +49,7 @@
 ## 2026-12-24：补上真正的编排层
 
 `agent/agent.py` 只是顺序执行的演示脚本，这次新增 `agent/orchestrator.py`
-作为真正的编排层（仍只用标准库，仍只走 edge 的 :18080，`services/` 未改动）。
+作为真正的编排层（仍只用标准库，仍只走 edge 的 :18088，`services/` 未改动）。
 
 1. **Agent loop**：规则版 planner 把任务拆成 `chat` / `ask_bob` / `bob_say` 三种
    工具步骤，每步结果喂回上下文。

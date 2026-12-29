@@ -71,18 +71,17 @@ stalled = 协调器判定 tick_at 超过 15 分钟无心跳（只标记，不杀
 
 ### 1.4 审批等级（LEVELS）
 
-`full / approve-for-me / ask / sealed`。生效等级的解析顺序（`_effective_level`）：
+`full / approve-for-me / ask / sealed`。生效等级的解析顺序（`policy/gate.py` 的 `effective_level`）：
 
 1. 本次 run 是被派出的子对话时，只认 subconversations 里自己那一行的
    level（常驻 thread 会替不同等级的父对话干活，不许串用）；
 2. approval_levels 里 `subject=thread:<tid>` 的覆盖；
 3. subconversations 里 child_thread_id = 本 thread 的最近一行（继承）；
 4. approval_levels 里 `subject=default`；
-5. 回落 `approve-for-me`。
+5. 库读得到但一行都没有：内置默认 `approve-for-me`。不认识的值按 `sealed`。
 
-解析全程 fail-open：任何异常都回落 approve-for-me（INV-06，现状行为，
-spec 记录在案并标为待复议的安全决定——登记库故障时系统是变宽松，
-不是变严格）。
+库连不上时查不到等级或批文，写与对外的动作一律拒绝（INV-06，2026-12-28
+改为 fail-closed；此前是回落 approve-for-me）。只读与内部登记照常。
 
 ## 2. 单步解剖（SM-02）
 
@@ -92,7 +91,7 @@ spec 记录在案并标为待复议的安全决定——登记库故障时系统
    里的全量消息历史。见 §5。
 2. **模型调用**：返回 AIMessage（纯文本，或带 `tool_calls[]`）。
 3. **路由**：无 tool_calls → run 结束（succeeded）；有 → 逐个执行。
-4. **过闸**（仅受闸动作）：`_exec_gate(action, content)` 先行。闸门
+4. **过闸**（仅受闸动作）：`exec_gate(action, content, effect)` 先行，由 `tools/spec.py` 按每个工具的声明统一套上。闸门
    返回字符串 = 拒绝，跳过执行体、把理由当工具结果回填；ask 档未豁免
    则在此 `interrupt()` 进 interrupted。
 5. **工具前置**：按需唤醒目标 cell（`_ensure_cell_awake`：running 只刷
@@ -114,7 +113,7 @@ readOnlyHint 且非 openWorldHint 的工具在加载期登记免闸）。
 （sentinel 在 peer 侧执法）、建/列检查点（只读或可逆）、子对话派发
 本身（由登记层规则约束，见 §4.3）。
 
-闸门语义（`_exec_gate`）：
+闸门语义（`exec_gate`）：
 
 | 等级 | 受闸动作 |
 |---|---|
@@ -127,7 +126,7 @@ readOnlyHint 且非 openWorldHint 的工具在加载期登记免闸）。
 sandbox_exec / run_skill 的 content 带 `[env=<env>]` 前缀——同一命令
 在不同 env 是不同豁免；内容任何微小变化都会重新扣卡。
 message_peer 有第二道闸：propose 后 sentinel reviewer 决定 approved /
-held，held 同样 interrupt，负载形状与 _exec_gate 的不同（见附录实例
+held，held 同样 interrupt，负载形状与 exec_gate 的不同（见附录实例
 ②与机器可读版的两个 schema）。
 
 ## 3. 终止条件（SM-03）
@@ -223,7 +222,7 @@ child_spawned, child_finished}，每条带 ts、thread_id、step、payload。
 
 ## 附录：真实 JSON 实例（全部实测，出处逐条标注；机器可读版在 loop.spec.yaml 的 examples）
 
-**① ask 档 _exec_gate 的 interrupt 负载**（2026-12-25 23:00 真实扣卡，
+**① ask 档 exec_gate 的 interrupt 负载**（2026-12-25 23:00 真实扣卡，
 `echo hello-level`，原样引自 docs/agent-layer/04-approval-levels.md）：
 
 ```json

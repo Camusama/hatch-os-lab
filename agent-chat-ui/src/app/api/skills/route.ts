@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
  * 所以由这里持口令去调 edge 的 sandbox 通道（edge -> sentinel 审计
  * -> sandbox 执行）。只允许运行技能库里已存在的技能，不接受任意命令。
  */
-const EDGE = process.env.EDGE_URL ?? "http://localhost:18080";
+const EDGE = process.env.EDGE_URL ?? "http://localhost:18088";
 const TOKEN = process.env.MAIN_AGENT_TOKEN ?? "";
 
 async function edge(path: string, init?: RequestInit) {

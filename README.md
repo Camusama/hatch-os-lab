@@ -15,7 +15,7 @@
 
 - **Agent 层用 Python 随便写写**：所有服务只用 Python 标准库，零第三方依赖，每份代码一两百行以内，重点不在 agent 聪不聪明，在架构的骨架。
 - **隔离是真的**：网络分区、卷分区、只读 root、capabilities 全 drop，都是 Docker 层面真实生效的，不是画在注释里的假隔离。`demo.sh` 里有六个负面对照实验，逐项验证“没有路”。
-- **编排层在沙箱外**：`agent/agent.py` 跑在宿主机上，不在 compose 里。它只通过 edge 的 :18080 跟整套系统打交道，证明“agent 是服务、sandbox 是它用的工具”。
+- **编排层在沙箱外**：`agent/agent.py` 跑在宿主机上，不在 compose 里。它只通过 edge 的 :18088 跟整套系统打交道，证明“agent 是服务、sandbox 是它用的工具”。
 
 ---
 
@@ -72,7 +72,7 @@
 | 6 | Peer → authd 无路 | 网络分区：peer 所在网络到不了 authd，探针实测 unreachable | ● | `demo.sh` 六个负面对照实验逐项验证「没有路」 |
 | 7 | 混合 Noise + ML-KEM + AES-GCM | edge/peer 的 `transport.py`：DH（RFC 3526 group-14）+ HKDF-HMAC-SHA256 + 教学版 AEAD | ○ | 已声明的教学简化：密码学构造是手写教学版，不是审计过的库实现；握手形状（票据+证明+序列）在 |
 | 8 | 对陌生人沉默 | 未知 connection / 坏证明 / 未知会话 → 零字节回应 | ● | M4 实测 |
-| 9 | BPF 只许 :443 | 对外只发布 edge 一个端口（:18080） | ◐ | 效果近似（对外面只有一个海关），没有真 BPF 程序 |
+| 9 | BPF 只许 :443 | 对外只发布 edge 一个端口（:18088） | ◐ | 效果近似（对外面只有一个海关），没有真 BPF 程序 |
 | 10 | authd 按连接密钥、无读出接口 | `hatch-authd`：连接密钥按连接分开（bob-link / alice-link）；只有验签/兑换面，无任何返回明文的 API | ● | 撤销是**即时查**（比原图 2.5 分钟节奏更严，故意的不同，已在此注明） |
 | 11 | 5 分钟准入票（只拒不授） | authd 签发 HMAC 票据，TTL 300 秒，握手必须出示 | ● | M4 落地；票据校验失败即沉默（见 #8） |
 | 12 | Sentinel 审查（scope/哈希绑定/内核身份） | `hatch-sentinel`：policy.json 每 caller 一份 scope；`POST /human-decision` 审批绑内容哈希；全量审计链；沙箱伪造 caller 被拒 | ◐ | scope、哈希绑定、审计都是真的；**调用方身份靠网络位置 + 令牌约定，不是 cgroup 钉死 + 内核打戳——这是全工程最大的简化** |
@@ -148,7 +148,7 @@ hatch-os-lab/
 │  ├─ agent.py               顺序执行的演示脚本（VM 之外，跑在宿主机上）
 │  └─ orchestrator.py        真正的编排层：规划、agent loop、checkpoint 续跑、等 VM 回来
 ├─ services/
-│  ├─ edge/                  Edge + Peer Transport，唯一对外入口（:18080）
+│  ├─ edge/                  Edge + Peer Transport，唯一对外入口（:18088）
 │  ├─ authd/                 Secure Credential Storage v2：条目化安全盒
 │  │  ├─ app.py              使用面 :8001 + 写入面 :8007
 │  │  ├─ store.py            条目库 + 哈希链审计
@@ -233,7 +233,8 @@ agent 或 runtime 只调 `loginagent:8008/fill`，传 `{entry_id, origin}`，收
 ### 客户端 CLI
 
 ```bash
-export VAULT_ADMIN_TOKEN=teaching-only-vault-admin-token   # compose 里的教学占位值
+tools/gen_secrets.sh                                         # 第一次用：把根 .env 里缺的口令随机补上
+export VAULT_ADMIN_TOKEN=$(sed -n 's/^VAULT_ADMIN_TOKEN=//p' .env)
 python3 tools/vault_admin.py add --label bestbuy.com \
     --username someone@example.com --origin https://www.bestbuy.com   # 密码交互输入，不回显
 python3 tools/vault_admin.py list

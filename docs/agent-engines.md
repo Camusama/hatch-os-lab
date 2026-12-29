@@ -13,7 +13,7 @@
 - `langgraph`（默认）：包装 `loop_omb.build_agent`（压缩 + 步数上限 + 事件采集）；`AGENT_LOOP!=omb` 时退回 `create_react_agent`。
 - `toolcall`：手写 StateGraph，两个节点 `model` / `tool`。`llm.bind_tools` 的 OpenAI 兼容 tool-calling；每个工具调用用 `Send` 分发，中断续跑时不重跑已完成的调用；`GraphBubbleUp`（审批中断）原样上抛，其他异常转成“工具执行失败”文本；临近步数上限用不绑工具的模型收尾。没有上下文压缩。
 
-两者的工具函数体内都调用 `graph.py::_exec_gate`，所以审批分级、拒收回落对两个引擎完全一致（验收时两个引擎都跑了 sealed 拒收）。
+两者的工具在装配时都套上 `policy/gate.py` 的同一道闸门，所以审批分级、拒收回落对两个引擎完全一致（验收时两个引擎都跑了 sealed 拒收）。
 
 ## 切换
 

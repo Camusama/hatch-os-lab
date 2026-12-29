@@ -1,6 +1,6 @@
 """拒收回落（deny fallback）：闸门拒绝时 loop 怎么继续，而不是整轮失败或原样重试死循环。
 
-闸门（graph.py::_exec_gate）拒绝一次动作时，回给模型的不再是一句裸字符串，而是
+闸门（policy/gate.py::exec_gate）拒绝一次动作时，回给模型的不再是一句裸字符串，而是
 结构化 JSON（作为这次工具调用的「结果」，不是异常）：
 
     {"denied": true, "action": "sandbox_exec", "reason": "sealed", "level": "sealed",
@@ -69,6 +69,9 @@ def _hint(action: str, level: str, reason: str) -> str:
     if reason == "owner_denied":
         return ("换方案：主人明确拒绝了这个动作。不要再提交它或它的变体；"
                 "用不需要这个动作的办法完成目标，做不到就向用户说明。")
+    if reason in ("level_unavailable", "approval_unavailable"):
+        return ("后台暂时查不到这条对话的权限设置，为安全起见没有执行。不要马上重试；"
+                "用大白话告诉用户后台暂时连不上、这件事没有做，请他稍后再说一次。")
     return (f"换方案：当前审批等级 {level} 不允许 {action} 这类动作。"
             "不要原样重试，也不要自行修改审批等级。"
             "可以改用只读类工具（如 read_home_file、list_home_skills、load_skill、list_skills、check_subconversations）"
@@ -142,6 +145,8 @@ def plain(d: dict) -> str:
         return "没有执行：你没有批准这个动作。"
     if d.get("reason") == "sealed":
         return "没有执行：这条对话的权限设置不许动手。"
+    if d.get("reason") in ("level_unavailable", "approval_unavailable"):
+        return "没有执行：后台暂时查不到权限设置，稍后再试。"
     return "没有执行：被拦下了。"
 
 

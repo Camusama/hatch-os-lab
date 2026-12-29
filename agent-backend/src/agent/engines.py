@@ -13,7 +13,7 @@
                                  审批 interrupt 的恢复、前端流式展示对任何引擎都一样。
 
 业务代码（工具、审批闸门、子对话、协调器）不在引擎里。所有引擎拿到的是同一份工具列表，
-而闸门 graph.py::_exec_gate 在工具函数内部被调用，所以「换引擎」绕不开闸门；
+闸门在装配时就套在每个工具外面（tools/spec.py 的 arm），所以「换引擎」绕不开闸门；
 这也是拒收回落（deny_ledger.py）对两个引擎同样生效的原因。
 
 内置两个互换实现：
@@ -45,7 +45,7 @@ COMMON_CAPS = {
     "streaming": True,                 # 平台 messages 流式
     "tool_calling": "openai-compatible",
     "interrupt_resume": True,          # 审批 interrupt 后可续跑（checkpointer 由平台注入）
-    "shared_exec_gate": True,          # 工具内部都走 graph._exec_gate
+    "shared_exec_gate": True,          # 装配时统一套上，见 tools/spec.py
     "deny_fallback": True,             # 拒收回落（deny_ledger）
     "native_subagents": False,         # 没有 CLI 型引擎的原生子 agent 继承
 }
@@ -163,6 +163,6 @@ def status() -> dict:
         "switch": "环境变量 AGENT_ENGINE=" + "|".join(ENGINES) + "，重启编排副本生效"
                   "（run-cluster.sh stop && AGENT_ENGINE=… run-cluster.sh start）",
         "agent_loop": os.environ.get("AGENT_LOOP", "omb"),
-        "gate": "graph._exec_gate（两个引擎共用，工具函数内部调用）",
+        "gate": "policy/gate.py（两个引擎共用，装配时套在每个工具外面）",
         "replica_pid": os.getpid(),
     }

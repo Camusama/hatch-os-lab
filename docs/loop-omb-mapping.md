@@ -40,9 +40,9 @@ cell/provider 调用与托管 PG。
 | M-09 | 步数上限：一个回合过了步数上限不是死，是 `continue`——同一节点重新排队，开头交代已做到哪；预算按「根」计，进展会续期 | runtime-contract §2「A continue is not the tree's progress」、§6 budgets | `AGENT_RECURSION_LIMIT`（默认 60）经 `graph.with_config(recursion_limit=…)` 生效；剩 ≤`AGENT_WRAPUP_REMAINING`(6) 步时视图末尾加「步数提醒：不要再开新工具，交代完成/未完成/下一步」；真触顶 → `GraphRecursionError` + 事件 `step_limit` | 映射（收尾）/ 未做（自动续跑） | 旧实现是框架默认 10007。OMB 的「自动 continue」依赖它的 assignment 队列；我们到上限后由用户说「继续」接着跑（checkpoint 里历史都在）。自动续跑留作后续，**本轮没做** |
 | M-10 | 无进展守卫：连续 2 次续跑无成功工具调用，或最近 3 次错误文本相同 → `failed(stalled)` | runtime-contract §6「Two loop guards」 | — | 不适用 | 守卫挂在「自动续跑」上，我们没有自动续跑（M-09），一个 run 的上限已由硬步数兜住 |
 | M-11 | 模型/回合时钟：只有三种钟（queueMs / 每根 stallMs / 每回合 turnStallMs，单调时钟）；等人不计时；`inputWaitMs` 三天 | §6 | 模型调用：`LLM_TIMEOUT_S`（默认 120s）、`LLM_MAX_RETRIES`（默认 2），`loop_omb.build_llm` 显式传给 `ChatOpenAI`；子对话监视环 600s、`_sub_http` 600s 等 14 项沿用 spec 超时表 | 映射 | 旧实现两项都靠 SDK 默认（构造后实测均为 None）。等人（interrupt）不占钟：LangGraph 的 interrupt 本就不占 run |
-| M-12 | 重启策略：重启时 running 且无子任务的回合最多重跑 1 次，已对外动作（发信/推送）的不重跑 | §5 | — | 不适用 | 我们是多副本 + PG checkpoint，副本死了由 LangGraph 从检查点恢复，不是「重启时重跑一轮」；对外动作的幂等由 `message_peer` 的 propose 哈希与 `_exec_gate` 豁免保证（spec INV-08） |
+| M-12 | 重启策略：重启时 running 且无子任务的回合最多重跑 1 次，已对外动作（发信/推送）的不重跑 | §5 | — | 不适用 | 我们是多副本 + PG checkpoint，副本死了由 LangGraph 从检查点恢复，不是「重启时重跑一轮」；对外动作的幂等由 `message_peer` 的 propose 哈希与 `exec_gate` 豁免保证（spec INV-08） |
 | M-13 | 统一事件日志：每次状态变化一行追加式 `assignment_events(id, assignment_id, at, kind, detail)`；状态变更与事件同事务 | `runtime.db` | `loop_events.emit` → PG 表 `loop_events` + `data/loop-events.jsonl` 兜底；信封 `{ts, thread_id, kind, step, run_id, payload}`；13 种 kind | 映射 | 见下文 JSON 实例。OMB 的 detail 是一句话字符串，我们的 payload 是对象（我们要同时存工具名、裁决、折叠前后 token 等结构化字段）。`emit` 任何失败都吞掉（OMB 不变量 I10：运行时从不向一轮里抛异常） |
-| M-14 | 工具提案 → 闸门裁决 → 执行：权限经 permission broker，每轮 capability bearer；Ask 档出审批卡 | `server/bot-box/harness-gate.ts`、`docs/approval-levels.md` | `graph.py::_exec_gate`（sentinel 审批分级：sealed/ask/approve-for-me/full），受闸工具第一行过闸 | 照搬（语义）/ 保留（云形态） | 闸门本体不动（spec 已有 16 个测试）；本轮只在裁决点加事件：`tool_gated{verdict: allow|deny|ask, reason, level, hash}` |
+| M-14 | 工具提案 → 闸门裁决 → 执行：权限经 permission broker，每轮 capability bearer；Ask 档出审批卡 | `server/bot-box/harness-gate.ts`、`docs/approval-levels.md` | `graph.py::exec_gate`（sentinel 审批分级：sealed/ask/approve-for-me/full），受闸工具第一行过闸 | 照搬（语义）/ 保留（云形态） | 闸门本体不动（spec 已有 16 个测试）；本轮只在裁决点加事件：`tool_gated{verdict: allow|deny|ask, reason, level, hash}` |
 | M-15 | 级别规则：`level = max(own, inherited)`，被委派者不得高于委派者 | §3 | `_effective_level`（五级回落）+ spawn 时「子对话继承本对话当前等级」 | 照搬 | 无改动 |
 | M-16 | 派发判断：Chief 的提示词写明何时自己做、何时 `coordinate_bots`/`start_thread`/`swarm`——「需要自己没有的专才」「并行独立项」「长耗时单独线程」「别为显得忙而派」；不靠关键词 | OMB 的 Chief 系统提示（本 bot 运行时所见）+ §9 工具面 | 编排层提示词里的「派子对话的判断标准」：三条默认派的情形（≥2 个互不依赖的事 / 多步长耗时 / 与当前对话无关的独立活）+ 三条自己做的情形（一两步答完 / 需要来回确认 / 串行依赖）+ 被派出者不得再派 | 映射 | 由并行线程（#三个交互问题）落进 `graph.py` 提示词；**无任何关键词硬触发**。验收见 `docs/loop-omb-acceptance.md` |
 | M-17 | 派发约束：深度/预算、去重（同 brief 同 assignee 同 parent 不重复，除非 rework）、不得回派祖先 | §2 Enqueue | `_spawn_refusal`：深度 ≤1、同父并行 ≤4、同任务指纹合并、回环拒绝 | 照搬（语义） | 已有，不动 |
@@ -109,7 +109,7 @@ cell/provider 调用与托管 PG。
 | `run_started` / `message`(user) | 回调 `on_chain_start`（根 run） | `loop_omb.LoopEventHandler` |
 | `step` / `message`(assistant) | 回调 `on_chat_model_start` / `on_llm_end` | 同上 |
 | `tool_proposed` / `tool_executed` | 回调 `on_tool_start` / `on_tool_end/error` | 同上；`tool_executed.output` 只放预览 |
-| `tool_gated` | `graph.py::_exec_gate` 裁决点 | `allow / deny / ask`，带 level、reason、hash 前 16 位；2026-12-27 起带 `engine`，被账本短路的拒收带 `short_circuit:true` |
+| `tool_gated` | `graph.py::exec_gate` 裁决点 | `allow / deny / ask`，带 level、reason、hash 前 16 位；2026-12-27 起带 `engine`，被账本短路的拒收带 `short_circuit:true` |
 | `interrupted` | 回调 `on_tool_error`（GraphInterrupt） | |
 | `compaction` | `loop_omb` pre_model_hook | |
 | `step_limit` | hook（phase=wrapup）/ 回调（phase=hit） | |
@@ -122,7 +122,7 @@ cell/provider 调用与托管 PG。
 | 项 | OpenMausBot | 我们 | 状态 |
 |---|---|---|---|
 | 可插拔引擎 | Claude/Codex/Grok/Copilot 多引擎插件，引擎自带 agent loop | `engines.py`：langgraph 与手写 toolcall 两个实现，`AGENT_ENGINE` 切换，重启生效 | 部分：无 CLI 型引擎、无原生子 agent 继承 |
-| 拒收回落 | 被拒后回传结构化原因，模型换方案（我们读到的是外壳层行为，引擎内细节没读到） | `deny_ledger.py` + `_exec_gate`：结构化 JSON、原样重试短路、`DENY_MAX_PER_TURN=3` | 映射；账本进程内 |
+| 拒收回落 | 被拒后回传结构化原因，模型换方案（我们读到的是外壳层行为，引擎内细节没读到） | `deny_ledger.py` + `exec_gate`：结构化 JSON、原样重试短路、`DENY_MAX_PER_TURN=3` | 映射；账本进程内 |
 | 三档 pace | 250ms / 10s / 1h | `pace.py` busy/parked/idle，默认同数值，可配；PG NOTIFY 唤醒 | 映射；单副本协调器 |
 
 事件落点：`tool_gated` 新增 `engine`、`short_circuit` 字段；`run_started` 触发 `pace.wake`。

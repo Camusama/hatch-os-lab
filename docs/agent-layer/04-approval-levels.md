@@ -68,7 +68,7 @@ sandbox 更是调用方级别一刀切。**我们有一处比它强**：审批�
 
 ## 实现状态（2026-12-25 夜，已落地并实测）
 
-- 四档已实现，执法点在编排层 graph 的工具闸门 `_exec_gate`：
+- 四档已实现，执法点在编排层 graph 的工具闸门 `exec_gate`：
   sandbox_exec / run_skill / message_peer 三个动作类工具进门
   先过闸。等级解析顺序：thread 覆盖（approval_levels 表）→
   子对话继承派出时的等级（登记行 level 列）→ 全局默认
@@ -84,14 +84,14 @@ sandbox 更是调用方级别一刀切。**我们有一处比它强**：审批�
   等级，实测可见。
 - **执法点已下沉 sentinel（2026-12-26）**：/propose 与 /call
   按 `caller:<name>` → `default` 查等级执法，peer 侧的动作也
-  受管。编排层的 `_exec_gate` 原样保留：它是 thread 维度的
+  受管。编排层的 `exec_gate` 原样保留：它是 thread 维度的
   第一道闸（负责弹卡），sentinel 是 caller 维度的第二道闸
   （只核对哈希，不弹卡），两层并存。规则、真实输出与已知
   限制见 [human-loop-and-recovery.md](../human-loop-and-recovery.md)
   第四、五节。
 - 与设计稿的出入（如实记）：等级的「自留地」条款
   在我们这里天然成立（读家目录的工具在任何档位都不设闸，
-  因为它们本来就不经过 _exec_gate），但没有单独的审计行
+  因为它们本来就不经过 exec_gate），但没有单独的审计行
   标记这一点。
 
 ## 附：真实 JSON 实例

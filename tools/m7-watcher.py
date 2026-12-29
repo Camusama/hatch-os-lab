@@ -16,7 +16,7 @@ seen = []
 deadline = time.time() + 180
 while time.time() < deadline:
     try:
-        with urllib.request.urlopen("http://localhost:18080/inbox", timeout=3) as r:
+        with urllib.request.urlopen("http://localhost:18088/inbox", timeout=3) as r:
             inbox = json.load(r)["inbox"]
     except Exception:
         time.sleep(0.01)

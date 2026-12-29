@@ -25,7 +25,7 @@ say "等待行数: $(grep -c '等待' /tmp/m2d-orch.log)"
 grep '等待' /tmp/m2d-orch.log | head -2 >> "$EV"
 sleep 3
 for p in M2定版一 M2定版二 M2定版三; do
-  n=$(curl -s http://localhost:18080/inbox | python3 -c "import json,sys
+  n=$(curl -s http://localhost:18088/inbox | python3 -c "import json,sys
 d = json.load(sys.stdin)['inbox']
 print(sum(1 for m in d if m['payload'] == sys.argv[1]))" "$p")
   say "计数 $p: $n"

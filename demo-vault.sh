@@ -7,8 +7,8 @@ cd "$(dirname "$0")"
 # docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
 
-# 与 docker-compose.yml 里的教学占位值一致
-export VAULT_ADMIN_TOKEN="${VAULT_ADMIN_TOKEN:-teaching-only-vault-admin-token}"
+# 口令只在根 .env 里（tools/gen_secrets.sh 生成）
+export VAULT_ADMIN_TOKEN="${VAULT_ADMIN_TOKEN:-$(sed -n 's/^VAULT_ADMIN_TOKEN=//p' .env)}"
 ORIGIN="https://www.bestbuy.com"
 USERNAME="marcus.fake88@example.com"
 PASSWORD="Fake-$(python3 -c 'import secrets; print(secrets.token_hex(12))')"   # 每次随机的假密码
