@@ -42,7 +42,7 @@ def _state(tid: str, checkpoint_id: str | None = None) -> list[dict]:
         if e.code in (404, 422):      # 线程不存在 / id 不合法
             return []
         raise
-    return (st.get("values") or {}).get("messages") or []
+    return lg_client.messages(st)
 
 
 def _find_messages(c, tid: str, mid: str) -> list[dict]:
@@ -119,10 +119,10 @@ def _pace(c, first, last) -> list[dict]:
     """开始那一刻所处的档位，加上这一轮期间的切换。"""
     if not first:
         return []
-    cur = c.execute("select ts, payload from loop_events where thread_id='-' and kind='pace_switch' "
-                    "and ts <= %s order by id desc limit 1", (first,)).fetchall()
-    cur += c.execute("select ts, payload from loop_events where thread_id='-' and kind='pace_switch' "
-                     "and ts > %s and ts <= %s order by id", (first, last)).fetchall()
+    cur = c.execute("select ts, payload from loop_events where thread_id=%s and kind='pace_switch' "
+                    "and ts <= %s order by id desc limit 1", (loop_events.NO_THREAD, first)).fetchall()
+    cur += c.execute("select ts, payload from loop_events where thread_id=%s and kind='pace_switch' "
+                     "and ts > %s and ts <= %s order by id", (loop_events.NO_THREAD, first, last)).fetchall()
     return [{"at": t.isoformat(), **p} for t, p in cur]
 
 

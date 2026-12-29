@@ -20,7 +20,8 @@ HEALTH_TIMEOUT = 30
 # 云端后端不占本机内存，不受这两个上限约束（provider.local_resources = False）。
 MAX_RUNNING = int(os.environ.get("FORK_MAX_RUNNING", "1"))
 MAX_LIVE = int(os.environ.get("FORK_MAX_LIVE", "3"))
-_LOCK_KEY = 918273646
+_LOCK_KEY = 918273646   # 数数量与登记在这把锁里做，并发复制也不会一起越线
+MEMORY_PER_FORK = "512MiB"
 
 
 def counts(c) -> tuple[int, int]:
@@ -31,6 +32,13 @@ def counts(c) -> tuple[int, int]:
     sleeping = c.execute("select count(*) from forks f join cell_activity a on a.cell=f.id "
                          "where f.dropped_at is null and a.state='sleeping'").fetchone()[0]
     return live, live - sleeping
+
+
+def recent() -> list[dict]:
+    """最近 20 个 fork 的登记行，删掉的也在内。"""
+    with db.connect() as c:
+        return [r[0] for r in c.execute("select to_jsonb(f) from forks f "
+                                        "order by created_at desc limit 20").fetchall()]
 
 
 def _refusal(c) -> str | None:
@@ -49,14 +57,15 @@ def awake(env: str) -> str | None:
             row = c.execute("select state from cell_activity where cell=%s", (env,)).fetchone()
             if row and row[0] == "sleeping":
                 c.execute("select pg_advisory_xact_lock(%s)", (_LOCK_KEY,))
-                _live, running = counts(c)
+                _, running = counts(c)
                 # 它自己已在册，只看醒着的够不够位
                 if decisions.fork_refusal(0, running, MAX_LIVE, MAX_RUNNING):
                     return (f"fork 唤醒被拒：{env} 在休眠，但已有 {running} 个 fork 在运行，"
-                            f"达到同时运行上限 {MAX_RUNNING}（每个 fork 最多 512MiB，"
+                            f"达到同时运行上限 {MAX_RUNNING}（每个 fork 最多 {MEMORY_PER_FORK}，"
                             "按虚拟机内存余量定）。请先 drop_fork 掉不用的，"
                             "或等它闲置休眠后再试。本次操作没有执行。")
-    except Exception:
+    except Exception as exc:
+        _log.warning("查不到 %s 的睡醒登记，先放行：%s", env, exc)
         return None
     return cells.ensure_awake(env)
 
@@ -84,49 +93,64 @@ def precheck(from_checkpoint: str) -> str | None:
                 why = _refusal(c)
             if why:
                 return _latched(why)
-        except Exception:
-            pass   # 登记时在锁里还会再查一次
+        except Exception as exc:   # 登记时在锁里还会再查一次
+            _log.warning("fork 上限预查没查成：%s", exc)
     return None
 
 
+def _register(fork_id: str, handle: str, name: str, checkpoint: str, limited: bool) -> str | None:
+    """登记一台准备复制的。limited：受本机数量上限约束。到上限返回原因，什么都没登记。"""
+    with db.connect() as c:
+        if limited:
+            c.execute("select pg_advisory_xact_lock(%s)", (_LOCK_KEY,))
+            why = _refusal(c)
+            if why:
+                return why
+        c.execute("insert into forks (id, name, from_checkpoint, container, status, created_by_thread) "
+                  "values (%s, %s, %s, %s, 'creating', %s)",
+                  (fork_id, name[:100], checkpoint or None, handle, runctx.thread_id()))
+    return None
+
+
+def _mark_running(fork_id: str, sleeps_when_idle: bool) -> None:
+    with db.connect() as c:
+        c.execute("update forks set status='running' where id=%s", (fork_id,))
+        if sleeps_when_idle:   # 纳入协调器的闲置休眠
+            c.execute("insert into cell_activity (cell, last_activity_at, state) "
+                      "values (%s, now(), 'running') on conflict (cell) do update "
+                      "set last_activity_at=now(), state='running', updated_at=now()", (fork_id,))
+    pace.wake("fork_registered")   # 协调器可能在 idle 长睡，让它按新 cell 重算休眠判定
+
+
+def _wait_healthy(provider, handle: str) -> None:
+    deadline = time.monotonic() + HEALTH_TIMEOUT
+    while "error" in (r := provider.probe(handle)):
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"{HEALTH_TIMEOUT} 秒内没有就绪：{r['error']}")
+        time.sleep(0.5)
+
+
 def create(name: str, from_checkpoint: str) -> str:
+    """复制一台出来，返回给模型看的结果。先登记再动机器：半途死掉也查得到有哪些东西要清。"""
     provider = vmprovider.get_provider()
     checkpoint = provider.parse_checkpoint(from_checkpoint)
     fork_id = f"fork-{uuid.uuid4().hex[:8]}"
     handle = provider.fork_handle(fork_id)
     t0 = time.monotonic()
     try:
-        # 先登记再动机器：半途死掉也查得到有哪些东西要清
-        with db.connect() as c:
-            if provider.local_resources:
-                # 数量上限与登记放在同一事务、同一把咨询锁里，并发建也不会一起越线
-                c.execute("select pg_advisory_xact_lock(%s)", (_LOCK_KEY,))
-                why = _refusal(c)
-                if why:
-                    return _latched(why)
-            c.execute("insert into forks (id, name, from_checkpoint, container, status, created_by_thread) "
-                      "values (%s, %s, %s, %s, 'creating', %s)",
-                      (fork_id, name[:100], checkpoint or None, handle, runctx.thread_id()))
+        why = _register(fork_id, handle, name, checkpoint, limited=provider.local_resources)
+        if why:
+            return _latched(why)
     except Exception as exc:
         return f"fork 失败：登记不了 forks 表（{exc}），什么都没创建。"[:400]
     try:
-        r = vmops.fork(handle, name, from_checkpoint.strip())
-        if "error" in r:
-            raise RuntimeError(r["error"])
-        with db.connect() as c:   # sentinel 只放行 running，探活之前就得改
-            c.execute("update forks set status='running' where id=%s", (fork_id,))
-            if provider.local_resources:   # 纳入协调器的闲置休眠
-                c.execute("insert into cell_activity (cell, last_activity_at, state) "
-                          "values (%s, now(), 'running') on conflict (cell) do update "
-                          "set last_activity_at=now(), state='running', updated_at=now()", (fork_id,))
-        pace.wake("fork_registered")   # 协调器可能在 idle 长睡，让它按新 cell 重算休眠判定
-        deadline = time.monotonic() + HEALTH_TIMEOUT
-        while "error" in (r := provider.probe(handle)):
-            if time.monotonic() > deadline:
-                raise RuntimeError(f"{HEALTH_TIMEOUT} 秒内没有就绪：{r['error']}")
-            time.sleep(0.5)
+        made = vmops.fork(handle, name, from_checkpoint.strip())
+        if "error" in made:
+            raise RuntimeError(made["error"])
+        _mark_running(fork_id, sleeps_when_idle=provider.local_resources)   # sentinel 只放行 running，探活之前就得改
+        _wait_healthy(provider, handle)
     except Exception as exc:
-        left = _remove(fork_id, "failed", lambda h: vmops.destroy(h))
+        left = _remove(fork_id, "failed", vmops.destroy)
         return f"fork 失败：{exc}。" + (left or "已清理。")
     return (f"已建好独立沙箱 {fork_id}（{name}），来源："
             f"{'检查点 ' + checkpoint if checkpoint else '主沙箱当前状态'}，"

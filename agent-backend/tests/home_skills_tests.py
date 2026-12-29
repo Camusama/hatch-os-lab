@@ -53,7 +53,7 @@ os.environ["HOME_API_URL"] = f"http://127.0.0.1:{srv.server_port}"
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull   # 别把模拟动作写进真的事件日志
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from agent import cells, edge_client  # noqa: E402
+from agent import cells, edge_client, home_skills  # noqa: E402
 from agent.tools import home as G, registry  # noqa: E402,F401
 
 BAD = 0
@@ -76,11 +76,11 @@ out = ls()
 check("没有元数据：标题 + 第一句", "- weather-brief：天气简报（指令型技能示例）：被要求做天气简报时" in out, out)
 check("有元数据：用 description", "- meta：写周报用" in out, out)
 check("只有脚本、没有说明书的不列", "hello" not in out, out)
-P = G._skill_purpose
+P = home_skills.purpose
 check("多行 description", P("---\ndescription: >\n  第一行\n  第二行\nname: x\n---\n") == "第一行 第二行")
 check("只有正文", P("就一句。还有一句。") == "就一句。")
 check("空说明书", P("") == "（说明书没写用途）")
-check("用途有长度上限", len(P("长" * 999)) == G.SKILL_PURPOSE_MAX)
+check("用途有长度上限", len(P("长" * 999)) == home_skills.PURPOSE_MAX)
 
 out = G.load_skill.invoke({"name": "weather-brief"})
 check("按准确名字读到原文", out == BRIEF, out)

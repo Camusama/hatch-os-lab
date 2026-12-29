@@ -10,7 +10,7 @@ from agent.policy import approval
 from agent.tools import spec
 
 
-def _used(env: str, op: str, detail: str) -> None:
+def _record_use(env: str, op: str, detail: str) -> None:
     """真的跑过之后：刷新活动时间；主 VM 的动作另记一笔给「架构状态」。"""
     if env == "main":
         cells.touch(cells.VM)
@@ -40,7 +40,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extr
     r = vmops.execute(env, command, session)
     if "error" in r and "output" not in r:
         return f"执行失败：{r['error']}"
-    _used(env, "exec", command)
+    _record_use(env, "exec", command)
     return (f"$ {command}\n{r.get('output', '')}{_exec_error(r)}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session} · env={env}]")
 
@@ -85,7 +85,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
     r = vmops.run_skill(env, name, skill_args)
     if "error" in r and "output" not in r:
         return f"运行失败：{r['error']}"
-    _used(env, "skill", f"{name} {skill_args}".strip())
+    _record_use(env, "skill", f"{name} {skill_args}".strip())
     return (f"$ skill {name} {skill_args}\n{r.get('output', '')}{_exec_error(r)}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · env={env}]")
 
@@ -105,13 +105,14 @@ def list_skills() -> str:
     return "技能库：" + "，".join(found) if found else "技能库是空的"
 
 
+CHECKPOINT_TIMEOUT_S = 140   # 打包可能较久
 CHECKPOINT_TARGETS = ("sandbox", "home")
 
 
 def _home_checkpoints(suffix: str = "", obj: dict | None = None) -> dict:
     """家目录的存档归 fileserver 管，它不休眠。打包可能较久，超时放宽。"""
     return edge_client.request(f"/home/checkpoints{suffix}", obj, main_agent=True,
-                               method="GET" if obj is None else "POST", timeout=140)
+                               method="GET" if obj is None else "POST", timeout=CHECKPOINT_TIMEOUT_S)
 
 
 def _awake_then(fn, *args) -> dict:

@@ -40,6 +40,17 @@ def effective_level() -> str | None:
         return None
 
 
+def level_source() -> str:
+    """当前对话的等级是从哪来的，给主人看的说法。"""
+    tid = runctx.thread_id()
+    with db.connect() as c:
+        if c.execute("select 1 from approval_levels where subject=%s", (f"thread:{tid}",)).fetchone():
+            return "本对话的覆盖设置"
+        if c.execute("select 1 from subconversations where child_thread_id=%s", (tid,)).fetchone():
+            return "继承自派出它的父对话"
+    return "全局默认"
+
+
 def is_approved(sha: str) -> bool | None:
     try:
         with db.connect() as c:
@@ -59,6 +70,23 @@ def remember_approval(sha: str, action: str) -> None:
         _log.warning("批文没有存下，下次同一内容会再问：%s", exc)
 
 
+def _ask_owner(action: str, content: str, sha: str, facts: dict) -> tuple[str, str]:
+    """弹审批卡等主人决定，返回 (verdict, reason)。第一次走到这里会中断整个 run，
+    主人点了之后从头重跑，interrupt 直接返回他的决定。"""
+    from langgraph.types import interrupt
+    try:
+        answer = interrupt({"type": "approval_request", "action": action,
+                            "content": content, "hash": sha,
+                            "reason": "当前审批等级 ask：该动作需主人批准（批过一次后，同一内容下次免问）"})
+    except BaseException:
+        runctx.record_event("tool_gated", verdict="ask", **facts)
+        raise
+    if isinstance(answer, dict) and answer.get("decision") == "approve":
+        remember_approval(sha, action)
+        return "allow", "owner_approved"
+    return "deny", "owner_denied"
+
+
 def exec_gate(action: str, content: str, effect: str = "external") -> str | None:
     """返回 None 表示放行，返回字符串表示拒绝。
     拒绝是结构化 JSON（denied/reason/level/hint，见 deny_ledger.py），作为工具结果
@@ -66,33 +94,22 @@ def exec_gate(action: str, content: str, effect: str = "external") -> str | None
     if approval.decide(None, effect)[0] == "allow":
         return None   # 只读与内部登记：不查库
     tid = runctx.thread_id()
-    short = deny_ledger.precheck(tid, action, content)
-    if short is not None:
+    already_denied = deny_ledger.precheck(tid, action, content)
+    if already_denied is not None:
         runctx.record_event("tool_gated", action=action, verdict="deny", reason="repeat_or_exhausted",
-                  short_circuit=True)
-        return short
+                            short_circuit=True)
+        return already_denied
     level = effective_level()
     sha = approval.digest(content)
-    approved = is_approved(sha) if approval.decide(level, effect)[0] == "ask" else False
-    verdict, reason = approval.decide(level, effect, approved)
-    seen = {"action": action, "level": level, "effect": effect}
+    verdict, reason = approval.decide(level, effect)
+    if verdict == "ask":   # 要问主人的，先看以前批过没有
+        verdict, reason = approval.decide(level, effect, is_approved(sha))
+    facts = {"action": action, "level": level, "effect": effect}
     if level == "ask":
-        seen["hash"] = sha[:16]
+        facts["hash"] = sha[:16]
     if verdict == "ask":
-        from langgraph.types import interrupt
-        try:
-            d = interrupt({"type": "approval_request", "action": action,
-                           "content": content, "hash": sha,
-                           "reason": "当前审批等级 ask：该动作需主人批准（批过一次后，同一内容下次免问）"})
-        except BaseException:
-            runctx.record_event("tool_gated", verdict="ask", **seen)
-            raise
-        if isinstance(d, dict) and d.get("decision") == "approve":
-            remember_approval(sha, action)
-            verdict, reason = "allow", "owner_approved"
-        else:
-            verdict, reason = "deny", "owner_denied"
-    runctx.record_event("tool_gated", verdict=verdict, reason=reason, **seen)
+        verdict, reason = _ask_owner(action, content, sha, facts)
+    runctx.record_event("tool_gated", verdict=verdict, reason=reason, **facts)
     if verdict == "allow":
         return None
     return deny_ledger.record_denial(tid, action, content, level or "unknown", reason)
@@ -104,7 +121,7 @@ def tighten(level: str) -> tuple[bool, str | None]:
     读现值与写新值在同一把锁里，并行的两次调用不会互相盖成更松的。"""
     tid, sub_id = runctx.thread_id(), runctx.sub_id()
     with db.connect() as c:
-        c.execute("select pg_advisory_xact_lock(4, hashtext(%s))", (sub_id or tid,))
+        db.lock_until_commit(c, db.LOCK_LEVEL, sub_id or tid)
         old = _level_in(c, tid, sub_id)
         if approval.is_loosening(old, level):
             return False, old

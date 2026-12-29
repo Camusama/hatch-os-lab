@@ -7,11 +7,19 @@ from agent import docker_cli, edge_client
 from agent.vm_base import VMProvider
 
 
+CHECKPOINT_TIMEOUT_S = 140   # 打包可能较久
+FORK_TIMEOUT_S = 120         # 起容器、灌数据
+
+
+def _raise_if_error(r: dict) -> dict:
+    if "error" in r:
+        raise RuntimeError(r["error"])
+    return r
+
+
 class LocalProvider(VMProvider):
     """自研那一套：cell 是 Colima 里的容器（compose 命名 cell + docker
-    动态 fork），命令与检查点经 edge -> sentinel 打到 cell 内的守护进程。
-    本类是拆分前 graph.py 里 docker/compose/edge 调用的原样归置，
-    行为不变。"""
+    动态 fork），命令与检查点经 edge -> sentinel 打到 cell 内的守护进程。"""
 
     name = "local"
     local_resources = True
@@ -49,12 +57,11 @@ class LocalProvider(VMProvider):
         if cell == "sandbox" or cell.startswith(("fork-", self._HANDLE)):
             return edge_client.request(edge_client.env_path("/sandbox/journal", self._env_of(cell)), None,
                                        main_agent=True, method="GET", timeout=5)
-        return edge_client.request(f"/received-{cell.removeprefix('peer-')}", None,
-                          method="GET", timeout=5)
+        return edge_client.request(f"/received-{cell.removeprefix('peer-')}", None, method="GET", timeout=5)
 
     def create(self, cell: str) -> dict:
         """命名 cell 是 compose 服务：up -d 即建并启动（幂等）。"""
-        docker_cli.run("compose", "up", "-d", cell, timeout=120)
+        docker_cli.run("compose", "up", "-d", cell, timeout=FORK_TIMEOUT_S)
         return {"name": cell, "status": "running"}
 
     def destroy(self, cell: str) -> str | None:
@@ -84,10 +91,7 @@ class LocalProvider(VMProvider):
 
     # -- 技能库由沙箱守护进程管 --
     def skills(self, cell: str) -> list[dict]:
-        r = self._sandbox("/sandbox/skills", cell, None)
-        if "error" in r:
-            raise RuntimeError(r["error"])
-        return r.get("skills", [])
+        return _raise_if_error(self._sandbox("/sandbox/skills", cell, None)).get("skills", [])
 
     def save_skill(self, cell: str, name: str, content: str) -> dict:
         return self._sandbox("/sandbox/skills", cell, {"name": name, "content": content})
@@ -96,34 +100,21 @@ class LocalProvider(VMProvider):
         return self._sandbox("/sandbox/skills/run", cell, {"name": name, "args": args, "timeout": timeout}, timeout)
 
     # -- 检查点：只有主沙箱有检查点存储（fork 的守护进程挂的是空 tmpfs） --
-    def _checkpoints_edge(self, suffix: str = "", obj: dict | None = None) -> dict:
-        return edge_client.request(f"/sandbox/checkpoints{suffix}", obj, main_agent=True,
-                          method="GET" if obj is None else "POST", timeout=140)
+    def _checkpoint_api(self, cell: str, suffix: str = "", obj: dict | None = None) -> dict:
+        if cell != "sandbox":
+            raise RuntimeError("本地 provider 只有主沙箱有检查点")
+        return _raise_if_error(edge_client.request(
+            f"/sandbox/checkpoints{suffix}", obj, main_agent=True,
+            method="GET" if obj is None else "POST", timeout=CHECKPOINT_TIMEOUT_S))
 
     def checkpoint(self, cell: str, name: str = "") -> dict:
-        if cell != "sandbox":
-            raise RuntimeError("本地 provider 只有主沙箱有检查点")
-        r = self._checkpoints_edge(obj={"name": name})
-        if "error" in r:
-            raise RuntimeError(r["error"])
-        return r
+        return self._checkpoint_api(cell, obj={"name": name})
 
     def list_checkpoints(self, cell: str) -> list[dict]:
-        if cell != "sandbox":
-            raise RuntimeError("本地 provider 只有主沙箱有检查点")
-        r = self._checkpoints_edge()
-        if "error" in r:
-            raise RuntimeError(r["error"])
-        return r.get("checkpoints", [])
+        return self._checkpoint_api(cell).get("checkpoints", [])
 
     def restore(self, cell: str, checkpoint_id: str) -> dict:
-        if cell != "sandbox":
-            raise RuntimeError("本地 provider 只有主沙箱有检查点")
-        cid = checkpoint_id.removeprefix("sbx-")
-        r = self._checkpoints_edge(f"/{cid}/restore", {})
-        if "error" in r:
-            raise RuntimeError(r["error"])
-        return r
+        return self._checkpoint_api(cell, f"/{checkpoint_id.removeprefix('sbx-')}/restore", {})
 
     # -- fork 机器活：compose 定义翻译 + 建卷 + 灌数据 + docker run --
     def _fork_run_args(self, cfg: dict, hexid: str, ws: str, skills: str) -> list[str]:
@@ -167,7 +158,7 @@ class LocalProvider(VMProvider):
                          cfg["services"]["sandbox"]["image"], "python3", "-c",
                          "import sys, checkpoints; checkpoints.Store('/checkpoints', 'sbx', 'sandbox', "
                          "{'workspace': '/workspace', 'skills': '/skills'}).restore(sys.argv[1])",
-                         checkpoint, timeout=120)
+                         checkpoint, timeout=FORK_TIMEOUT_S)
         else:
             docker_cli.run("run", "--rm", "--network", "none",
                          "-v", f"{vols['sandbox_ws']['name']}:/from/ws:ro",
@@ -175,7 +166,7 @@ class LocalProvider(VMProvider):
                          "-v", f"{ws}:/to/ws", "-v", f"{skills}:/to/skills",
                          "alpine", "sh", "-c",
                          "set -eo pipefail; for d in ws skills; do "
-                         "tar -C /from/$d -cf - . | tar -C /to/$d -xpf -; done", timeout=120)
+                         "tar -C /from/$d -cf - . | tar -C /to/$d -xpf -; done", timeout=FORK_TIMEOUT_S)
 
     def fork_handle(self, fork_id: str) -> str:
         return self._HANDLE + fork_id.removeprefix("fork-")

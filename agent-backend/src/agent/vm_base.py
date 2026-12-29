@@ -8,7 +8,7 @@ _CHUNK = 6000  # base64 字符数/次 exec：低于本地守护进程 8000 字�
 
 
 class VMProvider:
-    """provider 接口基类。子类只实现 _exec_raw 与各机器动作；
+    """provider 接口基类。子类只实现 exec 与各机器动作；
     文件进出统一走 exec 分块，两个 provider 共用同一套实现。"""
 
     name = "base"

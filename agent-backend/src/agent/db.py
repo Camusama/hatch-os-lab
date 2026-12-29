@@ -57,6 +57,17 @@ def short_url() -> str:
     return url
 
 
+# 事务级咨询锁的种类：同一种类 + 同一个 key 才互斥。编号不能重复，也不能改（几个副本要认同一个号）
+LOCK_SPAWN = 1         # 同一父对话的派发登记
+LOCK_TEAMMATE = 2      # 同名队友的常驻对话
+LOCK_WAKE_PARENT = 3   # 唤醒同一父对话
+LOCK_LEVEL = 4         # 改同一条对话的审批等级
+
+
+def lock_until_commit(c, kind: int, key: str) -> None:
+    c.execute("select pg_advisory_xact_lock(%s::int, hashtext(%s))", (kind, key))
+
+
 def connect(autocommit: bool = False, timeout: int = 10, tries: int = 4):
     """连不上（名额满、网络抖动）就退避重试；此时还没执行任何语句，重试是安全的。"""
     for i in range(tries):

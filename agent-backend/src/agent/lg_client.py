@@ -6,6 +6,8 @@ import json
 import os
 import urllib.request
 
+ASSISTANT = "agent"                    # langgraph.json 里登记的图名，建线程和起 run 都用它
+ACTIVE_RUN = ("pending", "running")    # run 还没结束的状态
 BASE = os.environ.get("SUBAGENT_BASE_URL", "http://localhost:2024").rstrip("/")
 
 
@@ -38,7 +40,21 @@ def post(path: str, obj, timeout: float = 600):
 
 def ensure_thread(tid: str, metadata: dict, timeout: float = 30) -> None:
     """副本的 thread 登记会丢（状态在 PG 的 checkpoint 里）：按原 id 补登记，幂等。"""
-    post("/threads", {"thread_id": tid, "if_exists": "do_nothing", "metadata": metadata}, timeout)
+    post("/threads", {"thread_id": tid, "if_exists": "do_nothing",
+                      "metadata": {"graph_id": ASSISTANT, **metadata}}, timeout)
+
+
+def create_thread(metadata: dict, timeout: float = 600) -> str:
+    return post("/threads", {"metadata": {"graph_id": ASSISTANT, **metadata}}, timeout)["thread_id"]
+
+
+def has_active_run(tid: str) -> bool:
+    return any(r.get("status") in ACTIVE_RUN for r in get(f"/threads/{tid}/runs?limit=10"))
+
+
+def messages(state: dict) -> list[dict]:
+    """线程状态里的消息列表；空线程没有 values。"""
+    return (state.get("values") or {}).get("messages") or []
 
 
 def pending_interrupts(state: dict) -> list[dict]:

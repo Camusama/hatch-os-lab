@@ -1,9 +1,13 @@
 """管这条对话自己的工具：审批等级、立刻跑例行任务。"""
+import logging
+
 from langchain_core.tools import tool
 
-from agent import db, pace, runctx
+from agent import pace, routines, runctx
 from agent.policy import approval, gate
 from agent.tools import spec
+
+_log = logging.getLogger(__name__)
 
 
 @tool
@@ -31,19 +35,12 @@ def set_thread_level(level: str) -> str:
 @spec.declare("read")
 def get_thread_level() -> str:
     """查看当前对话的生效审批等级及其来源。"""
-    tid = runctx.thread_id()
-    src = "全局默认"
     try:
-        with db.connect() as c:
-            if c.execute("select 1 from approval_levels where subject=%s",
-                         (f"thread:{tid}",)).fetchone():
-                src = "本对话的覆盖设置"
-            elif c.execute("select 1 from subconversations where child_thread_id=%s",
-                           (tid,)).fetchone():
-                src = "继承自派出它的父对话"
-    except Exception:
-        pass
-    return f"当前对话生效等级：{gate.effective_level() or '查不到（按一律拒绝处理）'}（来源：{src}）"
+        source = gate.level_source()
+    except Exception as exc:   # 等级本身照样能报，来源说不清就按默认说
+        _log.warning("审批等级的来源查不到：%s", exc)
+        source = "全局默认"
+    return f"当前对话生效等级：{gate.effective_level() or '查不到（按一律拒绝处理）'}（来源：{source}）"
 
 
 @tool
@@ -51,10 +48,7 @@ def get_thread_level() -> str:
 def run_routine_now(name: str = "daily-brief") -> str:
     """立刻触发一次例行任务（routine），不用等它的定时。
     协调器会被立刻唤醒接手（忙时约 2 秒内），简报写进该 routine 的常驻简报对话。"""
-    with db.connect() as c:
-        row = c.execute("update routines set next_due=now(), attempts=0 where name=%s "
-                        "returning name", (name,)).fetchone()
-    if not row:
+    if not routines.make_due_now(name):
         return f"没有名为 {name} 的 routine。"
     pace.wake(f"run_routine_now:{name}")
     return f"已把 routine {name} 设为立即运行，协调器会被立刻唤醒接手（忙时约 2 秒内）。"

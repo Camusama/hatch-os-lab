@@ -1,7 +1,6 @@
 """Decision model（agent-layer 03）：快而便宜的小模型，只做决定不干活。
 
-用途：spawn 时选哪个 custom agent、子对话回报要不要唤醒主对话、
-routines 材料的取舍。按供应商链依次尝试，每家 4 秒；第一家给出
+用途：派子对话时没点名，由它在名册里选一个 custom agent（见 spawning.py）。按供应商链依次尝试，每家 4 秒；第一家给出
 候选集内的 choice 即采纳，全挂/全非法一律回落（fails open），
 决定层是优化不是单点。每次决定记一行 decide_log（PG）。
 
@@ -12,20 +11,19 @@ routines 材料的取舍。按供应商链依次尝试，每家 4 秒；第一�
   不同家族的便宜文本模型组链（DECIDE_MODEL 存在时排第一）。
 """
 import json
+import logging
 import os
 import time
 import urllib.request
 
+from agent import db
+
+_log = logging.getLogger(__name__)
 MODEL = os.environ.get("DECIDE_MODEL", "claude/claude-haiku-5-5")
 PROVIDER_TIMEOUT = 4
 CHAIN_TTL = 600  # 默认链的缓存秒数；探活失败不缓存
 
 _chain_cache = (0.0, None)
-
-
-def _pg():
-    from agent import db
-    return db.connect()
 
 
 def _gateway():
@@ -73,7 +71,8 @@ def _default_chain():
     base, key = _gateway()
     try:
         picked = _pick_models(_http_json(base + "/models", key)["data"])
-    except Exception:
+    except Exception as exc:
+        _log.warning("决策模型清单没拉到：%s", exc)
         picked = []
     if not picked:  # 探活失败：仍试一次原来的单端点
         return [{"base_url": base, "api_key": key, "model": MODEL}]
@@ -93,8 +92,7 @@ def _providers():
             if chain:
                 return chain
         except Exception as e:
-            print(f"DECIDE_PROVIDERS 无法解析（{type(e).__name__}），改用默认链",
-                  flush=True)
+            _log.warning("DECIDE_PROVIDERS 无法解析（%s），改用默认链", type(e).__name__)
     return _default_chain()
 
 
@@ -144,13 +142,15 @@ def decide(scene, options, context, fallback=None):
                   "provider": None, "model": None}
     if errors:
         result["errors"] = errors
-    ms = int((time.time() - t0) * 1000)
+    _log_decision(scene, last_model, int((time.time() - t0) * 1000), result)
+    return result
+
+
+def _log_decision(scene, model, ms, result) -> None:
     try:
-        with _pg() as c:
+        with db.connect() as c:
             c.execute("insert into decide_log (scene, model, ms, result) "
                       "values (%s, %s, %s, %s)",
-                      (scene, last_model, ms,
-                       json.dumps(result, ensure_ascii=False)))
-    except Exception:
-        pass
-    return result
+                      (scene, model, ms, json.dumps(result, ensure_ascii=False)))
+    except Exception as exc:
+        _log.warning("这次决定没记进 decide_log：%s", exc)

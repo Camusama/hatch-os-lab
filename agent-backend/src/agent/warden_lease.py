@@ -99,5 +99,5 @@ class Lease:
                 c.execute("update warden_lease set expires_at = now() - interval '1 second' "
                           "where name=%s and holder=%s and epoch=%s",
                           (NAME, self.holder, self.epoch))
-        except Exception:
-            pass
+        except Exception as exc:   # 没交成也不要紧，过了 TTL 别人照样能接
+            _log.warning("warden 租约没有主动交还：%s", exc)

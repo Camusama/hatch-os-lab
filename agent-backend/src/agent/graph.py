@@ -40,7 +40,7 @@ def _demo_graph():
     from langchain_core.messages import AIMessage
     from langgraph.graph import END, START, MessagesState, StateGraph
 
-    from agent.tools.peers import check_order
+    from agent.tools.orders import check_order
 
     def respond(state: MessagesState):
         text = state["messages"][-1].content

@@ -1,5 +1,6 @@
 """Sprites provider：用 fly CLI 消费云端整机。"""
 import json
+import logging
 import os
 import re
 import shutil
@@ -7,6 +8,13 @@ import subprocess
 import time
 
 from agent.vm_base import VMProvider
+
+_log = logging.getLogger(__name__)
+
+
+def _failure(rc: int, stderr: str) -> str | None:
+    """fly 命令的结果 → 失败原因，成功是 None。"""
+    return None if rc == 0 else stderr.strip()[-300:] or f"exit {rc}"
 
 
 class SpritesProvider(VMProvider):
@@ -75,7 +83,7 @@ class SpritesProvider(VMProvider):
         if info.get("status") == "running":
             return None
         rc, _, err = self._run(["start", self.resolve(cell)], timeout=120)
-        return None if rc == 0 else err.strip()[-300:] or f"exit {rc}"
+        return _failure(rc, err)
 
     def stop(self, cell: str) -> str | None:
         info = self.info(cell)
@@ -85,7 +93,7 @@ class SpritesProvider(VMProvider):
             return None
         rc, _, err = self._run(["stop", "--cold", "--yes", self.resolve(cell)],
                                timeout=120)
-        return None if rc == 0 else err.strip()[-300:] or f"exit {rc}"
+        return _failure(rc, err)
 
     def is_up(self, cell: str) -> bool | None:
         try:
@@ -122,7 +130,7 @@ class SpritesProvider(VMProvider):
             return None
         rc, _, err = self._run(["destroy", "-s", self.resolve(cell),
                                 "--yes", "--wait"], timeout=180)
-        return None if rc == 0 else err.strip()[-300:] or f"exit {rc}"
+        return _failure(rc, err)
 
     def list_cells(self) -> list[str]:
         rc, out, _ = self._run(["list", *self._org_args()], timeout=60)
@@ -176,8 +184,8 @@ class SpritesProvider(VMProvider):
             out = self._must_exec(cell, "find \"$HOME\" -type f 2>/dev/null | wc -l",
                                   timeout=60)
             files = int(out.strip())
-        except Exception:
-            pass
+        except Exception as exc:   # 只是报个数，恢复本身已经成功
+            _log.info("恢复后数不出文件个数：%s", exc)
         return {"restored": checkpoint_id, "files": files}
 
     def fork_handle(self, fork_id: str) -> str:

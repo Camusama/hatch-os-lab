@@ -1,0 +1,139 @@
+"""子对话有了结局之后：把结果卡写回派它的对话，同一轮派出的都齐了就唤醒主对话合成答复。"""
+import logging
+import threading
+import time
+import urllib.error
+import uuid
+
+from agent import conversations, db, dispatch, lg_client, runctx
+
+_log = logging.getLogger(__name__)
+
+PARENT_WAIT_S = 3600        # 等父对话空下来最多等这么久
+REPORT_TRIES = 5            # 父对话正在跑别的 run 时写状态会被拒，重试几次
+SYNTHESIS_WAIT_S = 600      # 等主对话写完合成答复最多等这么久
+_REPORT_LABEL = {"done": "已完成", "failed": "失败", "cancelled": "已叫停"}
+
+# 同一父对话的送达串行：保证最后一张卡写完才唤醒，且只唤醒一次
+_parent_locks: dict[str, threading.Lock] = {}
+_parent_locks_guard = threading.Lock()
+
+
+def deliver(sub_id, parent_tid, agent_name, task, status, summary, child_tid) -> None:
+    """把终态结果送回派活的对话：等它空闲 → 写结果卡 → 都齐了就唤醒它。不抛异常。"""
+    with _parent_locks_guard:
+        lock = _parent_locks.setdefault(parent_tid, threading.Lock())
+    try:
+        with lock:
+            _report_and_wake(sub_id, parent_tid, agent_name, task, status, summary, child_tid)
+    except Exception as exc:
+        _log.warning("子对话 %s 的结果没能送回 %s：%s", sub_id, parent_tid, exc)
+    try:
+        conversations.drop_leftover(sub_id)
+    except Exception as exc:
+        _log.warning("子对话 %s 的残留没清掉，留给 tools/hub_cleanup.py：%s", sub_id, exc)
+
+
+def _report_and_wake(sub_id, parent_tid, agent_name, task, status, summary, child_tid) -> None:
+    with db.connect() as c:   # 结果卡用面板上的短名字，没有才用任务全文
+        row = c.execute("select nullif(provenance->>'title', '') "
+                        "from subconversations where id=%s", (sub_id,)).fetchone()
+    title = (row and row[0]) or task
+    reported = _wait_parent_free(parent_tid) and _post_report(
+        parent_tid, sub_id, agent_name, title, status, summary)
+    with db.connect() as c:
+        c.execute("update subconversations set reported_at=now() where id=%s", (sub_id,))
+    runctx.record_event_to(parent_tid, "child_finished", sub_id=sub_id, status=status,
+                           echoed=bool(reported), child_thread=child_tid)
+    if reported:
+        conversations.bump_rev(parent_tid)
+        _wake_parent(parent_tid, sub_id)
+
+
+def _wait_parent_free(tid: str) -> bool:
+    """等派活的对话空下来：没有 run 在跑或排队，也没有挂着的审批卡
+    （往挂着卡的线程写状态会把那张卡冲掉）。对话没了或等太久返回 False。"""
+    end = time.monotonic() + PARENT_WAIT_S
+    while time.monotonic() < end:
+        try:
+            if (not lg_client.has_active_run(tid)
+                    and not lg_client.pending_interrupts(lg_client.get(f"/threads/{tid}/state"))):
+                return True
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return False
+        except Exception as exc:   # 编排服务暂时不在：接着等
+            _log.debug("父对话 %s 的状态暂时查不到：%s", tid, exc)
+        time.sleep(1)
+    return False
+
+
+def _post_report(parent_tid, sub_id, agent_name, task, status, summary) -> bool:
+    """把结果作为一条消息写回派发它的对话。"""
+    agent = agent_name or "默认"
+    lines = [f"**子对话回报 · {_REPORT_LABEL.get(status, status)}**（{agent}，{sub_id}）",
+             f"- 任务：{task[:200]}",
+             f"- {'结果' if status == 'done' else '原因'}：{summary[:1200]}"]
+    msg = {"id": uuid.uuid4().hex, "type": "ai",
+           "content": "\n".join(lines),
+           "additional_kwargs": {"subconversation_report": {
+               "sub_id": sub_id, "agent": agent,
+               "task": task[:300], "status": status,
+               "summary": summary[:1500]}}}
+    for _ in range(REPORT_TRIES):
+        try:
+            lg_client.post(f"/threads/{parent_tid}/state", {"values": {"messages": [msg]}})
+            return True
+        except Exception as exc:
+            _log.warning("子对话 %s 的结果卡没写进 %s，稍后再试：%s", sub_id, parent_tid, exc)
+            time.sleep(2)
+    return False
+
+
+def _claim_wake(parent_tid: str, sub_id: str) -> tuple[list[tuple], int] | None:
+    """同一轮派出的都齐了，就由这一次来唤醒：返回 ([(id, 任务, 状态, 结果)], 连续派单轮数)，否则 None。"""
+    with db.connect() as c:
+        db.lock_until_commit(c, db.LOCK_WAKE_PARENT, parent_tid)
+        me = c.execute("select provenance->>'batch', coalesce((provenance->>'chain')::int, 0) "
+                       "from subconversations where id=%s", (sub_id,)).fetchone()
+        if not me or not me[0]:
+            return None
+        batch, chain = me
+        rows = c.execute(
+            "select id, task, status, result_summary, reported_at is not null, "
+            "woke_at is not null, wake_parent from subconversations "
+            "where parent_thread_id=%s and provenance->>'batch'=%s order by created_at",
+            (parent_tid, batch)).fetchall()
+        if not dispatch.batch_ready([(status, reported, woke, wake)
+                                     for _id, _task, status, _res, reported, woke, wake in rows]):
+            return None
+        c.execute("update subconversations set woke_at=now() where id = any(%s)",
+                  ([r[0] for r in rows],))
+    return [r[:4] for r in rows], chain
+
+
+def _wake_parent(parent_tid: str, sub_id: str) -> None:
+    claimed = _claim_wake(parent_tid, sub_id)
+    if not claimed:
+        return
+    children, chain = claimed
+    # id 前缀让前端不把这条系统消息画成用户气泡
+    run = lg_client.post(f"/threads/{parent_tid}/runs", {
+        "assistant_id": lg_client.ASSISTANT, "multitask_strategy": "enqueue",
+        "config": {"configurable": {"dispatch_chain": chain + 1}},
+        "input": {"messages": [{"role": "human",
+                                "id": "do-not-render-wake-" + uuid.uuid4().hex,
+                                "content": dispatch.wake_text(children)}]}})
+    runctx.record_event_to(parent_tid, "parent_woken", children=[r[0] for r in children], run=run["run_id"])
+    _wait_run_end(parent_tid, run["run_id"])
+    conversations.bump_rev(parent_tid)
+
+
+def _wait_run_end(tid: str, run_id: str) -> None:
+    for _ in range(SYNTHESIS_WAIT_S):   # 每秒看一次
+        time.sleep(1)
+        try:
+            if lg_client.get(f"/threads/{tid}/runs/{run_id}").get("status") not in lg_client.ACTIVE_RUN:
+                return
+        except Exception as exc:
+            _log.debug("合成答复的状态暂时查不到：%s", exc)

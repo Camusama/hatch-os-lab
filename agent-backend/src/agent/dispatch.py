@@ -10,6 +10,7 @@ AGENT_DISPATCH_MODE=own 整体关掉，回到「自己干」（对应 OWN_WORK�
 """
 from __future__ import annotations
 
+import asyncio
 import functools
 import json
 import os
@@ -48,7 +49,7 @@ PROMPT = (
 )
 
 _lock = threading.Lock()
-_turns: dict[str, dict] = {}
+_turns: dict[str, dict] = {}   # thread_id → {n: 本轮动手次数, at, waived: 用户说了别派}
 _TTL_S = 6 * 3600
 _KEEP_HERE = re.compile(r"(不要|别|不用|无需)(再)?派|(就|直接)在(这里|主对话)做|你自己(来|做|动手)")
 
@@ -87,34 +88,44 @@ def spend(tid: str | None) -> str | None:
 
 
 def guard_tools(tools: list, mcp_names: set[str], applies, on_block=None) -> list:
-    """给执行类工具套上护栏。applies() 返回受限的 thread id，不受限返回空。"""
+    """给执行类工具就地套上护栏。applies() 返回受限的 thread id，不受限返回空。"""
     if MODE != "coordinator":
         return tools
 
-    def check():
+    def check() -> str | None:
         tid = applies()
-        out = spend(tid) if tid else None
-        if out and on_block:
+        blocked = spend(tid) if tid else None
+        if blocked and on_block:
             on_block()
-        return out
+        return blocked
 
     for t in tools:
-        if t.name not in WORK_TOOLS and t.name not in mcp_names:
-            continue
-        # MCP 工具可能是 content_and_artifact，返回值要配成二元组
-        pair = getattr(t, "response_format", "content") == "content_and_artifact"
-        if getattr(t, "func", None):
-            def sync(*a, __f=t.func, __p=pair, **kw):
-                out = check()
-                return ((out, None) if __p else out) if out else __f(*a, **kw)
-            t.func = functools.wraps(t.func)(sync)
-        if getattr(t, "coroutine", None):
-            async def co(*a, __f=t.coroutine, __p=pair, **kw):
-                import asyncio
-                out = await asyncio.to_thread(check)
-                return ((out, None) if __p else out) if out else await __f(*a, **kw)
-            t.coroutine = functools.wraps(t.coroutine)(co)
+        if t.name in WORK_TOOLS or t.name in mcp_names:
+            _guard_tool(t, check)
     return tools
+
+
+def _guard_tool(t, check) -> None:
+    """同步与异步两种本体都套：check() 有话说就把它当结果，不执行本体。"""
+    # MCP 工具可能是 content_and_artifact，返回值要配成二元组
+    pair = getattr(t, "response_format", "content") == "content_and_artifact"
+    func, coroutine = getattr(t, "func", None), getattr(t, "coroutine", None)
+
+    def as_result(blocked: str):
+        return (blocked, None) if pair else blocked
+
+    if func:
+        @functools.wraps(func)
+        def guarded(*args, **kwargs):
+            blocked = check()
+            return as_result(blocked) if blocked else func(*args, **kwargs)
+        t.func = guarded
+    if coroutine:
+        @functools.wraps(coroutine)
+        async def guarded_async(*args, **kwargs):
+            blocked = await asyncio.to_thread(check)
+            return as_result(blocked) if blocked else await coroutine(*args, **kwargs)
+        t.coroutine = guarded_async
 
 
 def batch_ready(rows: list[tuple]) -> bool:

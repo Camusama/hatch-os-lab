@@ -22,13 +22,23 @@ PACE_STATE_WRITE_S 秒时写，不是每个 tick 都写。
 """
 from __future__ import annotations
 
+import contextlib
+import datetime as dt
 import json
+import logging
 import os
 import threading
 import time
 
+import psycopg
+
+from agent import db, lg_client, loop_events
+from agent.env import env_float
+
+_log = logging.getLogger(__name__)
 CHANNEL = "pace_wake"
-TIERS = ("busy", "parked", "idle")
+APPROVAL_CACHE_S = 5   # 是否停在审批卡上要问编排服务，这么久才重问一次
+HISTORY_MAX = 12       # pace_state 里只留最近几次切档
 
 
 def intervals_ms() -> dict:
@@ -45,36 +55,33 @@ def sweep_min_s() -> float:
 
 
 # ------------------------------------------------------------------ 唤醒（任何副本调用）
-_wconn = None
-_wlock = threading.Lock()
+_notify_conn = None
+_notify_lock = threading.Lock()
 
 
 def _send_notify(payload: str) -> None:
-    global _wconn
-    url = os.environ.get("DATABASE_URL")
-    if not url:
+    global _notify_conn
+    if not os.environ.get("DATABASE_URL"):
         return
-    from agent import db
-    with _wlock:
+    with _notify_lock:
         try:
-            if _wconn is None or _wconn.closed:
-                _wconn = db.connect(autocommit=True, timeout=5, tries=1)
-            _wconn.execute("select pg_notify(%s, %s)", (CHANNEL, payload))
-        except Exception:
-            try:
-                if _wconn is not None:
-                    _wconn.close()
-            except Exception:
-                pass
-            _wconn = None
+            if _notify_conn is None or _notify_conn.closed:
+                _notify_conn = db.connect(autocommit=True, timeout=5, tries=1)
+            _notify_conn.execute("select pg_notify(%s, %s)", (CHANNEL, payload))
+        except Exception as exc:
+            _log.warning("没叫醒协调器（%s），它到点会自己醒：%s", payload, exc)
+            broken, _notify_conn = _notify_conn, None
+            if broken is not None:
+                with contextlib.suppress(Exception):   # 本来就坏了，关不掉也无所谓
+                    broken.close()
 
 
 def wake(reason: str) -> None:
     """有新活动：叫醒协调器回 busy。不阻塞调用方、永不抛。"""
     try:
         threading.Thread(target=_send_notify, args=(reason[:120],), daemon=True).start()
-    except Exception:
-        pass
+    except Exception as exc:   # 线程起不来（进程正在退出）
+        _log.warning("没叫醒协调器（%s）：%s", reason, exc)
 
 
 # ------------------------------------------------------------------ 协调器侧
@@ -93,7 +100,6 @@ def decide(running_active: int, waiting: int, since_activity_s: float,
 
 def read_state() -> dict:
     """给 GET /hub/pace：协调器最近写下的状态。只读。"""
-    from agent import db
     with db.connect(autocommit=True) as c:
         r = c.execute(
             "select tier, extract(epoch from since)::float8, reason, intervals_ms, conditions, "
@@ -131,13 +137,12 @@ class Coordinator:
         self.history: list[dict] = []
         self._written = 0.0
         self._listener = None
-        self._int_cache: dict[str, tuple[float, bool]] = {}
+        self._child_paused: dict[str, tuple[float, bool]] = {}        # 子对话线程 → (查的时刻, 停在审批卡上没有)
+        self._paused_threads: tuple[float, int] | None = None        # (查的时刻, 停在审批卡上的线程数)
         self._last_sweep = 0.0
-        self._pend = None
 
     # -- PG 连接
     def _listen_conn(self):
-        import psycopg
         if self._listener is None or self._listener.closed:
             self._listener = psycopg.connect(os.environ["DATABASE_URL"], connect_timeout=10,
                                              autocommit=True)
@@ -163,52 +168,47 @@ class Coordinator:
             (tier, self.since, reason, json.dumps(intervals_ms()),
              json.dumps(conditions, ensure_ascii=False, default=str),
              self.last_wake_reason, self.last_wake_at, self.wakes, self.switches,
-             self.ticks, json.dumps(self.history[-12:], ensure_ascii=False), self.holder))
+             self.ticks, json.dumps(self.history[-HISTORY_MAX:], ensure_ascii=False), self.holder))
 
     # -- 一个 tick 的观察
-    def _pending_approvals(self, interrupted_fn) -> int:
+    def _count_paused_threads(self) -> int:
         """挂起等主人的线程数：编排服务里 status=interrupted 且最近 PACE_PARKED_MAX_AGE_H（默认 24）
-        小时内有动静的线程。更老的算被遗弃的审批，不让协调器永远停在 parked。5 秒缓存。"""
+        小时内有动静的线程。更老的算被遗弃的审批，不让协调器永远停在 parked。查不到就沿用上次的数。"""
         now = time.time()
-        if self._pend and now - self._pend[0] < 5:
-            return self._pend[1]
-        n = 0
+        last = self._paused_threads
+        if last and now - last[0] < APPROVAL_CACHE_S:
+            return last[1]
         try:
-            import datetime as _dt
-            from agent import lg_client
-            rows = lg_client.post("/threads/search",
-                                  {"status": "interrupted", "limit": 50}, timeout=5)
-            cutoff = _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(
-                hours=env_float("PACE_PARKED_MAX_AGE_H", 24))
-            seen = set()
+            rows = lg_client.post("/threads/search", {"status": "interrupted", "limit": 50}, timeout=5)
+            cutoff = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=env_float("PACE_PARKED_MAX_AGE_H", 24))
+            updated = {}
             for r in rows:
-                if r["thread_id"] in seen:
-                    continue
-                seen.add(r["thread_id"])
-                if _dt.datetime.fromisoformat(r["updated_at"]) >= cutoff:
-                    n += 1
-        except Exception:
-            n = self._pend[1] if self._pend else 0
-        self._pend = (now, n)
-        return n
+                updated.setdefault(r["thread_id"], r["updated_at"])
+            count = sum(dt.datetime.fromisoformat(at) >= cutoff for at in updated.values())
+        except Exception as exc:
+            _log.debug("停在审批卡上的线程暂时查不到：%s", exc)
+            count = last[1] if last else 0
+        self._paused_threads = (now, count)
+        return count
 
-    def observe(self, c, interrupted_fn) -> dict:
-        """一条查询取 running 子对话；等待审批的判定最多每 5 秒问一次编排服务。"""
-        rows = c.execute("select child_thread_id from subconversations "
-                         "where status='running'").fetchall()
+    def _is_paused(self, child: str | None, is_interrupted) -> bool:
         now = time.time()
-        waiting = active = 0
-        for (child,) in rows:
-            hit = self._int_cache.get(child)
-            if hit is None or now - hit[0] > 5:
-                hit = (now, bool(child and interrupted_fn(child)))
-                self._int_cache[child] = hit
-            if not hit[1]:
-                active += 1
-        waiting = self._pending_approvals(interrupted_fn)
-        for k in [k for k in self._int_cache if k not in {r[0] for r in rows}]:
-            self._int_cache.pop(k, None)
-        return {"running_subconversations": len(rows), "running_active": active,
+        hit = self._child_paused.get(child)
+        if hit is None or now - hit[0] > APPROVAL_CACHE_S:
+            hit = (now, bool(child and is_interrupted(child)))
+            self._child_paused[child] = hit
+        return hit[1]
+
+    def observe(self, c, is_interrupted) -> dict:
+        """定档要看的条件。is_interrupted(thread_id)：这条线程是不是停在审批卡上。"""
+        children = [r[0] for r in c.execute("select child_thread_id from subconversations "
+                                            "where status='running'").fetchall()]
+        now = time.time()
+        active = sum(not self._is_paused(child, is_interrupted) for child in children)
+        waiting = self._count_paused_threads()
+        for gone in self._child_paused.keys() - set(children):
+            del self._child_paused[gone]
+        return {"running_subconversations": len(children), "running_active": active,
                 "waiting_on_owner": waiting,
                 "since_activity_s": round(now - self.last_activity, 1)}
 
@@ -231,14 +231,13 @@ class Coordinator:
             self.switches += 1
             self.history.append({"at": round(self.since, 1), "from": prev, "to": tier,
                                  "reason": reason})
-            # pace_state 只留最近 12 次切换；事件日志里长期留底，Debug 视图按时间对回某一轮
-            from agent import loop_events
+            # pace_state 只留最近几次切换；事件日志里长期留底，Debug 视图按时间对回某一轮
             loop_events.emit("pace_switch", None, **{"from": prev, "to": tier},
                              reason=reason, conditions=conds)
         try:
             self._write_state(c, tier, reason, conds, force=switched)
-        except Exception:
-            pass
+        except Exception as exc:   # 状态只给界面看，写不进不影响干活
+            _log.warning("pace 状态没写进库：%s", exc)
         return tier
 
     def wait(self, tier: str, deadline_s: float | None) -> None:
@@ -254,6 +253,7 @@ class Coordinator:
                 self.last_wake_at = self.last_activity
                 self.wakes += 1
                 return
-        except Exception:
+        except Exception as exc:
+            _log.warning("唤醒频道断了，先按时间睡，下一轮重连：%s", exc)
             self._listener = None
             time.sleep(min(sec, 2.0))   # LISTEN 断了：退化为定时睡，下一轮重连

@@ -9,10 +9,10 @@ import os
 import pathlib
 import re
 import urllib.error
-import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-from agent import containers, db, docker_cli, edge_client, lg_client, lg_store
+from agent import containers, controlplane_client, db, docker_cli, edge_client, lg_client, lg_store
 
 _log = logging.getLogger(__name__)
 LOG_LINES = 150
@@ -25,18 +25,11 @@ _STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?")
 
 
 def _edge(path: str, key: str | None = None, main_agent: bool = False):
+    """问 edge 一条只读接口；报错给 None，key 是只取哪个字段。"""
     r = edge_client.request(path, None, main_agent=main_agent, method="GET", timeout=5)
     if "error" in r:
         return None
     return r.get(key) if key else r
-
-
-def _control_plane(path: str, body: dict | None = None) -> dict:
-    base = os.environ.get("CONTROLPLANE_URL", "http://localhost:19090")
-    req = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=8) as r:
-        return json.loads(r.read())
 
 
 def _checkpoints() -> dict:
@@ -58,48 +51,56 @@ def _ledger() -> dict:
     return json.loads((docker_cli.REPO_ROOT / "agent" / "state.json").read_text(encoding="utf-8"))
 
 
-def snapshot() -> dict:
-    sources = {
-        "edge": lambda: _edge("/health"),
-        "policy": lambda: _edge("/policy", "policy", True),
-        "audit": lambda: _edge("/audit", "audit", True),
-        "inbox": lambda: _edge("/inbox", "inbox", True),
-        "bob": lambda: _edge("/received-bob", "received", True),
-        "alice": lambda: _edge("/received-alice", "received", True),
-        "skills": lambda: _edge("/sandbox/skills", "skills", True),
-        "journal": lambda: _edge("/sandbox/journal", "entries", True),
-        "sessions": lambda: _edge("/sandbox/sessions", "sessions", True),
-        "processes": lambda: _edge("/sandbox/processes", "processes", True),
-        "loginagent": lambda: _edge("/loginagent-health", None, True),
-        "connections": lambda: _control_plane("/connections").get("connections"),
-        "containers": containers.listing,
-        "volumes": containers.volumes,
-        "checkpoints": _checkpoints,
-        "threads": lambda: lg_client.post("/threads/search", {"limit": 200}, timeout=8),
-        "ledger": _ledger,
-    }
+SOURCES = {
+    "edge": lambda: _edge("/health"),
+    "policy": lambda: _edge("/policy", "policy", main_agent=True),
+    "audit": lambda: _edge("/audit", "audit", main_agent=True),
+    "inbox": lambda: _edge("/inbox", "inbox", main_agent=True),
+    "bob": lambda: _edge("/received-bob", "received", main_agent=True),
+    "alice": lambda: _edge("/received-alice", "received", main_agent=True),
+    "skills": lambda: _edge("/sandbox/skills", "skills", main_agent=True),
+    "journal": lambda: _edge("/sandbox/journal", "entries", main_agent=True),
+    "sessions": lambda: _edge("/sandbox/sessions", "sessions", main_agent=True),
+    "processes": lambda: _edge("/sandbox/processes", "processes", main_agent=True),
+    "loginagent": lambda: _edge("/loginagent-health", main_agent=True),
+    "connections": lambda: controlplane_client.request("/connections").get("connections"),
+    "containers": lambda: containers.listing(),
+    "volumes": lambda: containers.volumes(),
+    "checkpoints": lambda: _checkpoints(),
+    "threads": lambda: lg_client.post("/threads/search", {"limit": 200}, timeout=8),
+    "ledger": lambda: _ledger(),
+}
 
-    def one(item):
-        name, fn = item
+
+def _read_all_sources() -> dict:
+    """并行各取各的，取不到的给 None。"""
+    uid = db.current_uid.get()   # 归属隔离靠它，要带进各个工作线程
+
+    def read(source):
+        name, fetch = source
+        db.current_uid.set(uid)
         try:
-            return name, fn()
+            return name, fetch()
         except Exception as exc:
             _log.info("系统状态 %s 读不到：%s: %s", name, type(exc).__name__, exc)
             return name, None
 
-    uid = db.current_uid.get()   # 归属隔离靠它，要带进各个工作线程
-
-    def scoped(item):
-        db.current_uid.set(uid)
-        return one(item)
-
     with ThreadPoolExecutor(max_workers=8) as pool:
-        s = dict(pool.map(scoped, sources.items()))
-    seen = {t["thread_id"]: t for t in s["threads"] or []}
-    by_from: dict[str, int] = {}
-    for m in s["inbox"] or []:
-        by_from[m.get("from") or "bob"] = by_from.get(m.get("from") or "bob", 0) + 1
-    cp = s["checkpoints"]
+        return dict(pool.map(read, SOURCES.items()))
+
+
+def _threads(checkpoints: dict | None, found: list[dict] | None) -> list[dict] | None:
+    """线程以检查点表为准；编排服务的搜索结果只补时间和状态。"""
+    if not checkpoints:
+        return None
+    live = {t["thread_id"]: t for t in found or []}
+    return [{**t, "updatedAt": live.get(t["id"], {}).get("updated_at"),
+             "status": live.get(t["id"], {}).get("status")} for t in checkpoints["threads"]]
+
+
+def snapshot() -> dict:
+    s = _read_all_sources()
+    inbox, checkpoints = s["inbox"] or [], s["checkpoints"]
     return {
         "health": {"backend": True, "edge": bool(s["edge"]), "controlPlane": s["connections"] is not None,
                    "sandbox": s["skills"] is not None, "loginagent": bool(s["loginagent"])},
@@ -107,20 +108,19 @@ def snapshot() -> dict:
         "sandboxDetail": {k: s[k] for k in ("journal", "sessions", "processes")},
         "policy": s["policy"],
         "auditTail": (s["audit"] or [])[-15:][::-1],
-        "inbox": {"total": len(s["inbox"] or []), "byFrom": by_from},
+        "inbox": {"total": len(inbox), "byFrom": dict(Counter(m.get("from") or "bob" for m in inbox))},
         "received": {"bob": s["bob"] or [], "alice": s["alice"] or []},
         "connections": s["connections"],
         "containers": s["containers"],
         "volumes": s["volumes"],
         "orchestrator": s["ledger"],
-        # 线程以检查点表为准；编排服务的搜索结果只补时间和状态
-        "threads": [{**t, "updatedAt": seen.get(t["id"], {}).get("updated_at"),
-                     "status": seen.get(t["id"], {}).get("status")} for t in cp["threads"]] if cp else None,
-        "checkpointCount": cp and cp["count"],
+        "threads": _threads(checkpoints, s["threads"]),
+        "checkpointCount": checkpoints and checkpoints["count"],
     }
 
 
 def _tail(path: pathlib.Path, lines: int) -> list[str]:
+    """文件最后几行，只读末尾一段，按每行最多 600 字节估。"""
     with open(path, "rb") as f:
         f.seek(0, 2)
         f.seek(max(0, f.tell() - lines * 600))
@@ -160,8 +160,9 @@ def switch_connection(connection: str, action: str) -> tuple[dict, int]:
     if action not in ("quarantine", "restore") or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", connection):
         return {"error": "unknown action"}, 400
     try:
-        return _control_plane(f"/connections/{connection}/{action}", {}), 200
+        return controlplane_client.request(f"/connections/{connection}/{action}", {}), 200
     except urllib.error.HTTPError as e:
         return {"error": f"控制面拒绝了（{e.code}）"}, 502
-    except Exception:
+    except Exception as exc:
+        _log.warning("连接管理服务没有响应：%s", exc)
         return {"error": "连接管理服务没有在运行"}, 502

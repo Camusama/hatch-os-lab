@@ -5,7 +5,6 @@
 不能是唯一的一道：云端后端不经过它。
 返回值统一是字典，带 error 就是没成。
 """
-
 import logging
 
 from agent import db, runctx, vmprovider

@@ -3,7 +3,7 @@ import json
 
 from langchain_core.tools import tool
 
-from agent import db, forks
+from agent import forks
 from agent.policy import approval
 from agent.tools import spec
 
@@ -28,12 +28,10 @@ def fork_sandbox(name: str, from_checkpoint: str = "") -> str:
 @spec.declare("read")
 def list_forks() -> str:
     """列出 fork 出来的沙箱（最近 20 个）：id、名字、来源检查点、状态、创建与删除时间。"""
-    with db.connect() as c:
-        rows = c.execute("select to_jsonb(f) from forks f "
-                         "order by created_at desc limit 20").fetchall()
+    rows = forks.recent()
     if not rows:
         return "没有 fork 过沙箱。"
-    return "\n".join(json.dumps(r[0], ensure_ascii=False) for r in rows)
+    return "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
 
 
 @tool

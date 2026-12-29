@@ -1,10 +1,12 @@
 """家目录文件服务的 HTTP 客户端（services/fileserver）。不经过 VM，VM 睡着也能用。"""
 import json
+import logging
 import os
 import urllib.error
 import urllib.parse
 import urllib.request
 
+_log = logging.getLogger(__name__)
 DEFAULT_URL = "http://localhost:18083"
 _BROKEN = "家目录 API 出错"
 
@@ -37,6 +39,11 @@ def ok(raw: str) -> bool:
     return not raw.startswith(('{"error"', _BROKEN))
 
 
+def is_missing_file(raw: str) -> bool:
+    """文件还没有（不是文件服务出了问题）。"""
+    return raw.startswith('{"error": "not a file"')
+
+
 def write(path: str, content: str) -> str:
     """交给文件服务排队写入，返回登记号；真正写进去要看 /staged 里的状态。"""
     return json.loads(request("/write", {"path": path, "content": content}))["staged_id"]
@@ -46,5 +53,5 @@ def archive(path: str, content: str) -> None:
     """存一份档，不等写完；失败不影响调用方的正事。"""
     try:
         write(path, content)
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.warning("存档 %s 没写进家目录：%s", path, exc)

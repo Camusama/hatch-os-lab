@@ -2,90 +2,25 @@
 import json
 import logging
 import os
-import re
 import time
 import urllib.error
 
 from langchain_core.tools import tool
 
-from agent import fetch, home_client, runctx
+from agent import fetch, home_client, home_skills, runctx
 from agent.tools import spec
-
 
 _log = logging.getLogger(__name__)
 
 
 def home_look(op: str, path: str) -> str:
     """助手读一个文件（read）或看一个目录（list），读到了就记一笔。
-    派单时自动装载帮手设定（_load_custom_agent、_custom_agent_roster）不走这里：
+    派单时自动装载帮手设定（custom_agents.py）不走这里：
     那是每次都发生的内部动作，记了会把真正的读写挤出最近 3 条。"""
     raw = home_client.fetch(op, path)
     if home_client.ok(raw):
         runctx.record_touch("fs", op, path)
     return raw
-
-
-SKILL_PURPOSE_MAX = 120
-
-
-def _skill_purpose(text: str) -> str:
-    """从说明书里取一句话用途。开头有 --- 元数据且写了 description 就用它；
-    没有就用标题加正文第一段的头一句，所以现有的说明书不用改格式。"""
-    lines = text.lstrip("\ufeff").splitlines()
-    if lines and lines[0].strip() == "---":
-        end = next((i for i, ln in enumerate(lines[1:], 1) if ln.strip() == "---"), None)
-        if end:
-            for i, ln in enumerate(lines[1:end], 1):
-                if ln.lower().startswith("description:"):
-                    d = ln.split(":", 1)[1].strip()
-                    if d in ("", "|", ">", "|-", ">-"):   # 多行写法：取后面缩进的几行
-                        more = []
-                        for nxt in lines[i + 1:end]:
-                            if not nxt.startswith((" ", "\t")):
-                                break
-                            more.append(nxt.strip())
-                        d = " ".join(more)
-                    d = d.strip("\"' ")
-                    if d:
-                        return d[:SKILL_PURPOSE_MAX]
-            lines = lines[end + 1:]
-    title, para = "", []
-    for ln in lines:
-        s = ln.strip()
-        if s.startswith("#"):
-            if para:
-                break
-            title = title or s.lstrip("#").strip()
-        elif s:
-            para.append(s)
-        elif para:
-            break
-    first = re.split(r"(?<=[。！？；])", "".join(para))[0]
-    return ("：".join(x for x in (title, first) if x) or "（说明书没写用途）")[:SKILL_PURPOSE_MAX]
-
-
-def _home_skills() -> list[tuple[str, str]]:
-    """扫家目录 skills/，返回有说明书（SKILL.md）的技能 [(名字, 一句话用途)]。
-    每次现读、不缓存：增删改说明书立刻生效。文件服务出错时抛异常，不当成「没有技能」。"""
-    raw = home_look("list", "skills")
-    try:
-        entries = json.loads(raw)["entries"]
-    except Exception:
-        if "not a directory" in raw[:200]:
-            return []   # 还没有 skills/ 这个文件夹
-        raise RuntimeError(raw[:200])
-    out = []
-    for e in entries:
-        if not e.endswith("/") or e.startswith((".", "_")):
-            continue
-        name = e.rstrip("/")
-        text = home_client.fetch("read", f"skills/{name}/SKILL.md")
-        if text.startswith('{"error": "not a file"'):
-            continue   # 只有脚本、没有说明书的，不归这里管
-        if text.startswith(('{"error"', "家目录 API 出错")):
-            raise RuntimeError(text[:200])
-        out.append((name, _skill_purpose(text)))
-    return out
 
 
 @tool
@@ -95,7 +30,7 @@ def list_home_skills() -> str:
     也不会叫醒它。用户要你做一件成品活时（写信、讲明白一个概念、排计划、拿主意、出简报），
     没提技能也先看这个；用户通常不知道准确名字，比如把 weather-brief 说成「天气简报」。按用途对上号，再用 load_skill 读说明书照着做。"""
     try:
-        found = _home_skills()
+        found = home_skills.scan(home_look("list", "skills"))
     except Exception as e:
         return f"技能清单没有读到：文件服务出错（{e}）。这不等于没有技能，照实告诉用户暂时查不了。"
     if not found:
@@ -166,23 +101,28 @@ def read_home_file(path: str) -> str:
 HOME_WRITE_WAIT_S = 10   # 文件服务每 3 秒写一次队列，正常几秒内就写进去
 
 
+def _staged_status(rid: str) -> str:
+    """这次写入在文件服务那边的状态；暂时查不到算还在排队。"""
+    try:
+        staged = json.loads(home_client.fetch("staged"))["staged"]
+        return next((r for r in staged if r["id"] == rid), {}).get("status", "pending")
+    except Exception as exc:
+        _log.debug("写入状态暂时查不到：%s", exc)
+        return "pending"
+
+
 def _home_write_receipt(path: str, rid: str) -> str:
     """等文件服务把这次写入真正写进文件，按它登记的状态给回执。
     不转述它收件时那句「VM 在线后自动落盘」：那里的 VM 指常驻的 runtime-cell 心跳，
     和界面上会休眠的 VM（主沙箱）无关，模型照着转述就成了假话。"""
     t0 = time.monotonic()
     while True:
-        try:
-            rec = next((r for r in json.loads(home_client.fetch("staged"))["staged"]
-                        if r["id"] == rid), None)
-        except Exception:
-            rec = None   # 状态暂时查不到，接着等
-        st = (rec or {}).get("status", "pending")
-        if st == "applied":
+        status = _staged_status(rid)
+        if status == "applied":
             runctx.record_touch("fs", "write", path)
             return f"已写好：{path} 已经写进文件，现在就读得到。这一步没有用到 VM，它睡着也不影响。"
-        if st != "pending":
-            return f"没有写成：{path} 这次写入被文件服务作废了（{st}），文件内容没有因此改变。"
+        if status != "pending":
+            return f"没有写成：{path} 这次写入被文件服务作废了（{status}），文件内容没有因此改变。"
         if time.monotonic() - t0 >= HOME_WRITE_WAIT_S:
             return (f"还没写好：文件服务收下了 {path}，但等了 {HOME_WRITE_WAIT_S} 秒还没写进文件。"
                     "这是文件服务自己的排队，和 VM 是否休眠无关。"

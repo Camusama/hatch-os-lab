@@ -7,7 +7,7 @@ loop 的所有关键事件走这一个出口 emit()，格式见 loop.spec.yaml �
 
 落点：托管 PG 的 loop_events 表（有 DATABASE_URL 时）+ 本地 JSONL 兜底
 （AGENT_LOOP_EVENTS_FILE，默认 agent-backend/data/loop-events.jsonl）。
-铁律（照搬 OpenMausBot I10「运行时从不向一轮里抛异常」）：emit 任何失败都吞掉，
+铁律（照搬 OpenMausBot I10「运行时从不向一轮里抛异常」）：emit 失败只留一行日志，
 绝不影响 loop 本身；PG 不可达时只写 JSONL。
 
 kind 全集（EVENT_KINDS）：
@@ -22,6 +22,8 @@ kind 全集（EVENT_KINDS）：
   compaction       历史折叠（tokens_before / first_kept_id / by）
   child_spawned    派出子对话（sub_id / task 预览 / wake）
   child_finished   子对话终态（sub_id / status / 回音是否已写入主对话时间线）
+  parent_woken     同一轮派出的都齐了，唤醒主对话合成答复（children / run）
+  dispatch_required  主对话一轮里动手次数用完，要求派单（budget）
   step_limit       步数上限临近/触发（remaining_steps）
   touched          真的动过 VM 或文件层（target: vm|fs / op / detail）；执行成功后才写，
                    给界面「架构状态」用，不算任务步骤
@@ -31,12 +33,15 @@ kind 全集（EVENT_KINDS）：
 """
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import os
 import threading
 import time
 from pathlib import Path
 
+NO_THREAD = "-"   # 不属于任何一条线程的事件（协调器切档、例行任务）
 EVENT_KINDS = (
     "run_started", "message", "step", "tool_proposed", "tool_gated",
     "tool_executed", "interrupted", "resumed", "compaction",
@@ -48,6 +53,8 @@ _FILE = Path(os.environ.get(
     "AGENT_LOOP_EVENTS_FILE",
     str(Path(__file__).resolve().parents[2] / "data" / "loop-events.jsonl")))
 
+_log = logging.getLogger(__name__)
+PG_RETRY_S = 30
 _lock = threading.Lock()
 _conn = None
 _pg_dead_until = 0.0
@@ -61,7 +68,7 @@ def preview(value, limit: int = 240) -> str:
 
 
 def _pg_insert(row: dict) -> bool:
-    """PG 写入；连不上就退避 30 秒不再试，避免每个事件都卡一次连接超时。"""
+    """PG 写入；连不上就退避 PG_RETRY_S 秒不再试，避免每个事件都卡一次连接超时。"""
     global _conn, _pg_dead_until
     url = os.environ.get("DATABASE_URL")
     if not url or time.time() < _pg_dead_until:
@@ -76,14 +83,13 @@ def _pg_insert(row: dict) -> bool:
             (row["ts"], row["thread_id"], row["kind"], row.get("step"),
              row.get("run_id"), json.dumps(row["payload"], ensure_ascii=False, default=str)))
         return True
-    except Exception:
-        _pg_dead_until = time.time() + 30
-        try:
-            if _conn is not None:
-                _conn.close()
-        except Exception:
-            pass
-        _conn = None
+    except Exception as exc:
+        _pg_dead_until = time.time() + PG_RETRY_S
+        _log.warning("事件写不进库，%d 秒内只写本地文件：%s", PG_RETRY_S, exc)
+        broken, _conn = _conn, None
+        if broken is not None:
+            with contextlib.suppress(Exception):   # 本来就坏了，关不掉也无所谓
+                broken.close()
         return False
 
 
@@ -94,7 +100,7 @@ def emit(kind: str, thread_id: str | None, step: int | None = None,
         if kind not in EVENT_KINDS:
             payload["_unknown_kind"] = kind
             kind = "message"
-        row = {"ts": round(time.time(), 3), "thread_id": thread_id or "-",
+        row = {"ts": round(time.time(), 3), "thread_id": thread_id or NO_THREAD,
                "kind": kind, "payload": payload}
         if step is not None:
             row["step"] = step
@@ -108,7 +114,8 @@ def emit(kind: str, thread_id: str | None, step: int | None = None,
                 f.write(json.dumps({**row, "owner_uid": os.environ.get("AUTH_OWNER_UID")},
                                    ensure_ascii=False, default=str) + "\n")
         return row
-    except Exception:
+    except Exception as exc:
+        _log.warning("事件 %s 没记下：%s", kind, exc)
         return None
 
 

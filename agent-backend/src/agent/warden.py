@@ -9,9 +9,12 @@ import threading
 import time
 import uuid
 
-from agent import cells, db, edge_client, lg_client, pace, routines, subagents, tasks, warden_lease
+from agent import (cells, child_reports, db, edge_client, lg_client, pace, routines, subconversations,
+                   warden_lease)
 
 _log = logging.getLogger(__name__)
+CELL_CHECK_S = 60
+_current_lease: warden_lease.Lease | None = None   # 本副本的租约，正常退出时交还
 
 
 def _refresh_cell_activity(names):
@@ -19,12 +22,12 @@ def _refresh_cell_activity(names):
     inbox = (edge_client.request("/inbox", None, method="GET").get("inbox") or []
              if any(cell.startswith("peer-") for cell in names) else [])
     for cell in names:
-        r = cells.probe(cell)
-        if cell == "sandbox" or cell.startswith("fork-"):
-            items = r.get("entries") or []
+        records = cells.probe(cell)
+        if cell == cells.VM or cell.startswith("fork-"):
+            items = records.get("entries") or []
         else:
             name = cell.removeprefix("peer-")
-            items = (r.get("received") or []) + [m for m in inbox if m.get("from") == name]
+            items = (records.get("received") or []) + [m for m in inbox if m.get("from") == name]
         ts = max((m["ts"] for m in items if m.get("ts")), default=None)
         if ts is not None:
             with db.connect() as c:
@@ -54,8 +57,8 @@ def cell_sleep_round():
 
 
 def _warden_loop():
-    """常驻待命循环：每个副本都跑。抢到租约（warden_lease，见 warden_lease.py）就当主，
-    跑 _warden_master；丢了租约（被别的副本接走 / 库长时间连不上）就退回待命，继续抢。
+    """常驻待命循环：每个副本都跑。抢到租约（见 warden_lease.py）就当主，跑 _coordinate；
+    丢了租约（被别的副本接走 / 库长时间连不上）就退回待命，继续抢。
     持锁副本死了又没人重启时，租约过期后别的副本在一个 TTL 内接班。"""
     holder = f"pid{os.getpid()}-{uuid.uuid4().hex[:6]}"
     global _current_lease
@@ -65,7 +68,7 @@ def _warden_loop():
             if lease.try_acquire():
                 _log.warning("warden %s 拿到租约 epoch=%s，开始当主", holder, lease.epoch)
                 try:
-                    _warden_master(lease, holder)
+                    _coordinate(lease, holder)
                 except Exception as exc:
                     _log.warning("warden 主循环异常退出：%s", exc)
                 lease.release()
@@ -75,71 +78,65 @@ def _warden_loop():
         time.sleep(max(1.0, lease.ttl / 3))
 
 
-def _warden_master(lease, holder):
-    """当主期间的协调器主体。节奏是三档自适应 pace
-    （pace.py：busy 250ms / parked 10s / idle 1h，可配，状态见 GET /hub/pace）。
-    每个 tick：观察条件 → 定档；重活按 PACE_SWEEP_MIN_S 节流：
-    把 15 分钟无心跳的 running 子对话标 stalled、接手到期的 routine
-    （游标只在简报成功后推进）。每 60 秒：刷新 cell 活动时间，停掉闲置的 cell。
-    idle 睡眠被最近的 routine 到期 / cell 休眠判定封顶，并可被任一副本的 wake() 打断。
+def _coordinate(lease, holder):
+    """当主期间的主循环。每一轮：观察条件 → 清停滞、接例行任务（按 PACE_SWEEP_MIN_S 节流）→ 定档；
+    每 CELL_CHECK_S 秒查一次闲置的 cell。节奏是三档自适应 pace（见 pace.py，状态在 GET /hub/pace）。
     每次动手前先看租约还在不在，不在就立刻返回（退位）。"""
-    coord = pace.Coordinator(holder=holder)
-    next_cells = 0.0
-    tier = "busy"
-    while True:
-        if not lease.held():
-            return
+    coordinator = pace.Coordinator(holder=holder)
+    next_cell_check = 0.0
+    failing = False
+    while lease.held():
         deadline = None
         try:
             with db.connect() as c:
-                conds = coord.observe(c, lg_client.interrupted)
-                if coord.should_sweep():
-                    stalled = c.execute(
-                        "update subconversations set status='stalled', "
-                        "result_summary=coalesce(result_summary, "
-                        "'协调器判定：超过 15 分钟无心跳，执行端可能已消失。') "
-                        "where status='running' and tick_at is not null "
-                        "and tick_at < now() - interval '15 minutes' "
-                        "returning id, parent_thread_id, agent_name, task, "
-                        "result_summary").fetchall()
-                    for s in stalled:
-                        tasks.mirror(c, s[0])
-                    c.commit()   # 送达线程要能看到 stalled 状态
-                    for sid, ptid, ag, tk, rs in stalled:  # 失败也要回报到派发它的对话
-                        threading.Thread(target=subagents.deliver, daemon=True, args=(
-                            sid, ptid, ag or "", tk, "failed", rs, None)).start()
-                    due = [r[0] for r in c.execute(
-                        "select name from routines where enabled and next_due <= now()"
-                    ).fetchall()]
-                    for nm in due:
-                        threading.Thread(target=routines.run, args=(nm,),
-                                          daemon=True).start()
-                # idle 睡眠的封顶：最近的 routine 到期、最近的 cell 休眠判定
-                caps = []
-                r = c.execute("select min(extract(epoch from next_due - now())) "
-                              "from routines where enabled").fetchone()
-                if r and r[0] is not None:
-                    caps.append(float(r[0]))
-                r = c.execute("select min(extract(epoch from coalesce(last_activity_at, now()) "
-                              "- now())) from cell_activity where state='running'").fetchone()
-                if r and r[0] is not None:
-                    caps.append(float(r[0]) + cells.idle_minutes() * 60 + 1)
-                deadline = min(caps) if caps else None
-                tier = coord.update(c, conds)
-        except Exception:
-            pass
+                conditions = coordinator.observe(c, lg_client.interrupted)
+                if coordinator.should_sweep():
+                    _sweep_stalled(c)
+                    _start_due_routines(c)
+                deadline = _seconds_to_next_event(c)
+                coordinator.update(c, conditions)
+            failing = False
+        except Exception as exc:
+            if not failing:   # 忙档一秒四轮，同一次故障只记第一条
+                _log.warning("协调器这一轮没做完，下一轮再试：%s: %s", type(exc).__name__, exc)
+            failing = True
         if not lease.held():
             return
-        if time.monotonic() >= next_cells:
-            next_cells = time.monotonic() + 60
+        if time.monotonic() >= next_cell_check:
+            next_cell_check = time.monotonic() + CELL_CHECK_S
             try:
                 cell_sleep_round()
             except Exception as exc:
                 _log.warning("cell 休眠检查失败：%s", exc)
-        coord.wait(tier, deadline)
+        coordinator.wait(coordinator.tier or "busy", deadline)
 
 
-_current_lease = None
+def _sweep_stalled(c):
+    """太久没心跳的子对话标成停滞，并把失败回报给派它的对话。"""
+    stalled = subconversations.mark_stalled(c)
+    c.commit()   # 送达线程要能看到 stalled 状态
+    for sub_id, parent, agent, task, why in stalled:
+        threading.Thread(target=child_reports.deliver, daemon=True,
+                         args=(sub_id, parent, agent or "", task, "failed", why, None)).start()
+
+
+def _start_due_routines(c):
+    for name in routines.due(c):
+        threading.Thread(target=routines.run, args=(name,), daemon=True).start()
+
+
+def _seconds_to_next_event(c) -> float | None:
+    """离最近一件到点的事还有几秒：例行任务到期，或某个醒着的 cell 该判休眠了。idle 长睡不能越过它。"""
+    routine = c.execute("select min(extract(epoch from next_due - now())) "
+                        "from routines where enabled").fetchone()[0]
+    oldest_activity = c.execute("select min(extract(epoch from coalesce(last_activity_at, now()) "
+                                "- now())) from cell_activity where state='running'").fetchone()[0]
+    waits = []
+    if routine is not None:
+        waits.append(float(routine))
+    if oldest_activity is not None:
+        waits.append(float(oldest_activity) + cells.idle_minutes() * 60 + 1)
+    return min(waits, default=None)
 
 
 def start() -> None:

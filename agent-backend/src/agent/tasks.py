@@ -93,7 +93,7 @@ def decide_task(task_id: str, interrupt_id: str, decision: str) -> tuple[dict, i
     if not card or card["interrupt_id"] != interrupt_id:
         return {"error": "这张审批卡已经处理过或换了内容，请看最新的"}, 409
     lg_client.request("POST", f"/threads/{row[0]}/runs", {
-        "assistant_id": "agent", "multitask_strategy": "reject",
+        "assistant_id": lg_client.ASSISTANT, "multitask_strategy": "reject",
         "config": {"configurable": {"subconversation_id": task_id}},
         "command": {"resume": {interrupt_id: {"decision": decision}}}})
     return {"ok": True}, 200

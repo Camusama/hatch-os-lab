@@ -1,6 +1,6 @@
 """把 MCP 服务器的工具接进主 agent（见 docs/mcp-support.md）。
 
-用官方 mcp SDK + langchain-mcp-adapters。每个副本导入 graph.py 时各拉一遍
+用官方 mcp SDK + langchain-mcp-adapters。每个副本启动时各拉一遍
 工具列表；之后每次工具调用由 adapter 新起一个会话（stdio server 即新起一个
 进程），调用结束就退出。任何加载失败都只打日志，以零 MCP 工具继续。
 """
@@ -12,10 +12,11 @@ import re
 import threading
 from pathlib import Path
 
-log = logging.getLogger(__name__)
+_log = logging.getLogger(__name__)
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 LOAD_TIMEOUT = 30  # 秒，每个 server 拉工具列表的上限（各 server 并行）
+LOAD_GRACE = 15    # 秒，拉取线程在那之外的收尾余量
 CALL_TIMEOUT = 60  # 秒，单次工具调用的上限（含起进程）
 
 
@@ -43,7 +44,7 @@ def _describe(exc):
     return f"{type(exc).__name__}: {exc}"
 
 
-def _guard(gate, ungated):
+def _guard(gate, read_only):
     """每次 MCP 调用的外壳：先过审批闸门，再把传输层错误变成错误结果。
     server 自己报的错（isError）adapter 会交给模型；进程退出、连不上、超时
     这些它会直接抛出、打断整个 run，所以在这里接住并如实返回。"""
@@ -55,7 +56,7 @@ def _guard(gate, ungated):
 
     async def intercept(request, handler):
         name = f"{request.server_name}.{request.name}"
-        if (request.server_name, request.name) not in ungated:
+        if (request.server_name, request.name) not in read_only:
             content = name + " " + json.dumps(request.args, ensure_ascii=False,
                                               sort_keys=True)
             # 闸门要同步查 PG，放到线程里；它的 interrupt 必须原样抛出去
@@ -67,7 +68,7 @@ def _guard(gate, ungated):
         except TimeoutError:
             return error(f"MCP 工具 {name} 调用失败：{CALL_TIMEOUT} 秒内没有完成。")
         except Exception as exc:
-            log.warning("MCP 工具 %s 调用失败：%s", name, _describe(exc))
+            _log.warning("MCP 工具 %s 调用失败：%s", name, _describe(exc))
             return error(f"MCP 工具 {name} 调用失败：{_describe(exc)}")
         # adapter 遇到音频会抛异常，换成一句说明
         result.content = [
@@ -78,7 +79,7 @@ def _guard(gate, ungated):
     return intercept
 
 
-async def _fetch(servers, guard):
+async def _fetch_all(servers, guard):
     from langchain_mcp_adapters.client import MultiServerMCPClient
 
     async def one(name, conn):
@@ -87,11 +88,51 @@ async def _fetch(servers, guard):
             client = MultiServerMCPClient({name: conn}, tool_interceptors=[guard])
             return await asyncio.wait_for(client.get_tools(), LOAD_TIMEOUT)
         except Exception as exc:
-            log.warning("MCP server %s 加载失败，跳过：%s", name, _describe(exc))
+            _log.warning("MCP server %s 加载失败，跳过：%s", name, _describe(exc))
             return []
 
     results = await asyncio.gather(*(one(n, c) for n, c in servers.items()))
     return dict(zip(servers, results))
+
+
+def _fetch_in_own_thread(servers, guard) -> dict:
+    """{server 名: [工具]}。装配时所在线程可能已有事件循环，另起线程跑自己的。"""
+    box = {}
+
+    def run():
+        try:
+            box["tools"] = asyncio.run(_fetch_all(servers, guard))
+        except Exception as exc:
+            box["error"] = exc
+
+    worker = threading.Thread(target=run, name="mcp-load", daemon=True)
+    worker.start()
+    worker.join(LOAD_TIMEOUT + LOAD_GRACE)
+    if "tools" not in box:
+        raise box.get("error") or TimeoutError("拉取 MCP 工具超时")
+    return box["tools"]
+
+
+def _is_read_only(tool) -> bool:
+    """与现有工具一致：只读的不设闸，其余（含没标注的）都过闸。"""
+    meta = tool.metadata or {}
+    return bool(meta.get("readOnlyHint") and not meta.get("openWorldHint"))
+
+
+def _admit(server: str, tools: list, names: set[str], read_only: set) -> list:
+    """收下一个 server 的工具：登记只读的；撞名的加前缀，还撞就跳过。就地更新 names 与 read_only。"""
+    admitted = []
+    for t in tools:
+        if _is_read_only(t):
+            read_only.add((server, t.name))   # 闸门按 server 那边的原名认，要在改名之前记
+        if t.name in names:
+            t.name = re.sub(r"[^a-zA-Z0-9_-]", "_", f"mcp_{server}_{t.name}")
+            if t.name in names:
+                _log.warning("MCP 工具 %s 加前缀后仍重名，跳过", t.name)
+                continue
+        names.add(t.name)
+        admitted.append(t)
+    return admitted
 
 
 def load_mcp_tools(taken, gate):
@@ -101,43 +142,16 @@ def load_mcp_tools(taken, gate):
     try:
         path, servers = load_config()
         if not servers:
-            log.info("没有 MCP 配置，以零 MCP 工具继续")
+            _log.info("没有 MCP 配置，以零 MCP 工具继续")
             return {}
-        ungated = set()
-        guard = _guard(gate, ungated)
-        box = {}
-
-        def run():
-            try:
-                box["tools"] = asyncio.run(_fetch(servers, guard))
-            except Exception as exc:
-                box["error"] = exc
-
-        # 导入时所在线程可能已有事件循环，另起线程跑自己的
-        worker = threading.Thread(target=run, name="mcp-load", daemon=True)
-        worker.start()
-        worker.join(LOAD_TIMEOUT + 15)
-        if "tools" not in box:
-            raise box.get("error") or TimeoutError("拉取 MCP 工具超时")
-
+        read_only = set()   # 工具拉回来之后才填，_guard 拿的是同一个集合
+        fetched = _fetch_in_own_thread(servers, _guard(gate, read_only))
         names, out = set(taken), {}
-        for server, tools in box["tools"].items():
-            out[server] = []
-            for t in tools:
-                meta = t.metadata or {}
-                # 与现有工具一致：只读的不设闸，其余（含没标注的）都过闸
-                if meta.get("readOnlyHint") and not meta.get("openWorldHint"):
-                    ungated.add((server, t.name))
-                if t.name in names:
-                    t.name = re.sub(r"[^a-zA-Z0-9_-]", "_", f"mcp_{server}_{t.name}")
-                    if t.name in names:
-                        log.warning("MCP 工具 %s 加前缀后仍重名，跳过", t.name)
-                        continue
-                names.add(t.name)
-                out[server].append(t)
-            log.info("MCP server %s（%s）：%d 个工具 %s", server, path.name,
-                     len(out[server]), [t.name for t in out[server]])
+        for server, tools in fetched.items():
+            out[server] = _admit(server, tools, names, read_only)
+            _log.info("MCP server %s（%s）：%d 个工具 %s", server, path.name,
+                      len(out[server]), [t.name for t in out[server]])
         return out
     except Exception as exc:
-        log.warning("MCP 加载失败，以零 MCP 工具继续：%s", _describe(exc))
+        _log.warning("MCP 加载失败，以零 MCP 工具继续：%s", _describe(exc))
         return {}

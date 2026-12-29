@@ -4,17 +4,20 @@
   2. 侧聊（side）：用 + 新建，父指向主对话，但开局是一条全新的空白对话；
   3. 定时任务的对话（routine）：直接读 routines 表，只读、不可删。
 """
+import logging
 import re
 
 from agent import db, lg_client, lg_store
 
 
+_log = logging.getLogger(__name__)
+TITLE_MAX = 80
+_CONV_COLS = "thread_id, kind, parent_thread_id, title, created_at"
+
+
 def _conv_row(r):
     return {"thread_id": r[0], "kind": r[1], "parent_thread_id": r[2],
             "title": r[3], "created_at": r[4].isoformat()}
-
-
-_CONV_COLS = "thread_id, kind, parent_thread_id, title, created_at"
 
 
 def ensure_main() -> dict:
@@ -24,8 +27,7 @@ def ensure_main() -> dict:
                         "where kind='main'").fetchone()
         if row:
             return _conv_row(row)
-        tid = lg_client.request("POST", "/threads", {"metadata": {
-            "graph_id": "agent", "hub_kind": "main"}})["thread_id"]
+        tid = lg_client.create_thread({"hub_kind": "main"}, timeout=30)
         c.execute("insert into conversations (thread_id, kind, title) "
                   "values (%s, 'main', '主对话') on conflict do nothing", (tid,))
         row = c.execute(f"select {_CONV_COLS} from conversations "
@@ -33,15 +35,15 @@ def ensure_main() -> dict:
         return _conv_row(row)
 
 
-def _reregister(conv: dict):
+def _reregister_thread(conv: dict):
     """副本的 thread 登记会丢（状态在 PG 里）；读到时补登记，幂等。"""
-    meta = {"graph_id": "agent", "hub_kind": conv["kind"]}
+    meta = {"hub_kind": conv["kind"]}
     if conv.get("parent_thread_id"):
         meta["parent_thread_id"] = conv["parent_thread_id"]
     try:
         lg_client.ensure_thread(conv["thread_id"], meta, timeout=5)
-    except Exception:
-        pass
+    except Exception as exc:   # 列表照样能看，打开对话时还会再补
+        _log.warning("线程 %s 没补上登记：%s", conv["thread_id"], exc)
 
 
 _ROUTINE_TITLES = {"daily-brief": "每日简报"}
@@ -66,7 +68,7 @@ def list_conversations() -> dict:
                          "where kind='side' order by created_at").fetchall()
     sides = [_conv_row(r) for r in rows]
     for conv in [main, *routines, *sides]:
-        _reregister(conv)
+        _reregister_thread(conv)
     return {"main": main, "routines": routines, "sides": sides}
 
 
@@ -79,8 +81,14 @@ def ensure_conversation(tid: str) -> dict | None:
     conv = _conv_row(row) if row else next(
         (r for r in routine_conversations() if r["thread_id"] == tid), None)
     if conv:
-        _reregister(conv)
+        _reregister_thread(conv)
     return conv
+
+
+def exists(tid: str) -> bool:
+    """是不是界面上的对话（主对话或侧聊）。"""
+    with db.connect() as c:
+        return bool(c.execute("select 1 from conversations where thread_id=%s", (tid,)).fetchone())
 
 
 def _next_side_title() -> str:
@@ -92,16 +100,11 @@ def _next_side_title() -> str:
     return f"侧聊 {max(nums, default=0) + 1}"
 
 
-def create_side(title: str = "", branch: bool = False) -> dict:
-    """+ 按钮：新建一条全新的空白侧聊。
-
-    不再从主对话继承任何消息（branch 参数仅为兼容旧调用方保留，被忽略）。
-    """
+def create_side(title: str = "") -> dict:
+    """+ 按钮：新建一条全新的空白侧聊，不从主对话继承任何消息。"""
     main = ensure_main()
-    title = (title or "").strip()[:80] or _next_side_title()
-    tid = lg_client.request("POST", "/threads", {"metadata": {
-        "graph_id": "agent", "hub_kind": "side",
-        "parent_thread_id": main["thread_id"]}})["thread_id"]
+    title = (title or "").strip()[:TITLE_MAX] or _next_side_title()
+    tid = lg_client.create_thread({"hub_kind": "side", "parent_thread_id": main["thread_id"]}, timeout=30)
     with db.connect(autocommit=True) as c:
         c.execute("insert into conversations (thread_id, kind, parent_thread_id, title) "
                   "values (%s, 'side', %s, %s)", (tid, main["thread_id"], title))
@@ -127,8 +130,19 @@ def _delete_loose_thread(c, tid: str) -> bool:
 def _forget_thread(tid: str) -> None:
     try:
         lg_client.request("DELETE", f"/threads/{tid}", timeout=10)
-    except Exception:
-        pass  # 线程已不在或副本暂不可达：记录已删，残留线程不再被列出
+    except Exception as exc:   # 线程已不在或副本暂不可达：记录已删，残留线程不再被列出
+        _log.info("线程 %s 在编排服务里的登记没删成：%s", tid, exc)
+
+
+def _delete_tasks(c, conversation_id: str, finished_subs: list[str]) -> None:
+    """对话名下的任务登记，连同已结束的子对话的登记，一起删。"""
+    c.execute("delete from agent_task_events where task_id in "
+              "(select id from agent_tasks where conversation_id=%s)", (conversation_id,))
+    c.execute("delete from agent_tasks where conversation_id=%s", (conversation_id,))
+    if finished_subs:
+        c.execute("delete from agent_task_events where task_id = any(%s)", (finished_subs,))
+        c.execute("delete from agent_tasks where id = any(%s)", (finished_subs,))
+        c.execute("delete from subconversations where id = any(%s)", (finished_subs,))
 
 
 def delete_conversation(tid: str) -> bool:
@@ -140,7 +154,7 @@ def delete_conversation(tid: str) -> bool:
         右侧面板随之消失；不留孤儿行。
       - 它名下派出的子对话：已结束的连同其任务登记、线程 checkpoint 与事件日志一并删
         （队友线程、仍被别处引用的线程不动）；仍在跑的先置 cancel_requested，
-        行留给监视环，它收尾后由 drop_leftover 清；
+        行留给监视环（约 3 秒内读到），它收尾后由 drop_leftover 清；
       - 同一时刻其它地方已把它删了 → 返回 False（调用方按「已不存在」处理）。
     """
     with db.connect() as c:   # 一个事务：要么全删，要么都在
@@ -154,26 +168,16 @@ def delete_conversation(tid: str) -> bool:
             return _delete_loose_thread(c, tid)
         if row[0] == "main":
             raise MainNotDeletable()
-        # 仍在跑的子对话：先请求叫停（监视环约 3 秒内读到），行留给它自己收尾，
-        # 之后由 drop_leftover 清；已结束的当场连同任务登记一起删。
-        running = [s_[0] for s_ in subs if s_[2] == "running"]
+        running = [sub_id for sub_id, _thread, status in subs if status == "running"]
+        finished = [(sub_id, thread) for sub_id, thread, status in subs if status != "running"]
         if running:
             c.execute("update subconversations set cancel_requested=true "
                       "where id = any(%s)", (running,))
-        done_ids = [s_[0] for s_ in subs if s_[2] != "running"]
-        c.execute("delete from agent_task_events where task_id in "
-                  "(select id from agent_tasks where conversation_id=%s)", (tid,))
-        c.execute("delete from agent_tasks where conversation_id=%s", (tid,))
-        if done_ids:
-            c.execute("delete from agent_task_events where task_id = any(%s)", (done_ids,))
-            c.execute("delete from agent_tasks where id = any(%s)", (done_ids,))
-            c.execute("delete from subconversations where id = any(%s)", (done_ids,))
+        _delete_tasks(c, tid, [sub_id for sub_id, _thread in finished])
         c.execute("delete from conversations where thread_id=%s", (tid,))
-        # 级联：线程自己的审批等级覆盖（approval_levels 的 thread:<id> 行）一并清掉
-        c.execute("delete from approval_levels where subject = any(%s)",
-                  ([f"thread:{t}" for t in [tid] + [s_[1] for s_ in subs
-                    if s_[1] and s_[2] != "running"]],))
-        gone = _purgeable(c, [tid] + [s_[1] for s_ in subs if s_[2] != "running"])
+        threads = [tid] + [thread for _id, thread in finished if thread]
+        c.execute("delete from approval_levels where subject = any(%s)", ([f"thread:{t}" for t in threads],))
+        gone = _purgeable(c, threads)
         purge_threads(c, gone)
     for t in gone:   # 编排服务里的登记也要清：留着的话，停在审批上的会让协调器以为还有人在等
         _forget_thread(t)
@@ -183,8 +187,9 @@ def delete_conversation(tid: str) -> bool:
 def drop_leftover(sub_id: str) -> None:
     """删对话时还在跑、被叫停的子对话收尾后调：父对话已经没了就连登记和记录一起清。"""
     with db.connect() as c:
-        row = c.execute("select child_thread_id, parent_thread_id from subconversations s where id=%s and cancel_requested "
-                        "and status <> 'running' and not exists (select 1 from conversations v "
+        row = c.execute("select child_thread_id, parent_thread_id from subconversations s "
+                        "where id=%s and cancel_requested and status <> 'running' "
+                        "and not exists (select 1 from conversations v "
                         "where v.thread_id = s.parent_thread_id) for update", (sub_id,)).fetchone()
         if not row:
             return
@@ -196,6 +201,7 @@ def drop_leftover(sub_id: str) -> None:
 
 
 def _purgeable(c, tids: list) -> list[str]:
+    """去重、去空，再去掉还被引用的。"""
     keep = kept_threads(c)
     return [t for t in dict.fromkeys(tids) if t and t not in keep]
 
@@ -223,7 +229,7 @@ def purge_threads(c, tids: list[str]) -> dict:
 def rename_conversation(tid: str, title: str) -> dict | None:
     with db.connect(autocommit=True) as c:
         c.execute("update conversations set title=%s where thread_id=%s",
-                  (title.strip()[:80], tid))
+                  (title.strip()[:TITLE_MAX], tid))
         row = c.execute(f"select {_CONV_COLS} from conversations where thread_id=%s",
                         (tid,)).fetchone()
     return _conv_row(row) if row else None

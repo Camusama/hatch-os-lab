@@ -19,12 +19,14 @@ import asyncio
 import functools
 import hmac
 import json
+import logging
 import os
 
 import jwt
 
 from agent import db
 
+_log = logging.getLogger(__name__)
 OPEN_PATHS = {"/ok"}
 
 
@@ -52,7 +54,8 @@ def verify_user(token: str) -> str:
                             algorithms=["ES256", "RS256"], audience="authenticated",
                             issuer=f"{base}/auth/v1",
                             options={"require": ["exp", "sub", "iss", "aud"]})
-    except Exception:
+    except Exception as exc:   # 公钥拉不到也会走到这里，日志里分得清
+        _log.info("登录令牌没通过校验：%s: %s", type(exc).__name__, exc)
         raise Denied(401, "invalid_token") from None
     allowed = {e.strip().lower() for e in _env("AUTH_ALLOWED_EMAILS").split(",") if e.strip()}
     if str(claims.get("email") or "").lower() not in allowed:
@@ -74,6 +77,19 @@ class AuthMiddleware:
     def __init__(self, app):
         self.app = app
 
+    @staticmethod
+    async def _identify(scope) -> str | None:
+        """返回登录者的 UID，本栈自己的进程返回 None；都不是就抛 Denied。"""
+        given = next((v.decode("latin-1") for k, v in scope["headers"]
+                      if k == b"authorization"), "")
+        scheme, _, token = given.partition(" ")
+        scheme, token = scheme.lower(), token.strip()
+        if scheme == "internal" and _is_internal(token):
+            return None
+        if scheme == "bearer" and token:
+            return await asyncio.to_thread(verify_user, token)
+        raise Denied(401, "login_required")
+
     async def __call__(self, scope, receive, send):
         if scope["type"] == "lifespan":
             return await self.app(scope, receive, send)
@@ -84,16 +100,8 @@ class AuthMiddleware:
         method = scope.get("method", "GET")
         if method == "OPTIONS" or (method == "GET" and scope["path"] in OPEN_PATHS):
             return await self.app(scope, receive, send)
-        given = next((v.decode("latin-1") for k, v in scope["headers"]
-                      if k == b"authorization"), "")
-        scheme, _, token = given.partition(" ")
         try:
-            if scheme.lower() == "internal" and _is_internal(token.strip()):
-                uid = None
-            elif scheme.lower() == "bearer" and token.strip():
-                uid = await asyncio.to_thread(verify_user, token.strip())
-            else:
-                raise Denied(401, "login_required")
+            uid = await self._identify(scope)
         except Denied as e:
             return await _reject(scope, send, e)
         scope = {**scope, "headers": [(k, v) for k, v in scope["headers"]

@@ -24,7 +24,7 @@ cell 名与检查点 id，格式由各 provider 自己解释。
 
 接口契约（方法集 = runtime 层今天真实用到的动作，不多不少）：
 - start/stop(cell) -> str | None     None = 成功，字符串 = 失败原因
-                                     （沿用旧 _compose 的返回约定）
+                                     （原因直接给人看）
 - probe(cell) -> dict                没有 "error" 键 = 已就绪
 - create(cell) -> dict               机器不存在就建出来并启动；已存在则
                                      返回现状。返回 {name, status, ...}
@@ -51,7 +51,7 @@ cell 名与检查点 id，格式由各 provider 自己解释。
 
 令牌与凭据：Sprites 走 fly CLI 的本地登录态（或环境里的 FLY_API_TOKEN，
 fly CLI 自己认）；本模块不读、不存任何令牌。VM_BACKEND 只从环境读，
-默认 local，默认行为与拆分前逐字一致。
+默认 local。
 """
 import os
 
