@@ -2,7 +2,8 @@
 
 对照 OpenMausBot 的「协调者」设置（取证与出处见
 `tools/evidence/dispatch-mode-20261227/REPORT.md`）。实现：`agent-backend/src/agent/dispatch.py`、
-`graph.py`（派出、送回、唤醒）、`hub.py`（登记、进度、面板审批）、`agent-chat-ui/src/components/thread/`。
+`spawning.py`（派出）、`subagents.py`（跑和盯）、`child_reports.py`（送回、唤醒）、
+`tasks.py` 与 `task_progress.py`（登记、面板审批、进度）、`agent-chat-ui/src/components/thread/`。
 
 ## 派与不派的边界
 

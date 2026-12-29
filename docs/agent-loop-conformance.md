@@ -1,5 +1,7 @@
 # Agent Loop Spec 实现对照表（2026-12-26）
 
+> 2026-12-28 补：`graph.py` 已拆开，只剩装配。下文写的 `graph.py` 函数是当时的位置，现在在哪看 `agent-backend/README.md` 的文件表。
+
 [agent-loop-spec.md](agent-loop-spec.md) 的逐条对照：每条 spec 条款 →
 现有代码位置 → 状态（符合 / 部分 / 缺失）。基线是 2026-12-26 晚
 Mac 上 `~/hatch-os-lab` 工作区当时的 `agent-backend/src/agent/graph.py`

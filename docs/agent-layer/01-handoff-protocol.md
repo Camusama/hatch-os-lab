@@ -1,5 +1,7 @@
 # 01 · Handoff 协议：派活要有生命周期
 
+> 2026-12-28 补：`graph.py` 已拆开，只剩装配。下文写的 `graph.py` 函数是当时的位置，现在在哪看 `agent-backend/README.md` 的文件表。
+
 ## OpenMausBot 是怎么做的
 
 在它那里，「一个 bot 把活交给另一个 bot」叫 handoff，是一套

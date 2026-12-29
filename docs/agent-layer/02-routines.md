@@ -1,5 +1,7 @@
 # 02 · Routines：定时与主动行为是一等公民
 
+> 2026-12-28 补：`graph.py` 已拆开，只剩装配。下文写的 `graph.py` 函数是当时的位置，现在在哪看 `agent-backend/README.md` 的文件表。
+
 ## OpenMausBot 是怎么做的
 
 它有一个 routines 引擎（`server/routines.ts`），routine 不是

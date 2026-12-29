@@ -14,7 +14,8 @@ loop 层的契约。先立规，再让实现对着规走：本文件用规范语
 
 - **loop 层** = 单个 run 内驱动「观察 → 模型调用 → 工具提案 → 经闸门
   执行 → 结果回填」的循环，以及它自带的中断/恢复、闸门、子对话监视环。
-  实现主体：`agent-backend/src/agent/graph.py` 的 `_build_graph()`
+  实现主体：`agent-backend/src/agent/graph.py` 的 `build_graph()` 装配，循环在 `engines.py`
+  选出的引擎里（`loop_omb.py` / `toolcall_loop.py`）
   （配齐 `LLM_BASE_URL/LLM_API_KEY/LLM_MODEL` 时是 LangGraph 的
   `create_react_agent`；缺任一项时是规则回退图——回退图是第二套 loop
   实现，只做关键词路由，**不适用**本 spec 的状态机，见对照表 C-27）。

@@ -1,5 +1,7 @@
 # VM provider 层：三层隔离 + 底层可插拔（Sprites / 自研二选一）
 
+> 2026-12-28 补：`graph.py` 已拆开，只剩装配。下文写的 `graph.py` 函数是当时的位置，现在在哪看 `agent-backend/README.md` 的文件表。
+
 ## 一、三层架构（硬隔离）
 
 ```
@@ -8,7 +10,7 @@
 │ LangGraph 图与工具：决定「要做什么」。只经 runtime 层办事，  │
 │ 不知道 cell 是本机容器还是云上的机器。                       │
 ├─────────────────────────────────────────────────────────────┤
-│ runtime 层   agent-backend/src/agent/graph.py 的 cell 管理   │
+│ runtime 层   agent-backend/src/agent/ 的 vmops、cells、forks │
 │ 登记（cell_activity / forks 表）、路由、审批门、活动时间、   │
 │ 休眠策略、检查点语义编排。只调 provider 接口，代码里不出现   │
 │ docker / compose / fly 字样（验收方法见文末）。              │

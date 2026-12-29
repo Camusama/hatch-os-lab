@@ -1,5 +1,7 @@
 # 05 · Agent 记忆与连续性：每个 agent 有自己的地盘和一生
 
+> 2026-12-28 补：`graph.py` 已拆开，只剩装配。下文写的 `graph.py` 函数是当时的位置，现在在哪看 `agent-backend/README.md` 的文件表。
+
 ## OpenMausBot 是怎么做的
 
 它的每个 bot 在数据根（`~/.openmausbot`）里有一块**自己的

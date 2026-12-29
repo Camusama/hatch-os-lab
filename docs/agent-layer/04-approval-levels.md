@@ -1,5 +1,7 @@
 # 04 · 审批分级：等级属于 agent，被对话覆盖，被子对话继承
 
+> 2026-12-28 补：`graph.py` 已拆开，只剩装配。下文写的 `graph.py` 函数是当时的位置，现在在哪看 `agent-backend/README.md` 的文件表。
+
 ## OpenMausBot 是怎么做的
 
 `docs/approval-levels.md` 是它最细的一篇产品文档之一。要点：

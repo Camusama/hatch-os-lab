@@ -25,6 +25,8 @@ cell/provider 调用与托管 PG。
 
 > 2026-12-27 补：派单、唤醒、审批停靠、忙时排队四项已另行对齐，见 `docs/dispatch-mode.md`；本表相关行以那份为准。
 
+> 2026-12-28 补：`graph.py` 已拆开，只剩装配。下文写的 `graph.py` 函数是当时的位置，现在在哪看 `agent-backend/README.md` 的文件表。
+
 ## 一、逐项对照
 
 | # | 机制 | OpenMausBot 在哪（文件/函数） | 我们的实现点 | 判定 | 说明 |
