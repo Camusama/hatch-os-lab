@@ -2,7 +2,8 @@
 
 对照 OpenMausBot 的「协调者」设置（取证与出处见
 `tools/evidence/dispatch-mode-20261227/REPORT.md`）。实现：`agent-backend/src/agent/dispatch.py`、
-`spawning.py`（派出）、`subagents.py`（跑和盯）、`child_reports.py`（送回、唤醒）、
+`spawning.py`（派出、续单）、`subagents.py`（跑和盯）、`child_reports.py`（送回、唤醒）、
+`mailbox.py`（两边的信箱）、`child_questions.py`（提问与答复）、
 `tasks.py` 与 `task_progress.py`（登记、面板审批、进度）、`agent-chat-ui/src/components/thread/`。
 
 ## 派与不派的边界
@@ -44,6 +45,62 @@
 
 面板「任务」标题旁的 info 图标用大白话讲这套流程，文案在 `dispatch_info.py`，数字取现行常量；改了上面的行为要同步改它。
 
+## 回报三档
+
+派的时候用 `reply` 选一档，存在 `subconversations.reply`。由主对话按用户的话选，没有特别说就是 `resume`。
+
+| `reply` | 任务结束后 | 主对话怎么知道 | 什么时候用 |
+|---|---|---|---|
+| `resume`（默认） | 写结果卡；同一轮派出的 resume 任务都齐了，唤醒主对话一次 | 被唤醒 | 绝大多数 |
+| `poll` | 不写卡、不唤醒；信箱里放一封未读汇报（`dispatch_mail`，`read_at` 为空） | 下次开口时先看到；或用 `check_subconversations` 读，未读的给全文。看过就标已读 | 「不急、下次再说」 |
+| `none` | 不写卡、不唤醒、不进信箱 | 不会知道，除非去查 | 「做完不用告诉我」 |
+
+- 三档都照常存档到家目录，面板都显示终态和结果。
+- 未读汇报以「【未读汇报】」开头的系统消息附在用户那句话后面，写进对话历史，界面不显示（`mailbox.material`，两个引擎都接了）。每轮只在开头取一次。
+- 同一轮里混着派时，poll 和 none 不参与「都齐了」的判断，不会拖住 resume 的合成。
+- 同一任务重复派发会合并；后一次要求 resume 的，就改成 resume。
+
+## 中途补话与续单
+
+- **补话**（`message_subconversation`）：任务没结束就能补。不打断正在跑的这一回合；它跑完后先不收尾，
+  带着补的话再跑一回合，最后那份汇报取代前一份。停着等答复的，和答复一起带到；停着等批准的，批完那一回合之后读到，
+  审批卡不受影响；还在排队的，并进任务说明。每一回合各算 10 分钟。
+- 任务失败、超时或被叫停而没来得及用上的，结果末尾会写明「中途补的话没来得及用上」。
+- 收尾和补话锁同一行登记，所以补话要么被读到，要么当场被告知任务已经结束。
+- **续单**（`continue_subconversation`）：往已结束的任务原来那条线程上再派一句，上下文都在。登记成新任务、新卡片，
+  `provenance.continues` 记着接的是哪个。并发上限、连环上限、重复合并、审批等级都和新派一样。同一条线程上的几件事排队做。
+
+## 子任务向主对话提问
+
+```text
+子对话 ask_requester → 停住（和审批卡同一种 interrupt，停着不计 10 分钟，最长 3 天）
+  → 问题进信箱 → 主对话空闲时唤醒它，问题以「【任务提问】」系统消息给它（poll 档不唤醒，等它下次开口）
+  → 主对话 answer_subconversation → 子对话下一回合带着答复，从停住的地方继续
+```
+
+- 主对话正忙或挂着审批卡时先不送，每 1.5 秒再看一次，不会冲掉审批卡。
+- 面板状态仍是「进行中」，写着「停下等主对话答复」，不是「等你处理」，也没有批准按钮。
+- **要用户拍板的不许问**：花钱、删除、批准、账号密码，由 `decisions.owner_only` 按字样拦下，叫子对话直接去做那一步（该弹卡就弹卡）或跳过并写明。
+  字样匹配会有误拦和漏网；真正的保证是答复不带任何授权，动作仍旧过自己的审批闸门。
+- 一个任务最多问 3 次，再问由系统叫它自己定。`none` 档没人等着答，第一次就叫它自己定。
+
+## 对标来源
+
+[OpenMausBot](https://github.com/milind-soni/OpenMausBot) 提交 `c5d7d8d`，`server/coordinator.ts`、`server/runtime/`。
+
+| 那边 | 这边 |
+|---|---|
+| `Reply = resume / poll / none`，`InboxItem.deliveredAt` | `reply` 三档，`dispatch_mail.read_at` |
+| `amendments`：这一回合 `completed` 且有未读补话就 `continue`；没用上时加一句警告 | 同 |
+| `handoff continue`、`HandoffOptions.continues` | 续单 |
+| `Assignment.decide` / `answer` / `carrying`：停在要派活者定的问题上，答复由下一回合带入 | `ask_requester` / `answer_subconversation` |
+| `questions.personOnly`：登录、付款、密钥只能问人 | `decisions.owner_only`，另加删除、批准 |
+
+有意不同的地方：
+- 那边派活者那一轮没答，会按默认值继续或转去问用户；这边一直停着等，由主对话自己决定要不要先问用户。
+- 那边 poll 的派活者自己去读收件箱；这边除了能自己读，下次开口时也会自动附上。
+- 那边能否由派活者代答还看权限档位；这边不看，因为答复本身不授权任何动作。
+
 ## 让主对话真的不卡，还需要这两条
 
 - **并发名额**：`run-cluster.sh` 显式传 `--n-jobs-per-worker`（默认 10）。不传时实测每个副本只有 1 个名额，
@@ -67,10 +124,14 @@
 
 - 子对话的监视线程在副本进程里。重启时正在跑的任务会停在「进行中」，约 15 分钟后被判停滞并回报失败；
   恰好在「已结束、还没送回」的瞬间重启，那张结果卡不会补发，结果只在面板里。
+- 停着等答复、等批准的任务同样靠那个监视线程，重启后也会被判停滞。
+- 设置页的节奏卡把等批准和等答复算在一起，写作「停着，在等批准或等答复」。
 - 具名队友共用一条线程，派给同一队友的两件事会排队，不是真并行。
 - 派不派最终由模型判断，不是硬规则；改提示词或换模型后要重跑下面的检查。
 
 ## 检查
 
-- 离线：`agent-backend/tests/dispatch_tests.py`、`tests/loop_omb_tests.py`
-- 线上：`docs/acceptance-battery.md` 的 B1、B3、B12
+- 离线：`agent-backend/tests/dispatch_tests.py`、`tests/decisions_tests.py`、`tests/loop_omb_tests.py`
+- 真库：`tests/run_db.sh`，其中 `dialog_db_tests.py` 用真的图和库把补话、续单、提问从头走到尾
+- 模型会不会选对：`tools/evidence/dispatch-parity-20261229/model-check.py`；改了 `dispatch.PROMPT` 还要跑 B16、B18 的模型检查
+- 线上：`docs/acceptance-battery.md` 的 B1、B3、B12、B19–B22
