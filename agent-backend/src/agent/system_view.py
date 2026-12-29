@@ -47,8 +47,8 @@ def _checkpoints() -> dict:
 
 
 def _ledger() -> dict:
-    """早期教学版编排器（仓库根 agent/）的长任务账本。"""
-    return json.loads((docker_cli.REPO_ROOT / "agent" / "state.json").read_text(encoding="utf-8"))
+    """早期教学版编排器（仓库根 teaching-orchestrator/）的长任务账本。"""
+    return json.loads((docker_cli.REPO_ROOT / "teaching-orchestrator" / "state.json").read_text(encoding="utf-8"))
 
 
 SOURCES = {

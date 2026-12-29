@@ -35,12 +35,12 @@ say "-- 文件地图（问题 4 的现场版）"
 for v in home_data pg_data authd_secrets state_data bob_mail; do
   say "卷 hatch-os-lab_$v -> $(docker volume inspect -f '{{.Mountpoint}}' hatch-os-lab_$v)"
 done
-say "编排层账本: ~/hatch-os-lab/agent/state.json（在宿主机上，不在任何容器里）"
+say "编排层账本: ~/hatch-os-lab/teaching-orchestrator/state.json（在宿主机上，不在任何容器里）"
 
 say "-- 阶段 1：种下持久数据 + 一个容器层临时文件"
 docker exec hatch-runtime sh -c "echo '家当 $(date)' > /home/m7-keepsake.txt"
 docker exec hatch-runtime sh -c "echo scratch > /m7-scratch.txt"
-TOK=$(grep '^VAULT_ADMIN_TOKEN=' ~/agent-chat-ui/.env.local | cut -d= -f2)
+TOK=$(sed -n 's/^VAULT_ADMIN_TOKEN=//p' .env)   # 口令只在仓库根 .env
 AUTH_BEFORE=$(curl -s -m 8 http://localhost:18081/admin/entries -H "X-Admin-Token: $TOK" | python3 -c "import json,sys; print(len(json.load(sys.stdin).get('entries', [])))")
 say "家目录文件 /home/m7-keepsake.txt 已写入（home_data 卷）"
 say "容器层临时文件 /m7-scratch.txt 已写入（runtime 容器可写层，不在任何卷上）"
@@ -55,7 +55,7 @@ done
 rm -f /tmp/m7-landed.txt
 python3 tools/m7_watcher.py "$TAG" "$FREEZE_AT" > /tmp/m7-watcher.log 2>&1 &
 WATCH=$!
-python3 agent/orchestrator.py "$TASK" > /tmp/m7-orch.log 2>&1 &
+python3 teaching-orchestrator/orchestrator.py "$TASK" > /tmp/m7-orch.log 2>&1 &
 ORCH=$!
 wait $WATCH
 RECORDED=$(wc -l < /tmp/m7-landed.txt 2>/dev/null | tr -d ' ')

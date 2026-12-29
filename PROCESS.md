@@ -13,7 +13,7 @@
    “没有路”这一核心。nspawn 路线记在 README 的开源拼装表里（systemd + mkosi）。
 2. **所有服务零第三方依赖**（只用 Python 标准库 http.server），
    保证镜像小、构建快、代码能当教材读。
-3. **编排层不进 compose**：`agent/agent.py` 跑在宿主机上，
+3. **编排层不进 compose**：`teaching-orchestrator/agent.py` 跑在宿主机上，
    用来证明“agent 是服务，sandbox 是它用的工具”。
 4. **简化要明说**：Sentinel 的 caller 身份在真系统里靠 cgroup/内核打戳，
    本实现靠自报字段 + scope 策略，已在 README 的对照表里标注为最大简化点。
@@ -24,7 +24,7 @@
 2. `docker compose up -d --build`：6 个容器全部起来
    （hatch-edge / hatch-authd / hatch-sentinel / hatch-runtime /
    hatch-peer-bob / hatch-hostsvc）。
-3. 跑 `agent/agent.py` 五步全通：
+3. 跑 `teaching-orchestrator/agent.py` 五步全通：
    - 主 agent 经 sentinel 调推理 ✔
    - 问 Bob，Bob 经 sentinel 调推理 ✔
    - Bob 提议 -> 审查通过 -> 凭哈希发送 -> authd 证明投递 -> 收件箱落盘 ✔
@@ -48,12 +48,12 @@
 
 ## 2026-12-24：补上真正的编排层
 
-`agent/agent.py` 只是顺序执行的演示脚本，这次新增 `agent/orchestrator.py`
+`teaching-orchestrator/agent.py` 只是顺序执行的演示脚本，这次新增 `teaching-orchestrator/orchestrator.py`
 作为真正的编排层（仍只用标准库，仍只走 edge 的 :18088，`services/` 未改动）。
 
 1. **Agent loop**：规则版 planner 把任务拆成 `chat` / `ask_bob` / `bob_say` 三种
    工具步骤，每步结果喂回上下文。
-2. **Checkpoint**：账本在宿主机的 `agent/state.json`，每完成一步原子落盘；
+2. **Checkpoint**：账本在宿主机的 `teaching-orchestrator/state.json`，每完成一步原子落盘；
    重启后自动续跑，做完的步骤不重跑。它只存当前（最近）一个任务。
 3. **等 VM**：调用前先探 edge `/health`，不可用（含 502/503/504）就每 2 秒重试，
    最长 180 秒；仍不行则退出，账本保留未完成状态。
@@ -92,7 +92,7 @@
 - **真容器上另测**：peer 连不上 8001 / 8007 / 8008；局域网 IP 连不上 18081；重启 authd 后条目和
   指纹不变、审计链完整。
 - sentinel、runtime、peer、edge、hostsvc、agent 的代码均未改动。
-- 没有单独重跑 `agent/orchestrator.py`。
+- 没有单独重跑 `teaching-orchestrator/orchestrator.py`。
 
 ## 2026-12-24：回执哈希 + 按标签兑换
 

@@ -14,7 +14,7 @@ say() { echo "[$(date +%T)] $*" >> "$EV"; }
 say "先拆 VM"
 docker compose down >> "$EV" 2>&1
 say "VM 已拆，启动 orchestrator（任务：三条 M2定版消息）"
-python3 agent/orchestrator.py "让 Bob 说：M2定版一；让 Bob 说：M2定版二；让 Bob 说：M2定版三" > /tmp/m2d-orch.log 2>&1 &
+python3 teaching-orchestrator/orchestrator.py "让 Bob 说：M2定版一；让 Bob 说：M2定版二；让 Bob 说：M2定版三" > /tmp/m2d-orch.log 2>&1 &
 ORCH=$!
 sleep 10
 say "orchestrator 已等待约 10 秒，重建 VM"
@@ -30,5 +30,5 @@ d = json.load(sys.stdin)['inbox']
 print(sum(1 for m in d if m['payload'] == sys.argv[1]))" "$p")
   say "计数 $p: $n"
 done
-python3 agent/orchestrator.py --status >> "$EV" 2>&1
+python3 teaching-orchestrator/orchestrator.py --status >> "$EV" 2>&1
 say "演练结束"

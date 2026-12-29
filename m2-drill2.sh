@@ -21,7 +21,7 @@ print(sum(1 for m in d if m['payload'] == sys.argv[1]))" "$1" 2>/dev/null || ech
 }
 
 say "演练开始"
-python3 agent/orchestrator.py "让 Bob 说：M2复验二一；让 Bob 说：M2复验二二；让 Bob 说：M2复验二三；让 Bob 说：M2复验二四；让 Bob 说：M2复验二五；让 Bob 说：M2复验二六" > /tmp/m2c-orch.log 2>&1 &
+python3 teaching-orchestrator/orchestrator.py "让 Bob 说：M2复验二一；让 Bob 说：M2复验二二；让 Bob 说：M2复验二三；让 Bob 说：M2复验二四；让 Bob 说：M2复验二五；让 Bob 说：M2复验二六" > /tmp/m2c-orch.log 2>&1 &
 ORCH=$!
 for i in $(seq 1 90); do
   [ "$(cnt 'M2复验二二')" = "1" ] && break
@@ -41,5 +41,5 @@ grep '等待' /tmp/m2c-orch.log | head -3 >> "$EV"
 for p in M2复验二一 M2复验二二 M2复验二三 M2复验二四 M2复验二五 M2复验二六; do
   say "计数 $p: $(cnt "$p")"
 done
-python3 agent/orchestrator.py --status >> "$EV" 2>&1
+python3 teaching-orchestrator/orchestrator.py --status >> "$EV" 2>&1
 say "演练结束"

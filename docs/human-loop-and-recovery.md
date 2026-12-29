@@ -81,7 +81,7 @@ pending / applied / conflict 的哪一态。
 其余状态载体：sentinel 的 `/state/policy-cache.json`
 （grants 与等级的快照，PG 不可达时兜底；旧的 `approvals.json`
 已停用，只在启动时把未用过的条目导入 PG）；
-教学版 orchestrator 的 `agent/state.json`（步号 + 幂等键账本，
+教学版 orchestrator 的 `teaching-orchestrator/state.json`（步号 + 幂等键账本，
 正文版已被上面的 PG checkpoint 取代）；文件服务暂存区
 `/export/.staged/*.json`（path/content/expected_sha256/status）。
 

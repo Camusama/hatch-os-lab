@@ -5,7 +5,7 @@
 这个脚本只通过 edge 的 18088 端口跟“VM”打交道 —— VM 里的容器全停了，
 它照样能运行、能报错、能等 VM 回来；VM 重建后，它重新连上即可续工。
 
-用法：python3 agent/agent.py
+用法：python3 teaching-orchestrator/agent.py
 """
 import json
 import sys

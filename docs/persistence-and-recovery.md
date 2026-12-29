@@ -63,7 +63,7 @@ postgres 的持久化细节：数据目录 `/var/lib/postgresql/data` 整个落�
 靠的不是 VM 快照，是**外置账本 + 恢复时先核对远端**：
 
 - **账本在 VM 外**：宿主机上的 orchestrator 把「任务是什么、拆成哪几步、
-  每步做到没有」记在 `agent/state.json`（主 agent 那边是 LangGraph 的
+  每步做到没有」记在 `teaching-orchestrator/state.json`（主 agent 那边是 LangGraph 的
   SQLite checkpointer，`agent-backend/data/checkpoints.db`）。VM 关机，
   账本毫发无损，因为它从来不在 VM 里。
 - **步骤状态分三种**：已完成、未开始、**在途未知**（发出去了、回执没回来
@@ -100,7 +100,7 @@ postgres 的持久化细节：数据目录 `/var/lib/postgresql/data` 整个落�
 | Sentinel 状态 + 审计日志 | 卷 `state_data` → sentinel 的 `/state` | 同上 |
 | peer 信箱 / 共享块 | 卷 `bob_mail / alice_mail / bob_share / alice_share` | 同上 |
 | 沙箱工作区 / 技能库 | 卷 `sandbox_ws / sandbox_skills` | 同上 |
-| 编排账本 | 宿主机 `~/hatch-os-lab/agent/state.json`；主 agent 检查点 `~/agent-backend/data/checkpoints.db` | 本来就不在 VM 里，无需恢复 |
+| 编排账本 | 宿主机 `~/hatch-os-lab/teaching-orchestrator/state.json`；主 agent 检查点 `~/agent-backend/data/checkpoints.db` | 本来就不在 VM 里，无需恢复 |
 | 黄金镜像 | Docker 镜像（各服务 Dockerfile 构建） | 重新构建/拉取，只读发放 |
 | 容器可写层（overlay） | 随容器存在，删容器即消失 | **不恢复**——演练里的 `/m7-scratch.txt` 就是它，拆机后确认消失 |
 
@@ -122,7 +122,7 @@ postgres 的持久化细节：数据目录 `/var/lib/postgresql/data` 整个落�
 
 ## 附：账本实测与一次真实事故（2026-12-25）
 
-教学版 orchestrator 的账本 `agent/state.json` 实测节选（M7 任务）：
+教学版 orchestrator 的账本 `teaching-orchestrator/state.json` 实测节选（M7 任务）：
 
 ```json
 {"task_id": "cf5b57ec",

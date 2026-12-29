@@ -2,7 +2,7 @@
 #
 # 一台用户 VM ≈ 这一份 compose。隔离不靠自觉，靠三样东西：
 #   1. 网络分区：谁跟谁同网，谁才连得上谁（不在同一个 network 里 = 没有路由）
-#   2. 卷分区：家目录只有 runtime 挂载；密钥卷只有 authd 挂载
+#   2. 卷分区：家目录只由 fileserver 持有、以 NFS 给 runtime；密钥卷只有 authd 挂载
 #   3. peer 的硬化：root 只读、capabilities 全 drop
 #
 # 对照原图：
@@ -10,7 +10,7 @@
 #   authd = Secure Credential Storage    edge = Edge + Peer Transport
 #   loginagent = 浏览器登录代理（安全盒规格 6.2），唯一能兑换到明文的组件
 #   sentinel = Sentinel            hostsvc = host services（推理/安全检查的桩）
-#   agent/agent.py 不在本文件里：编排层在“VM”之外，跑在宿主机上
+#   编排层（agent-backend/）不在本文件里：它在“VM”之外，跑在宿主机上
 
 services:
   authd:
@@ -215,8 +215,8 @@ networks:
   wan: {}        # 只有出口门接这张网，替沙箱区连外网
 
 volumes:
-  home_data: {}      # 用户家目录（持久层，换容器不丢）
-  home_net: {}       # 家目录（文件服务导出，NFS 挂载）
+  home_data: {}      # 早先的本地家目录，只留作旧数据存档，没有服务挂它
+  home_net: {}       # 切到 livedisk 之前的家目录，留作回退
   bob_share: {}      # 共享给 Bob 的那一小块，只读
   alice_share: {}    # 共享给 Alice 的那一小块，只读
   bob_mail: {}       # Bob 的信箱（收中转消息用）
@@ -228,4 +228,4 @@ volumes:
   checkpoints_data: {}   # sandbox 检查点（/workspace + /skills 的 tar 快照）
   home_checkpoints: {}   # 家目录检查点（/export/home 的 tar 快照）
   home_staged: {}        # 家目录写暂存队列（未落盘的写 + 历史记录）
-  pg_data: {}            # 本地 postgres（offline-seed）的数据，不是权威   # 技能库（存好的脚本，拿出来在 sandbox 里跑）
+  pg_data: {}            # 本地 postgres（offline-seed）的数据，不是权威

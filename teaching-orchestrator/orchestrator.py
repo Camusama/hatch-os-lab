@@ -4,15 +4,15 @@
 对照原图：
 - 编排层在 VM 外：agent 是服务，sandbox 是它用的工具。本文件只认识 edge 的
   18088 这一个海关，不知道也不直连里面的任何容器
-- checkpoint 是账本，不是快照：agent/state.json 只记“任务是什么、哪几步做完了、
+- checkpoint 是账本，不是快照：teaching-orchestrator/state.json 只记“任务是什么、哪几步做完了、
   结果是什么”，不保存 VM 的内存或磁盘。恢复 = 翻账本接着做，不是把机器倒带
 - 状态外置，所以 VM 可换：账本在宿主机上，容器全删了重建，任务进度也不丢
 
 用法：
-  python3 agent/orchestrator.py "任务文本"   跑一个任务（有没做完的旧任务会先续跑）
-  python3 agent/orchestrator.py --demo       跑内置的三个演示任务
-  python3 agent/orchestrator.py --status     只打印账本里的任务状态
-  python3 agent/orchestrator.py              只续跑没做完的任务
+  python3 teaching-orchestrator/orchestrator.py "任务文本"   跑一个任务（有没做完的旧任务会先续跑）
+  python3 teaching-orchestrator/orchestrator.py --demo       跑内置的三个演示任务
+  python3 teaching-orchestrator/orchestrator.py --status     只打印账本里的任务状态
+  python3 teaching-orchestrator/orchestrator.py              只续跑没做完的任务
 """
 import argparse
 import http.client

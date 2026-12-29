@@ -98,7 +98,7 @@ run_regression() {
   check "实验 1/2/3/4/6 全部符合预期" "$(grep -c '结果：.*符合预期' <<<"$out")" "5"
   check "实验 5 篡改被拒" "$out" "approval hash does not match payload"
   if grep -q '失效！' <<<"$out"; then echo "  失败：demo.sh 报告了隔离失效"; FAILED=1; fi
-  if agent=$(python3 agent/agent.py 2>&1); then echo "  通过：agent.py 退出码 0"
+  if agent=$(python3 teaching-orchestrator/agent.py 2>&1); then echo "  通过：agent.py 退出码 0"
   else echo "  失败：agent.py 退出码非 0"; FAILED=1; fi
   printf '%s\n' "$agent" | cut -c1-200 | sed 's/^/  | /'
   check "第 1 步推理" "$agent" "[模拟推理] 关于「什么是 cell？」"

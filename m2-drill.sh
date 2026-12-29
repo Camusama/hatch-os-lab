@@ -26,7 +26,7 @@ print(sum(1 for m in d if m['payload'] == sys.argv[1]))" "$1" 2>/dev/null || ech
 echo "基线：三条演练消息在收件箱的出现次数"
 for p in M2演练第一条 M2演练第二条 M2演练第三条; do echo "  $p: $(count "$p")"; done
 
-python3 agent/orchestrator.py "问 Bob：介绍一下你自己；让 Bob 说：M2演练第一条；让 Bob 说：M2演练第二条；让 Bob 说：M2演练第三条" > /tmp/m2-orch.log 2>&1 &
+python3 teaching-orchestrator/orchestrator.py "问 Bob：介绍一下你自己；让 Bob 说：M2演练第一条；让 Bob 说：M2演练第二条；让 Bob 说：M2演练第三条" > /tmp/m2-orch.log 2>&1 &
 ORCH=$!
 
 for i in $(seq 1 80); do
@@ -43,4 +43,4 @@ wait $ORCH
 echo "orchestrator 退出码: $?"
 echo "结果核对（每条应恰好出现 1 次）："
 for p in M2演练第一条 M2演练第二条 M2演练第三条; do echo "  $p: $(count "$p")"; done
-python3 agent/orchestrator.py --status
+python3 teaching-orchestrator/orchestrator.py --status
