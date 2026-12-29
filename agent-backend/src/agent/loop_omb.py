@@ -15,7 +15,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.prebuilt.chat_agent_executor import AgentState
 
-from agent import loop_events
+from agent import attachments, loop_events
 from agent.compaction import bound_tool_views, fold_if_needed, view_from_record
 from agent.loop_callbacks import LoopEventHandler
 from agent.loop_settings import SETTINGS, tool_error_text, wrapup_note
@@ -34,7 +34,7 @@ def make_pre_model_hook(llm=None):
         record: dict | None = state.get("compaction")
         update: dict[str, Any] = {}
 
-        view, summary = view_from_record(state["messages"], record)
+        view, summary = view_from_record(attachments.for_model(state["messages"]), record)
         fold = fold_if_needed(view, summary, record, llm)
         if fold:
             new_record, kept = fold

@@ -25,7 +25,7 @@ LangGraph 后端：agent-chat-ui 的另一半，兼安全盒（hatch-os-lab）�
 | 对话与任务 | `conversations.py` 对话、`tasks.py` 任务登记、`task_tracking.py` 工具自动登记、`task_progress.py` 进度时间线、`maintenance.py` 孤儿清理 |
 | 派出去的子对话 | `spawning.py` 派出 → `subconversations.py` 登记 → `subagents.py` 跑和盯 → `child_reports.py` 送回并唤醒；`teammates.py` 常驻队友、`custom_agents.py` 人格、`decide.py` 选帮手 |
 | 给界面看的现状 | `system_view.py` 设置页、`arch_status.py` 架构面板与休眠按钮、`arch_info.py` 架构弹窗、`debug_view.py` 单条消息、`approval_levels.py` 审批等级 |
-| 装配与循环 | `graph.py` 只装配；`prompts.py`；`engines.py` 选引擎 → `loop_omb.py` / `toolcall_loop.py`；`loop_settings.py` 开关与上限、`compaction.py` 历史压缩、`loop_callbacks.py` 事件采集 |
+| 装配与循环 | `graph.py` 只装配；`prompts.py`；`engines.py` 选引擎 → `loop_omb.py` / `toolcall_loop.py`；`loop_settings.py` 开关与上限、`compaction.py` 历史压缩、`attachments.py` 上传的图片和 PDF 转成模型认得的内容、`loop_callbacks.py` 事件采集 |
 | 工具 | `tools/`：`dispatching.py`、`sandbox.py`、`forks.py`、`home.py`、`peers.py`、`orders.py`、`voice.py`、`control.py`；性质用 `spec.py` 的 `@spec.declare` 声明，`registry.py` 统一套闸门。工具只管说明和措辞，不写库；`mcp_tools.py` 接外部工具，`home_skills.py` 认说明书 |
 | 策略 | 纯函数：`policy/approval.py`（与 sentinel 同一份）、`policy/decisions.py`，同类的还有 `dispatch.batch_ready`、`pace.decide`、`arch_status.vm_state`；`policy/gate.py` 查库与弹卡，`deny_ledger.py` 拒收账本，`dispatch.py` 派单护栏 |
 | 协调器 | `warden.py`、`warden_lease.py`、`pace.py`、`routines.py` 例行任务 |

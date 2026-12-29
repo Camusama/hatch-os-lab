@@ -30,7 +30,7 @@ from __future__ import annotations
 import os
 from typing import Any, Protocol
 
-from agent import loop_settings
+from agent import attachments, loop_settings
 
 DEFAULT_ENGINE = "langgraph"
 
@@ -63,7 +63,9 @@ class LangGraphEngine:
             from agent import loop_omb
             return loop_omb.build_agent(llm, tools, prompt, engine=self.name)
         from langgraph.prebuilt import create_react_agent
-        return create_react_agent(llm, tools=tools, prompt=prompt)
+        return create_react_agent(
+            llm, tools=tools, prompt=prompt,
+            pre_model_hook=lambda state: {"llm_input_messages": attachments.for_model(state["messages"])})
 
 
 class ToolCallEngine:
