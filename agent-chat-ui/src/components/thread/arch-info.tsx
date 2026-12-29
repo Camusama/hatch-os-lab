@@ -56,7 +56,7 @@ export function ArchInfo({ id, name }: { id: "vm" | "fs"; name: string }) {
             </Dialog.Close>
           </div>
           <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 text-[13px] leading-5">
-            <Body id={id} />
+            <InfoBody id={id} />
           </div>
         </Dialog.Content>
       </Dialog.Portal>
@@ -65,7 +65,7 @@ export function ArchInfo({ id, name }: { id: "vm" | "fs"; name: string }) {
 }
 
 /** 只在弹窗开着时存在，所以关掉就停止查询，再开从头查，不先亮旧值。 */
-function Body({ id }: { id: "vm" | "fs" }) {
+function InfoBody({ id }: { id: "vm" | "fs" }) {
   const [info, setInfo] = useState<Info | null>(null);
   useEffect(() => {
     let off = false;

@@ -64,6 +64,28 @@ async function checkGraphStatus(
   }
 }
 
+/**
+ * 打开对话前先让后端确保编排服务里有这条线程：线程登记会因副本重启、清库丢失，
+ * 直接拉会得到 404。登记好之前返回 null；对话已被删时一直是 null，由 HubProvider 带回主对话。
+ */
+function useRegisteredThread(threadId: string | null) {
+  const [registered, setRegistered] = useState<string | null>(null);
+  useEffect(() => {
+    if (!threadId) {
+      setRegistered(null);
+      return;
+    }
+    let off = false;
+    void ensureConversation(threadId).then((exists) => {
+      if (!off) setRegistered(exists ? threadId : null);
+    });
+    return () => {
+      off = true;
+    };
+  }, [threadId]);
+  return registered;
+}
+
 const StreamSession = ({
   children,
   apiKey,
@@ -78,24 +100,7 @@ const StreamSession = ({
   authScheme?: string;
 }) => {
   const [threadId, setThreadId] = useQueryState("threadId");
-  // 打开对话前先让后端确保编排服务里有这条线程（线程登记会因副本重启/清库丢失，
-  // 否则 getState 报 HTTP 404 thread not found）。对话已不存在时（404）照常放行，
-  // 由 Hub 把用户带回主对话。
-  const [readyTid, setReadyTid] = useState<string | null>(null);
-  useEffect(() => {
-    if (!threadId) {
-      setReadyTid(null);
-      return;
-    }
-    let off = false;
-    // 对话已被删：不去拉它（Hub 会带回主对话）
-    void ensureConversation(threadId).then((there) => {
-      if (!off) setReadyTid(there ? threadId : null);
-    });
-    return () => {
-      off = true;
-    };
-  }, [threadId]);
+  const registeredThreadId = useRegisteredThread(threadId);
   const streamValue = useTypedStream({
     apiUrl,
     apiKey: apiKey ?? undefined,
@@ -105,7 +110,7 @@ const StreamSession = ({
         "X-Auth-Scheme": authScheme,
       },
     }),
-    threadId: readyTid ?? null,
+    threadId: registeredThreadId,
     fetchStateHistory: true,
     onCustomEvent: (event, options) => {
       if (isUIMessage(event) || isRemoveUIMessage(event)) {
@@ -143,7 +148,7 @@ const StreamSession = ({
       value={{
         ...streamValue,
         apiUrl,
-        loadedThreadId: streamValue.isThreadLoading ? null : readyTid,
+        loadedThreadId: streamValue.isThreadLoading ? null : registeredThreadId,
       }}
     >
       {children}
@@ -156,13 +161,12 @@ const AGENT_BUILDER_AUTH_SCHEME = "langsmith-api-key";
 export const StreamProvider: React.FC<{ children: ReactNode }> = ({
   children,
 }) => {
-  // Get environment variables
   const envApiUrl: string | undefined = process.env.NEXT_PUBLIC_API_URL;
   const envAssistantId: string | undefined =
     process.env.NEXT_PUBLIC_ASSISTANT_ID;
   const envAuthScheme: string | undefined = process.env.NEXT_PUBLIC_AUTH_SCHEME;
 
-  // Use URL params with env var fallbacks
+  // 网址参数优先于环境变量；只有接口地址相反，见 resolveApiUrl
   const [apiUrl, setApiUrl] = useQueryState("apiUrl", {
     defaultValue: envApiUrl || "",
   });
@@ -178,7 +182,7 @@ export const StreamProvider: React.FC<{ children: ReactNode }> = ({
 
   const apiKey = useMemo(() => getApiKey(finalApiUrl) || "", [finalApiUrl]);
 
-  // Show the form if we: don't have an API URL, or don't have an assistant ID
+  // 两样缺一样就先让用户填
   if (!finalApiUrl || !finalAssistantId) {
     return (
       <ConnectForm
@@ -208,7 +212,6 @@ export const StreamProvider: React.FC<{ children: ReactNode }> = ({
   );
 };
 
-// Create a custom hook to use the context
 export const useStreamContext = (): StreamContextType => {
   const context = useContext(StreamContext);
   if (context === undefined) {

@@ -6,19 +6,19 @@ import { cn } from "@/lib/utils";
 import { ArchInfo } from "./arch-info";
 
 type VmState = "running" | "sleeping" | "waking" | "going_to_sleep" | "stopped" | "unknown";
-type Recent = { id: number; at: string; op: string; detail: string }[] | null;
+type RecentActions = { id: number; at: string; op: string; detail: string }[] | null;
 type Arch = {
-  vm: { state: VmState; last_activity_at?: string | null; idle_sleep_minutes?: number; recent?: Recent };
+  vm: { state: VmState; last_activity_at?: string | null; idle_sleep_minutes?: number; recent?: RecentActions };
   fs: {
     state: "connected" | "disconnected";
     latency_ms?: number;
     pending_writes?: number;
     reason?: string;
-    recent?: Recent;
+    recent?: RecentActions;
   };
 };
 
-const VM: Record<VmState, { label: string; dot: string }> = {
+const VM_STATE: Record<VmState, { label: string; dot: string }> = {
   running: { label: "运行中", dot: "bg-success" },
   sleeping: { label: "休眠", dot: "bg-ink-tertiary/50" },
   waking: { label: "唤醒中…", dot: "bg-warning animate-pulse" },
@@ -27,16 +27,27 @@ const VM: Record<VmState, { label: string; dot: string }> = {
   unknown: { label: "状态不明", dot: "bg-ink-tertiary/50" },
 };
 
-const since = (iso: string) => {
-  const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-  return m < 1 ? "刚刚" : m < 60 ? `${m} 分钟前` : m < 1440 ? `${Math.floor(m / 60)} 小时前` : `${Math.floor(m / 1440)} 天前`;
+const FS_STATE = {
+  connected: { label: "已连接", dot: "bg-success" },
+  disconnected: { label: "未连接", dot: "bg-danger" },
+  unknown: { label: "状态不明", dot: "bg-ink-tertiary/50" },
 };
-const ago = (iso?: string | null) => (iso ? `${since(iso)}用过` : "");
+
+const POLL_MS = 1000;
+const NOTICE_MS = 8000;
+
+const timeAgo = (iso: string) => {
+  const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (minutes < 1) return "刚刚";
+  if (minutes < 60) return `${minutes} 分钟前`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} 小时前`;
+  return `${Math.floor(minutes / (24 * 60))} 天前`;
+};
 
 const vmHint = (vm: Arch["vm"]) => {
   switch (vm.state) {
     case "running":
-      return [ago(vm.last_activity_at), vm.idle_sleep_minutes && `闲置 ${vm.idle_sleep_minutes} 分钟自动休眠`]
+      return [vm.last_activity_at && `${timeAgo(vm.last_activity_at)}用过`, vm.idle_sleep_minutes && `闲置 ${vm.idle_sleep_minutes} 分钟自动休眠`]
         .filter(Boolean)
         .join(" · ");
     case "sleeping":
@@ -57,6 +68,7 @@ const fsHint = (fs: Arch["fs"]) =>
       ? `${fs.pending_writes} 个写入正在排队`
       : `不经过 VM · ${fs.latency_ms} ms`;
 
+/** 一层一行：名字、说明图标、状态灯、状态；右边可以放按钮 */
 function Row({ id, name, state, dot, label, hint, children }: {
   id: "vm" | "fs";
   name: string;
@@ -82,10 +94,10 @@ function Row({ id, name, state, dot, label, hint, children }: {
   );
 }
 
-const OP: Record<string, string> = { exec: "运行", skill: "技能", read: "读了", list: "看了目录", write: "写了" };
+const ACTION_LABEL: Record<string, string> = { exec: "运行", skill: "技能", read: "读了", list: "看了目录", write: "写了" };
 
 /** 最近 3 条真实动作，新的在上；后端执行成功才记，随状态一起刷新。太长的截断，完整命令在任务卡里。 */
-function RecentList({ id, items, empty }: { id: string; items?: Recent; empty: string }) {
+function RecentList({ id, items, empty }: { id: string; items?: RecentActions; empty: string }) {
   if (!items?.length)
     return (
       <div data-testid={`arch-${id}-recent`} className="text-ink-tertiary -mt-1.5 text-[11px] leading-4">
@@ -96,32 +108,30 @@ function RecentList({ id, items, empty }: { id: string; items?: Recent; empty: s
     <ul data-testid={`arch-${id}-recent`} className="border-edge -mt-1 space-y-0.5 border-l-[0.5px] pl-2.5 text-[11px] leading-4">
       {items.map((e) => (
         <li key={e.id} className="flex items-baseline gap-1.5">
-          <span className="text-ink-tertiary shrink-0">{OP[e.op] ?? e.op}</span>
+          <span className="text-ink-tertiary shrink-0">{ACTION_LABEL[e.op] ?? e.op}</span>
           <span className="text-ink-secondary min-w-0 flex-1 truncate font-mono">{e.detail}</span>
-          <span className="text-ink-tertiary shrink-0">{since(e.at)}</span>
+          <span className="text-ink-tertiary shrink-0">{timeAgo(e.at)}</span>
         </li>
       ))}
     </ul>
   );
 }
 
-/** 架构状态：VM 睡醒与文件层连接，全部来自后端 /hub/arch 的实况；读不到就明说，不沿用旧值。 */
-export function ArchStatus() {
+/** 每秒看一次实况，读不到就明说，不沿用旧值。 */
+function useArch() {
   const [arch, setArch] = useState<Arch | null>(null);
   const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const seq = useRef(0);
+  const latestRequest = useRef(0);
 
-  const load = useCallback(async () => {
-    const n = ++seq.current;
+  const refresh = useCallback(async () => {
+    const request = ++latestRequest.current; // 慢的旧请求回来得晚，不许盖掉新的
     try {
-      const j = await loadArch<Arch>();
-      if (n !== seq.current) return;
-      setArch(j);
+      const next = await loadArch<Arch>();
+      if (request !== latestRequest.current) return;
+      setArch(next);
       setFailed(false);
     } catch {
-      if (n === seq.current) setFailed(true);
+      if (request === latestRequest.current) setFailed(true);
     }
   }, []);
 
@@ -130,38 +140,47 @@ export function ArchStatus() {
     let off = false;
     let timer: ReturnType<typeof setTimeout>;
     const loop = async () => {
-      if (!document.hidden) await load();
-      if (!off) timer = setTimeout(loop, 1000);
+      if (!document.hidden) await refresh();
+      if (!off) timer = setTimeout(loop, POLL_MS);
     };
     void loop();
     return () => {
       off = true;
       clearTimeout(timer);
     };
-  }, [load]);
+  }, [refresh]);
+
+  return { arch: failed ? null : arch, loading: !arch && !failed, refresh };
+}
+
+/** 架构状态：VM 睡醒与文件层连接，全部来自后端 /hub/arch 的实况。 */
+export function ArchStatus() {
+  const { arch, loading, refresh } = useArch();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
 
   // 「有任务在进行」这类说明很快会过期，不一直挂着
   useEffect(() => {
-    if (!err) return;
-    const t = setTimeout(() => setErr(""), 8000);
-    return () => clearTimeout(t);
-  }, [err]);
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(""), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const sleep = async () => {
     setBusy(true);
-    setErr("");
+    setNotice("");
     try {
       await sleepVm();
     } catch (e) {
-      setErr((e as Error).message);
+      setNotice((e as Error).message);
     }
-    await load();
+    await refresh();
     setBusy(false);
   };
 
-  const vm: Arch["vm"] = !failed && arch ? arch.vm : { state: "unknown" };
-  const fs = !failed && arch ? arch.fs : null;
-  const loading = !arch && !failed;
+  const vm: Arch["vm"] = arch?.vm ?? { state: "unknown" };
+  const fs = arch?.fs;
+  const fsState = fs?.state ?? "unknown";
   return (
     <section data-testid="arch-status" className="border-edge shrink-0 space-y-2.5 border-b-[0.5px] px-4 pt-4 pb-3.5">
       <h2 className="text-[15px] font-medium">架构状态</h2>
@@ -169,8 +188,8 @@ export function ArchStatus() {
         id="vm"
         name="VM"
         state={loading ? "loading" : vm.state}
-        dot={VM[vm.state].dot}
-        label={loading ? "读取中…" : VM[vm.state].label}
+        dot={VM_STATE[vm.state].dot}
+        label={loading ? "读取中…" : VM_STATE[vm.state].label}
         hint={loading ? "" : vmHint(vm)}
       >
         <button
@@ -186,13 +205,13 @@ export function ArchStatus() {
       {(vm.state === "running" || vm.state === "waking") && (
         <RecentList id="vm" items={vm.recent} empty="还没有运行命令的记录" />
       )}
-      {err && <div role="alert" className="text-danger text-xs">{err}</div>}
+      {notice && <div role="alert" className="text-danger text-xs">{notice}</div>}
       <Row
         id="fs"
         name="文件（FS）"
-        state={loading ? "loading" : (fs?.state ?? "unknown")}
-        dot={fs ? (fs.state === "connected" ? "bg-success" : "bg-danger") : "bg-ink-tertiary/50"}
-        label={loading ? "读取中…" : fs ? (fs.state === "connected" ? "已连接" : "未连接") : "状态不明"}
+        state={loading ? "loading" : fsState}
+        dot={FS_STATE[fsState].dot}
+        label={loading ? "读取中…" : FS_STATE[fsState].label}
         hint={fs ? fsHint(fs) : ""}
       />
       {fs && <RecentList id="fs" items={fs.recent} empty="还没有读写文件的记录" />}

@@ -1,72 +1,17 @@
 import {
-  XIcon,
-  SendHorizontal,
-  RefreshCcw,
-  Pencil,
-  Copy,
-  CopyCheck,
   ChevronLeft,
   ChevronRight,
+  Pencil,
+  RefreshCcw,
+  SendHorizontal,
+  XIcon,
 } from "lucide-react";
-import { TooltipIconButton } from "../tooltip-icon-button";
-import { AnimatePresence, motion } from "framer-motion";
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { DebugButton } from "./debug-dialog";
+import { CopyButton } from "../copy-button";
+import { DebugButton } from "../debug/debug-button";
+import { TooltipIconButton } from "../tooltip-icon-button";
 
-function ContentCopyable({
-  content,
-  disabled,
-}: {
-  content: string;
-  disabled: boolean;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = (e: React.MouseEvent<HTMLButtonElement, MouseEvent>) => {
-    e.stopPropagation();
-    navigator.clipboard.writeText(content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <TooltipIconButton
-      onClick={(e) => handleCopy(e)}
-      variant="ghost"
-      tooltip="复制"
-      disabled={disabled}
-    >
-      <AnimatePresence
-        mode="wait"
-        initial={false}
-      >
-        {copied ? (
-          <motion.div
-            key="check"
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            transition={{ duration: 0.15 }}
-          >
-            <CopyCheck className="text-success" />
-          </motion.div>
-        ) : (
-          <motion.div
-            key="copy"
-            initial={{ opacity: 0, scale: 0.8 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.8 }}
-            transition={{ duration: 0.15 }}
-          >
-            <Copy />
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </TooltipIconButton>
-  );
-}
-
+/** 改过旧消息、重新回答过的地方有好几个版本，左右切换。 */
 export function BranchSwitcher({
   branch,
   branchOptions,
@@ -80,6 +25,10 @@ export function BranchSwitcher({
 }) {
   if (!branchOptions || !branch) return null;
   const index = branchOptions.indexOf(branch);
+  const go = (to: number) => {
+    const target = branchOptions[to];
+    if (target) onSelect(target);
+  };
 
   return (
     <div className="flex items-center gap-2">
@@ -87,11 +36,7 @@ export function BranchSwitcher({
         variant="ghost"
         size="icon"
         className="size-6 p-1"
-        onClick={() => {
-          const prevBranch = branchOptions[index - 1];
-          if (!prevBranch) return;
-          onSelect(prevBranch);
-        }}
+        onClick={() => go(index - 1)}
         disabled={isLoading}
       >
         <ChevronLeft />
@@ -103,11 +48,7 @@ export function BranchSwitcher({
         variant="ghost"
         size="icon"
         className="size-6 p-1"
-        onClick={() => {
-          const nextBranch = branchOptions[index + 1];
-          if (!nextBranch) return;
-          onSelect(nextBranch);
-        }}
+        onClick={() => go(index + 1)}
         disabled={isLoading}
       >
         <ChevronRight />
@@ -116,66 +57,35 @@ export function BranchSwitcher({
   );
 }
 
-export function CommandBar({
+type EditControls = {
+  editing: boolean;
+  start: () => void;
+  cancel: () => void;
+  submit: () => void;
+};
+
+/** 消息下面的一排按钮。给了 edit 才能编辑（用户消息），给了 onRegenerate 才能重新回答（助手消息）。 */
+export function MessageActions({
   content,
   messageId,
-  isHumanMessage,
-  isAiMessage,
-  isEditing,
-  setIsEditing,
-  handleSubmitEdit,
-  handleRegenerate,
   isLoading,
+  edit,
+  onRegenerate,
 }: {
   content: string;
   messageId?: string;
-  isHumanMessage?: boolean;
-  isAiMessage?: boolean;
-  isEditing?: boolean;
-  setIsEditing?: React.Dispatch<React.SetStateAction<boolean>>;
-  handleSubmitEdit?: () => void;
-  handleRegenerate?: () => void;
   isLoading: boolean;
+  edit?: EditControls;
+  onRegenerate?: () => void;
 }) {
-  if (isHumanMessage && isAiMessage) {
-    throw new Error(
-      "Can only set one of isHumanMessage or isAiMessage to true, not both.",
-    );
-  }
-
-  if (!isHumanMessage && !isAiMessage) {
-    throw new Error(
-      "One of isHumanMessage or isAiMessage must be set to true.",
-    );
-  }
-
-  if (
-    isHumanMessage &&
-    (isEditing === undefined ||
-      setIsEditing === undefined ||
-      handleSubmitEdit === undefined)
-  ) {
-    throw new Error(
-      "If isHumanMessage is true, all of isEditing, setIsEditing, and handleSubmitEdit must be set.",
-    );
-  }
-
-  const showEdit =
-    isHumanMessage &&
-    isEditing !== undefined &&
-    !!setIsEditing &&
-    !!handleSubmitEdit;
-
-  if (isHumanMessage && isEditing && !!setIsEditing && !!handleSubmitEdit) {
+  if (edit?.editing) {
     return (
       <div className="flex items-center gap-2">
         <TooltipIconButton
           disabled={isLoading}
           tooltip="取消编辑"
           variant="ghost"
-          onClick={() => {
-            setIsEditing(false);
-          }}
+          onClick={edit.cancel}
         >
           <XIcon />
         </TooltipIconButton>
@@ -183,7 +93,7 @@ export function CommandBar({
           disabled={isLoading}
           tooltip="提交"
           variant="secondary"
-          onClick={handleSubmitEdit}
+          onClick={edit.submit}
         >
           <SendHorizontal />
         </TooltipIconButton>
@@ -193,28 +103,26 @@ export function CommandBar({
 
   return (
     <div className="flex items-center gap-2">
-      <ContentCopyable
+      <CopyButton
         content={content}
         disabled={isLoading}
       />
-      {isAiMessage && !!handleRegenerate && (
+      {onRegenerate && (
         <TooltipIconButton
           disabled={isLoading}
           tooltip="重新回答"
           variant="ghost"
-          onClick={handleRegenerate}
+          onClick={onRegenerate}
         >
           <RefreshCcw />
         </TooltipIconButton>
       )}
-      {showEdit && (
+      {edit && (
         <TooltipIconButton
           disabled={isLoading}
           tooltip="编辑"
           variant="ghost"
-          onClick={() => {
-            setIsEditing?.(true);
-          }}
+          onClick={edit.start}
         >
           <Pencil />
         </TooltipIconButton>

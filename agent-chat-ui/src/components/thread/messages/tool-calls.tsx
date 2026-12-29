@@ -1,16 +1,19 @@
 import { AIMessage, ToolMessage } from "@langchain/langgraph-sdk";
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Wrench, CornerDownRight } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Wrench,
+  CornerDownRight,
+} from "lucide-react";
 import { plainToolResult, toolLabel } from "@/lib/plain-words";
+import { isComplexValue } from "@/lib/is-complex-value";
 import { cn } from "@/lib/utils";
+import { codeBox } from "../code-box";
 
 /* 工具调用 / 工具结果：低调的折叠卡片（OMB ActivityRun 的视觉：card 底、0.5px 边、等宽小字）。 */
 
-function isComplexValue(value: any): boolean {
-  return Array.isArray(value) || (typeof value === "object" && value !== null);
-}
-
-const fmt = (v: unknown) =>
+const asText = (v: unknown) =>
   isComplexValue(v) ? JSON.stringify(v, null, 2) : String(v);
 
 function Card(props: {
@@ -26,7 +29,7 @@ function Card(props: {
   return (
     <div
       data-testid={props.testid}
-      className="bg-card w-full max-w-[44rem] min-w-0 overflow-hidden rounded-xl ring-[0.5px] ring-ink/10"
+      className="bg-card ring-ink/10 w-full max-w-[44rem] min-w-0 overflow-hidden rounded-xl ring-[0.5px]"
     >
       <button
         type="button"
@@ -35,7 +38,9 @@ function Card(props: {
         className="text-ink-secondary hover:text-ink flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] disabled:cursor-default"
       >
         <span className="shrink-0">{props.icon}</span>
-        <span className="min-w-0 flex-1 truncate font-medium">{props.title}</span>
+        <span className="min-w-0 flex-1 truncate font-medium">
+          {props.title}
+        </span>
         {props.meta && (
           <span className="text-ink-tertiary max-w-[40%] shrink-0 truncate font-mono text-[11px]">
             {props.meta}
@@ -53,8 +58,7 @@ function Card(props: {
   );
 }
 
-const codeBox =
-  "bg-code-bg text-ink max-h-72 overflow-auto rounded-lg px-3 py-2 font-mono text-[12px] leading-[18px] whitespace-pre-wrap break-words";
+const CODE_BOX = codeBox("max-h-72");
 
 export function ToolCalls({
   toolCalls,
@@ -65,16 +69,32 @@ export function ToolCalls({
   return (
     <div className="flex w-full flex-col gap-2">
       {toolCalls.map((tc, idx) => (
-        <ToolCallCard key={tc.id ?? idx} tc={tc} />
+        <ToolCallCard
+          key={tc.id ?? idx}
+          tc={tc}
+        />
       ))}
     </div>
   );
 }
 
 /** 只对后台有意义的参数，收起时不显示 */
-const HIDDEN_ARGS = new Set(["env", "session", "sandbox_env", "fork_id", "sub_id", "checkpoint_id", "from_checkpoint", "wake"]);
+const HIDDEN_ARGS = new Set([
+  "env",
+  "session",
+  "sandbox_env",
+  "fork_id",
+  "sub_id",
+  "checkpoint_id",
+  "from_checkpoint",
+  "wake",
+]);
 
-function ToolCallCard({ tc }: { tc: NonNullable<AIMessage["tool_calls"]>[number] }) {
+function ToolCallCard({
+  tc,
+}: {
+  tc: NonNullable<AIMessage["tool_calls"]>[number];
+}) {
   const [open, setOpen] = useState(false);
   const args = (tc.args ?? {}) as Record<string, any>;
   const entries = Object.entries(args);
@@ -83,7 +103,7 @@ function ToolCallCard({ tc }: { tc: NonNullable<AIMessage["tool_calls"]>[number]
   const brief = entries
     .filter(([k]) => !HIDDEN_ARGS.has(k) && !(k === "task" && args.title))
     .slice(0, 2)
-    .map(([, v]) => fmt(v).replace(/\s+/g, " ").slice(0, 60))
+    .map(([, v]) => asText(v).replace(/\s+/g, " ").slice(0, 60))
     .join(" · ");
   return (
     <Card
@@ -96,11 +116,13 @@ function ToolCallCard({ tc }: { tc: NonNullable<AIMessage["tool_calls"]>[number]
     >
       {open && hasArgs && (
         <div className="space-y-1.5 px-3 pb-3">
-          <div className="text-ink-tertiary font-mono text-[11px]">{tc.name}</div>
+          <div className="text-ink-tertiary font-mono text-[11px]">
+            {tc.name}
+          </div>
           {entries.map(([key, value]) => (
             <div key={key}>
               <div className="text-ink-tertiary mb-0.5 text-[11px]">{key}</div>
-              <div className={codeBox}>{fmt(value)}</div>
+              <div className={CODE_BOX}>{asText(value)}</div>
             </div>
           ))}
         </div>
@@ -109,47 +131,59 @@ function ToolCallCard({ tc }: { tc: NonNullable<AIMessage["tool_calls"]>[number]
   );
 }
 
+const COLLAPSED_LINES = 4;
+const COLLAPSED_CHARS = 400;
+
+/** 工具返回的原文。JSON 重新排版，别的原样。 */
+function rawText(content: ToolMessage["content"]): string {
+  if (typeof content !== "string") return JSON.stringify(content, null, 2);
+  try {
+    const parsed = JSON.parse(content);
+    if (isComplexValue(parsed)) return JSON.stringify(parsed, null, 2);
+  } catch {
+    // 不是 JSON，就是普通文字
+  }
+  return content;
+}
+
+function firstFewLines(text: string): string {
+  if (text.length > COLLAPSED_CHARS)
+    return text.slice(0, COLLAPSED_CHARS) + "…";
+  const lines = text.split("\n");
+  return (
+    lines.slice(0, COLLAPSED_LINES).join("\n") +
+    (lines.length > COLLAPSED_LINES ? "\n…" : "")
+  );
+}
+
+/** 收起时给人看的说法，展开是原文；短的、又没有换过说法的，直接全放出来。 */
 export function ToolResult({ message }: { message: ToolMessage }) {
   const [isExpanded, setIsExpanded] = useState(false);
-
-  let parsedContent: any;
-  let isJsonContent = false;
-  try {
-    if (typeof message.content === "string") {
-      parsedContent = JSON.parse(message.content);
-      isJsonContent = isComplexValue(parsedContent);
-    }
-  } catch {
-    parsedContent = message.content;
-  }
-
-  const contentStr = isJsonContent
-    ? JSON.stringify(parsedContent, null, 2)
-    : typeof message.content === "string"
-      ? message.content
-      : JSON.stringify(message.content, null, 2);
-  const plain = typeof message.content === "string" ? plainToolResult(message.content) : contentStr;
+  const raw = rawText(message.content);
+  const plain =
+    typeof message.content === "string"
+      ? plainToolResult(message.content)
+      : raw;
   const reworded = plain !== message.content;
-  const brief = reworded ? plain : contentStr;
-  const lines = brief.split("\n");
-  const shouldTruncate = reworded || lines.length > 4 || brief.length > 400;
-  const shown =
-    shouldTruncate && !isExpanded
-      ? brief.length > 400
-        ? brief.slice(0, 400) + "…"
-        : lines.slice(0, 4).join("\n") + (lines.length > 4 ? "\n…" : "")
-      : contentStr;
+  const brief = reworded ? plain : raw;
+  const collapsible =
+    reworded ||
+    brief.split("\n").length > COLLAPSED_LINES ||
+    brief.length > COLLAPSED_CHARS;
+  const toolName = message.name ? `${toolLabel(message.name)} · ` : "";
 
   return (
     <Card
       testid="tool-result"
       icon={<CornerDownRight className="size-3.5" />}
-      title={`${message.name ? `${toolLabel(message.name)} · ` : ""}${isExpanded ? "原始结果" : "结果"}`}
+      title={`${toolName}${isExpanded ? "原始结果" : "结果"}`}
       open={isExpanded}
-      onToggle={shouldTruncate ? () => setIsExpanded((o) => !o) : undefined}
+      onToggle={collapsible ? () => setIsExpanded((o) => !o) : undefined}
     >
       <div className="px-3 pb-3">
-        <div className={cn(codeBox, !isExpanded && "max-h-40")}>{shown}</div>
+        <div className={cn(CODE_BOX, !isExpanded && "max-h-40")}>
+          {collapsible && !isExpanded ? firstFewLines(brief) : raw}
+        </div>
       </div>
     </Card>
   );

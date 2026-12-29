@@ -1,147 +1,24 @@
 import { parsePartialJson } from "@langchain/core/output_parsers";
-import { useStreamContext } from "@/providers/stream";
 import { AIMessage, Checkpoint, Message } from "@langchain/langgraph-sdk";
 import { useStream } from "@langchain/langgraph-sdk/react";
-import { getContentString } from "../message-content";
-import { BranchSwitcher, CommandBar } from "./message-actions";
-import { MarkdownText } from "../markdown-text";
 import { LoadExternalComponent } from "@langchain/langgraph-sdk/react-ui";
+import { parseAsBoolean, useQueryState } from "nuqs";
 import { cn } from "@/lib/utils";
-import { ToolCalls, ToolResult } from "./tool-calls";
-import { MessageContentComplex } from "@langchain/core/messages";
-import { Fragment } from "react/jsx-runtime";
-import { plainResult, plainTaskText } from "@/lib/plain-words";
-import { useQueryState, parseAsBoolean } from "nuqs";
-import { GenericInterruptView } from "./generic-interrupt";
-import { ApprovalRequestCard, isApprovalRequest } from "./approval-card";
+import { useStreamContext } from "@/providers/stream";
 import { useArtifact } from "../artifact";
-import { DebugButton } from "./debug-dialog";
+import { DebugButton } from "../debug/debug-button";
+import { MarkdownText } from "../markdown-text";
+import { getContentString, hasAssistantOutput } from "../message-content";
+import { ApprovalRequestCard, isApprovalRequest } from "./approval-card";
+import { GenericInterruptView } from "./generic-interrupt";
+import { BranchSwitcher, MessageActions } from "./message-actions";
+import { TaskReportCard, taskReportOf } from "./task-report-card";
+import { ToolCalls, ToolResult } from "./tool-calls";
 
-function CustomComponent({
-  message,
-  thread,
-}: {
-  message: Message;
-  thread: ReturnType<typeof useStreamContext>;
-}) {
-  const artifact = useArtifact();
-  const { values } = useStreamContext();
-  const customComponents = values.ui?.filter(
-    (ui) => ui.metadata?.message_id === message.id,
-  );
+const FADE_IN_ON_HOVER =
+  "opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100";
 
-  if (!customComponents?.length) return null;
-  return (
-    <Fragment key={message.id}>
-      {customComponents.map((customComponent) => (
-        <LoadExternalComponent
-          key={customComponent.id}
-          stream={thread as unknown as ReturnType<typeof useStream>}
-          message={customComponent}
-          meta={{ ui: customComponent, artifact }}
-        />
-      ))}
-    </Fragment>
-  );
-}
-
-function parseAnthropicStreamedToolCalls(
-  content: MessageContentComplex[],
-): AIMessage["tool_calls"] {
-  const toolCallContents = content.filter((c) => c.type === "tool_use" && c.id);
-
-  return toolCallContents.map((tc) => {
-    const toolCall = tc as Record<string, any>;
-    let json: Record<string, any> = {};
-    if (toolCall?.input) {
-      try {
-        json = parsePartialJson(toolCall.input) ?? {};
-      } catch {
-        // Pass
-      }
-    }
-    return {
-      name: toolCall.name ?? "",
-      id: toolCall.id ?? "",
-      args: json,
-      type: "tool_call",
-    };
-  });
-}
-
-interface InterruptProps {
-  interrupt?: unknown;
-  isLastMessage: boolean;
-  hasNoAIOrToolMessages: boolean;
-}
-
-function Interrupt({
-  interrupt,
-  isLastMessage,
-  hasNoAIOrToolMessages,
-}: InterruptProps) {
-  if (!interrupt || !(isLastMessage || hasNoAIOrToolMessages)) return null;
-  const value = Array.isArray(interrupt)
-    ? (interrupt as Record<string, any>[])
-    : (((interrupt as { value?: unknown }).value ?? interrupt) as Record<
-        string,
-        any
-      >);
-  return isApprovalRequest(value) ? (
-    <ApprovalRequestCard value={value} />
-  ) : (
-    <GenericInterruptView interrupt={value} />
-  );
-}
-
-function SubReportCard({
-  report,
-  messageId,
-}: {
-  messageId?: string;
-  report: {
-    sub_id: string;
-    agent: string;
-    task: string;
-    status: string;
-    summary: string;
-  };
-}) {
-  const ok = report.status === "done";
-  const label = ok ? "已完成" : report.status === "cancelled" ? "已叫停" : "失败";
-  return (
-    <div
-      data-testid={`sub-report-${report.sub_id}`}
-      data-status={report.status}
-      className={cn(
-        "mr-auto w-full max-w-[44rem] rounded-xl bg-card p-3.5 text-sm ring-[0.5px] ring-ink/10",
-        !ok && "ring-danger/50",
-      )}
-    >
-      <div className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
-        <span
-          className={cn(
-            "rounded-full px-2 py-0.5 font-medium",
-            ok ? "bg-success/15 text-success" : "bg-danger/15 text-danger",
-          )}
-        >
-          任务{label}
-        </span>
-        {report.agent !== "默认" && <span>{report.agent}</span>}
-        <span className="ml-auto" />
-        <DebugButton messageId={messageId} />
-      </div>
-      <div className="mb-1 font-medium break-words">{plainTaskText(report.task)}</div>
-      <div className="text-muted-foreground mb-0.5 text-xs">
-        {ok ? "结果" : "原因"}
-      </div>
-      <div className="whitespace-pre-wrap break-words">
-        <MarkdownText>{plainResult(report.summary)}</MarkdownText>
-      </div>
-    </div>
-  );
-}
-
+/** 助手这边的一条：任务结果卡、工具结果、或一段回复（带工具调用）。message 为空 = 只为挂审批卡。 */
 export function AssistantMessage({
   message,
   isLoading,
@@ -152,130 +29,175 @@ export function AssistantMessage({
   /** 不传 = 只读对话，不显示「重新回答」 */
   handleRegenerate?: (parentCheckpoint: Checkpoint | null | undefined) => void;
 }) {
-  const content = message?.content ?? [];
-  const contentString = getContentString(content);
   const [hideToolCalls] = useQueryState(
     "hideToolCalls",
     parseAsBoolean.withDefault(false),
   );
+  if (message?.type === "tool" && hideToolCalls) return null;
 
-  const thread = useStreamContext();
-  const isLastMessage =
-    thread.messages[thread.messages.length - 1]?.id === message?.id;
-  const hasNoAIOrToolMessages = !thread.messages.find(
-    (m) => m.type === "ai" || m.type === "tool",
-  );
-  const meta = message ? thread.getMessagesMetadata(message) : undefined;
-  const threadInterrupt = thread.interrupt;
-
-  const parentCheckpoint = meta?.firstSeenState?.parent_checkpoint;
-  const anthropicStreamedToolCalls = Array.isArray(content)
-    ? parseAnthropicStreamedToolCalls(content)
-    : undefined;
-
-  const hasToolCalls =
-    message &&
-    "tool_calls" in message &&
-    message.tool_calls &&
-    message.tool_calls.length > 0;
-  const toolCallsHaveContents =
-    hasToolCalls &&
-    message.tool_calls?.some(
-      (tc) => tc.args && Object.keys(tc.args).length > 0,
+  const report = taskReportOf(message);
+  if (report)
+    return (
+      <TaskReportCard
+        report={report}
+        messageId={message?.id}
+      />
     );
-  const hasAnthropicToolCalls = !!anthropicStreamedToolCalls?.length;
-  const isToolResult = message?.type === "tool";
-
-  if (isToolResult && hideToolCalls) {
-    return null;
-  }
-
-  const report = (message as any)?.additional_kwargs?.subconversation_report as
-    | {
-        sub_id: string;
-        agent: string;
-        task: string;
-        status: "done" | "failed" | "cancelled";
-        summary: string;
-      }
-    | undefined;
-  if (report) return <SubReportCard report={report} messageId={message?.id} />;
 
   return (
     <div className="group mr-auto flex w-full items-start gap-2">
       <div className="flex w-full flex-col gap-2">
-        {isToolResult ? (
+        {message?.type === "tool" ? (
           <>
             <ToolResult message={message} />
-            <div className="mr-auto -mt-2 flex h-0 overflow-visible opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+            <div
+              className={`-mt-2 mr-auto flex h-0 overflow-visible ${FADE_IN_ON_HOVER}`}
+            >
               <DebugButton messageId={message.id} />
             </div>
-            <Interrupt
-              interrupt={threadInterrupt}
-              isLastMessage={isLastMessage}
-              hasNoAIOrToolMessages={hasNoAIOrToolMessages}
-            />
+            <PendingInterrupt message={message} />
           </>
         ) : (
-          <>
-            {contentString.length > 0 && (
-              <div
-                data-chat-bubble="simple"
-                className="bg-card text-ink w-fit max-w-full min-w-9 rounded-[18px] px-4 py-3 [overflow-wrap:anywhere]"
-              >
-                <MarkdownText>{contentString}</MarkdownText>
-              </div>
-            )}
-
-            {!hideToolCalls && (
-              <>
-                {(hasToolCalls && toolCallsHaveContents && (
-                  <ToolCalls toolCalls={message.tool_calls} />
-                )) ||
-                  (hasAnthropicToolCalls && (
-                    <ToolCalls toolCalls={anthropicStreamedToolCalls} />
-                  )) ||
-                  (hasToolCalls && (
-                    <ToolCalls toolCalls={message.tool_calls} />
-                  ))}
-              </>
-            )}
-
-            {message && (
-              <CustomComponent
-                message={message}
-                thread={thread}
-              />
-            )}
-            <Interrupt
-              interrupt={threadInterrupt}
-              isLastMessage={isLastMessage}
-              hasNoAIOrToolMessages={hasNoAIOrToolMessages}
-            />
-            <div
-              className={cn(
-                "mr-auto -mt-2 flex h-0 items-start gap-2 overflow-visible transition-opacity",
-                "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
-              )}
-            >
-              <BranchSwitcher
-                branch={meta?.branch}
-                branchOptions={meta?.branchOptions}
-                onSelect={(branch) => thread.setBranch(branch)}
-                isLoading={isLoading}
-              />
-              <CommandBar
-                content={contentString}
-                messageId={message?.id}
-                isLoading={isLoading}
-                isAiMessage={true}
-                handleRegenerate={handleRegenerate && (() => handleRegenerate(parentCheckpoint))}
-              />
-            </div>
-          </>
+          <Reply
+            message={message}
+            isLoading={isLoading}
+            hideToolCalls={hideToolCalls}
+            handleRegenerate={handleRegenerate}
+          />
         )}
       </div>
     </div>
+  );
+}
+
+function Reply({
+  message,
+  isLoading,
+  hideToolCalls,
+  handleRegenerate,
+}: {
+  message: Message | undefined;
+  isLoading: boolean;
+  hideToolCalls: boolean;
+  handleRegenerate?: (parentCheckpoint: Checkpoint | null | undefined) => void;
+}) {
+  const stream = useStreamContext();
+  const text = getContentString(message?.content ?? []);
+  const meta = message ? stream.getMessagesMetadata(message) : undefined;
+  const parentCheckpoint = meta?.firstSeenState?.parent_checkpoint;
+  return (
+    <>
+      {text.length > 0 && (
+        <div
+          data-chat-bubble="simple"
+          className="bg-card text-ink w-fit max-w-full min-w-9 rounded-[18px] px-4 py-3 [overflow-wrap:anywhere]"
+        >
+          <MarkdownText>{text}</MarkdownText>
+        </div>
+      )}
+      {!hideToolCalls && <ToolCalls toolCalls={toolCallsToShow(message)} />}
+      {message && <CustomComponents message={message} />}
+      <PendingInterrupt message={message} />
+      <div
+        className={cn(
+          "-mt-2 mr-auto flex h-0 items-start gap-2 overflow-visible",
+          FADE_IN_ON_HOVER,
+        )}
+      >
+        <BranchSwitcher
+          branch={meta?.branch}
+          branchOptions={meta?.branchOptions}
+          onSelect={(branch) => stream.setBranch(branch)}
+          isLoading={isLoading}
+        />
+        <MessageActions
+          content={text}
+          messageId={message?.id}
+          isLoading={isLoading}
+          onRegenerate={
+            handleRegenerate && (() => handleRegenerate(parentCheckpoint))
+          }
+        />
+      </div>
+    </>
+  );
+}
+
+/** 挂着的审批卡（或别的等人处理的事）画在最后一条消息下面；助手还没说过话时也画。 */
+function PendingInterrupt({ message }: { message: Message | undefined }) {
+  const { interrupt, messages } = useStreamContext();
+  const isLast = messages.at(-1)?.id === message?.id;
+  if (!interrupt || !(isLast || !hasAssistantOutput(messages))) return null;
+  const value = Array.isArray(interrupt)
+    ? (interrupt as Record<string, any>[])
+    : ((interrupt.value ?? interrupt) as Record<string, any>);
+  return isApprovalRequest(value) ? (
+    <ApprovalRequestCard value={value} />
+  ) : (
+    <GenericInterruptView interrupt={value} />
+  );
+}
+
+/**
+ * 正常取 tool_calls。流式途中它的参数可能还是空的，而正文里的 tool_use 块
+ * （Anthropic 格式）已经有半截参数，这时先显示正文里的。
+ */
+function toolCallsToShow(
+  message: Message | undefined,
+): AIMessage["tool_calls"] {
+  const calls =
+    message && "tool_calls" in message ? message.tool_calls : undefined;
+  const hasArgs = calls?.some(
+    (tc) => tc.args && Object.keys(tc.args).length > 0,
+  );
+  if (hasArgs) return calls;
+  const streamed = streamedToolCalls(message?.content);
+  return streamed.length > 0 ? streamed : calls;
+}
+
+function streamedToolCalls(
+  content: Message["content"] | undefined,
+): NonNullable<AIMessage["tool_calls"]> {
+  if (!Array.isArray(content)) return [];
+  return (content as Record<string, any>[])
+    .filter((block) => block.type === "tool_use" && block.id)
+    .map((block) => ({
+      name: block.name ?? "",
+      id: block.id ?? "",
+      args: parseUnfinishedJson(block.input),
+      type: "tool_call",
+    }));
+}
+
+function parseUnfinishedJson(input: any): Record<string, any> {
+  if (!input) return {};
+  try {
+    return parsePartialJson(input) ?? {};
+  } catch {
+    return {}; // 还没收到能认出来的部分
+  }
+}
+
+/** 后端随消息推来的自定义界面组件（values.ui），没有就不画 */
+function CustomComponents({ message }: { message: Message }) {
+  const artifact = useArtifact();
+  const stream = useStreamContext();
+  const components = stream.values.ui?.filter(
+    (ui) => ui.metadata?.message_id === message.id,
+  );
+
+  if (!components?.length) return null;
+  return (
+    <>
+      {components.map((component) => (
+        <LoadExternalComponent
+          key={component.id}
+          stream={stream as unknown as ReturnType<typeof useStream>}
+          message={component}
+          meta={{ ui: component, artifact }}
+        />
+      ))}
+    </>
   );
 }
 

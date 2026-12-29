@@ -2,7 +2,7 @@
 
 /**
  * 对话与任务的前端状态（对照 MausBot）：
- *  - conversations：一条主对话 + 若干侧聊（用 + 从主对话分出来）+ 定时任务写的对话（只读）；
+ *  - conversations：一条主对话 + 若干侧聊（用 + 新建，开局空白）+ 定时任务写的对话（只读）；
  *  - tasks：派出去的任务登记表，经 SSE 实时更新，右侧面板读它。
  */
 import {
@@ -23,12 +23,9 @@ import {
   watchTasks,
   type Conversation,
   type HubTask,
-  type TaskStatus,
 } from "@/lib/api/hub";
 
-export type { Conversation, HubTask, TaskStatus };
-
-type HubCtx = {
+type HubState = {
   main: Conversation | null;
   /** 定时任务写的对话（每日简报）：只能看，不能发消息、不能删 */
   routines: Conversation[];
@@ -44,33 +41,60 @@ type HubCtx = {
   refreshConversations: () => Promise<void>;
 };
 
-const Ctx = createContext<HubCtx | undefined>(undefined);
+const HubContext = createContext<HubState | undefined>(undefined);
+
+/** 地址栏里此刻的对话。异步回调里用它，闭包里的 threadId 可能已经过时。 */
+const threadIdInUrl = () =>
+  new URLSearchParams(window.location.search).get("threadId");
+
+/** 任务登记表：SSE 实时推送，断线自动重连 */
+function useTaskRegistry() {
+  const [tasks, setTasks] = useState<HubTask[]>([]);
+  const [revs, setRevs] = useState<Record<string, number>>({});
+  const [live, setLive] = useState(false);
+  useEffect(
+    () =>
+      watchTasks({
+        live: setLive,
+        tasks: (nextTasks, nextRevs) => {
+          setTasks(nextTasks);
+          setRevs(nextRevs);
+        },
+      }),
+    [],
+  );
+  const forgetTasksOf = useCallback(
+    (conversationId: string) =>
+      setTasks((prev) =>
+        prev.filter((t) => t.conversation_id !== conversationId),
+      ),
+    [],
+  );
+  return { tasks, revs, live, forgetTasksOf };
+}
 
 export function HubProvider({ children }: { children: ReactNode }) {
   const [threadId, setThreadId] = useQueryState("threadId");
   const [main, setMain] = useState<Conversation | null>(null);
   const [routines, setRoutines] = useState<Conversation[]>([]);
   const [sides, setSides] = useState<Conversation[]>([]);
-  const [tasks, setTasks] = useState<HubTask[]>([]);
-  const [revs, setRevs] = useState<Record<string, number>>({});
-  const [live, setLive] = useState(false);
-  const bootRef = useRef(false);
+  const { tasks, revs, live, forgetTasksOf } = useTaskRegistry();
+  const listLoadedOnce = useRef(false);
   const [pendingSideId, setPendingSideId] = useState<string | null>(null);
-  const pendingRef = useRef<Conversation | null>(null);
+  const pendingSide = useRef<Conversation | null>(null);
 
   const refreshConversations = useCallback(async () => {
     try {
-      const j = await listConversations();
-      setMain(j.main);
-      setRoutines(j.routines ?? []);
+      const list = await listConversations();
+      setMain(list.main);
+      setRoutines(list.routines ?? []);
       // 占位条还没对上真实 id 时保留它，避免被一次刷新冲掉（对齐后由 createSide 换成真条目）
-      const real: Conversation[] = j.sides ?? [];
-      setSides(pendingRef.current ? [...real, pendingRef.current] : real);
+      const real: Conversation[] = list.sides ?? [];
+      setSides(pendingSide.current ? [...real, pendingSide.current] : real);
       // 没有指定对话时进入主对话
-      if (!bootRef.current) {
-        bootRef.current = true;
-        const cur = new URLSearchParams(window.location.search).get("threadId");
-        if (!cur) setThreadId(j.main.thread_id);
+      if (!listLoadedOnce.current) {
+        listLoadedOnce.current = true;
+        if (!threadIdInUrl()) setThreadId(list.main.thread_id);
       }
     } catch {
       /* 后端暂时不可达：保留旧数据 */
@@ -81,24 +105,11 @@ export function HubProvider({ children }: { children: ReactNode }) {
     refreshConversations();
   }, [refreshConversations]);
 
-  // 任务登记表：SSE 实时推送，断线自动重连
-  useEffect(
-    () =>
-      watchTasks({
-        live: setLive,
-        tasks: (t, r) => {
-          setTasks(t);
-          setRevs(r);
-        },
-      }),
-    [],
-  );
-
   // 新建侧聊：点 + 立刻在列表里出现一条空白占位并选中（不等后端、不等第一条消息），
   // 后端返回真实 id 后把占位换成真条目（按 thread_id 去重，不会重复、不留幽灵条目）；
   // 后端失败则撤掉占位并提示。
   const createSide = useCallback(async () => {
-    if (pendingRef.current) return null; // 上一次还没对上，忽略连点
+    if (pendingSide.current) return null; // 上一次还没对上，忽略连点
     const pending: Conversation = {
       thread_id: `pending-${Date.now()}`,
       kind: "side",
@@ -106,13 +117,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
       title: "新侧聊…", // 名字由后端起，对上真实 id 时一起换
       created_at: new Date().toISOString(),
     };
-    pendingRef.current = pending;
+    pendingSide.current = pending;
     setPendingSideId(pending.thread_id);
     setSides((prev) => [...prev, pending]);
     setThreadId(null); // 立刻切到空白对话区
     try {
       const conv = await createSideConversation();
-      pendingRef.current = null;
+      pendingSide.current = null;
       setSides((prev) => [
         ...prev.filter((x) => x.thread_id !== pending.thread_id && x.thread_id !== conv.thread_id),
         conv,
@@ -122,7 +133,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
       void refreshConversations();
       return conv;
     } catch (e) {
-      pendingRef.current = null;
+      pendingSide.current = null;
       setSides((prev) => prev.filter((x) => x.thread_id !== pending.thread_id));
       setPendingSideId(null);
       if (main) void setThreadId(main.thread_id);
@@ -141,35 +152,34 @@ export function HubProvider({ children }: { children: ReactNode }) {
         return false;
       }
       setSides((prev) => prev.filter((s) => s.thread_id !== tid));
-      setTasks((prev) => prev.filter((t) => t.conversation_id !== tid));
-      const cur = new URLSearchParams(window.location.search).get("threadId");
-      if (cur === tid && main) setThreadId(main.thread_id);
+      forgetTasksOf(tid);
+      if (threadIdInUrl() === tid && main) setThreadId(main.thread_id);
       await refreshConversations();
       return true;
     },
-    [main, refreshConversations, setThreadId],
+    [main, refreshConversations, setThreadId, forgetTasksOf],
   );
 
   // 当前打开的对话已不在列表里（别处删了/清库）→ 回到主对话，不停在 404 的空白页
   useEffect(() => {
     if (!threadId || !main || pendingSideId) return;
     if ([main, ...routines, ...sides].some((c) => c.thread_id === threadId)) return;
-    if (!bootRef.current) return;
-    const t = setTimeout(() => void setThreadId(main.thread_id), 300);
-    return () => clearTimeout(t);
+    if (!listLoadedOnce.current) return;
+    const timer = setTimeout(() => void setThreadId(main.thread_id), 300);
+    return () => clearTimeout(timer);
   }, [threadId, main, routines, sides, pendingSideId, setThreadId]);
 
   return (
-    <Ctx.Provider
+    <HubContext.Provider
       value={{ main, routines, sides, tasks, revs, live, pendingSideId, createSide, deleteSide, refreshConversations }}
     >
       {children}
-    </Ctx.Provider>
+    </HubContext.Provider>
   );
 }
 
 export function useHub() {
-  const c = useContext(Ctx);
-  if (!c) throw new Error("useHub must be used within HubProvider");
-  return c;
+  const hub = useContext(HubContext);
+  if (!hub) throw new Error("useHub must be used within HubProvider");
+  return hub;
 }

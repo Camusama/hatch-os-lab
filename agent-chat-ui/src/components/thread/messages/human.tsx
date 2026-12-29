@@ -4,8 +4,9 @@ import { useState } from "react";
 import { getContentString } from "../message-content";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
-import { BranchSwitcher, CommandBar } from "./message-actions";
+import { BranchSwitcher, MessageActions } from "./message-actions";
 import { AttachmentPreview } from "@/components/thread/attachment-preview";
+import { RUN_OPTIONS } from "@/lib/run-options";
 import { isAttachmentBlock } from "@/lib/attachments";
 
 function EditableContent({
@@ -49,20 +50,18 @@ export function HumanMessage({
   const parentCheckpoint = meta?.firstSeenState?.parent_checkpoint;
 
   const [isEditing, setIsEditing] = useState(false);
-  const [value, setValue] = useState("");
+  const [draft, setDraft] = useState("");
   const contentString = getContentString(message.content);
 
   const handleSubmitEdit = () => {
     setIsEditing(false);
 
-    const newMessage: Message = { type: "human", content: value };
+    const newMessage: Message = { type: "human", content: draft };
     thread.submit(
       { messages: [newMessage] },
       {
         checkpoint: parentCheckpoint,
-        streamMode: ["values"],
-        streamSubgraphs: true,
-        streamResumable: true,
+        ...RUN_OPTIONS,
         optimisticValues: (prev) => {
           const values = meta?.firstSeenState?.values;
           if (!values) return prev;
@@ -78,9 +77,16 @@ export function HumanMessage({
 
   if (readOnly) {
     return (
-      <details data-testid="routine-material" className="text-ink-tertiary text-[13px]">
-        <summary className="hover:text-ink w-fit cursor-pointer">系统交给助手的材料</summary>
-        <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{contentString}</p>
+      <details
+        data-testid="routine-material"
+        className="text-ink-tertiary text-[13px]"
+      >
+        <summary className="hover:text-ink w-fit cursor-pointer">
+          系统交给助手的材料
+        </summary>
+        <p className="mt-2 [overflow-wrap:anywhere] whitespace-pre-wrap">
+          {contentString}
+        </p>
       </details>
     );
   }
@@ -95,34 +101,26 @@ export function HumanMessage({
       <div className={cn("flex flex-col gap-2", isEditing && "w-full")}>
         {isEditing ? (
           <EditableContent
-            value={value}
-            setValue={setValue}
+            value={draft}
+            setValue={setDraft}
             onSubmit={handleSubmitEdit}
           />
         ) : (
           <div className="flex flex-col gap-2">
-            {/* Render images and files if no text */}
             {Array.isArray(message.content) && message.content.length > 0 && (
               <div className="flex flex-wrap items-end justify-end gap-2">
-                {message.content.reduce<React.ReactNode[]>(
-                  (acc, block, idx) => {
-                    if (isAttachmentBlock(block)) {
-                      acc.push(
-                        <AttachmentPreview
-                          key={idx}
-                          block={block}
-                        />,
-                      );
-                    }
-                    return acc;
-                  },
-                  [],
+                {message.content.map((block, idx) =>
+                  isAttachmentBlock(block) ? (
+                    <AttachmentPreview
+                      key={idx}
+                      block={block}
+                    />
+                  ) : null,
                 )}
               </div>
             )}
-            {/* Render text if present, otherwise fallback to file/image name */}
             {contentString ? (
-              <p className="bg-bubble-user text-bubble-user-ink ml-auto w-fit max-w-[min(35rem,100%)] rounded-[18px] px-3.5 py-2.5 text-left text-[15px] leading-[22px] whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <p className="bg-bubble-user text-bubble-user-ink ml-auto w-fit max-w-[min(35rem,100%)] rounded-[18px] px-3.5 py-2.5 text-left text-[15px] leading-[22px] [overflow-wrap:anywhere] whitespace-pre-wrap">
                 {contentString}
               </p>
             ) : null}
@@ -143,19 +141,19 @@ export function HumanMessage({
             onSelect={(branch) => thread.setBranch(branch)}
             isLoading={isLoading}
           />
-          <CommandBar
+          <MessageActions
             isLoading={isLoading}
             content={contentString}
             messageId={message.id}
-            isEditing={isEditing}
-            setIsEditing={(c) => {
-              if (c) {
-                setValue(contentString);
-              }
-              setIsEditing(c);
+            edit={{
+              editing: isEditing,
+              start: () => {
+                setDraft(contentString);
+                setIsEditing(true);
+              },
+              cancel: () => setIsEditing(false),
+              submit: handleSubmitEdit,
             }}
-            handleSubmitEdit={handleSubmitEdit}
-            isHumanMessage={true}
           />
         </div>
       </div>

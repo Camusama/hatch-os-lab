@@ -17,12 +17,10 @@ export function getApiKey(apiUrl: string): string | null {
     if (!storedHost || !currentHost || storedHost !== currentHost) {
       return null;
     }
-    return window.localStorage.getItem(API_KEY_STORAGE_KEY) ?? null;
+    return window.localStorage.getItem(API_KEY_STORAGE_KEY);
   } catch {
-    // no-op
+    return null; // 浏览器禁用了本地存储
   }
-
-  return null;
 }
 
 export function setApiKey(apiUrl: string, apiKey: string): void {

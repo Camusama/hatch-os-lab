@@ -10,7 +10,7 @@ const KEEP_SIGNED_IN = { path: "/", sameSite: "lax", maxAge: 400 * 24 * 60 * 60 
  *  - 除登录页和静态资源外，每个页面、每个 /api/* 都先过这里；
  *  - 浏览器只连本站，会话在 cookie 里自动带上（EventSource 也一样），到期由这里续；
  *  - 通过后把 token 写进 Authorization 交给路由，由路由转给编排服务。
- * 所以业务组件里的 fetch / EventSource 不用改。
+ * 所以业务组件取数时不用管登录。
  */
 export async function proxy(req: NextRequest) {
   const isApi = req.nextUrl.pathname.startsWith("/api/");

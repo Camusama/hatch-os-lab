@@ -1,30 +1,24 @@
-import React from "react";
-import { AttachmentPreview } from "../attachment-preview";
 import { ContentBlock } from "@langchain/core/messages";
+import { AttachmentPreview } from "../attachment-preview";
 
-interface AttachmentListProps {
-  blocks: ContentBlock.Multimodal.Data[];
-  onRemove: (idx: number) => void;
-}
-
-/**
- * Renders a preview of content blocks with optional remove functionality.
- */
-export const AttachmentList: React.FC<AttachmentListProps> = ({
+/** 输入框上面那排待发送的附件，每个都能去掉。 */
+export function AttachmentList({
   blocks,
   onRemove,
-}) => {
-  if (!blocks.length) return null;
+}: {
+  blocks: ContentBlock.Multimodal.Data[];
+  onRemove: (index: number) => void;
+}) {
+  if (blocks.length === 0) return null;
   return (
-    <div className={"flex flex-wrap gap-2 p-3.5 pb-0"}>
-      {blocks.map((block, idx) => (
+    <div className="flex flex-wrap gap-2 p-3.5 pb-0">
+      {blocks.map((block, index) => (
         <AttachmentPreview
-          key={idx}
+          key={index}
           block={block}
-          removable
-          onRemove={() => onRemove(idx)}
+          onRemove={() => onRemove(index)}
         />
       ))}
     </div>
   );
-};
+}

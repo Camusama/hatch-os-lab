@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { approvalContent, approvalReason, toolLabel } from "@/lib/plain-words";
+import { RUN_OPTIONS } from "@/lib/run-options";
 import { useStreamContext } from "@/providers/stream";
 
 /**
  * 审批卡：后端 interrupt({type:"approval_request", ...}) 的专用视图。
  * 显示动作、内容（命令/消息原文）、内容哈希、原因，以及批准 / 拒绝两个按钮；
  * 按钮用 command.resume 把 {decision: "approve"|"reject"} 回给后端，
- * 后端只认 approve，其余一律当拒绝（见 graph.py _exec_gate）。
+ * 后端只认 approve，其余一律当拒绝（见 agent/policy/gate.py 的 exec_gate）。
  */
 export function isApprovalRequest(v: any): v is Record<string, any> {
   return !!v && !Array.isArray(v) && v.type === "approval_request";
@@ -20,10 +21,8 @@ export function ApprovalRequestCard({ value }: { value: Record<string, any> }) {
     setBusy(true);
     stream.submit(undefined, {
       command: { resume: { decision } },
-      streamMode: ["values"],
-      streamSubgraphs: true,
-      streamResumable: true,
-    } as any);
+      ...RUN_OPTIONS,
+    });
   };
   const rows: [string, string][] = [
     ["动作", value.peer ? `请同伴助手 ${value.peer} 发消息` : toolLabel(value.action)],

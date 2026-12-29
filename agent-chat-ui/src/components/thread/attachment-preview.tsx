@@ -1,107 +1,90 @@
-import React from "react";
+import Image from "next/image";
 import { File, X as XIcon } from "lucide-react";
 import { ContentBlock } from "@langchain/core/messages";
-import { cn } from "@/lib/utils";
-import Image from "next/image";
-export interface AttachmentPreviewProps {
-  block: ContentBlock.Multimodal.Data;
-  removable?: boolean;
-  onRemove?: () => void;
-  className?: string;
-}
 
-export const AttachmentPreview: React.FC<AttachmentPreviewProps> = ({
+type Attachment = ContentBlock.Multimodal.Data;
+
+/** 一个附件的缩略图：图片显示图，PDF 显示文件名，别的说明不支持。给了 onRemove 才有叉。 */
+export function AttachmentPreview({
   block,
-  removable = false,
   onRemove,
-  className,
-}) => {
-  // Image block
-  if (
-    block.type === "image" &&
-    typeof block.mimeType === "string" &&
-    block.mimeType.startsWith("image/")
-  ) {
-    const url = `data:${block.mimeType};base64,${block.data}`;
+}: {
+  block: Attachment;
+  onRemove?: () => void;
+}) {
+  if (block.type === "image" && block.mimeType?.startsWith("image/")) {
     return (
-      <div className={cn("relative inline-block", className)}>
+      <div className="relative inline-block">
         <Image
-          src={url}
+          src={`data:${block.mimeType};base64,${block.data}`}
           alt={String(block.metadata?.name || "uploaded image")}
-          className="rounded-md object-cover h-16 w-16 text-lg"
+          className="h-16 w-16 rounded-md object-cover text-lg"
           width={32}
           height={32}
         />
-        {removable && (
-          <button
-            type="button"
-            className="absolute top-1 right-1 z-10 rounded-full bg-muted-foreground/80 text-white hover:bg-muted-foreground"
-            onClick={onRemove}
-            aria-label="移除图片"
-          >
-            <XIcon className="h-4 w-4" />
-          </button>
-        )}
+        <RemoveButton
+          label="移除图片"
+          className="bg-muted-foreground/80 hover:bg-muted-foreground absolute top-1 right-1 z-10 rounded-full text-white"
+          onRemove={onRemove}
+        />
       </div>
     );
   }
 
-  // PDF block
   if (block.type === "file" && block.mimeType === "application/pdf") {
     const filename =
       block.metadata?.filename || block.metadata?.name || "PDF file";
     return (
-      <div
-        className={cn(
-          "relative flex items-start gap-2 rounded-md border bg-muted px-3 py-2",
-          className,
-        )}
-      >
+      <div className="bg-muted relative flex items-start gap-2 rounded-md border px-3 py-2">
         <div className="flex flex-shrink-0 flex-col items-start justify-start">
-          <File
-            className="text-teal-700 h-7 w-7"
-          />
+          <File className="h-7 w-7 text-teal-700" />
         </div>
         <span
-          className="min-w-0 flex-1 text-sm break-all text-foreground"
+          className="text-foreground min-w-0 flex-1 text-sm break-all"
           style={{ wordBreak: "break-all", whiteSpace: "pre-wrap" }}
         >
           {String(filename)}
         </span>
-        {removable && (
-          <button
-            type="button"
-            className="ml-2 self-start rounded-full bg-muted p-1 text-teal-700 hover:bg-muted"
-            onClick={onRemove}
-            aria-label="移除 PDF"
-          >
-            <XIcon className="h-4 w-4" />
-          </button>
-        )}
+        <RemoveButton
+          label="移除 PDF"
+          className="bg-muted hover:bg-muted ml-2 self-start rounded-full p-1 text-teal-700"
+          onRemove={onRemove}
+        />
       </div>
     );
   }
 
-  // Fallback for unknown types
   return (
-    <div
-      className={cn(
-        "flex items-center gap-2 rounded-md border bg-muted px-3 py-2 text-muted-foreground",
-        className,
-      )}
-    >
+    <div className="bg-muted text-muted-foreground flex items-center gap-2 rounded-md border px-3 py-2">
       <File className="h-5 w-5 flex-shrink-0" />
       <span className="truncate text-xs">不支持这种文件</span>
-      {removable && (
-        <button
-          type="button"
-          className="ml-2 rounded-full bg-muted p-1 text-muted-foreground hover:bg-muted"
-          onClick={onRemove}
-          aria-label="移除文件"
-        >
-          <XIcon className="h-4 w-4" />
-        </button>
-      )}
+      <RemoveButton
+        label="移除文件"
+        className="bg-muted text-muted-foreground hover:bg-muted ml-2 rounded-full p-1"
+        onRemove={onRemove}
+      />
     </div>
   );
-};
+}
+
+function RemoveButton({
+  label,
+  className,
+  onRemove,
+}: {
+  label: string;
+  className: string;
+  onRemove?: () => void;
+}) {
+  if (!onRemove) return null;
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={onRemove}
+      aria-label={label}
+    >
+      <XIcon className="h-4 w-4" />
+    </button>
+  );
+}

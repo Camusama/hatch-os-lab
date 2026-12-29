@@ -3,7 +3,7 @@
  * 只在显示时换，库里的记录、工具名、参数、日志都不动，所以旧记录也一起变好懂。
  * 只认后台固定产出的句式；模型或用户自己写的字原样显示，
  * 例外是派单正文，见 plainTaskText：任务步骤「开始处理：」后面回显的那段，以及任务标题（早期任务直接拿派单正文当标题）。
- * 审批档位的说法与 agent-backend graph.py 系统提示词【用词】一致，改一处要改两处。
+ * 审批档位的说法与后端 agent/prompts.py 系统提示词【用词】一致，改一处要改两处。
  */
 
 const LEVEL_LABEL: Record<string, string> = {
@@ -120,7 +120,7 @@ export function plainToolResult(text: string): string {
     .replace(/\n?\[exit=(-?\d+) · [\d?]+ms · [^\]]*env=[^\]]*\]\s*$/, (_, c) => (c === "0" ? "" : `\n（出错，代码 ${c}）`));
 }
 
-/* 派单正文：主助手写给另开任务的话，会原样回显在任务步骤里。换词与 graph.py【用词】一致。 */
+/* 派单正文：主助手写给另开任务的话，会原样回显在任务步骤里。换词与 agent/prompts.py【用词】一致。 */
 const BODY: [RegExp, string][] = [
   [/(?:fork 出来的|fork 的|独立|fork )沙箱/g, "复制出来的那台"],
   [/主沙箱|沙箱环境|沙箱/g, "工作环境"],
@@ -308,7 +308,7 @@ export function auditVerdict(v: string): string {
   return v.startsWith("DENY") ? "拦下" : v;
 }
 
-/** 后台服务与存储：[名称, 说明]。没登记的原样显示 */
+/** compose 里的服务名 → 说法。没登记的原样显示 */
 const SERVICE_LABEL: Record<string, string> = {
   authd: "钥匙保管",
   edge: "消息进出口",

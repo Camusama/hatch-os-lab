@@ -32,7 +32,8 @@ function GoogleMark() {
   );
 }
 
-export default function LoginPage() {
+/** 登录页要的全部状态：谁登录着、有哪些入口、出了什么错，以及登录 / 绑定 / 退出。 */
+function useLogin() {
   const [supabase] = useState(() =>
     SUPABASE_URL && SUPABASE_KEY ? createBrowserClient(SUPABASE_URL, SUPABASE_KEY) : null,
   );
@@ -41,13 +42,13 @@ export default function LoginPage() {
   const [denied, setDenied] = useState(false);
   const [error, setError] = useState("");
   // 只显示 Supabase 里真正开启的入口：以后开了 Google，这里自动出现，不用改代码
-  const [enabled, setEnabled] = useState<Record<string, boolean>>({});
+  const [enabledProviders, setEnabledProviders] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!SUPABASE_URL) return;
     fetch(`${SUPABASE_URL}/auth/v1/settings`, { headers: { apikey: SUPABASE_KEY } })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((d) => setEnabled(d.external ?? {}))
+      .then((d) => setEnabledProviders(d.external ?? {}))
       .catch(() => setError("暂时连不上登录服务，请刷新重试。"));
   }, []);
 
@@ -75,7 +76,7 @@ export default function LoginPage() {
     });
   }, [supabase]);
 
-  const go = async (provider: ProviderId) => {
+  const signInOrLink = async (provider: ProviderId) => {
     if (!supabase) return;
     setError("");
     const back = `${window.location.origin}/login`;
@@ -90,6 +91,11 @@ export default function LoginPage() {
     window.location.replace("/login");
   };
 
+  return { user, ready, denied, error, enabledProviders, signInOrLink, signOut };
+}
+
+export default function LoginPage() {
+  const { user, ready, denied, error, enabledProviders, signInOrLink, signOut } = useLogin();
   const linked = new Set(user?.identities?.map((i) => i.provider));
 
   return (
@@ -113,13 +119,13 @@ export default function LoginPage() {
                 进入
               </Button>
             )}
-            {PROVIDERS.filter(({ id }) => enabled[id]).map(({ id, name }) => (
+            {PROVIDERS.filter(({ id }) => enabledProviders[id]).map(({ id, name }) => (
               <Button
                 key={id}
                 size="lg"
                 variant="outline"
                 disabled={linked.has(id)}
-                onClick={() => void go(id)}
+                onClick={() => void signInOrLink(id)}
               >
                 {id === "github" ? <GitHubSVG /> : <GoogleMark />}
                 {!user ? `使用 ${name} 登录` : linked.has(id) ? `${name} 已绑定` : `绑定 ${name}`}
