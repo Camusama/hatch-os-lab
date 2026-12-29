@@ -35,7 +35,7 @@ run = lambda cmd, **k: vm_host.HostProvider().exec("host", cmd, **k)  # noqa: E7
 r = run("pwd; echo err >&2; exit 3")
 check("从专用文件夹开始，输出合流，退出码照实", (r["output"], r["exit"], "error" in r), (f"{WS}\nerr\n", 3, False))
 check("后端的口令和连接串不带过去", "secret" in run("env")["output"], False)
-q = """printf '%s|' "a  b" '$HOME' "it's" "\\\\"; echo; echo 中文 >&2; for n in $(seq 3 250); do { true >&$n; } 2>/dev/null && echo leak$n; done; true"""
+q = """printf '%s|' "a  b" '$HOME' "it's" "\\\\"; echo; echo 中文 >&2; python3 -c 'import fcntl,sys\nfor n in range(3,250):\n try: fcntl.fcntl(n,1); print(\"leak\",n)\n except OSError: pass'"""
 check("引号、中文原样执行，没有多带文件口子", run(q)["output"].splitlines(), ["a  b|$HOME|it's|\\|", "中文"])
 import threading  # noqa: E402
 # 后端句柄多的时候，管道号会是三位数
