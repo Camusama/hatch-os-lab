@@ -14,10 +14,11 @@ export function useStreamErrorToast() {
     const message = (error as { message?: string }).message;
     if (!message || shownMessage.current === message) return;
     shownMessage.current = message;
-    toast.error("An error occurred. Please try again.", {
+    toast.error("这一轮出错了，请再试一次", {
       description: (
         <p>
-          <strong>Error:</strong> <code>{message}</code>
+          <strong>原因：</strong>
+          <code>{message}</code>
         </p>
       ),
       richColors: true,

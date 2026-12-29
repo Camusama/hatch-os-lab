@@ -128,11 +128,11 @@ const StreamSession = ({
   useEffect(() => {
     checkGraphStatus(apiUrl, apiKey, authScheme).then((ok) => {
       if (!ok) {
-        toast.error("Failed to connect to LangGraph server", {
+        toast.error("连不上助手后台", {
           description: () => (
             <p>
-              Please ensure your graph is running at <code>{apiUrl}</code> and
-              your API key is correctly set (if connecting to a deployed graph).
+              请确认后台服务在运行，地址是 <code>{apiUrl}</code>
+              。如果连的是别处的服务，再检查一下密钥填得对不对。
             </p>
           ),
           duration: 10000,

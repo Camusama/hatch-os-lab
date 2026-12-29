@@ -17,7 +17,7 @@ export function AttachmentPreview({
       <div className="relative inline-block">
         <Image
           src={`data:${block.mimeType};base64,${block.data}`}
-          alt={String(block.metadata?.name || "uploaded image")}
+          alt={String(block.metadata?.name || "上传的图片")}
           className="h-16 w-16 rounded-md object-cover text-lg"
           width={32}
           height={32}
@@ -33,7 +33,7 @@ export function AttachmentPreview({
 
   if (block.type === "file" && block.mimeType === "application/pdf") {
     const filename =
-      block.metadata?.filename || block.metadata?.name || "PDF file";
+      block.metadata?.filename || block.metadata?.name || "PDF 文件";
     return (
       <div className="bg-muted relative flex items-start gap-2 rounded-md border px-3 py-2">
         <div className="flex flex-shrink-0 flex-col items-start justify-start">

@@ -64,8 +64,11 @@ function useListening(
         }
       };
       try {
-        await recorder.start({ silence: finishUtterance, recorded: recognize });
-        setPhase("listening");
+        const recording = await recorder.start({
+          silence: finishUtterance,
+          recorded: recognize,
+        });
+        if (recording) setPhase("listening");
       } catch {
         fail("无法访问麦克风，请在浏览器里允许麦克风权限后重试。");
       }
@@ -73,12 +76,13 @@ function useListening(
     [recorder, finishUtterance, setPhase, latestOnHeard],
   );
 
-  /** 之后 listen 不再起作用；麦克风在卸载时放开 */
+  /** 之后 listen 不再起作用，直到重新挂载；麦克风在卸载时放开 */
   const stop = useCallback(() => {
     stopped.current = true;
   }, []);
 
   useEffect(() => {
+    stopped.current = false; // 开发模式会先卸载再挂载一次
     void listen();
     return () => {
       stop();

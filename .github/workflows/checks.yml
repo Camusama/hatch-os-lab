@@ -33,3 +33,4 @@ jobs:
       - run: pnpm lint
       - run: node --experimental-strip-types scripts/layers.test.mts
       - run: node --experimental-strip-types scripts/plain-words.test.mts
+      - run: node --experimental-strip-types scripts/voice-recorder.test.mts

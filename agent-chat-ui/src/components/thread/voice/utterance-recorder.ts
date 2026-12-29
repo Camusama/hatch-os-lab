@@ -14,16 +14,28 @@ export class UtteranceRecorder {
   private context: AudioContext | null = null;
   private recorder: MediaRecorder | null = null;
   private levelTimer: ReturnType<typeof setInterval> | null = null;
+  /** dispose 一次加一。等用户点授权的时候窗口可能已经关了，靠它认出来 */
+  private opened = 0;
 
-  /** 没有麦克风权限时抛错。recorded 收到 WAV（base64），null = 太短，没录到话。 */
+  /**
+   * 没有麦克风权限时抛错。recorded 收到 WAV（base64），null = 太短，没录到话。
+   * 返回 false = 还没录上就被 dispose 了，麦克风已放开。
+   */
   async start(on: {
     silence: () => void;
     recorded: (wav: Promise<string> | null) => void;
-  }): Promise<void> {
-    this.mic ??= await navigator.mediaDevices.getUserMedia({ audio: true });
-    this.context ??= new AudioContext();
-    const { mic, context } = this;
+  }): Promise<boolean> {
+    const opened = this.opened;
+    const mic =
+      this.mic ?? (await navigator.mediaDevices.getUserMedia({ audio: true }));
+    if (opened !== this.opened) {
+      release(mic);
+      return false;
+    }
+    this.mic = mic;
+    const context = (this.context ??= new AudioContext());
     await context.resume();
+    if (opened !== this.opened) return false;
 
     const chunks: Blob[] = [];
     const recorder = new MediaRecorder(mic);
@@ -40,6 +52,7 @@ export class UtteranceRecorder {
     };
     recorder.start(250);
     this.watchForSilence(mic, context, on.silence);
+    return true;
   }
 
   /** 停下这一句，录音经 recorded 交出。没有在录就返回 false。 */
@@ -50,15 +63,17 @@ export class UtteranceRecorder {
     return true;
   }
 
-  /** 放开麦克风；正在录的那句丢掉。 */
+  /** 放开麦克风；正在录的那句丢掉，还在等授权的那次作废。之后可以再 start。 */
   dispose() {
+    this.opened += 1;
     this.stopWatching();
     if (this.recorder && this.recorder.state !== "inactive") {
       this.recorder.onstop = null;
       this.recorder.stop();
     }
-    this.mic?.getTracks().forEach((track) => track.stop());
+    if (this.mic) release(this.mic);
     void this.context?.close();
+    this.mic = this.context = this.recorder = null;
   }
 
   private watchForSilence(
@@ -88,6 +103,9 @@ export class UtteranceRecorder {
     this.levelTimer = null;
   }
 }
+
+const release = (mic: MediaStream) =>
+  mic.getTracks().forEach((track) => track.stop());
 
 /** 8 位波形以 128 为零点 */
 function rootMeanSquare(wave: Uint8Array): number {

@@ -4,6 +4,9 @@ import { toast } from "sonner";
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 const SUPPORTED_TYPES = [...IMAGE_TYPES, "application/pdf"];
 
+export const UNSUPPORTED_FILE =
+  "不支持这种文件，只能传 JPEG、PNG、GIF、WEBP 图片或 PDF。";
+
 export const isSupportedFile = (file: File) =>
   SUPPORTED_TYPES.includes(file.type);
 
@@ -12,10 +15,8 @@ export async function fileToContentBlock(
   file: File,
 ): Promise<ContentBlock.Multimodal.Data> {
   if (!isSupportedFile(file)) {
-    toast.error(
-      `Unsupported file type: ${file.type}. Supported types are: ${SUPPORTED_TYPES.join(", ")}`,
-    );
-    throw new Error(`Unsupported file type: ${file.type}`);
+    toast.error(UNSUPPORTED_FILE);
+    throw new Error(UNSUPPORTED_FILE);
   }
 
   const data = await fileToBase64(file);

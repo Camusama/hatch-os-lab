@@ -6,7 +6,11 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { ContentBlock } from "@langchain/core/messages";
-import { fileToContentBlock, isSupportedFile } from "@/lib/attachments";
+import {
+  fileToContentBlock,
+  isSupportedFile,
+  UNSUPPORTED_FILE,
+} from "@/lib/attachments";
 import { useFileDrop } from "./use-file-drop";
 
 type Attachment = ContentBlock.Multimodal.Data;
@@ -27,22 +31,17 @@ export function useAttachments() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
 
   const addFiles = useCallback(
-    async (files: File[], how: "uploaded" | "pasted") => {
+    async (files: File[]) => {
       const supported = files.filter(isSupportedFile);
       const duplicates = supported.filter((f) =>
         isAlreadyAttached(f, attachments),
       );
       const fresh = supported.filter((f) => !isAlreadyAttached(f, attachments));
 
-      if (supported.length < files.length)
-        toast.error(
-          how === "pasted"
-            ? "You have pasted an invalid file type. Please paste a JPEG, PNG, GIF, WEBP image or a PDF."
-            : "You have uploaded invalid file type. Please upload a JPEG, PNG, GIF, WEBP image or a PDF.",
-        );
+      if (supported.length < files.length) toast.error(UNSUPPORTED_FILE);
       if (duplicates.length > 0)
         toast.error(
-          `Duplicate file(s) detected: ${duplicates.map((f) => f.name).join(", ")}. Each file can only be uploaded once per message.`,
+          `已经加过了：${duplicates.map((f) => f.name).join("、")}。同一条消息里每个文件只能加一次。`,
         );
       if (fresh.length === 0) return;
       const blocks = await Promise.all(fresh.map(fileToContentBlock));
@@ -52,7 +51,7 @@ export function useAttachments() {
   );
 
   const addDropped = useCallback(
-    (files: File[]) => void addFiles(files, "uploaded"),
+    (files: File[]) => void addFiles(files),
     [addFiles],
   );
   const { dragOver, dropRef } = useFileDrop(addDropped);
@@ -60,7 +59,7 @@ export function useAttachments() {
   const handleFileInput = async (e: ChangeEvent<HTMLInputElement>) => {
     const input = e.target;
     if (!input.files) return;
-    await addFiles(Array.from(input.files), "uploaded");
+    await addFiles(Array.from(input.files));
     input.value = ""; // 清掉，下次选同一个文件也会触发
   };
 
@@ -71,7 +70,7 @@ export function useAttachments() {
       .filter((file) => file !== null);
     if (files.length === 0) return; // 粘的是文字，交给输入框
     e.preventDefault();
-    await addFiles(files, "pasted");
+    await addFiles(files);
   };
 
   return {
