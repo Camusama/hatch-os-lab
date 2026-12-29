@@ -1,0 +1,8 @@
+改前实测（2026-12-29 00:55–00:57，从公网网址与局域网地址访问，都不带有效凭据）
+[公网] 前端   / 307 到登录页；/api/* 401；/_next/mcp 可用，能列出调试工具、返回本机项目路径；/__nextjs_source-map 有应答
+[公网] 后端   无凭据、错凭据：/info /threads/search /runs/wait /hub/arch 等全部 401；/ok 200（只回健康状态）
+[公网] 语音   POST /twiml 200，返回媒体流地址；POST /call /stt /tts 403（要口令）；GET /health 200，说出 Twilio 还没配
+[公网] 语音   WebSocket /ws、/ws/abc、/ws-client、/ws-client/x 全部 101，没有任何凭据就接通
+[局域网]      :2024 401；:3080 307 到登录页；:5002 200（容器管理面板的登录页）；其余本栈端口连不上
+版本          next 16.4.3；依赖审计列出 7 条 Next.js 公告
+权限          voice/.env 644；隧道 config.yml 644；隧道凭据 400；其余 .env 600

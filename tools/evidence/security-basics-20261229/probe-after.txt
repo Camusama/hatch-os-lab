@@ -1,0 +1,45 @@
+[公网] 前端
+  GET / 307
+  GET /threads 307
+  GET /login 200
+  GET /api/hub/arch 401
+  GET /api/vault 401
+  GET /api/system 401
+  GET /api/voice 401
+  GET /api/threads/search 401
+  GET /_next/mcp 404
+  GET //_next/mcp 404
+  GET /_next//mcp 404
+  GET /%5Fnext/mcp 404
+  GET /__nextjs_source-map 404
+  GET /__nextjs_original-stack-frames 404
+  POST /_next/mcp 404
+  WS HMR 无 Origin 101 | 伪造本站 Origin 101
+[公网] 后端
+  X-None: 1: /info 401 | POST /threads/search 401 | POST /runs/wait 401 | /hub/arch 401 | /ok 200
+  Authorization: Bearer wrong: /info 401 | POST /threads/search 401 | POST /runs/wait 401 | /hub/arch 401 | /ok 200
+  Authorization: Internal wrong: /info 401 | POST /threads/search 401 | POST /runs/wait 401 | /hub/arch 401 | /ok 200
+[公网] 语音
+  POST /twiml 无凭据 000 | 错签名错口令 000
+  POST /call 无凭据 000 | 错签名错口令 000
+  POST /stt 无凭据 000 | 错签名错口令 000
+  POST /tts 无凭据 000 | 错签名错口令 000
+  POST / 无凭据 000 | 错签名错口令 000
+  GET /health 000
+  WS /ws 无凭据 000 | 错签名 000
+  WS /ws/abc 无凭据 000 | 错签名 000
+  WS /ws-client 无凭据 000 | 错签名 000
+  WS /ws-client/x 无凭据 000 | 错签名 000
+[局域网] 用本机局域网地址
+  :2024 000
+  :3080 000
+  :5002 000
+  :8091 000
+  :7860 000
+  :3425 000
+  :19090 000
+  :18081 000
+  :18082 000
+  :18083 000
+  :18088 000
+  :2124 000
