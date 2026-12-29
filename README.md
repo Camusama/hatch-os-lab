@@ -111,7 +111,7 @@
 - **编排层 / 主 agent**：[Camusama/agent-backend](https://github.com/Camusama/agent-backend) — LangGraph 后端（:2024），SQLite 对话持久化，工具集 `check_order / ask_peer / message_peer / sandbox_exec / save_skill / run_skill / list_skills / voice_agent`；架构说明在其 `docs/ARCHITECTURE.md`（三层划分、安全盒在工具层的接法）
 - **前端**：[Camusama/agent-chat-ui](https://github.com/Camusama/agent-chat-ui) — 聊天页 + 15 类设置页复刻（安全盒 UI 在「安全存储」类里，走服务端代理、令牌不进浏览器）；斜杠技能（沙箱真执行、结果写回线程）；页面语音模式（同一线程同一 agent，本机 Whisper 识别 + Piper 朗读）
 - **Voice 子 agent**（在 agent-backend 的 `voice/`）：Pipecat 1.19 管道 + **快慢脑**——快脑（haiku 档）实时接话垫场，难事委派慢脑（= 主 agent 本人）后台办理、结果回注播报；Twilio 外呼面已备，差使用者自己的 Twilio 凭据；公网入口在接 Twilio 之前先撤下
-- **开发基建**：Cloudflare 命名隧道 `muse-replica`（`replica.896324.xyz` 主前端、`api.896324.xyz` 后端）——本地页面只能经隧道被外部浏览器检查
+- **开发基建**：Cloudflare 命名隧道 `muse-replica`（公网只有 `replica.896324.xyz` 主前端；后端只听本机，`api.896324.xyz` 已于 2026-12-29 撤下）——本地页面只能经隧道被外部浏览器检查
 
 ## 五、差距清单与升级路径（新项目按这个顺序补）
 
