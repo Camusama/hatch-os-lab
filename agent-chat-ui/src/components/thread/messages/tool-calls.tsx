@@ -89,6 +89,7 @@ const HIDDEN_ARGS = new Set([
   "from_checkpoint",
   "wake",
   "reply",
+  "target",
 ]);
 
 function ToolCallCard({

@@ -35,13 +35,33 @@ run = lambda cmd, **k: vm_host.HostProvider().exec("host", cmd, **k)  # noqa: E7
 r = run("pwd; echo err >&2; exit 3")
 check("从专用文件夹开始，输出合流，退出码照实", (r["output"], r["exit"], "error" in r), (f"{WS}\nerr\n", 3, False))
 check("后端的口令和连接串不带过去", "secret" in run("env")["output"], False)
+q = """printf '%s|' "a  b" '$HOME' "it's" "\\\\"; echo; echo 中文 >&2; for n in $(seq 3 250); do { true >&$n; } 2>/dev/null && echo leak$n; done; true"""
+check("引号、中文原样执行，没有多带文件口子", run(q)["output"].splitlines(), ["a  b|$HOME|it's|\\|", "中文"])
+import threading  # noqa: E402
+# 后端句柄多的时候，管道号会是三位数
+held = [os.open(os.devnull, os.O_RDONLY) for _ in range(120)]
+got = []
+ts = [threading.Thread(target=lambda i=i: got.append(run(f"echo {i}")["output"] == f"{i}\n")) for i in range(8)]
+[t.start() for t in ts], [t.join() for t in ts], [os.close(f) for f in held]
+check("句柄多、并发跑，各拿各的输出", got, [True] * 8)
 run("cd /tmp; X=1")
 check("每条命令各自独立", run("pwd; echo [$X]")["output"], f"{WS}\n[]\n")
 t = time.monotonic()
 r = run("echo a; sleep 30", timeout=1)
 check("超时：停掉，说明原因，已有的输出还在", (r["exit"], "timed out" in r["error"], r["output"], time.monotonic() - t < 5), (None, True, "a\n", True))
-r = run("sleep 47.31 & echo done")
-check("后台进程不拖住结果，也不留在电脑上", (r["output"], r["exit"], os.system("pgrep -f 'sleep 47.31' >/dev/null") != 0), ("done\n", 0, True))
+r = run("sleep 40 & echo $!")
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+time.sleep(0.2)
+check("后台进程不拖住结果，也不留在电脑上", (r["exit"], r["ms"] < 5000, alive(int(r["output"]))), (0, True, False))
 r = run("yes", timeout=10)
 check("刷屏的命令读到上限就停", ("太多" in r["error"], len(r["output"]) < 9000), (True, True))
 r = run("exec >&- 2>&-; sleep 30", timeout=1)
@@ -58,6 +78,8 @@ check("批文分端：沙箱批过的，在本地电脑要重新批", P.action_c
 # ---- 3 从工具走一遍：过闸、弹卡、换端
 state = {"compute": "host", "level": "approve-for-me"}
 approved, authed, touched = set(), [], []
+check("后端不在 Mac 上就没有这一端", bool(vm_host.HostProvider().missing()), sys.platform != "darwin")
+vmprovider._host.missing = lambda: ""   # CI 在 Linux 上跑，下面照样当它可用
 computes.current = lambda: state["compute"]
 gate.effective_level = lambda: state["level"]
 gate.is_approved = lambda sha: sha in approved

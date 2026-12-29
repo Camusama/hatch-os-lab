@@ -16,6 +16,9 @@ from agent.vm_base import VMProvider
 
 MAX_OUTPUT = 8000                  # 与沙箱守护进程一致，超过就截断
 READ_LIMIT = 20 * 1024 * 1024      # 刷屏的命令读到这么多就停掉，不把内存撑满
+# 后端进程里的库会在起子进程的那一瞬往标准错误写自己的日志（grpc，真页面上见过），会混进命令的输出。
+# 所以先把标准输出丢掉，等 bash 起来了再接到专门的管道上。
+_LAUNCH = 'eval "exec 1>&$1 2>&1 $1>&-"; exec /bin/bash -c "$0"'
 _DRAIN_S = 0.3                     # 命令本身结束后，再等这么久收尾巴上的输出
 
 
@@ -30,9 +33,9 @@ def _clean_env() -> dict:
             "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"}
 
 
-def _collect(p: subprocess.Popen, timeout: float) -> tuple[bytes, str]:
+def _collect(p: subprocess.Popen, fd: int, timeout: float) -> tuple[bytes, str]:
     """边跑边读，返回 (开头那段输出, 没正常跑完的原因)。"""
-    kept, total, fd = b"", 0, p.stdout.fileno()
+    kept, total = b"", 0
     deadline, ended = time.monotonic() + timeout, None
     while True:
         now = time.monotonic()
@@ -84,13 +87,21 @@ class HostProvider(VMProvider):
         home = workspace()
         home.mkdir(mode=0o700, parents=True, exist_ok=True)
         t0 = time.monotonic()
-        p = subprocess.Popen(["/bin/bash", "-c", cmd], cwd=home, env=_clean_env(), stdin=subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        out_r, out_w = os.pipe()
         try:
-            raw, why = _collect(p, timeout)
+            p = subprocess.Popen(["/bin/bash", "-c", _LAUNCH, cmd, str(out_w)], cwd=home, env=_clean_env(),
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 pass_fds=(out_w,), start_new_session=True)
+        except OSError:
+            os.close(out_r)
+            raise
+        finally:
+            os.close(out_w)
+        try:
+            raw, why = _collect(p, out_r, timeout)
         finally:
             _kill_group(p)
-            p.stdout.close()
+            os.close(out_r)
             p.wait()
         text = raw.decode(errors="replace")
         if len(text) > MAX_OUTPUT:
