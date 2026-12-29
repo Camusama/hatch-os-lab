@@ -9,6 +9,7 @@ import sys
 
 for k in ("DATABASE_URL", "LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "FETCH_ALLOW"):
     os.environ.pop(k, None)
+os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull   # 别把模拟动作写进真的事件日志
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 from agent import warden_lease  # noqa: E402
 

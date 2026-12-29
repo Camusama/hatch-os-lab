@@ -23,6 +23,8 @@ kind 全集（EVENT_KINDS）：
   child_spawned    派出子对话（sub_id / task 预览 / wake）
   child_finished   子对话终态（sub_id / status / 回音是否已写入主对话时间线）
   step_limit       步数上限临近/触发（remaining_steps）
+  touched          真的动过 VM 或文件层（target: vm|fs / op / detail）；执行成功后才写，
+                   给界面「架构状态」用，不算任务步骤
   pace_switch      协调器切档（from / to / reason / conditions；thread_id 固定为 "-"）
   run_finished     终止（outcome: succeeded|failed|interrupted|step_limit，带原因）
 """
@@ -38,7 +40,7 @@ EVENT_KINDS = (
     "run_started", "message", "step", "tool_proposed", "tool_gated",
     "tool_executed", "interrupted", "resumed", "compaction",
     "child_spawned", "child_finished", "parent_woken", "dispatch_required", "step_limit", "run_finished",
-    "pace_switch",
+    "pace_switch", "touched",
 )
 
 _FILE = Path(os.environ.get(
@@ -56,6 +58,7 @@ create table if not exists loop_events (
   payload jsonb not null default '{}'::jsonb
 );
 create index if not exists loop_events_thread on loop_events (thread_id, id);
+create index if not exists loop_events_touched on loop_events ((payload->>'target'), id) where kind = 'touched';
 """
 
 _lock = threading.Lock()

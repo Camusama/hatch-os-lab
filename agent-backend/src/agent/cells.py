@@ -139,6 +139,27 @@ def vm_state(state: str | None, transition: str | None, age_s: float | None, up:
     return "sleeping" if state == "sleeping" else "stopped"   # stopped：没走休眠流程就停了
 
 
+RECENT_MAX = 3
+
+
+def _recent(c, target: str) -> list[dict]:
+    """最近真的发生过的动作，新的在前。来自 loop_events 的 touched 记录（执行成功后才写）。"""
+    rows = c.execute("select id, ts, payload->>'op', payload->>'detail' from loop_events "
+                     "where kind='touched' and payload->>'target'=%s order by id desc limit %s",
+                     (target, RECENT_MAX)).fetchall()
+    return [{"id": r[0], "at": r[1].isoformat(), "op": r[2], "detail": r[3]} for r in rows]
+
+
+def _activity() -> dict:
+    """读不到就给 None，界面照实说读不到，不当成「没有动作」。"""
+    try:
+        with db.connect() as c:
+            return {t: _recent(c, t) for t in ("vm", "fs")}
+    except Exception as exc:
+        _log.warning("读最近动作失败：%s", exc)
+        return {"vm": None, "fs": None}
+
+
 def _vm() -> dict:
     out = {"cell": VM, "last_activity_at": None, "changed_at": None,
            "idle_sleep_minutes": float(os.environ.get("CELL_IDLE_SLEEP_MINUTES", "15"))}
@@ -183,7 +204,8 @@ def arch_status() -> dict:
     except Exception as exc:
         _log.warning("读 VM 状态失败：%s", exc)
         vm = {"cell": VM, "state": "unknown"}
-    return {"vm": vm, "fs": _fs()}
+    act = _activity()
+    return {"vm": {**vm, "recent": act["vm"]}, "fs": {**_fs(), "recent": act["fs"]}}
 
 
 def _busy() -> str | None:

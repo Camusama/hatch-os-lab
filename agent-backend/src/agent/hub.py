@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import hashlib
+import ast
 import json
 import os
 import re
@@ -637,6 +638,16 @@ def _step_label(kind: str, p: dict) -> str:
     return kind
 
 
+def _full_command(p: dict) -> str | None:
+    """sandbox_exec 的完整命令。入参是字典的文本；旧记录截断过、解析不了，返回 None。"""
+    if p.get("tool") != "sandbox_exec":
+        return None
+    try:
+        return ast.literal_eval(p.get("input") or "")["command"]
+    except (ValueError, SyntaxError, KeyError, TypeError):
+        return None
+
+
 def task_progress(task_id: str) -> dict | None:
     """进度来自后端真实记录：子对话读它线程上的 loop_events（run/step/tool 事件），
     其余任务读 agent_task_events。没有记录的字段返回 null，由前端如实显示「暂无」。"""
@@ -677,7 +688,7 @@ def task_progress(task_id: str) -> dict | None:
             until = (finished + _dt.timedelta(seconds=30)) if finished else now
             rows = c.execute(
                 "select id, ts, kind, step, run_id, payload from loop_events "
-                "where thread_id=%s and ts >= %s and ts <= %s order by id",
+                "where thread_id=%s and kind <> 'touched' and ts >= %s and ts <= %s order by id",
                 (child, begin - _dt.timedelta(seconds=1 if begin == started else 0), until)).fetchall()
             if rows:
                 out["source"] = "loop_events"
@@ -707,7 +718,8 @@ def task_progress(task_id: str) -> dict | None:
                             out["step_limit"] = p["limit"]
                     elif kind == "tool_proposed" and st is not None:
                         out["step"] = max(out["step"] or 0, st)
-                    steps.append({"at": ts.isoformat(), "kind": kind, "step": st, "label": label})
+                    steps.append({"at": ts.isoformat(), "kind": kind, "step": st, "label": label,
+                                  "command": _full_command(p) if kind == "tool_proposed" else None})
                 out["steps"] = steps
                 out["current"] = steps[-1]["label"]
                 if task["status"] in TERMINAL:

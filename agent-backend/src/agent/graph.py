@@ -224,6 +224,7 @@ def _exec_via_provider(prov, cell: str, env: str, command: str,
         return f"执行失败：{r['error']}"
     if env == "main":
         _touch_cell("sandbox")
+        _touched("vm", "exec", command)
     return (f"$ {command}\n{r.get('output', '')}{_exec_error(r)}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session} · env={env}]")
 
@@ -262,6 +263,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extr
         return f"执行失败：{r['error']}"
     if env == "main":
         _touch_cell("sandbox")
+        _touched("vm", "exec", command)
     elif env.startswith("fork-"):
         _touch_cell(env)
     return (f"$ {command}\n{r.get('output', '')}{_exec_error(r)}"
@@ -379,6 +381,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
         return f"运行失败：{r['error']}"
     if env == "main":
         _touch_cell("sandbox")
+        _touched("vm", "skill", f"{name} {skill_args}".strip())
     return (f"$ skill {name} {skill_args}\n{r.get('output', '')}{_exec_error(r)}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · env={env}]")
 
@@ -746,6 +749,27 @@ def _home_api(path_qs: str) -> str:
         return f"家目录 API 出错：{e}"
 
 
+def _touched(target: str, op: str, detail: str) -> None:
+    """记一笔真的发生过的动作（target: vm | fs），给界面「架构状态」显示。
+    只在动作成功之后调；被拦下、没跑成、没读到的都不记。"""
+    _ev("touched", target=target, op=op, detail=detail[:300])
+
+
+def _home_ok(raw: str) -> bool:
+    return not raw.startswith(('{"error"', "家目录 API 出错"))
+
+
+def _home_look(op: str, path: str) -> str:
+    """助手读一个文件（read）或看一个目录（list），读到了就记一笔。
+    派单时自动装载帮手设定（_load_custom_agent、_custom_agent_roster）不走这里：
+    那是每次都发生的内部动作，记了会把真正的读写挤出最近 3 条。"""
+    import urllib.parse
+    raw = _home_api(f"/{op}?path=" + urllib.parse.quote(path))
+    if _home_ok(raw):
+        _touched("fs", op, path)
+    return raw
+
+
 SKILL_PURPOSE_MAX = 120
 
 
@@ -789,7 +813,7 @@ def _home_skills() -> list[tuple[str, str]]:
     """扫家目录 skills/，返回有说明书（SKILL.md）的技能 [(名字, 一句话用途)]。
     每次现读、不缓存：增删改说明书立刻生效。文件服务出错时抛异常，不当成「没有技能」。"""
     import urllib.parse
-    raw = _home_api("/list?path=skills")
+    raw = _home_look("list", "skills")
     try:
         entries = json.loads(raw)["entries"]
     except Exception:
@@ -833,7 +857,7 @@ def load_skill(name: str) -> str:
     （执行型技能），这个只是把说明书读进上下文（指令型技能）。"""
     import urllib.parse
     try:
-        out = _home_api("/read?path=" + urllib.parse.quote(f"skills/{name}/SKILL.md"))
+        out = _home_look("read", f"skills/{name}/SKILL.md")
     except Exception as e:
         return f"加载技能失败：{e}"
     if "not a file" in str(out)[:200]:
@@ -876,7 +900,7 @@ def read_home_file(path: str) -> str:
     只读 API，不需要 VM 启动；只读，不能写。"""
     import urllib.parse
     try:
-        return _home_api("/read?path=" + urllib.parse.quote(path))
+        return _home_look("read", path)
     except Exception as e:
         return f"读文件失败：{e}"
 
@@ -898,6 +922,7 @@ def _home_write_receipt(path: str, rid: str) -> str:
             rec = None   # 状态暂时查不到，接着等
         st = (rec or {}).get("status", "pending")
         if st == "applied":
+            _touched("fs", "write", path)
             return f"已写好：{path} 已经写进文件，现在就读得到。这一步没有用到 VM，它睡着也不影响。"
         if st != "pending":
             return f"没有写成：{path} 这次写入被文件服务作废了（{st}），文件内容没有因此改变。"
@@ -1572,7 +1597,7 @@ def check_subconversations() -> str:
 @tool
 def list_custom_agents() -> str:
     """列出家目录 agents/ 里定义的 Custom Agent（名字 + 用途）。"""
-    raw = _home_api("/list?path=agents")
+    raw = _home_look("list", "agents")
     try:
         names = [e.rstrip("/") for e in json.loads(raw)["entries"]
                  if e.endswith("/") and not e.startswith("_")]
@@ -1846,6 +1871,7 @@ def _routine_materials(name):
         lines = raw.splitlines()
         seen = int(cur.get("inbox", "0"))
         if len(lines) > seen:
+            _touched("fs", "read", "inbox.log")   # 定时空查不记，否则几分钟就占满最近 3 条
             parts.append("【inbox 新增】\n" + "\n".join(lines[seen:][-20:]))
             newcur["inbox"] = str(len(lines))
     since = float(cur.get("subs", "0"))

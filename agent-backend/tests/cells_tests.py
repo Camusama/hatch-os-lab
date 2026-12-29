@@ -97,5 +97,40 @@ cells.sleep_cell = lambda *a: (False, "boom")
 check("停机失败如实报错", hib("running")[0], 502)
 cells.sleep_cell = lambda *a: (False, None)
 check("刚好被用到", hib("running")[0], 409)
+
+# ---- 最近动作：最多 3 条、新的在前；读不到给 None，不冒充「没有」
+import datetime as _dt  # noqa: E402
+
+
+class _Rows:
+    def __init__(self, rows): self.rows = rows
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def execute(self, q, a):
+        got = [r for r in reversed(self.rows) if r[4] == a[0]][:a[1]]
+        return type("R", (), {"fetchall": lambda _s: [r[:4] for r in got]})()
+
+
+_t = _dt.datetime(2026, 12, 28, tzinfo=_dt.timezone.utc)
+_real = cells.db.connect
+cells.db.connect = lambda *a, **k: _Rows([(i, _t, "exec", f"c{i}", "vm") for i in range(5)] + [(9, _t, "read", "a.md", "fs")])
+_a = cells._activity()
+check("VM 只留最近 3 条、新的在前", [x["detail"] for x in _a["vm"]], ["c4", "c3", "c2"])
+check("文件的记录不混进 VM", [x["detail"] for x in _a["fs"]], ["a.md"])
+
+
+def _down(*a, **k):
+    raise OSError("down")
+
+
+cells.db.connect = _down
+check("读不到就说读不到", cells._activity(), {"vm": None, "fs": None})
+cells.db.connect = _real
+
+from agent import hub  # noqa: E402
+_long = "python3 -c \"print('a', 'b')\"\n" + "x" * 500
+check("任务卡拿得到完整命令", hub._full_command({"tool": "sandbox_exec", "input": str({"command": _long})}), _long)
+check("截断过的旧记录不冒充完整", hub._full_command({"tool": "sandbox_exec", "input": "{'command': 'ab…"}), None)
+
 print("\n失败", BAD)
 sys.exit(bool(BAD))

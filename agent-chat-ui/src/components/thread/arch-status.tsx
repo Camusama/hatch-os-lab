@@ -4,13 +4,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 type VmState = "running" | "sleeping" | "waking" | "going_to_sleep" | "stopped" | "unknown";
+type Recent = { id: number; at: string; op: string; detail: string }[] | null;
 type Arch = {
-  vm: { state: VmState; last_activity_at?: string | null; idle_sleep_minutes?: number };
+  vm: { state: VmState; last_activity_at?: string | null; idle_sleep_minutes?: number; recent?: Recent };
   fs: {
     state: "connected" | "disconnected";
     latency_ms?: number;
     pending_writes?: number;
     reason?: string;
+    recent?: Recent;
   };
 };
 
@@ -23,11 +25,11 @@ const VM: Record<VmState, { label: string; dot: string }> = {
   unknown: { label: "状态不明", dot: "bg-ink-tertiary/50" },
 };
 
-const ago = (iso?: string | null) => {
-  if (!iso) return "";
+const since = (iso: string) => {
   const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-  return m < 1 ? "刚刚用过" : m < 60 ? `${m} 分钟前用过` : `${Math.floor(m / 60)} 小时前用过`;
+  return m < 1 ? "刚刚" : m < 60 ? `${m} 分钟前` : m < 1440 ? `${Math.floor(m / 60)} 小时前` : `${Math.floor(m / 1440)} 天前`;
 };
+const ago = (iso?: string | null) => (iso ? `${since(iso)}用过` : "");
 
 const vmHint = (vm: Arch["vm"]) => {
   switch (vm.state) {
@@ -74,6 +76,29 @@ function Row({ id, name, state, dot, label, hint, children }: {
       </div>
       {children}
     </div>
+  );
+}
+
+const OP: Record<string, string> = { exec: "运行", skill: "技能", read: "读了", list: "看了目录", write: "写了" };
+
+/** 最近 3 条真实动作，新的在上；后端执行成功才记，随状态一起刷新。太长的截断，完整命令在任务卡里。 */
+function RecentList({ id, items, empty }: { id: string; items?: Recent; empty: string }) {
+  if (!items?.length)
+    return (
+      <div data-testid={`arch-${id}-recent`} className="text-ink-tertiary -mt-1.5 text-[11px] leading-4">
+        {items ? empty : "最近的动作暂时读不到"}
+      </div>
+    );
+  return (
+    <ul data-testid={`arch-${id}-recent`} className="border-edge -mt-1 space-y-0.5 border-l-[0.5px] pl-2.5 text-[11px] leading-4">
+      {items.map((e) => (
+        <li key={e.id} className="flex items-baseline gap-1.5">
+          <span className="text-ink-tertiary shrink-0">{OP[e.op] ?? e.op}</span>
+          <span className="text-ink-secondary min-w-0 flex-1 truncate font-mono">{e.detail}</span>
+          <span className="text-ink-tertiary shrink-0">{since(e.at)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -158,6 +183,9 @@ export function ArchStatus() {
           休眠
         </button>
       </Row>
+      {(vm.state === "running" || vm.state === "waking") && (
+        <RecentList id="vm" items={vm.recent} empty="还没有运行命令的记录" />
+      )}
       {err && <div role="alert" className="text-danger text-xs">{err}</div>}
       <Row
         id="fs"
@@ -167,6 +195,7 @@ export function ArchStatus() {
         label={loading ? "读取中…" : fs ? (fs.state === "connected" ? "已连接" : "未连接") : "状态不明"}
         hint={fs ? fsHint(fs) : ""}
       />
+      {fs && <RecentList id="fs" items={fs.recent} empty="还没有读写文件的记录" />}
     </section>
   );
 }

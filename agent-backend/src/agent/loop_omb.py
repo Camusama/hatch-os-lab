@@ -355,9 +355,11 @@ class LoopEventHandler(BaseCallbackHandler):
 
     def on_tool_start(self, serialized, input_str, *, run_id, metadata=None, **kw):
         self._tool[str(run_id)] = self._tid(metadata)
+        name = (serialized or {}).get("name") or kw.get("name")
         ev.emit("tool_proposed", self._tid(metadata), step=(metadata or {}).get("langgraph_step"),
-                run_id=run_id, tool=(serialized or {}).get("name") or kw.get("name"),
-                input=ev.preview(input_str),
+                run_id=run_id, tool=name,
+                # 命令要能在任务卡里看全，其余参数只留预览
+                input=ev.preview(input_str, 8000 if name == "sandbox_exec" else 240),
                 **({"tool_call_id": kw["tool_call_id"]} if kw.get("tool_call_id") else {}))
 
     def on_tool_end(self, output, *, run_id, **kw):

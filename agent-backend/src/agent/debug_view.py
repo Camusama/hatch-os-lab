@@ -103,7 +103,7 @@ def _events(c, tid: str, run_ids: list[str]) -> tuple[list[str], list[tuple]]:
     rows = []
     for a, b in windows:
         rows += c.execute(
-            "select id, ts, kind, step, run_id, payload from loop_events where thread_id=%s "
+            "select id, ts, kind, step, run_id, payload from loop_events where thread_id=%s and kind <> 'touched' "
             "and id >= %s and (%s::bigint is null or id < %s) order by id", (tid, a, b, b)).fetchall()
     return runs, rows
 

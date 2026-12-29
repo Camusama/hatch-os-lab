@@ -33,7 +33,7 @@ import { useQueryState, parseAsBoolean } from "nuqs";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 import { ConversationRail } from "./conversation-rail";
 import { TaskPanel } from "./task-panel";
-import { useSideDrawer } from "./side-drawer";
+import { HEADER_H, useSideDrawer } from "./side-drawer";
 import { getContentString } from "./utils";
 import { useHub } from "@/providers/Hub";
 import { toast } from "sonner";
@@ -411,19 +411,20 @@ export function Thread() {
   );
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden">
+    // 贴住可见区域四边，高度不靠 vh/dvh 换算，地址栏收起或展开都撑满
+    <div style={{ position: "fixed", inset: 0, display: "flex", overflow: "hidden" }}>
       <ConversationRail open={drawer === "left"} onClose={closeDrawer} />
       {drawer && (
         <div
           data-testid="drawer-backdrop"
           aria-hidden
           onClick={closeDrawer}
-          className="animate-in fade-in-0 fixed inset-0 z-30 bg-black/40 duration-200 xl:hidden"
+          style={{ position: "fixed", inset: `${HEADER_H}px 0 0 0`, zIndex: 30 }}
+          className="animate-in fade-in-0 bg-black/40 duration-200"
         />
       )}
 
       <div
-        inert={!!drawer}
         className={cn(
           "grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_0fr] transition-all duration-500",
           artifactOpen && "grid-cols-[3fr_2fr]",
@@ -451,14 +452,15 @@ export function Thread() {
         >
           <header
             data-testid="chat-header"
-            className="relative z-10 flex h-[52px] shrink-0 items-center justify-between gap-3 px-4 max-xl:px-3"
+            style={{ height: HEADER_H }}
+            className="relative z-10 flex shrink-0 items-center justify-between gap-3 px-3"
           >
             <div className="flex min-w-0 items-center gap-1">
               <span
                 data-testid="header-avatar"
                 role="img"
                 aria-label="Muse 头像"
-                className="bg-ink text-app mr-1 flex size-8 shrink-0 items-center justify-center rounded-full text-[15px] leading-none font-semibold select-none xl:hidden"
+                className="bg-ink text-app mr-1 flex size-8 shrink-0 items-center justify-center rounded-full text-[15px] leading-none font-semibold select-none"
               >
                 M
               </span>
@@ -469,7 +471,7 @@ export function Thread() {
                 title="打开左侧栏"
                 aria-expanded={drawer === "left"}
                 onClick={() => openDrawer("left")}
-                className="text-ink-secondary hover:text-ink hover:bg-menu-hover flex size-9 shrink-0 items-center justify-center rounded-lg xl:hidden"
+                className="text-ink-secondary hover:text-ink hover:bg-menu-hover flex size-9 shrink-0 items-center justify-center rounded-lg"
               >
                 <PanelLeft className="size-[18px]" />
               </button>
@@ -497,14 +499,14 @@ export function Thread() {
                 title="打开右侧栏"
                 aria-expanded={drawer === "right"}
                 onClick={() => openDrawer("right")}
-                className="text-ink-secondary hover:text-ink hover:bg-menu-hover flex size-9 shrink-0 items-center justify-center rounded-lg xl:hidden"
+                className="text-ink-secondary hover:text-ink hover:bg-menu-hover flex size-9 shrink-0 items-center justify-center rounded-lg"
               >
                 <PanelRight className="size-[18px]" />
               </button>
             </div>
           </header>
 
-          <StickToBottom className="relative flex-1 overflow-hidden" initial="instant">
+          <StickToBottom inert={!!drawer} className="relative flex-1 overflow-hidden" initial="instant">
             <ScrollMemory
               threadId={threadId}
               settled={!!threadId && stream.loadedThreadId === threadId}
@@ -793,7 +795,7 @@ export function Thread() {
             artifactOpen ? "border-l" : "pointer-events-none",
           )}
           aria-hidden={!artifactOpen}
-          inert={!artifactOpen}
+          inert={!artifactOpen || !!drawer}
         >
           <div className="absolute inset-0 flex min-w-[30vw] flex-col">
             <div className="grid grid-cols-[1fr_auto] border-b p-4">

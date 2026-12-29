@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { useHub, HubTask, TaskStatus } from "@/providers/Hub";
 import { approvalContent, approvalReason, kindLabel, plainResult, plainStep, taskTitle, toolLabel } from "@/lib/plain-words";
 import { ArchStatus } from "./arch-status";
+import { drawerStyle } from "./side-drawer";
 import { getScroll, saveScroll, restoreTop, isAtBottomEl } from "@/lib/scroll-memory";
 
 /** 预览用纯文本：剥掉常见 markdown 标记符号（不做富文本渲染）。 */
@@ -55,7 +56,7 @@ type Progress = {
   current: string | null;
   source: "loop_events" | "task_events";
   approval: Approval | null;
-  steps: { at: string; kind: string; step: number | null; label: string }[];
+  steps: { at: string; kind: string; step: number | null; label: string; command?: string | null }[];
 };
 
 const fmtDur = (ms: number) => {
@@ -175,8 +176,8 @@ function TaskProgress({ t }: { t: HubTask }) {
       {p.steps.length > 0 && (
         <ol className="text-ink-secondary border-edge mt-1.5 max-h-48 space-y-1 overflow-y-auto overscroll-contain border-l-[0.5px] pl-2.5">
           {p.steps.map((e, i) => (
-            <li key={i} className="break-words">
-              +{fmtDur(new Date(e.at).getTime() - start)} · {plainStep(e.label)}
+            <li key={i} className="break-words whitespace-pre-wrap">
+              +{fmtDur(new Date(e.at).getTime() - start)} · {e.command ? `运行命令：${e.command}` : plainStep(e.label)}
             </li>
           ))}
         </ol>
@@ -232,7 +233,7 @@ function TaskCard({ t, convName }: { t: HubTask; convName: string }) {
   );
 }
 
-/** 右栏：只显示当前对话派出的任务（任务名 / 真实状态 / 所属对话），状态实时变化，完成后带结果。1280 以下是抽屉。 */
+/** 右栏：只显示当前对话派出的任务（任务名 / 真实状态 / 所属对话），状态实时变化，完成后带结果。任何宽度下都是抽屉。 */
 export function TaskPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { tasks: allTasks, main, sides, live } = useHub();
   const [threadId] = useQueryState("threadId");
@@ -272,11 +273,8 @@ export function TaskPanel({ open, onClose }: { open: boolean; onClose: () => voi
   return (
     <aside
       data-testid="task-panel"
-      className={cn(
-        "bg-panel border-edge relative flex h-dvh min-h-0 w-[320px] shrink-0 flex-col overflow-hidden border-l-[0.5px]",
-        "max-xl:shadow-float max-xl:animate-in max-xl:slide-in-from-right max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-40 max-xl:w-[360px] max-xl:max-w-[88vw] max-xl:duration-200",
-        !open && "max-xl:hidden",
-      )}
+      style={drawerStyle("right", open)}
+      className="bg-panel border-edge shadow-float animate-in slide-in-from-right min-h-0 flex-col overflow-hidden border-l-[0.5px] duration-200"
     >
       <button
         type="button"
@@ -284,7 +282,7 @@ export function TaskPanel({ open, onClose }: { open: boolean; onClose: () => voi
         aria-label="关闭右侧栏"
         title="关闭右侧栏"
         onClick={onClose}
-        className="text-ink-secondary hover:bg-menu-hover hover:text-ink absolute top-2 right-2.5 flex size-9 items-center justify-center rounded-lg xl:hidden"
+        className="text-ink-secondary hover:bg-menu-hover hover:text-ink absolute top-2 right-2.5 flex size-9 items-center justify-center rounded-lg"
       >
         <XIcon className="size-[18px]" />
       </button>
