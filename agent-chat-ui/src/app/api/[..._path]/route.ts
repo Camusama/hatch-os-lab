@@ -7,8 +7,15 @@ export const dynamic = "force-dynamic";
 
 async function handle(req: NextRequest) {
   const path = req.nextUrl.pathname.replace(/^\/api\//, "");
-  if (!allowed(req.method, path)) return Response.json({ error: "not found" }, { status: 404 });
+  if (!allowed(req.method, path))
+    return Response.json({ error: "not found" }, { status: 404 });
   return forward(req, path);
 }
 
-export { handle as GET, handle as POST, handle as PUT, handle as PATCH, handle as DELETE };
+export {
+  handle as GET,
+  handle as POST,
+  handle as PUT,
+  handle as PATCH,
+  handle as DELETE,
+};

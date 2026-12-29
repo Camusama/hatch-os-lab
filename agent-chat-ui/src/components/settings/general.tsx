@@ -52,33 +52,89 @@ function EnginePaceCard() {
     ts && pace?.now ? `${Math.max(0, Math.round(pace.now - ts))} 秒前` : "—";
   const iv = pace?.intervals_ms;
   const fmt = (ms?: number) =>
-    ms == null ? "—" : ms >= 60000 ? `${ms / 60000} 分钟` : ms >= 1000 ? `${ms / 1000} 秒` : `${ms} 毫秒`;
+    ms == null
+      ? "—"
+      : ms >= 60000
+        ? `${ms / 60000} 分钟`
+        : ms >= 1000
+          ? `${ms / 1000} 秒`
+          : `${ms} 毫秒`;
   return (
     <Card title="助手的运行方式">
       <div data-testid="engine-card">
-        <Row k="当前方式" v={<span data-testid="engine-name" data-engine={eng?.engine}>{eng ? (ENGINE[eng.engine]?.[0] ?? eng.engine) : "…"}</span>} />
-        <Row k="说明" v={eng ? (ENGINE[eng.engine]?.[1] ?? eng.label) : "…"} />
+        <Row
+          k="当前方式"
+          v={
+            <span
+              data-testid="engine-name"
+              data-engine={eng?.engine}
+            >
+              {eng ? (ENGINE[eng.engine]?.[0] ?? eng.engine) : "…"}
+            </span>
+          }
+        />
+        <Row
+          k="说明"
+          v={eng ? (ENGINE[eng.engine]?.[1] ?? eng.label) : "…"}
+        />
         <Row
           k="可选方式"
-          v={eng ? eng.available.map((x: any) => ENGINE[x.name]?.[0] ?? x.name).join(" / ") : "…"}
+          v={
+            eng
+              ? eng.available
+                  .map((x: any) => ENGINE[x.name]?.[0] ?? x.name)
+                  .join(" / ")
+              : "…"
+          }
         />
-        <Row k="切换方式" v="需要在后台改配置并重启，这里不能切换" />
+        <Row
+          k="切换方式"
+          v="需要在后台改配置并重启，这里不能切换"
+        />
         <Row
           k="能力"
           v={
             eng
               ? Object.entries(eng.capabilities)
-                  .map(([k, v]) => `${CAPABILITY[k] ?? k}${v ? "" : "（没有）"}`)
+                  .map(
+                    ([k, v]) => `${CAPABILITY[k] ?? k}${v ? "" : "（没有）"}`,
+                  )
                   .join("、")
               : "…"
           }
         />
       </div>
-      <div data-testid="pace-card" className="mt-2 border-t pt-2">
-        <Row k="后台检查节奏" v={<b data-testid="pace-tier" data-tier={pace?.tier}>{pace ? (PACE_TIER[pace.tier] ?? pace.tier) : "…"}</b>} />
-        <Row k="从何时开始" v={ago(pace?.since)} />
-        <Row k="上次切换原因" v={paceReason(pace?.history?.length ? pace.history[pace.history.length - 1].reason : pace?.reason)} />
-        <Row k="现在的依据" v={paceReason(pace?.reason)} />
+      <div
+        data-testid="pace-card"
+        className="mt-2 border-t pt-2"
+      >
+        <Row
+          k="后台检查节奏"
+          v={
+            <b
+              data-testid="pace-tier"
+              data-tier={pace?.tier}
+            >
+              {pace ? (PACE_TIER[pace.tier] ?? pace.tier) : "…"}
+            </b>
+          }
+        />
+        <Row
+          k="从何时开始"
+          v={ago(pace?.since)}
+        />
+        <Row
+          k="上次切换原因"
+          v={paceReason(
+            pace?.history?.length
+              ? pace.history[pace.history.length - 1].reason
+              : pace?.reason,
+          )}
+        />
+        <Row
+          k="现在的依据"
+          v={paceReason(pace?.reason)}
+        />
         <Row
           k="多久检查一次"
           v={`忙时 ${fmt(iv?.busy)} / 等你批准时 ${fmt(iv?.parked)} / 空闲时 ${fmt(iv?.idle)}`}
@@ -93,10 +149,20 @@ function EnginePaceCard() {
         />
         <Row
           k="最近唤醒"
-          v={pace ? `${wakeReason(pace.last_wake_reason)}（${ago(pace.last_wake_at)}，共 ${pace.wakes} 次）` : "—"}
+          v={
+            pace
+              ? `${wakeReason(pace.last_wake_reason)}（${ago(pace.last_wake_at)}，共 ${pace.wakes} 次）`
+              : "—"
+          }
         />
-        <Row k="切换次数 / 检查次数" v={pace ? `${pace.switches} / ${pace.ticks}` : "—"} />
-        <Row k="规则" v="有任务在做或刚有活动算忙时；只剩等你批准的算等你批准时；都没有算空闲时" />
+        <Row
+          k="切换次数 / 检查次数"
+          v={pace ? `${pace.switches} / ${pace.ticks}` : "—"}
+        />
+        <Row
+          k="规则"
+          v="有任务在做或刚有活动算忙时；只剩等你批准的算等你批准时；都没有算空闲时"
+        />
       </div>
     </Card>
   );
@@ -108,14 +174,16 @@ export function GeneralSection({ sys }: { sys: Sys }) {
   // 只在用户点击时切换（以前 effect 用初始值 "dark" 在挂载时先强制变深色，再被存储值改回，存在竞态）
   const setAppearance = (v: string) => {
     setAppearanceRaw(v);
-    const dark =
-      v === "dark";
+    const dark = v === "dark";
     document.documentElement.classList.toggle("dark", dark);
   };
   return (
     <div>
       <Card title="本地账户">
-        <Row k="账户" v="Tianbo Yang" />
+        <Row
+          k="账户"
+          v="Tianbo Yang"
+        />
         <Row
           k="方案"
           v="在自己的电脑上运行，不按订阅计费"
@@ -123,7 +191,12 @@ export function GeneralSection({ sys }: { sys: Sys }) {
       </Card>
       <EnginePaceCard />
       <Card title="使用情况（真实计数）">
-        <Row k="对话" v={sys?.threads ? `${sys.threads.length} 条` : sys ? "暂时读不到" : "…"} />
+        <Row
+          k="对话"
+          v={
+            sys?.threads ? `${sys.threads.length} 条` : sys ? "暂时读不到" : "…"
+          }
+        />
         <Row
           k="自动保存的对话进度"
           v={
@@ -132,7 +205,12 @@ export function GeneralSection({ sys }: { sys: Sys }) {
               : "暂时读不到"
           }
         />
-        <Row k="安全盒条目" v={sys?.vaultEntries != null ? `${sys.vaultEntries} 条` : "暂时读不到"} />
+        <Row
+          k="安全盒条目"
+          v={
+            sys?.vaultEntries != null ? `${sys.vaultEntries} 条` : "暂时读不到"
+          }
+        />
         <Row
           k="收件箱消息"
           v={sys ? `${sys.inbox.total} 条` : "…"}
@@ -157,8 +235,7 @@ export function GeneralSection({ sys }: { sys: Sys }) {
         </div>
         <p className="text-muted-foreground mt-2 text-xs">
           这个偏好真实生效于：语音输入的识别语言、声音页的朗读语言。
-          界面文字目前只有中文，不会跟着切换。
-          助手说什么语言，跟着你的消息走。
+          界面文字目前只有中文，不会跟着切换。 助手说什么语言，跟着你的消息走。
         </p>
       </Card>
       <Card title="外观">

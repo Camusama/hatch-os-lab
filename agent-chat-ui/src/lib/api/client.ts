@@ -9,9 +9,17 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { method?: string; body?: unknown; signal?: AbortSignal; timeoutMs?: number };
+type Options = {
+  method?: string;
+  body?: unknown;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+};
 
-export async function api<T = unknown>(path: string, { method = "GET", body, signal, timeoutMs }: Options = {}): Promise<T> {
+export async function api<T = unknown>(
+  path: string,
+  { method = "GET", body, signal, timeoutMs }: Options = {},
+): Promise<T> {
   const r = await fetch(`/api/${path}`, {
     method,
     cache: "no-store",
@@ -22,7 +30,8 @@ export async function api<T = unknown>(path: string, { method = "GET", body, sig
     }),
   });
   const data = await r.json().catch(() => null);
-  if (!r.ok) throw new ApiError(r.status, String(data?.error ?? `HTTP ${r.status}`));
+  if (!r.ok)
+    throw new ApiError(r.status, String(data?.error ?? `HTTP ${r.status}`));
   return data as T;
 }
 

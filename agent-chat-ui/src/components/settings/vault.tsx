@@ -5,7 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
-import { addVaultEntry, editVaultEntry, listVaultEntries, removeVaultEntry, type VaultEntry } from "@/lib/api/vault";
+import {
+  addVaultEntry,
+  editVaultEntry,
+  listVaultEntries,
+  removeVaultEntry,
+  type VaultEntry,
+} from "@/lib/api/vault";
 import { toast } from "sonner";
 import { Card, Row } from "./shared";
 
@@ -108,10 +114,19 @@ function VaultForm({
         />
       </div>
       <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={busy || !ready}>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={busy || !ready}
+        >
           {busy ? "保存中…" : "保存"}
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={onCancel}
+        >
           取消
         </Button>
       </div>
@@ -170,7 +185,10 @@ export function VaultSection({ active }: { active: boolean }) {
       </div>
       {editing === "new" && (
         <Card title="新增条目">
-          <VaultForm onDone={done} onCancel={() => setEditing(null)} />
+          <VaultForm
+            onDone={done}
+            onCancel={() => setEditing(null)}
+          />
         </Card>
       )}
       {error && <p className="text-danger mb-3 text-sm">{error}</p>}
@@ -178,7 +196,10 @@ export function VaultSection({ active }: { active: boolean }) {
         <p className="text-muted-foreground text-sm">还没有条目。</p>
       )}
       {entries?.map((e) => (
-        <div key={e.id} data-testid={`vault-entry-${e.id}`}>
+        <div
+          key={e.id}
+          data-testid={`vault-entry-${e.id}`}
+        >
           <Card>
             {editing === e.id ? (
               <VaultForm
@@ -215,8 +236,14 @@ export function VaultSection({ active }: { active: boolean }) {
                     </Button>
                   </span>
                 </div>
-                <Row k="账号" v={e.username_hint} />
-                <Row k="绑定站点" v={e.bound_origin} />
+                <Row
+                  k="账号"
+                  v={e.username_hint}
+                />
+                <Row
+                  k="绑定站点"
+                  v={e.bound_origin}
+                />
               </>
             )}
           </Card>

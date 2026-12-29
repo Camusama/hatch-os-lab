@@ -7,12 +7,23 @@ import { NextRequest } from "next/server";
  */
 const ORCHESTRATOR = process.env.HUB_API_URL ?? "http://localhost:2024";
 const SEND = ["content-type", "accept", "last-event-id", "authorization"];
-const RETURN = ["content-type", "content-location", "location", "x-pagination-total", "x-pagination-next"];
+const RETURN = [
+  "content-type",
+  "content-location",
+  "location",
+  "x-pagination-total",
+  "x-pagination-next",
+];
 
 const pick = (from: Headers, names: string[]) =>
-  Object.fromEntries(names.flatMap((n) => (from.has(n) ? [[n, from.get(n)!]] : [])));
+  Object.fromEntries(
+    names.flatMap((n) => (from.has(n) ? [[n, from.get(n)!]] : [])),
+  );
 
-export async function forward(req: NextRequest, path: string): Promise<Response> {
+export async function forward(
+  req: NextRequest,
+  path: string,
+): Promise<Response> {
   const hasBody = req.method !== "GET" && req.method !== "HEAD";
   try {
     const res = await fetch(`${ORCHESTRATOR}/${path}${req.nextUrl.search}`, {
@@ -24,7 +35,10 @@ export async function forward(req: NextRequest, path: string): Promise<Response>
     });
     return new Response(res.body, {
       status: res.status,
-      headers: { ...pick(res.headers, RETURN), "cache-control": "no-cache, no-transform" },
+      headers: {
+        ...pick(res.headers, RETURN),
+        "cache-control": "no-cache, no-transform",
+      },
     });
   } catch (e) {
     return Response.json({ error: String(e) }, { status: 502 });

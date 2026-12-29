@@ -46,7 +46,6 @@ import { VoiceAvatarSection, VoiceInputSection } from "./settings/voice";
  * 的真实状态，不是摆样子的空壳。各分区在 components/settings/ 下，取数在 lib/api/。
  */
 
-
 const SECTIONS = [
   { id: "general", label: "通用", icon: Settings },
   { id: "browser", label: "浏览器", icon: Globe },
@@ -105,7 +104,10 @@ export function SettingsPanel() {
   }, [open, refresh]);
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet
+      open={open}
+      onOpenChange={setOpen}
+    >
       <SheetTrigger asChild>
         <button
           className="text-ink-secondary hover:text-ink hover:bg-menu-hover absolute bottom-3 left-2 flex h-9 w-[224px] items-center gap-2.5 rounded-lg px-2.5 text-[14px] transition-colors"
@@ -161,7 +163,10 @@ export function SettingsPanel() {
           {section === "general" && <GeneralSection sys={sys} />}
           {section === "browser" && <BrowserSection sys={sys} />}
           {section === "connectors" && (
-            <ConnectorsSection sys={sys} refresh={refresh} />
+            <ConnectorsSection
+              sys={sys}
+              refresh={refresh}
+            />
           )}
           {section === "computer" && <ComputerSection sys={sys} />}
           {section === "filesystem" && <FilesystemSection sys={sys} />}
@@ -171,7 +176,12 @@ export function SettingsPanel() {
           {section === "permissions" && <PermissionsSection sys={sys} />}
           {section === "channels" && <ChannelsSection sys={sys} />}
           {section === "devices" && <DevicesSection sys={sys} />}
-          {section === "data" && <DataSection sys={sys} refresh={refresh} />}
+          {section === "data" && (
+            <DataSection
+              sys={sys}
+              refresh={refresh}
+            />
+          )}
           {section === "voice-avatar" && <VoiceAvatarSection />}
           {section === "help" && <HelpSection />}
           {section === "signout" && (

@@ -364,8 +364,9 @@ export function Thread() {
     const context =
       Object.keys(artifactContext).length > 0 ? artifactContext : undefined;
 
-    // 正在回复、或对话还没装载好时也能发：先排队，轮到了自动发出，不会落到别的线程上
-    if (threadId && (isLoading || stream.loadedThreadId !== threadId))
+    // 正在回复、或对话还没装载好时也能发：先排队，轮到了按先后自动发出；
+    // 前面还有排着的也排在它后面，不插队
+    if (threadId && (isLoading || queued.length > 0 || stream.loadedThreadId !== threadId))
       setOutbox((q) => [...q, { tid: threadId, message: newHumanMessage, context }]);
     else submitHuman(newHumanMessage, context);
 

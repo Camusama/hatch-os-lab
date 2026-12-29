@@ -6,14 +6,19 @@ export type Sys = any;
 
 export async function loadSystem(): Promise<Sys> {
   // 安全盒不归编排服务管，条数单独取；取不到不影响别的
-  const [sys, vault] = await Promise.all([api<Sys>("system"), listVaultEntries().catch(() => null)]);
+  const [sys, vault] = await Promise.all([
+    api<Sys>("system"),
+    listVaultEntries().catch(() => null),
+  ]);
   return { ...sys, vaultEntries: vault?.length ?? null };
 }
 
 export const loadLogs = (source: string) =>
   api<{ lines?: string[]; error?: string }>(`hub/logs?source=${seg(source)}`);
-export const switchConnection = (id: string, action: "quarantine" | "restore") =>
-  api(`hub/connections/${seg(id)}/${action}`, { method: "POST" });
+export const switchConnection = (
+  id: string,
+  action: "quarantine" | "restore",
+) => api(`hub/connections/${seg(id)}/${action}`, { method: "POST" });
 
 export type Levels = {
   levels: string[];
@@ -29,5 +34,6 @@ export const saveLevel = (subject: string, level: string | null) =>
 export const loadEngine = () => api<any>("hub/engine");
 export const loadPace = () => api<any>("hub/pace");
 export const loadArch = <T>() => api<T>("hub/arch", { timeoutMs: 15000 });
-export const loadArchInfo = <T>() => api<T>("hub/arch/info", { timeoutMs: 20000 });
+export const loadArchInfo = <T>() =>
+  api<T>("hub/arch/info", { timeoutMs: 20000 });
 export const sleepVm = () => api("hub/arch/vm/sleep", { method: "POST" });

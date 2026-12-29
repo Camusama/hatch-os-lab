@@ -19,7 +19,10 @@ export function BrowserSection({ sys }: { sys: Sys }) {
             />
           }
         />
-        <Row k="原理" v="密码只在安全盒与登录页之间流动，助手永远看不到密码" />
+        <Row
+          k="原理"
+          v="密码只在安全盒与登录页之间流动，助手永远看不到密码"
+        />
         <Row
           k="验证方式"
           v="每次代登录都会留下一个核对码，可以和安全盒的记录对上"
@@ -33,7 +36,8 @@ export function BrowserSection({ sys }: { sys: Sys }) {
   );
 }
 
-const connLabel = (id: string) => (/^\w+-link$/.test(id) ? `和 ${id.replace(/-link$/, "")} 的连接` : id);
+const connLabel = (id: string) =>
+  /^\w+-link$/.test(id) ? `和 ${id.replace(/-link$/, "")} 的连接` : id;
 
 export function ConnectorsSection({
   sys,
@@ -45,7 +49,9 @@ export function ConnectorsSection({
   const act = async (connection: string, action: "quarantine" | "restore") => {
     try {
       await switchConnection(connection, action);
-      toast.success(`${connLabel(connection)}已${action === "quarantine" ? "断开" : "恢复"}`);
+      toast.success(
+        `${connLabel(connection)}已${action === "quarantine" ? "断开" : "恢复"}`,
+      );
       refresh();
     } catch {
       toast.error("操作失败");
@@ -101,8 +107,14 @@ export function ConnectorsSection({
               text={c.status === "active" ? "生效中" : "已断开"}
             />
           </div>
-          <Row k="两头" v={c.peers.map(whoLabel).join(" ↔ ")} />
-          <Row k="已发通行证" v={`${c.tickets_issued} 张`} />
+          <Row
+            k="两头"
+            v={c.peers.map(whoLabel).join(" ↔ ")}
+          />
+          <Row
+            k="已发通行证"
+            v={`${c.tickets_issued} 张`}
+          />
           <div className="mt-2">
             {c.status === "active" ? (
               <Button
@@ -113,7 +125,10 @@ export function ConnectorsSection({
                 断开这条连接
               </Button>
             ) : (
-              <Button size="sm" onClick={() => act(c.id, "restore")}>
+              <Button
+                size="sm"
+                onClick={() => act(c.id, "restore")}
+              >
                 恢复连接
               </Button>
             )}

@@ -10,7 +10,12 @@ import { Switch } from "@/components/ui/switch";
 const DEFAULT_API_URL = "http://localhost:2024";
 const DEFAULT_ASSISTANT_ID = "agent";
 
-type Values = { apiUrl: string; assistantId: string; apiKey: string; agentBuilder: boolean };
+type Values = {
+  apiUrl: string;
+  assistantId: string;
+  apiKey: string;
+  agentBuilder: boolean;
+};
 
 /** 没配好编排服务地址时显示的连接表单；正常部署由环境变量给出，看不到它。 */
 export function ConnectForm({
@@ -32,8 +37,8 @@ export function ConnectForm({
             </h1>
           </div>
           <p className="text-muted-foreground">
-            Welcome to Agent Chat! Before you get started, you need to enter
-            the URL of the deployment and the assistant / graph ID.
+            Welcome to Agent Chat! Before you get started, you need to enter the
+            URL of the deployment and the assistant / graph ID.
           </p>
         </div>
         <form
@@ -73,9 +78,8 @@ export function ConnectForm({
               Assistant / Graph ID<span className="text-rose-500">*</span>
             </Label>
             <p className="text-muted-foreground text-sm">
-              This is the ID of the graph (can be the graph name), or
-              assistant to fetch threads from, and invoke when actions are
-              taken.
+              This is the ID of the graph (can be the graph name), or assistant
+              to fetch threads from, and invoke when actions are taken.
             </p>
             <Input
               id="assistantId"

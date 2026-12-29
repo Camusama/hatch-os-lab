@@ -38,8 +38,15 @@ export function FilesystemSection({ sys }: { sys: Sys }) {
         return (
           <Card key={full}>
             <Row
-              k={info?.[0] ?? (full.startsWith("fork-") ? "复制出来的电脑的文件" : "其他存储")}
-              v={<span title={full}>{info?.[1] ?? `编号 ${short.slice(0, 16)}`}</span>}
+              k={
+                info?.[0] ??
+                (full.startsWith("fork-") ? "复制出来的电脑的文件" : "其他存储")
+              }
+              v={
+                <span title={full}>
+                  {info?.[1] ?? `编号 ${short.slice(0, 16)}`}
+                </span>
+              }
             />
           </Card>
         );
@@ -52,10 +59,24 @@ export function FilesystemSection({ sys }: { sys: Sys }) {
 }
 
 /** 这几种不能在这里单独删 */
-const KEPT: Record<string, string> = { main: "主对话", routine: "定时任务的对话", sub: "另开的任务" };
-const WHY_KEPT: Record<string, string> = { main: "不能删除", routine: "由定时任务使用", sub: "随派出它的对话一起删" };
+const KEPT: Record<string, string> = {
+  main: "主对话",
+  routine: "定时任务的对话",
+  sub: "另开的任务",
+};
+const WHY_KEPT: Record<string, string> = {
+  main: "不能删除",
+  routine: "由定时任务使用",
+  sub: "随派出它的对话一起删",
+};
 
-export function DataSection({ sys, refresh }: { sys: Sys; refresh: () => void }) {
+export function DataSection({
+  sys,
+  refresh,
+}: {
+  sys: Sys;
+  refresh: () => void;
+}) {
   const { refreshConversations } = useHub();
   const del = async (id: string) => {
     try {
@@ -88,12 +109,18 @@ export function DataSection({ sys, refresh }: { sys: Sys; refresh: () => void })
               : "暂时读不到"
           }
         />
-        <Button size="sm" variant="outline" onClick={exp}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={exp}
+        >
           <Download className="mr-1 h-3.5 w-3.5" />
           导出对话清单
         </Button>
       </Card>
-      <div className="mb-2 font-medium">对话（{sys?.threads?.length ?? 0}）</div>
+      <div className="mb-2 font-medium">
+        对话（{sys?.threads?.length ?? 0}）
+      </div>
       {(sys?.threads ?? []).map((t: any) => (
         <div
           key={t.id}
@@ -107,7 +134,9 @@ export function DataSection({ sys, refresh }: { sys: Sys; refresh: () => void })
             </span>
           </span>
           {t.kind in KEPT ? (
-            <span className="text-muted-foreground shrink-0 text-xs">{WHY_KEPT[t.kind]}</span>
+            <span className="text-muted-foreground shrink-0 text-xs">
+              {WHY_KEPT[t.kind]}
+            </span>
           ) : (
             <Button
               size="sm"

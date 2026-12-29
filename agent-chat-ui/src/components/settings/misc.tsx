@@ -15,9 +15,18 @@ export function WalletSection() {
         </p>
       </Card>
       <Card title="三卡分工（无卡号，只记分工）">
-        <Row k="Amex BCE" v="网购 / 超市 / 加油 3%" />
-        <Row k="Freedom Unlimited" v="餐厅 / 药店 3%，兜底 1.5%，Costco 只能刷它" />
-        <Row k="Choice Rewards" v="出国卡，无境外交易费" />
+        <Row
+          k="Amex BCE"
+          v="网购 / 超市 / 加油 3%"
+        />
+        <Row
+          k="Freedom Unlimited"
+          v="餐厅 / 药店 3%，兜底 1.5%，Costco 只能刷它"
+        />
+        <Row
+          k="Choice Rewards"
+          v="出国卡，无境外交易费"
+        />
       </Card>
       <p className="text-muted-foreground text-sm">
         这里不会真的付款，只记着你定的规矩。
@@ -51,9 +60,18 @@ export function HelpSection() {
             }
           />
         ))}
-        <Row k="路线图" v="代码仓库 docs/replication-roadmap.md" />
-        <Row k="架构说明" v="agent-backend/docs/ARCHITECTURE.md" />
-        <Row k="蓝本" v="Meta《How We Built Muse Network》" />
+        <Row
+          k="路线图"
+          v="代码仓库 docs/replication-roadmap.md"
+        />
+        <Row
+          k="架构说明"
+          v="agent-backend/docs/ARCHITECTURE.md"
+        />
+        <Row
+          k="蓝本"
+          v="Meta《How We Built Muse Network》"
+        />
       </Card>
     </div>
   );
@@ -75,7 +93,10 @@ export function SignoutSection({ close }: { close: () => void }) {
       <p className="text-muted-foreground mb-3 text-sm">
         这里的“退出”只清掉这个浏览器里存的偏好，不会退出登录。
       </p>
-      <Button variant="outline" onClick={out}>
+      <Button
+        variant="outline"
+        onClick={out}
+      >
         <LogOut className="mr-1 h-4 w-4" />
         清除这个浏览器里的偏好
       </Button>

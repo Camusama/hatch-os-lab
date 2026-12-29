@@ -280,6 +280,8 @@ const ACTION_LABEL: Record<string, string> = {
   home_checkpoint_list: "查看文件的留底",
   home_checkpoint_restore: "把文件恢复到留底",
   home_checkpoint_delete: "删除文件的留底",
+  vm_fork: "复制一台电脑",
+  vm_fork_drop: "删除复制的电脑",
 };
 export const actionLabel = (a: string) => ACTION_LABEL[a] ?? a;
 

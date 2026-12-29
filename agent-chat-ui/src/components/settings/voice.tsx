@@ -42,10 +42,19 @@ export function VoiceInputSection() {
   return (
     <div>
       <Card title="语音输入">
-        <Row k="识别语言" v="中文（zh-CN）" />
-        <Row k="识别方式" v="浏览器自带的语音识别" />
+        <Row
+          k="识别语言"
+          v="中文（zh-CN）"
+        />
+        <Row
+          k="识别方式"
+          v="浏览器自带的语音识别"
+        />
         <div className="mt-3 flex gap-2">
-          <Button size="sm" onClick={toggle}>
+          <Button
+            size="sm"
+            onClick={toggle}
+          >
             {listening ? "停止聆听" : "开始说话"}
           </Button>
         </div>
@@ -61,10 +70,7 @@ export function VoiceInputSection() {
 }
 
 export function VoiceAvatarSection() {
-  const [name, setNameRaw] = usePref(
-    "replica-assistant-name",
-    "主助手",
-  );
+  const [name, setNameRaw] = usePref("replica-assistant-name", "主助手");
   const setName = (v: string) => {
     setNameRaw(v);
     window.dispatchEvent(new Event("replica-name-changed"));
@@ -86,9 +92,7 @@ export function VoiceAvatarSection() {
     if (v) u.voice = v;
     u.lang =
       v?.lang ??
-      (localStorage.getItem("replica-lang") === "English"
-        ? "en-US"
-        : "zh-CN");
+      (localStorage.getItem("replica-lang") === "English" ? "en-US" : "zh-CN");
     window.speechSynthesis?.speak(u);
   };
   return (
@@ -117,7 +121,11 @@ export function VoiceAvatarSection() {
             </Button>
           ))}
         </div>
-        <Button size="sm" className="mt-3" onClick={speak}>
+        <Button
+          size="sm"
+          className="mt-3"
+          onClick={speak}
+        >
           试听
         </Button>
       </Card>
