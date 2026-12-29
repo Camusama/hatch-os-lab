@@ -10,6 +10,7 @@ TOOLS = spec.arm([
     home.list_home_skills, home.load_skill, home.fetch_url, home.read_home_file, home.write_home_file,
     dispatching.spawn_subconversation, dispatching.check_subconversations,
     dispatching.message_subconversation, dispatching.continue_subconversation,
+    dispatching.answer_subconversation, dispatching.ask_requester,
     dispatching.list_custom_agents, dispatching.stop_subconversation,
     dispatching.list_teammates, dispatching.reset_teammate,
     control.set_thread_level, control.get_thread_level, control.run_routine_now])

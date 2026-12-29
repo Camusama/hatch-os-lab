@@ -37,6 +37,8 @@ const TOOL_LABEL: Record<string, string> = {
   check_subconversations: "查看任务进展",
   stop_subconversation: "叫停任务",
   message_subconversation: "给任务补一句话",
+  answer_subconversation: "答复任务的提问",
+  ask_requester: "问主对话",
   continue_subconversation: "接着之前的任务做",
   list_custom_agents: "查看有哪些帮手",
   list_teammates: "查看有哪些帮手",
@@ -87,6 +89,7 @@ const RESULT_PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/^排队期间被主人叫停，没有开始执行。$/, "排队时就被你叫停了，没有开始。"],
   [/^子对话被主人叫停。$/, "被你叫停了。"],
   [/^等主人审批超时，子对话没有继续执行。$/, "等你批准等得太久，没有继续做。"],
+  [/^等主对话答复超时，子对话没有继续执行。$/, "等主对话答复等得太久，没有继续做。"],
   [/^子对话超时（(.*?)）未完成。$/, "超过时间（$1）还没做完，已停下。"],
   [/^子对话未产出文字回报（(.*?)）。[\s\S]*$/, "任务结束了，但没有带回结果（$1）。"],
   [/^子对话的 run 以 \S+ 结束，未产出完整回报。$/, "任务中途断了，没有带回完整结果。"],
@@ -124,6 +127,7 @@ export function plainToolResult(text: string): string {
     return "任务已经派出去了，做完会把结果发回来。";
   }
   if (/^已补给 sub-\w+/.test(s)) return "话已经带给那个任务，它做完手头这一步会照着调整。";
+  if (/^已答复 sub-\w+/.test(s)) return "已经答复那个任务，它接着做了。";
   if (/^没有补上：sub-\w+ 已经结束/.test(s)) return "没有带到：那个任务已经结束了。";
   if (/^已删除 fork-\w+：/.test(s)) return "复制出来的那台已经删掉了。";
   return plainResult(text)
@@ -205,6 +209,7 @@ const STEP_PHRASES: [RegExp, (...m: string[]) => string][] = [
   [/^主对话动手次数用完，要求派单$/, () => "改为另开任务来做"],
   [/^临近\/触达步数上限$/, () => "快到步数上限了"],
   [/^触达步数上限$/, () => "到步数上限，停下了"],
+  [/^(向主对话提问|主对话答复)：([\s\S]*)$/, (_, who, body) => `${who}：${plainTaskText(body)}`],
   [/^主对话补充了要求：([\s\S]*)$/, (_, body) => `主对话补充了要求：${plainTaskText(body)}`],
   [/^等审批中断$|^等用户审批$|^停下等你审批$|^等待审批$|^等你审批$/, () => "停下等你批准"],
   [/^审批已处理，继续(执行)?$/, () => "你已处理，继续"],
@@ -266,6 +271,7 @@ export function paceReason(r?: string | null): string {
     .replace(/^有 (\d+) 个子对话在运行$/, "有 $1 个任务在进行")
     .replace(/^刚有活动（(.*)，(\d+)s 前，余温 (\d+)s）$/, (_, w, a, b) => `${a} 秒前刚有活动（${wakeReason(w)}），${b} 秒内仍算忙`)
     .replace(/^有 (\d+) 个线程挂在审批卡上等主人$/, "有 $1 条对话在等你批准")
+    .replace(/^有 (\d+) 个线程停着等批准或答复$/, "有 $1 条对话停着，在等批准或等答复")
     .replace(/^无运行\/挂起的子对话，已 (\d+)s 无活动$/, "没有任务在进行，已经 $1 秒没有活动");
 }
 

@@ -1,7 +1,9 @@
 """派单与队友的工具，只管说明和措辞。派出的流程在 spawning.py，登记在 subconversations.py，队友在 teammates.py。"""
 from langchain_core.tools import tool
+from langgraph.types import interrupt
 
 from agent import custom_agents, dispatch, mailbox, pace, runctx, spawning, subconversations, teammates
+from agent.policy import decisions
 from agent.tools import spec
 from agent.tools.home import home_look
 
@@ -43,12 +45,14 @@ def check_subconversations() -> str:
     if not rows:
         return "这个对话还没有派过子对话。"
     lines = []
-    for sub_id, ag, task, st, res, prog, rpath, stale, unread in rows:
+    for sub_id, ag, task, st, res, prog, rpath, stale, question, unread in rows:
         line = f"[{st}] {sub_id}（{ag or '默认'}）：{task[:50]}"
         if st == "running":
             line += f"\n  进度：{prog or '已启动'}"
             if stale and stale > STALE_HINT_S:
                 line += f"（已 {stale}s 无心跳）"
+        if question:
+            line += f"\n  停着等你答复（用 answer_subconversation 答）：{question}"
         if st != "running" and res:
             line += f"\n  回报{'（未读）' if unread else ''}：{res[:dispatch.RESULT_MAX_CHARS if unread else 700]}"
         if rpath and st == "done":
@@ -119,6 +123,49 @@ def continue_subconversation(sub_id: str, task: str, title: str, reply: str = "r
     适合「在刚才那份东西上接着改、接着做」。面板上会是一个新任务。
     task 写清这次要做什么；title 是面板上的短名字，20 字以内；reply 同 spawn_subconversation。"""
     return spawning.follow_up(sub_id, task, title, reply)
+
+
+@tool
+@spec.declare("internal")
+def answer_subconversation(sub_id: str, answer: str) -> str:
+    """答复一个停下来问你的子对话，它收到后从停住的地方接着做。
+    answer 写成明确的一句决定（它看不到这里的聊天）。花钱、删除、批准、账号密码这类要用户本人拍板的事，
+    不能在这里替用户答应：叫它跳过那一步、在汇报里写明。"""
+    if not answer.strip():
+        return "没有答复：内容是空的。"
+    result, left = mailbox.answer(runctx.thread_id(), sub_id, answer.strip())
+    if result == "ok":
+        return (f"已答复 {sub_id}，它会接着做" + (f"；它还有 {left} 个问题等你答" if left else "")
+                + "。用一句话告诉用户你替它定了什么，然后结束本轮；它还没做完。")
+    return {"unknown": f"没有答复：这条对话没有派过 {sub_id}。", "ended": f"没有答复：{sub_id} 已经结束，不再等了。",
+            "nothing": f"没有答复：{sub_id} 现在没有在问你。要补充要求，用 message_subconversation。"}[result]
+
+
+def _not_for_requester(question: str, default: str) -> str | None:
+    """注定不能问的先说：自己就是主对话，或该由用户拍板。"""
+    if not runctx.sub_id():
+        return "没有问：你就是主对话，没有派活的人可问。要问用户就直接在答复里问。"
+    if decisions.owner_only(f"{question}\n{default}"):
+        return ("没有问：花钱、删除、批准、账号密码这类事只有用户能拍板，不能问主对话。"
+                "该做的动作直接调对应的工具，需要批准时系统会让用户在面板上点；没有工具可用、或拿不准该不该做，"
+                "就跳过这一步，其余照做，并在汇报里写明。")
+    return None
+
+
+@tool
+@spec.declare("internal", precheck=_not_for_requester)
+def ask_requester(question: str, default: str = "") -> str:
+    """只有被派出的子对话能用：向派你的主对话问一句，停下来等答复，再从这里继续。停着的时间不算你的用时。
+    只问主对话才能定的事：做法、格式、取舍、任务里没写的背景。自己能合理决定的不要问，一次问清楚。
+    花钱、删除、批准、账号密码不许用它问，那些只能由用户在审批卡上点。
+    question 写成自足的一句话，最好列出可选项；default 是你自己倾向的做法。"""
+    try:
+        got = interrupt({"type": decisions.QUESTION, "question": question, "default": default})
+    except BaseException:   # 第一次走到这里会停住整个 run；有答复后从头重跑，interrupt 直接返回答复
+        runctx.record_event("question_asked", question=question[:200])
+        raise
+    notes = "".join(f"\n主对话另外补充：{note}" for note in got.get("notes") or [])
+    return f"主对话答复：{got['answer']}{notes}\n照这个接着做。这只是做法上的决定，不代表用户批准了任何动作。"
 
 
 @tool

@@ -41,6 +41,10 @@ def step_label(kind: str, p: dict) -> str:
         return "工具返回" + ("" if p.get("ok", True) else "（失败）")
     if kind == "interrupted":
         return "等待审批"
+    if kind == "question_asked":
+        return "向主对话提问：" + (p.get("question") or "")
+    if kind == "question_answered":
+        return "主对话答复：" + (p.get("text") or "")
     if kind == "amended":
         return "主对话补充了要求：" + (p.get("text") or "")
     if kind == "resumed":
@@ -109,12 +113,15 @@ def _own_step(event: Event, base: int | None) -> tuple[int | None, int | None]:
 def summarize_events(events: list[Event]) -> dict:
     """纯函数：线程事件 → {round, step, step_limit, steps}。"""
     out = {"round": 0, "step": None, "step_limit": None, "steps": []}
-    tool_of_run, asking, base = {}, False, None
+    tool_of_run, asking, to_parent, base = {}, False, False, None
     for e in events:
         step, base = _own_step(e, base)
         label = step_label(e.kind, e.payload)
         asking = loop_events.asking_after(e.kind, e.payload, asking)
-        if e.kind == "run_finished" and asking:
+        to_parent = asking and (to_parent or e.kind == "question_asked")
+        if to_parent and e.kind in ("interrupted", "run_finished"):
+            label = "停下等主对话答复"
+        elif e.kind == "run_finished" and asking:
             label = "停下等你审批"   # 挂在审批卡上的 run 也以 succeeded 收尾
         elif e.kind == "tool_executed" and tool_of_run.get(e.run_id):
             label = f"工具 {tool_of_run[e.run_id]} 返回" + ("" if e.payload.get("ok", True) else "（失败）")

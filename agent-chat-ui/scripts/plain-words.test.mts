@@ -54,4 +54,8 @@ eq(p.plainToolResult("已补给 sub-05a5de90：它做完"),"话已经带给那�
 eq(p.plainResult("子对话被主人叫停。\n\n（中途补的话没来得及用上。）"),"被你叫停了。\n\n（中途补的话没来得及用上。）");
 eq(p.plainStep("开始处理：主对话在你干活期间补充了下面的话（后面"),"带着补充的要求接着做");
 eq(p.plainStep("主对话补充了要求：用 sandbox_exec 跑"),"主对话补充了要求：跑");
+eq(p.plainToolResult("已答复 sub-05a5de90，它会接着做。"),"已经答复那个任务，它接着做了。");
+eq(p.plainStep("执行工具 ask_requester：{'question': '要哪种格式？', 'default': ''}"),"问主对话：要哪种格式？");
+eq(p.plainStep("向主对话提问：放在沙箱里吗"),"向主对话提问：放在工作环境里吗");
+eq(p.paceReason("有 2 个线程停着等批准或答复"),"有 2 条对话停着，在等批准或等答复");
 console.log("ok");

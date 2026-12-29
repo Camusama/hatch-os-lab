@@ -18,6 +18,20 @@ export DATABASE_URL="$TEST_DATABASE_URL" AUTH_OWNER_UID="$TEST_OWNER_UID"
 .venv/bin/python ../db/migrate.py
 again=$(.venv/bin/python ../db/migrate.py | grep -v ^已有 || true)
 [ -z "$again" ] || { echo "再跑一遍迁移还有动作：$again"; exit 1; }
-.venv/bin/python tests/db_tests.py
-.venv/bin/python tests/auth_tests.py
-.venv/bin/python tests/dialog_db_tests.py
+# 每组测试各用一份刚建好的库，同时跑，互不干扰
+out=$(mktemp -d); bad=0
+run() {   # run <库名> <测试文件> [参数]
+  psql -c "create database $1 template postgres_ready" >/dev/null
+  local url="${TEST_DATABASE_URL%/postgres}/$1"
+  echo 1 >"$out/$1.rc"   # 先记成没过，跑完且通过才改
+  (TEST_DATABASE_URL="$url" DATABASE_URL="$url" .venv/bin/python "${@:2}" >"$out/$1" 2>&1 && echo 0 >"$out/$1.rc") &
+}
+docker exec "$N" psql -qU postgres -d template1 -c "create database postgres_ready template postgres"
+run t_db tests/db_tests.py
+run t_auth tests/auth_tests.py
+run t_dialog1 tests/dialog_db_tests.py langgraph
+run t_dialog2 tests/dialog_db_tests.py toolcall
+wait
+for rc in "$out"/*.rc; do cat "${rc%.rc}"; [ "$(cat "$rc")" = 0 ] || bad=1; done
+rm -rf "$out"
+exit $bad

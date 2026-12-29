@@ -8,7 +8,7 @@ import logging
 import time
 import uuid
 
-from agent import (child_reports, conversations, db, dispatch, home_client, lg_client, mailbox, runctx,
+from agent import (child_questions, child_reports, conversations, db, dispatch, home_client, lg_client, mailbox, runctx,
                    subconversations, teammates)
 from agent.policy import decisions
 
@@ -36,6 +36,9 @@ def _task_message(task: str, persona: str, sandbox_env: str) -> str:
     return ((persona + "\n\n") if persona else "") + "任务：" + task + env + (
         "\n\n（你是被主对话派出的子对话，独立完成这个任务，"
         "最后用一段简洁中文汇报结果。不要再派子对话。"
+        "缺了派活的主对话才知道或才能定的东西（要哪种格式、选哪个方案、任务里没写的背景），用 ask_requester 问它一句，"
+        "系统会停住等答复再继续；自己能合理决定的不要问。花钱、删除、要批准的动作不许用它问："
+        "直接去做那一步，需要批准时系统会让用户自己点；做不了就跳过，在汇报里写明。"
         f"如果任务没办成（被拦下、报错、拿不到要的结果），汇报必须以「{decisions.NOT_DONE}」开头再写原因；"
         "办成了就不要写这几个字。）")
 
@@ -83,29 +86,34 @@ def _cancel_run(tid: str, run_id: str) -> None:
         _log.info("run %s 没有取消成：%s", run_id, exc)
 
 
-def _watch(sub_id: str, child_tid: str, run_id: str, msg_id: str) -> tuple[str, str, bool]:
+def _watch(sub_id: str, parent_tid: str, child_tid: str, run_id: str, msg_id: str) -> tuple[str, str, bool]:
     """盯着这一回合直到有结局，返回 (终态, 结果, 是不是自己跑完的)。每一轮：查事实 → 登记进度 → decisions.child_outcome 裁决。
-    干活时间与等主人审批的时间分开计，等人不耗干活的钟。"""
+    干活时间与停着等的时间（等主人审批、等主对话答复）分开计，等人不耗干活的钟。"""
     worked = waited = 0.0
+    dialog = child_questions.Dialog(sub_id, parent_tid, child_tid)
     while True:
         time.sleep(CHILD_POLL_S)
         with db.connect() as c:
             cancelled = bool(subconversations.cancel_requested(c, sub_id))
         run, state = ({}, {}) if cancelled else _latest_run_and_state(child_tid)
         run_id = run.get("run_id", run_id)
-        waiting = bool(lg_client.pending_interrupts(state))
+        approvals, questions = decisions.split_cards(lg_client.pending_interrupts(state))
+        dialog.tick(questions)
+        waiting = bool(approvals or questions)
         if waiting:
             waited += CHILD_POLL_S
         else:
             worked += CHILD_POLL_S
         facts = decisions.ChildFacts(
             run_status=run.get("status", ""), waiting=waiting, worked_s=worked, waited_s=waited,
-            messages=_own_turn(lg_client.messages(state), msg_id), cancelled=cancelled)
+            messages=_own_turn(lg_client.messages(state), msg_id), cancelled=cancelled,
+            asking=not approvals)
         outcome = decisions.child_outcome(facts)
         if not outcome:
             with db.connect() as c:
-                subconversations.update(c, sub_id, waiting,
-                                        progress="等你审批" if waiting else _describe_step(facts.messages))
+                subconversations.update(
+                    c, sub_id, bool(approvals),
+                    progress="等你审批" if approvals else "等主对话答复" if questions else _describe_step(facts.messages))
             continue
         if facts.cancelled or facts.run_status in (*lg_client.ACTIVE_RUN, ""):
             _cancel_run(child_tid, run_id)   # 别让没人等的 run 继续跑、占着线程
@@ -168,12 +176,13 @@ def _early_notes(sub_id: str) -> str:
     return dispatch.amend_text(notes, started=False) if notes else ""
 
 
-def _work(sub_id: str, child_tid: str, agent_name: str, task: str, content: str, shared: bool) -> tuple[str, str]:
+def _work(sub_id: str, parent_tid: str, child_tid: str, agent_name: str, task: str, content: str,
+          shared: bool) -> tuple[str, str]:
     """一回合接一回合做到收尾，返回 (终态, 结果)。通常只有一回合；期间主对话补了话，
     就带着补的话再跑一回合（对照 OpenMausBot 的 amendments：不打断正在跑的），10 分钟上限每回合各算各的。"""
     while True:
         run_id, msg_id = _start_run(sub_id, child_tid, content)
-        status, final, finished = _watch(sub_id, child_tid, run_id, msg_id)
+        status, final, finished = _watch(sub_id, parent_tid, child_tid, run_id, msg_id)
         path = _archive(sub_id, child_tid, agent_name, task, status, final, shared)
         notes, summary = _close(sub_id, status, final, finished, path)
         if not notes:
@@ -197,7 +206,7 @@ def run(sub_id: str, parent_tid: str, task: str, persona: str, old_thread: str |
             with db.connect() as c:
                 subconversations.update(c, sub_id, child_thread_id=child_tid, progress="已启动")
             content = _task_message(task + _early_notes(sub_id), persona, sandbox_env)
-            status, summary = _work(sub_id, child_tid, agent_name, task, content, bool(old_thread))
+            status, summary = _work(sub_id, parent_tid, child_tid, agent_name, task, content, bool(old_thread))
     except Exception as exc:
         status, summary = "failed", f"子对话执行失败：{exc}"[:500]
         try:

@@ -23,6 +23,8 @@ kind 全集（EVENT_KINDS）：
   child_spawned    派出子对话（sub_id / task 预览 / wake）
   child_finished   子对话终态（sub_id / status / 回音是否已写入主对话时间线）
   amended          主对话中途补的话由子对话的下一回合带入（notes 几句 / text 最后一句的预览；记在子对话线程上）
+  question_asked   子对话停下来问主对话（question；记在子对话线程上）
+  question_answered 答复由子对话的下一回合带入（text 预览）
   parent_woken     同一轮派出的都齐了，唤醒主对话合成答复（children / run）
   dispatch_required  主对话一轮里动手次数用完，要求派单（budget）
   step_limit       步数上限临近/触发（remaining_steps）
@@ -46,7 +48,7 @@ NO_THREAD = "-"   # 不属于任何一条线程的事件（协调器切档、例
 EVENT_KINDS = (
     "run_started", "message", "step", "tool_proposed", "tool_gated",
     "tool_executed", "interrupted", "resumed", "compaction",
-    "child_spawned", "child_finished", "parent_woken", "amended", "dispatch_required", "step_limit", "run_finished",
+    "child_spawned", "child_finished", "parent_woken", "amended", "question_asked", "question_answered", "dispatch_required", "step_limit", "run_finished",
     "pace_switch", "touched", "routine",
 )
 
@@ -122,10 +124,12 @@ def emit(kind: str, thread_id: str | None, /, step: int | None = None,
 
 
 def asking_after(kind: str, payload: dict, asking: bool) -> bool:
-    """纯函数：看到这条事件之后，run 是不是停在审批卡上。
+    """纯函数：看到这条事件之后，run 是不是停着等人（审批卡，或向主对话提问）。
     挂在卡上的 run 平台也按正常结束记，只能看它最后一次闸门裁决是不是 ask。"""
     if kind == "tool_gated":
         return payload.get("verdict") == "ask"
+    if kind == "question_asked":
+        return True
     return False if kind in ("step", "tool_executed") else asking
 
 

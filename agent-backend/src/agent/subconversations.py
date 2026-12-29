@@ -97,15 +97,18 @@ def request_stop(sub_id: str) -> str | None:
 
 
 def recent(parent: str) -> list[tuple]:
-    """[(id, agent, 任务, 状态, 结果, 进度, 存档路径, 距上次心跳秒数, 汇报未读)]，新的在前。
+    """[(id, agent, 任务, 状态, 结果, 进度, 存档路径, 距上次心跳秒数, 在等答复的问题, 汇报未读)]，新的在前。
     最近 10 条，加上更早但汇报还没读的。"""
     with db.connect() as c:
         return c.execute(
             "with mine as (select s.*, row_number() over (order by created_at desc) as nth, "
             "exists (select 1 from dispatch_mail m where m.sub_id=s.id and m.kind='report' "
-            "and m.read_at is null) as unread from subconversations s where parent_thread_id=%s) "
+            "and m.read_at is null) as unread, (select q.body from dispatch_mail q where q.sub_id=s.id "
+            "and q.kind='question' and s.status='running' and not exists (select 1 from dispatch_mail a "
+            "where a.sub_id=q.sub_id and a.kind='answer' and a.ref=q.ref) order by q.id limit 1) as question "
+            "from subconversations s where parent_thread_id=%s) "
             "select id, agent_name, task, status, result_summary, progress, result_path, "
-            "extract(epoch from (now() - tick_at))::int, unread "
+            "extract(epoch from (now() - tick_at))::int, question, unread "
             "from mine where nth <= 10 or unread order by nth", (parent,)).fetchall()
 
 

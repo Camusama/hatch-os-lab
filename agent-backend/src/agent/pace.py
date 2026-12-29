@@ -4,7 +4,7 @@
 docs/openmausbot-audit.md 附录）。原来我们是 20 秒定步；现在按条件在三档间切：
 
   busy    有 running 的子对话在干活，或 BUSY_LINGER 秒内刚有活动（run 开始 / 派发 / 手动触发 routine）
-  parked  没有在干活的子对话，但有线程挂在审批卡上等主人（24 小时内的，更老的算遗弃）
+  parked  没有在干活的子对话，但有线程停着等批准或等答复（24 小时内的，更老的算遗弃）
   idle    以上都没有
 
 间隔（毫秒，环境变量可调）：PACE_BUSY_MS=250  PACE_PARKED_MS=10000  PACE_IDLE_MS=3600000；
@@ -94,7 +94,7 @@ def decide(running_active: int, waiting: int, since_activity_s: float,
         return "busy", (f"刚有活动（{last_wake_reason or '?'}，{since_activity_s:.0f}s 前，"
                         f"余温 {busy_linger_s():.0f}s）")
     if waiting > 0:
-        return "parked", f"有 {waiting} 个线程挂在审批卡上等主人"
+        return "parked", f"有 {waiting} 个线程停着等批准或答复"
     return "idle", f"无运行/挂起的子对话，已 {since_activity_s:.0f}s 无活动"
 
 
@@ -117,7 +117,7 @@ def read_state() -> dict:
             "now": r[14], "busy_linger_s": busy_linger_s(),
             "sweep_min_s": sweep_min_s(),
             "rules": {"busy": "有 running 的子对话在干活，或刚有活动（余温内）",
-                      "parked": "无在干活的子对话，但有线程挂在审批卡上等主人（24 小时内）",
+                      "parked": "无在干活的子对话，但有线程停着等批准或等答复（24 小时内）",
                       "idle": "无运行/挂起的子对话且活动余温已过；新事件经 NOTIFY 唤醒回 busy"}}
 
 

@@ -24,10 +24,14 @@ _parent_locks: dict[str, threading.Lock] = {}
 _parent_locks_guard = threading.Lock()
 
 
+def _lock_of(parent_tid: str) -> threading.Lock:
+    with _parent_locks_guard:
+        return _parent_locks.setdefault(parent_tid, threading.Lock())
+
+
 def deliver(sub_id, parent_tid, agent_name, task, status, summary, child_tid) -> None:
     """把终态结果送回派活的对话。resume 档：等它空闲 → 写结果卡 → 都齐了就唤醒它。不抛异常。"""
-    with _parent_locks_guard:
-        lock = _parent_locks.setdefault(parent_tid, threading.Lock())
+    lock = _lock_of(parent_tid)
     try:
         if not _settled_quietly(sub_id, parent_tid, status, child_tid):
             with lock:
@@ -70,14 +74,18 @@ def _report_and_wake(sub_id, parent_tid, agent_name, task, status, summary, chil
         _wake_parent(parent_tid, sub_id)
 
 
+def _is_free(tid: str) -> bool:
+    return (not lg_client.has_active_run(tid)
+            and not lg_client.pending_interrupts(lg_client.get(f"/threads/{tid}/state")))
+
+
 def _wait_parent_free(tid: str) -> bool:
     """等派活的对话空下来：没有 run 在跑或排队，也没有挂着的审批卡
     （往挂着卡的线程写状态会把那张卡冲掉）。对话没了或等太久返回 False。"""
     end = time.monotonic() + PARENT_WAIT_S
     while time.monotonic() < end:
         try:
-            if (not lg_client.has_active_run(tid)
-                    and not lg_client.pending_interrupts(lg_client.get(f"/threads/{tid}/state"))):
+            if _is_free(tid):
                 return True
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
@@ -132,20 +140,50 @@ def _claim_wake(parent_tid: str, sub_id: str) -> tuple[list[tuple], int] | None:
     return [r[:4] for r in rows], chain
 
 
+def _start_parent_run(parent_tid: str, text: str, chain: int) -> str:
+    # id 前缀让前端不把这条系统消息画成用户气泡
+    return lg_client.post(f"/threads/{parent_tid}/runs", {
+        "assistant_id": lg_client.ASSISTANT, "multitask_strategy": "enqueue",
+        "config": {"configurable": {"dispatch_chain": chain + 1}},
+        "input": {"messages": [{"role": "human",
+                                "id": "do-not-render-wake-" + uuid.uuid4().hex,
+                                "content": text}]}})["run_id"]
+
+
+def ask_parent(parent_tid: str, sub_id: str) -> str | None:
+    """子对话有话要问：主对话空着就唤醒它来答，返回那一轮的 run id。
+    它正忙、正在收别的结果、或挂着审批卡，就返回 None，由监视环下一轮再来，不会冲掉审批卡。"""
+    lock = _lock_of(parent_tid)
+    if not lock.acquire(blocking=False):
+        return None
+    try:
+        if not _is_free(parent_tid):
+            return None
+        questions = mailbox.take_questions(parent_tid, sub_id)
+        if not questions:   # 刚好被主对话自己开口的那一轮看到了
+            return None
+        with db.connect() as c:
+            chain = c.execute("select coalesce((provenance->>'chain')::int, 0) from subconversations where id=%s",
+                              (sub_id,)).fetchone()[0]
+        try:
+            run_id = _start_parent_run(parent_tid, dispatch.question_text([q[1:] for q in questions]), chain)
+        except Exception:
+            mailbox.put_back([q[0] for q in questions])
+            raise
+    finally:
+        lock.release()
+    runctx.record_event_to(parent_tid, "parent_woken", children=[sub_id], run=run_id, reason="question")
+    return run_id
+
+
 def _wake_parent(parent_tid: str, sub_id: str) -> None:
     claimed = _claim_wake(parent_tid, sub_id)
     if not claimed:
         return
     children, chain = claimed
-    # id 前缀让前端不把这条系统消息画成用户气泡
-    run = lg_client.post(f"/threads/{parent_tid}/runs", {
-        "assistant_id": lg_client.ASSISTANT, "multitask_strategy": "enqueue",
-        "config": {"configurable": {"dispatch_chain": chain + 1}},
-        "input": {"messages": [{"role": "human",
-                                "id": "do-not-render-wake-" + uuid.uuid4().hex,
-                                "content": dispatch.wake_text(children)}]}})
-    runctx.record_event_to(parent_tid, "parent_woken", children=[r[0] for r in children], run=run["run_id"])
-    _wait_run_end(parent_tid, run["run_id"])
+    run_id = _start_parent_run(parent_tid, dispatch.wake_text(children), chain)
+    runctx.record_event_to(parent_tid, "parent_woken", children=[r[0] for r in children], run=run_id)
+    _wait_run_end(parent_tid, run_id)
     conversations.bump_rev(parent_tid)
 
 

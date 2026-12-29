@@ -88,7 +88,8 @@ class Fake(GenericFakeChatModel):
 
 
 os.environ["DATABASE_URL"] = "fake"
-_real_take = mailbox.take_reports
+_real_take = mailbox.take_reports, mailbox.take_questions
+mailbox.take_questions = lambda parent: []
 for engine in engines.ENGINES.values():
     unread = [("sub-9", "算乘法", "done", "391")]
     mailbox.take_reports = lambda parent: [unread.pop() for _ in unread[:]] if parent == "p" else []
@@ -117,7 +118,7 @@ def _down(parent):
 
 mailbox.take_reports = _down
 check("库断了：这一轮照常", mailbox.material([D and out[0]], {"thread_id": "p"}) == [])
-mailbox.take_reports = _real_take
+mailbox.take_reports, mailbox.take_questions = _real_take
 os.environ.pop("DATABASE_URL")
 
 # ---- 「怎么通信」弹窗：数字跟着现行常量走，不写死

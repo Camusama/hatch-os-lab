@@ -56,6 +56,20 @@ check("干活超时", child(worked_s=D.WORK_LIMIT_S)[0], "failed")
 check("超时那一刻正好办完，算办完", child(run_status="success", worked_s=D.WORK_LIMIT_S, messages=[ai("好了")])[0], "done")
 check("叫停优先", child(cancelled=True, run_status="success", messages=[ai("好了")])[0], "cancelled")
 
+check("等主对话答复：同样不耗干活的钟，太久也算失败，说法分得清",
+      (child(waiting=True, asking=True, worked_s=1, waited_s=9999), child(waiting=True, asking=True, waited_s=D.APPROVAL_WAIT_S)),
+      (None, ("failed", "等主对话答复超时，子对话没有继续执行。")))
+for text in ("这个要付款 20 美元，可以吗", "旧文件要不要删除", "帮我批准一下这条命令", "登录密码是多少", "May I delete the old file?",
+             "Should I pay for the plan?", "which API key do I use"):
+    check(f"要用户拍板，不许问主对话：{text}", D.owner_only(text))
+for text in ("结果要 CSV 还是表格", "行程按省钱还是省时间排", "Which format, CSV or a table?", "标题用中文还是英文", "先查东京还是西雅图"):
+    check(f"主对话能定：{text}", not D.owner_only(text))
+check("没人能答时系统代答：单向的、问太多次的；其余等主对话",
+      [bool(D.auto_answer(*a)) for a in (("none", 1), ("resume", D.MAX_QUESTIONS), ("poll", 1), ("resume", D.MAX_QUESTIONS + 1))],
+      [True, False, False, True])
+ask, card = {"id": "1", "value": {"type": D.QUESTION}}, {"id": "2", "value": {"type": "approval_request"}}
+check("提问和审批卡分得开，认不出的按审批卡算", D.split_cards([ask, card, {"id": "3", "value": None}]), ([card, {"id": "3", "value": None}], [ask]))
+
 S = tasks.subconversation_status
 check("面板状态映射", [S("running", None, False), S("running", "排队中：等 x", True), S("running", "第 2 步", False),
                 S("running", "第 2 步", True), S("done", "", False), S("cancelled", "", False), S("stalled", "", True)],

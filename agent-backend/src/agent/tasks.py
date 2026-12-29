@@ -7,6 +7,7 @@
 import uuid
 
 from agent import db, lg_client
+from agent.policy import decisions
 
 STATUSES = ("queued", "working", "waiting_user", "done", "failed")
 TERMINAL = ("done", "failed")
@@ -72,7 +73,8 @@ def task_update(task_id: str, status: str, note: str | None = None,
 
 def child_approval(child_tid) -> dict | None:
     """子对话当前挂着的第一张审批卡：{interrupt_id, value}。"""
-    its = lg_client.pending_interrupts(lg_client.get(f"/threads/{child_tid}/state", timeout=5))
+    its, _questions = decisions.split_cards(
+        lg_client.pending_interrupts(lg_client.get(f"/threads/{child_tid}/state", timeout=5)))
     if not its:
         return None
     return {"interrupt_id": its[0].get("id") or its[0].get("interrupt_id"),
