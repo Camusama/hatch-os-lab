@@ -53,6 +53,18 @@ def require_wake(c, sub_id: str) -> None:
               "where id=%s", (sub_id,))
 
 
+def ended(parent: str, sub_id: str) -> tuple | None:
+    """要接着派的那个：(状态, 它的线程, agent, 沙箱环境)。不是这条对话派出的返回 None。"""
+    with db.connect() as c:
+        return c.execute("select status, child_thread_id, coalesce(agent_name, ''), coalesce(sandbox_env, '') "
+                         "from subconversations where id=%s and parent_thread_id=%s", (sub_id, parent)).fetchone()
+
+
+def lock(c, sub_id: str) -> None:
+    """锁住登记行直到事务结束：收尾和补话不会互相错过。"""
+    c.execute("select 1 from subconversations where id=%s for update", (sub_id,))
+
+
 def cancel_requested(c, sub_id: str) -> bool | None:
     """登记行已经不在了返回 None。"""
     row = c.execute("select cancel_requested from subconversations where id=%s", (sub_id,)).fetchone()

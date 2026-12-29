@@ -47,4 +47,11 @@ eq(p.plainTaskText("读 /home/sandbox/a.txt 和 my_file_x"),"读 /home/sandbox/a
 eq(p.plainStep("执行工具 sandbox_exec：{'command': 'echo 沙箱 sandbox_exec 子对话', 'env': 'main'}"),"运行命令：echo 沙箱 sandbox_exec 子对话");
 eq(p.plainToolResult("$ echo 沙箱\n沙箱 sandbox_exec\n[exit=0 · 8ms · env=main]"),"$ echo 沙箱\n沙箱 sandbox_exec");
 eq(p.approvalContent("sandbox_exec","[env=main] echo 沙箱 sandbox_exec"),"echo 沙箱 sandbox_exec");
+// 回报三档、补话
+eq(p.plainToolResult("已派出子对话 sub-05a5de90（agent：默认，继承等级 full，回报方式 poll：x）。"),"任务已经派出去了。做完不打扰你，下次说话时再告诉你结果。");
+eq(p.plainToolResult("已派出子对话 sub-05a5de90（agent：默认，继承等级 full，回报方式 none：x）。"),"任务已经派出去了。做完不会回来报告，结果看右侧面板。");
+eq(p.plainToolResult("已补给 sub-05a5de90：它做完"),"话已经带给那个任务，它做完手头这一步会照着调整。");
+eq(p.plainResult("子对话被主人叫停。\n\n（中途补的话没来得及用上。）"),"被你叫停了。\n\n（中途补的话没来得及用上。）");
+eq(p.plainStep("开始处理：主对话在你干活期间补充了下面的话（后面"),"带着补充的要求接着做");
+eq(p.plainStep("主对话补充了要求：用 sandbox_exec 跑"),"主对话补充了要求：跑");
 console.log("ok");

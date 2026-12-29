@@ -22,6 +22,7 @@ kind 全集（EVENT_KINDS）：
   compaction       历史折叠（tokens_before / first_kept_id / by）
   child_spawned    派出子对话（sub_id / task 预览 / wake）
   child_finished   子对话终态（sub_id / status / 回音是否已写入主对话时间线）
+  amended          主对话中途补的话由子对话的下一回合带入（notes 几句 / text 最后一句的预览；记在子对话线程上）
   parent_woken     同一轮派出的都齐了，唤醒主对话合成答复（children / run）
   dispatch_required  主对话一轮里动手次数用完，要求派单（budget）
   step_limit       步数上限临近/触发（remaining_steps）
@@ -45,7 +46,7 @@ NO_THREAD = "-"   # 不属于任何一条线程的事件（协调器切档、例
 EVENT_KINDS = (
     "run_started", "message", "step", "tool_proposed", "tool_gated",
     "tool_executed", "interrupted", "resumed", "compaction",
-    "child_spawned", "child_finished", "parent_woken", "dispatch_required", "step_limit", "run_finished",
+    "child_spawned", "child_finished", "parent_woken", "amended", "dispatch_required", "step_limit", "run_finished",
     "pace_switch", "touched", "routine",
 )
 

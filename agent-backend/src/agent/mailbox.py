@@ -1,6 +1,7 @@
-"""派活的对话与子对话之间的信箱（dispatch_mail 表，只有这里写）。对照 OpenMausBot 的 inbox。
+"""派活的对话与子对话之间的信箱（dispatch_mail 表，只有这里写）。对照 OpenMausBot 的 inbox 与 amendments。
 
   report    子 → 主：poll 档的任务结束了，结果在登记行里，等主对话自己来读
+  amend     主 → 子：中途补的话，由子对话的下一回合带入
 read_at 空 = 对方还没看到。信随登记行一起删（外键级联）。
 """
 import logging
@@ -19,6 +20,31 @@ def post(c, sub_id: str, kind: str, body: str = "", ref: str | None = None) -> b
     return bool(c.execute("insert into dispatch_mail (sub_id, kind, ref, body) values (%s,%s,%s,%s) "
                           "on conflict (sub_id, kind, ref) do nothing returning 1",
                           (sub_id, kind, ref, body)).fetchone())
+
+
+def take(c, sub_id: str, kind: str) -> list[tuple[int, str]]:
+    """取走给子对话的信并标为已读：[(信的 id, 正文)]，先到的在前。没送成用 put_back 放回去。"""
+    return sorted(c.execute("update dispatch_mail set read_at=now() where sub_id=%s and kind=%s "
+                            "and read_at is null returning id, body", (sub_id, kind)).fetchall())
+
+
+def put_back(mail_ids: list[int]) -> None:
+    with db.connect() as c:
+        c.execute("update dispatch_mail set read_at=null where id = any(%s)", (mail_ids,))
+
+
+def amend(parent: str, sub_id: str, text: str) -> str | None:
+    """给还没结束的子对话补一句。返回它此刻的状态，只有 running 才真的放进去了；
+    不是这条对话派出的返回 None。锁住登记行：要么它收尾前读得到，要么这里看到它已经结束。"""
+    with db.connect() as c:
+        row = c.execute("select status, cancel_requested from subconversations "
+                        "where id=%s and parent_thread_id=%s for update", (sub_id, parent)).fetchone()
+        if not row:
+            return None
+        status = "cancelled" if row[1] else row[0]
+        if status == "running":
+            post(c, sub_id, "amend", text)
+    return status
 
 
 def mark_reports_read(sub_ids: list[str]) -> None:

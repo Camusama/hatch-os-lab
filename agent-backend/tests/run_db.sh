@@ -1,6 +1,6 @@
 #!/bin/bash
 # 要真库的测试：在 hatch 的 Docker 里起一个一次性 Postgres（只绑本机回环，用完即删），
-# 用正式的迁移建表，再跑 db_tests 与 auth_tests。不碰任何在用的库。
+# 用正式的迁移建表，再跑 db_tests、auth_tests、dialog_db_tests。不碰任何在用的库。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
@@ -20,3 +20,4 @@ again=$(.venv/bin/python ../db/migrate.py | grep -v ^已有 || true)
 [ -z "$again" ] || { echo "再跑一遍迁移还有动作：$again"; exit 1; }
 .venv/bin/python tests/db_tests.py
 .venv/bin/python tests/auth_tests.py
+.venv/bin/python tests/dialog_db_tests.py

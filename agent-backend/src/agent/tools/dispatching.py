@@ -96,6 +96,33 @@ def reset_teammate(name: str) -> str:
 
 @tool
 @spec.declare("internal")
+def message_subconversation(sub_id: str, text: str) -> str:
+    """给一个还没结束的子对话补一句话：补充信息、改要求。正在跑的不会被打断，
+    它做完手头这一回合就会读到，照着调整后重新汇报；停着等批准的，批完那一回合之后读到；
+    还在排队的，开工时就读到。text 要写成自足的一句（它看不到这里的聊天）。
+    已经结束的用 continue_subconversation。"""
+    if not text.strip():
+        return "没有补上：内容是空的。"
+    status = mailbox.amend(runctx.thread_id(), sub_id, text.strip())
+    if status is None:
+        return f"没有补上：这条对话没有派过 {sub_id}。用 check_subconversations 看有哪些。"
+    if status != "running":
+        return f"没有补上：{sub_id} 已经结束（{status}）。要接着它做，用 continue_subconversation。"
+    return (f"已补给 {sub_id}：它做完手头这一回合就会读到，照着调整后再汇报。"
+            "告诉用户话已经带到，然后结束本轮；现在还不能说已经改好。")
+
+
+@tool
+@spec.declare("internal")
+def continue_subconversation(sub_id: str, task: str, title: str, reply: str = "resume") -> str:
+    """续单：往一个已经结束的子对话原来那条对话里再派一句新活。它记得之前做过什么、说过什么，
+    适合「在刚才那份东西上接着改、接着做」。面板上会是一个新任务。
+    task 写清这次要做什么；title 是面板上的短名字，20 字以内；reply 同 spawn_subconversation。"""
+    return spawning.follow_up(sub_id, task, title, reply)
+
+
+@tool
+@spec.declare("internal")
 def stop_subconversation(sub_id: str) -> str:
     """叫停一个正在运行的子对话（它会在下一步之前停下）。"""
     status = subconversations.request_stop(sub_id)

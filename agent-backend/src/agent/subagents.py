@@ -8,8 +8,8 @@ import logging
 import time
 import uuid
 
-from agent import (child_reports, conversations, db, dispatch, home_client, lg_client, runctx, subconversations,
-                   teammates)
+from agent import (child_reports, conversations, db, dispatch, home_client, lg_client, mailbox, runctx,
+                   subconversations, teammates)
 from agent.policy import decisions
 
 _log = logging.getLogger(__name__)
@@ -83,8 +83,8 @@ def _cancel_run(tid: str, run_id: str) -> None:
         _log.info("run %s 没有取消成：%s", run_id, exc)
 
 
-def _watch(sub_id: str, child_tid: str, run_id: str, msg_id: str) -> tuple[str, str]:
-    """盯着这次任务直到有结局，返回 (终态, 结果)。每一轮：查事实 → 登记进度 → decisions.child_outcome 裁决。
+def _watch(sub_id: str, child_tid: str, run_id: str, msg_id: str) -> tuple[str, str, bool]:
+    """盯着这一回合直到有结局，返回 (终态, 结果, 是不是自己跑完的)。每一轮：查事实 → 登记进度 → decisions.child_outcome 裁决。
     干活时间与等主人审批的时间分开计，等人不耗干活的钟。"""
     worked = waited = 0.0
     while True:
@@ -109,7 +109,7 @@ def _watch(sub_id: str, child_tid: str, run_id: str, msg_id: str) -> tuple[str, 
             continue
         if facts.cancelled or facts.run_status in (*lg_client.ACTIVE_RUN, ""):
             _cancel_run(child_tid, run_id)   # 别让没人等的 run 继续跑、占着线程
-        return outcome
+        return *outcome, facts.run_status == "success" and not facts.cancelled and not facts.waiting
 
 
 def _take_turn(sub_id: str, teammate_tid: str) -> bool:
@@ -137,34 +137,67 @@ def _start_run(sub_id: str, child_tid: str, content: str) -> tuple[str, str]:
 
 
 def _archive(sub_id: str, child_tid: str, agent_name: str, task: str, status: str, final: str,
-             is_teammate: bool) -> str:
-    """完整回报存进家目录，返回路径。常驻 thread 会跑很多次任务，按 sub_id 分文件，不互相覆盖。"""
-    file_name = f"summary-{sub_id}.md" if is_teammate else "summary.md"
+             shared: bool) -> str:
+    """完整回报存进家目录，返回路径。线程被几次任务共用（队友、续单）的，按 sub_id 分文件，不互相覆盖。"""
+    file_name = f"summary-{sub_id}.md" if shared else "summary.md"
     path = f"agents/{agent_name or '_default'}/threads/{child_tid}/{file_name}"
     home_client.archive(path, f"# 子对话回报 {sub_id}\n\n- agent：{agent_name or '默认'}"
                               f"\n- 状态：{status}\n- 任务：{task}\n\n{final}")
     return path
 
 
-def run(sub_id: str, parent_tid: str, task: str, persona: str, teammate_tid: str | None = None) -> None:
-    """一个子对话从头到尾（在后台线程里跑）：先落终态（面板立刻更新），再送回主对话。"""
+def _close(sub_id: str, status: str, final: str, finished: bool, path: str) -> tuple[list[str], str]:
+    """落终态，返回 ([], 给主对话看的结果)。这一回合是正常跑完的、但期间主对话补了话：
+    先不收尾，返回 (补的话, "")。锁住登记行，补话要么在这里被看到，要么会看到任务已结束。"""
+    with db.connect() as c:
+        subconversations.lock(c, sub_id)
+        notes = [body for _id, body in mailbox.take(c, sub_id, "amend")]
+        if notes and finished:
+            return notes, ""
+        summary = final[:dispatch.RESULT_MAX_CHARS] or "（子对话没有产出文字结果）"
+        if notes:
+            summary += dispatch.AMEND_MISSED
+        subconversations.update(c, sub_id, status=status, result_summary=summary, result_path=path)
+    return [], summary
+
+
+def _early_notes(sub_id: str) -> str:
+    """还没起跑（比如在排队）时主对话补的话，直接并进任务说明。"""
+    with db.connect() as c:
+        notes = [body for _id, body in mailbox.take(c, sub_id, "amend")]
+    return dispatch.amend_text(notes, started=False) if notes else ""
+
+
+def _work(sub_id: str, child_tid: str, agent_name: str, task: str, content: str, shared: bool) -> tuple[str, str]:
+    """一回合接一回合做到收尾，返回 (终态, 结果)。通常只有一回合；期间主对话补了话，
+    就带着补的话再跑一回合（对照 OpenMausBot 的 amendments：不打断正在跑的），10 分钟上限每回合各算各的。"""
+    while True:
+        run_id, msg_id = _start_run(sub_id, child_tid, content)
+        status, final, finished = _watch(sub_id, child_tid, run_id, msg_id)
+        path = _archive(sub_id, child_tid, agent_name, task, status, final, shared)
+        notes, summary = _close(sub_id, status, final, finished, path)
+        if not notes:
+            return status, summary
+        runctx.record_event_to(child_tid, "amended", notes=len(notes), text=notes[-1][:200])
+        content = dispatch.amend_text(notes, started=True)
+
+
+def run(sub_id: str, parent_tid: str, task: str, persona: str, old_thread: str | None = None) -> None:
+    """一个子对话从头到尾（在后台线程里跑）：先落终态（面板立刻更新），再送回主对话。
+    old_thread = 接着用的线程：常驻队友的，或续单时原来那条。"""
     agent_name, child_tid = "", None
     try:
         agent_name, sandbox_env = subconversations.agent_and_env(sub_id)
-        if teammate_tid and not _take_turn(sub_id, teammate_tid):
+        if old_thread and not _take_turn(sub_id, old_thread):
             status, summary = "cancelled", "排队期间被主人叫停，没有开始执行。"
             with db.connect() as c:
                 subconversations.update(c, sub_id, status=status, result_summary=summary)
         else:
-            child_tid = teammate_tid or lg_client.create_thread({"subconversation_of": parent_tid})
+            child_tid = old_thread or lg_client.create_thread({"subconversation_of": parent_tid})
             with db.connect() as c:
                 subconversations.update(c, sub_id, child_thread_id=child_tid, progress="已启动")
-            run_id, msg_id = _start_run(sub_id, child_tid, _task_message(task, persona, sandbox_env))
-            status, final = _watch(sub_id, child_tid, run_id, msg_id)
-            summary = final[:dispatch.RESULT_MAX_CHARS] or "（子对话没有产出文字结果）"
-            path = _archive(sub_id, child_tid, agent_name, task, status, final, bool(teammate_tid))
-            with db.connect() as c:
-                subconversations.update(c, sub_id, status=status, result_summary=summary, result_path=path)
+            content = _task_message(task + _early_notes(sub_id), persona, sandbox_env)
+            status, summary = _work(sub_id, child_tid, agent_name, task, content, bool(old_thread))
     except Exception as exc:
         status, summary = "failed", f"子对话执行失败：{exc}"[:500]
         try:

@@ -36,6 +36,8 @@ const TOOL_LABEL: Record<string, string> = {
   spawn_subconversation: "另开一个任务",
   check_subconversations: "查看任务进展",
   stop_subconversation: "叫停任务",
+  message_subconversation: "给任务补一句话",
+  continue_subconversation: "接着之前的任务做",
   list_custom_agents: "查看有哪些帮手",
   list_teammates: "查看有哪些帮手",
   reset_teammate: "让帮手从头开始",
@@ -92,8 +94,11 @@ const RESULT_PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/^（子对话没有产出文字结果）$/, "（没有文字结果）"],
 ];
 
+const AMEND_MISSED = "（中途补的话没来得及用上。）"; // 与后端 dispatch.AMEND_MISSED 一致
+
 export function plainResult(text: string): string {
   const s = text.trim();
+  if (s.endsWith(AMEND_MISSED)) return plainResult(s.slice(0, -AMEND_MISSED.length)) + "\n\n" + AMEND_MISSED;
   if (s.startsWith("{")) {
     try {
       const d = JSON.parse(s);
@@ -113,7 +118,13 @@ export function plainResult(text: string): string {
 /** 聊天里收起的工具结果：先给人看的说法，展开后仍是原文 */
 export function plainToolResult(text: string): string {
   const s = text.trim();
-  if (/^已派出子对话 sub-\w+/.test(s)) return "任务已经派出去了，做完会把结果发回来。";
+  if (/^已派出子对话 sub-\w+/.test(s)) {
+    if (s.includes("回报方式 poll")) return "任务已经派出去了。做完不打扰你，下次说话时再告诉你结果。";
+    if (s.includes("回报方式 none")) return "任务已经派出去了。做完不会回来报告，结果看右侧面板。";
+    return "任务已经派出去了，做完会把结果发回来。";
+  }
+  if (/^已补给 sub-\w+/.test(s)) return "话已经带给那个任务，它做完手头这一步会照着调整。";
+  if (/^没有补上：sub-\w+ 已经结束/.test(s)) return "没有带到：那个任务已经结束了。";
   if (/^已删除 fork-\w+：/.test(s)) return "复制出来的那台已经删掉了。";
   return plainResult(text)
     .replace(/^\$ skill /, "$ ")
@@ -176,6 +187,7 @@ const STEP_PHRASES: [RegExp, (...m: string[]) => string][] = [
   [/^调用模型（上下文 (\S+) 条消息）$/, (_, n) => `正在思考（已看 ${n} 条消息）`],
   [/^模型决定调用：(.+)$/, (_, t) => `决定动手：${toolNames(t)}`],
   [/^开始处理：【自定义 agent 身份】[\s\S]*$/, () => "开始处理"],
+  [/^开始处理：主对话在你干活期间补充了下面的话[\s\S]*$/, () => "带着补充的要求接着做"],
   [/^开始处理：([\s\S]+)$/, (_, body) => `开始处理：${plainTaskText(body)}`],
   [/^模型给出回复$/, () => "写出回复"],
   [/^执行工具 (\S+?)：([\s\S]*)$/, (_, t, input) => {
@@ -193,6 +205,7 @@ const STEP_PHRASES: [RegExp, (...m: string[]) => string][] = [
   [/^主对话动手次数用完，要求派单$/, () => "改为另开任务来做"],
   [/^临近\/触达步数上限$/, () => "快到步数上限了"],
   [/^触达步数上限$/, () => "到步数上限，停下了"],
+  [/^主对话补充了要求：([\s\S]*)$/, (_, body) => `主对话补充了要求：${plainTaskText(body)}`],
   [/^等审批中断$|^等用户审批$|^停下等你审批$|^等待审批$|^等你审批$/, () => "停下等你批准"],
   [/^审批已处理，继续(执行)?$/, () => "你已处理，继续"],
   [/^子对话(完成|失败|已叫停)$/, (_, s) => s],

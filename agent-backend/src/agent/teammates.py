@@ -1,7 +1,7 @@
 """常驻队友：具名 agent 复用同一条 thread，所以记得以前的任务；同一队友的多个任务排队一个个做。"""
 import time
 
-from agent import db, lg_client, subconversations
+from agent import db, engines, lg_client, subconversations
 
 MAX_MESSAGES = 80        # 常驻 thread 超过这么多条消息就换一条新的
 QUEUE_POLL_S = 3
@@ -59,13 +59,11 @@ def settle_thread(tid: str) -> None:
     else:
         raise RuntimeError("常驻对话一直有别的 run 在跑，稍后再派。")
     state = lg_client.get(f"/threads/{tid}/state")
-    if state.get("interrupts"):
-        raise RuntimeError("常驻对话上有一张待批的审批卡，先处理它；"
-                           "或用 reset_teammate 换一条新对话再派。")
+    # 轮到这里时，线程上的旧任务都已经结束，还挂着的卡没人能再点。下面的写入会把它冲掉，按没有执行算
     missing = _calls_without_result(lg_client.messages(state))
     if missing:
         lg_client.post(f"/threads/{tid}/state", {
-            "as_node": "tools",
+            "as_node": engines.ENGINES[engines.ACTIVE].tool_node,
             "values": {"messages": [
                 {"type": "tool", "tool_call_id": call["id"], "name": call["name"],
                  "content": "（上一轮中途停止，这次调用没有拿到结果。）"}

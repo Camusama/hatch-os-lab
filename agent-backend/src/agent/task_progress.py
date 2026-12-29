@@ -41,6 +41,8 @@ def step_label(kind: str, p: dict) -> str:
         return "工具返回" + ("" if p.get("ok", True) else "（失败）")
     if kind == "interrupted":
         return "等待审批"
+    if kind == "amended":
+        return "主对话补充了要求：" + (p.get("text") or "")
     if kind == "resumed":
         return "审批已处理，继续"
     if kind == "compaction":
@@ -78,7 +80,8 @@ def _child_window(c, task: dict, started: dt.datetime) -> tuple[str | None, dt.d
         "select max(p.finished_at) from subconversations p join subconversations me "
         "on me.child_thread_id=p.child_thread_id and p.created_at < me.created_at "
         "where me.id=%s", (task["id"],)).fetchone()[0]
-    return thread, max(started, previous_end) if previous_end else started
+    begin = started - dt.timedelta(seconds=1)   # 登记与线程事件由不同的钟记，留一秒余量
+    return thread, max(begin, previous_end) if previous_end else begin
 
 
 def _child_events(c, thread: str, begin: dt.datetime, until: dt.datetime) -> list[Event]:
@@ -86,6 +89,13 @@ def _child_events(c, thread: str, begin: dt.datetime, until: dt.datetime) -> lis
         "select ts, kind, step, run_id, payload from loop_events "
         "where thread_id=%s and kind <> 'touched' and ts >= %s and ts <= %s order by id",
         (thread, begin, until)).fetchall()]
+
+
+def before_next_task(events: list[Event], finished: dt.datetime | None) -> list[Event]:
+    """纯函数：线程被续单或队友的下一个任务接着用时，结束之后新起的那一轮是别的任务的，不算进来。"""
+    end = next((i for i, e in enumerate(events)
+                if finished and e.kind == "run_started" and e.ts > finished), len(events))
+    return events[:end]
 
 
 def _own_step(event: Event, base: int | None) -> tuple[int | None, int | None]:
@@ -152,10 +162,8 @@ def task_progress(task_id: str) -> dict | None:
             out["approval"] = _pending_card(thread)
         events = []
         if thread:
-            if begin == started:   # 登记与线程事件由不同的钟记，留一秒余量
-                begin -= dt.timedelta(seconds=1)
             until = finished + dt.timedelta(seconds=LATE_EVENTS_S) if finished else now
-            events = _child_events(c, thread, begin, until)
+            events = before_next_task(_child_events(c, thread, begin, until), finished)
         if events:
             out |= summarize_events(events) | {"source": "loop_events"}
         else:

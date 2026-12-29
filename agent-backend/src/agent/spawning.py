@@ -5,7 +5,7 @@ import threading
 import uuid
 from dataclasses import dataclass
 
-from agent import (custom_agents, db, decide, dispatch, pace, runctx, subagents, subconversations,
+from agent import (custom_agents, db, decide, dispatch, lg_client, pace, runctx, subagents, subconversations,
                    teammates)
 from agent.policy import decisions, gate
 
@@ -22,11 +22,14 @@ class Request:
     batch: str         # 同一轮派出的算一批，一起唤醒
     chain: int         # 这个请求已经连续派了几轮
     reply: str         # 结果怎么回来，见 dispatch.REPLIES
+    continues: str = ""   # 接着哪个已结束的子对话做
+    thread: str = ""      # 那个子对话的线程，这次还在上面跑
 
     @property
     def fingerprint(self) -> str:
-        """同一任务派进不同的 fork 是并行尝试，不是重复派发，所以环境也算进指纹。"""
+        """同一任务派进不同的 fork 是并行尝试，接着不同的旧任务做也是两件事，都算进指纹。"""
         env = f"\n[env={self.sandbox_env}]" if self.sandbox_env else ""
+        env += f"\n[thread={self.thread}]" if self.thread else ""
         return hashlib.sha256((self.task + env).encode()).hexdigest()
 
 
@@ -57,25 +60,27 @@ def _pick_agent(task: str) -> tuple[str, str]:
 
 
 def _register(req: Request, sub_id: str, agent: str, level: str, decided_by: str) -> tuple[str | None, str | None]:
-    """登记这次派发，返回 (不派的理由, 常驻队友的 thread)。
+    """登记这次派发，返回 (不派的理由, 要接着用的 thread：续单的那条，或常驻队友的)。
     同父的派发串行登记：模型一轮里并行调两次 spawn 也能查到重。"""
     provenance = {"parent_thread_id": req.parent, "agent_name": agent or None,
                   "task_sha256": req.fingerprint, "decided_by": decided_by,
                   "batch": req.batch, "chain": req.chain, "title": req.title.strip()[:60]}
+    if req.continues:
+        provenance["continues"] = req.continues
     with db.connect() as c:
         db.lock_until_commit(c, db.LOCK_SPAWN, req.parent)
         refusal = _refusal(c, req)
         if refusal:
             return refusal, None
-        teammate_tid = None
-        if agent:
-            teammate_tid, rotated = teammates.thread_for(c, agent, req.parent)
+        old_thread = req.thread or None
+        if agent and not old_thread:
+            old_thread, rotated = teammates.thread_for(c, agent, req.parent)
             if rotated:
                 provenance["rotated"] = True
         subconversations.register(
-            c, sub_id, parent=req.parent, child_thread=teammate_tid, agent=agent or None, task=req.task,
+            c, sub_id, parent=req.parent, child_thread=old_thread, agent=agent or None, task=req.task,
             reply=req.reply, wake=req.reply == "resume" and req.wake, level=level, provenance=provenance, sandbox_env=req.sandbox_env or None)
-    return None, teammate_tid
+    return None, old_thread
 
 
 def _early_refusal(req: Request) -> str | None:
@@ -87,16 +92,24 @@ def _early_refusal(req: Request) -> str | None:
         return _refusal(c, req)
 
 
+def _turn_facts(reply: str) -> tuple[str, str, int]:
+    """(不派的理由, 本轮的批次, 连续派了几轮)。理由为空才能接着派。"""
+    batch, chain = runctx.turn_ref()
+    if reply not in dispatch.REPLIES:
+        return f"派子对话失败：reply 只能是 {' / '.join(dispatch.REPLIES)}。", batch, chain
+    if chain >= dispatch.MAX_CHAIN:
+        return (f"没有派出：这个请求已经连续派了 {chain} 轮，到上限了。"
+                "用已有结果答复用户，说明还差什么，由用户决定要不要继续。"), batch, chain
+    return "", batch, chain
+
+
 def spawn(task: str, agent: str, wake: bool, sandbox_env: str, title: str, reply: str = "resume") -> str:
     parent = runctx.thread_id()
     if not parent:
         return "派子对话失败：拿不到当前对话的 thread。"
-    if reply not in dispatch.REPLIES:
-        return f"派子对话失败：reply 只能是 {' / '.join(dispatch.REPLIES)}。"
-    batch, chain = runctx.turn_ref()
-    if chain >= dispatch.MAX_CHAIN:
-        return (f"没有派出：这个请求已经连续派了 {chain} 轮，到上限了。"
-                "用已有结果答复用户，说明还差什么，由用户决定要不要继续。")
+    refusal, batch, chain = _turn_facts(reply)
+    if refusal:
+        return refusal
     agent = "" if agent in ("default", "_default") else agent
     req = Request(parent, task, title, wake, "" if sandbox_env == "main" else sandbox_env, batch, chain, reply)
     refusal = _early_refusal(req)
@@ -110,23 +123,53 @@ def spawn(task: str, agent: str, wake: bool, sandbox_env: str, title: str, reply
         if loaded is None:
             return f"派子对话失败：家目录里没有 agents/{agent}/AGENT.md 这个 Custom Agent。"
         persona = loaded[1]
+    return _launch(req, agent, persona, decided_by)
+
+
+def follow_up(sub_id: str, task: str, title: str, reply: str) -> str:
+    """续单：在已结束的子对话原来那条线程上再派一句新活，它记得之前做过什么。登记成一个新任务。"""
+    parent = runctx.thread_id()
+    if not parent:
+        return "派子对话失败：拿不到当前对话的 thread。"
+    refusal, batch, chain = _turn_facts(reply)
+    if refusal:
+        return refusal
+    old = subconversations.ended(parent, sub_id)
+    if not old:
+        return f"没有派出：这条对话没有派过 {sub_id}。用 check_subconversations 看有哪些。"
+    status, thread, agent, sandbox_env = old
+    if status == "running":
+        return f"没有派出：{sub_id} 还在跑。要补充或改要求，用 message_subconversation 把话补给它。"
+    if not thread:
+        return f"没有派出：{sub_id} 没有真正开始过，没有上下文可接。用 spawn_subconversation 新派一个。"
+    req = Request(parent, task, title, True, sandbox_env, batch, chain, reply, continues=sub_id, thread=thread)
+    refusal = _early_refusal(req)
+    if refusal:
+        return refusal
+    lg_client.ensure_thread(thread, {"subconversation_of": parent})   # 副本重启后线程登记可能丢了
+    return _launch(req, agent, "", "continue")
+
+
+def _launch(req: Request, agent: str, persona: str, decided_by: str) -> str:
+    """登记并起后台线程。persona 为空 = 用默认帮手，或续单（旧对话里已经有了）。"""
     level = gate.effective_level()
     if level is None:
         return "派子对话失败：查不到当前的审批等级（登记库连不上），稍后再试。"
 
     sub_id = "sub-" + uuid.uuid4().hex[:8]
     try:
-        refusal, teammate_tid = _register(req, sub_id, agent, level, decided_by)
+        refusal, old_thread = _register(req, sub_id, agent, level, decided_by)
     except Exception as exc:
         return f"派子对话失败：{exc}"[:300]
     if refusal:
         return refusal
-    threading.Thread(target=subagents.run, args=(sub_id, parent, task, persona, teammate_tid),
+    threading.Thread(target=subagents.run, args=(sub_id, req.parent, req.task, persona, old_thread),
                      daemon=True).start()
     pace.wake("child_spawned")
-    runctx.record_event("child_spawned", sub_id=sub_id, task=task[:200], agent=agent or None,
-                        reply=reply, wake=wake, level=level, decided_by=decided_by)
-    return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}，继承等级 {level}"
-            f"，回报方式 {reply}：{dispatch.REPLIES[reply] if wake or reply != 'resume' else '做完只贴结果卡'}"
+    runctx.record_event("child_spawned", sub_id=sub_id, task=req.task[:200], agent=agent or None,
+                        reply=req.reply, wake=req.wake, continues=req.continues or None, level=level, decided_by=decided_by)
+    back = dispatch.REPLIES[req.reply] if req.wake or req.reply != "resume" else "做完只贴结果卡"
+    return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}，继承等级 {level}，回报方式 {req.reply}：{back}"
+            f"{'，接着 ' + req.continues + ' 原来的对话做，之前的过程它都记得' if req.continues else ''}"
             f"{'，沙箱环境 ' + req.sandbox_env if req.sandbox_env else ''}）。它独立执行中；"
             "现在告诉用户派了什么，然后结束本轮，不要轮询。")

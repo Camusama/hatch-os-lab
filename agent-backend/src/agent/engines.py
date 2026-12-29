@@ -50,6 +50,7 @@ class Engine(Protocol):
     name: str
     label: str
     capabilities: dict
+    tool_node: str   # 图里执行工具的那个节点叫什么；从外面补写工具结果时要用
 
     def build(self, llm: Any, tools: list, prompt: str) -> Any: ...
 
@@ -62,6 +63,7 @@ def _plain_hook(state: dict, config: RunnableConfig) -> dict:
 
 class LangGraphEngine:
     name = "langgraph"
+    tool_node = "tools"
     label = "LangGraph ReAct（压缩 + 步数上限 + 事件采集）"
     capabilities = {**COMMON_CAPS, "context_compaction": True, "step_cap_wrapup": True,
                     "parallel_tool_calls": True, "loop_events": True}
@@ -76,6 +78,7 @@ class LangGraphEngine:
 
 class ToolCallEngine:
     name = "toolcall"
+    tool_node = "tool"
     label = "极简 tool-calling loop（手写，对照实现）"
     capabilities = {**COMMON_CAPS, "context_compaction": False, "step_cap_wrapup": True,
                     "parallel_tool_calls": True, "loop_events": True}
