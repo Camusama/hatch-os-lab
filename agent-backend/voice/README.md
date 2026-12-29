@@ -42,9 +42,7 @@
 3. callserver 把 goal+brief 落盘到 `state/latest-call.json`（`call_prep.py`，10 分钟内有效）；Twilio 接通后
    媒体流进来，bot 开场即把 goal+brief 注入快脑上下文；快脑每次委派慢脑时
    任务里都带着 brief，慢脑不用对方在电话里重说背景。
-4. 公网入口已备好：`voice.896324.xyz`（隧道只放行 `/twiml` 到 :8091、
-   `/ws` 媒体流到 :7860，其余路径 404；`/call` 只在本机用），`.env` 里 `VOICE_PUBLIC_BASE`
-   已填该地址。只差 Twilio 三项凭据。
+4. 公网入口 `voice.896324.xyz` 在 2026-12-29 撤下了（Twilio 还没接）。接的时候按下一节加回。
 
 ## 接 Twilio（拿到账号后照这个清单接）
 
@@ -53,7 +51,18 @@
 2. `VOICE_PUBLIC_BASE` 是 Twilio 能到达的公网 https 地址，需要两个入口：
    - `POST /twiml` → 本机 :8091（callserver）
    - `wss /ws`（媒体流）→ 本机 :7860（bot runner 的 twilio 传输）
-   用现有 Cloudflare 隧道加一个主机名即可（按路径分流或两个主机名）。
+   在 `~/.cloudflared/config.yml` 的最后一条 404 规则之前加回这两条，再重启隧道：
+   ```yaml
+   - hostname: voice.896324.xyz
+     path: "^/ws$"
+     service: http://127.0.0.1:7860
+   - hostname: voice.896324.xyz
+     path: "^/twiml$"
+     service: http://127.0.0.1:8091
+   ```
+   域名记录用 `cloudflared tunnel route dns muse-replica voice.896324.xyz` 建。
+   只放行这两个准确路径；`/call`、`/stt`、`/tts` 只在本机用。两个入口都验 Twilio 签名（`twilio_gate.py`），
+   签名按 `VOICE_PUBLIC_BASE` 算，这个值要和 Twilio 实际访问的网址一字不差。
 3. 重启 callserver 与 bot；主 agent 调 `voice_agent(action="call", number="+1...", goal="...")` 即外呼。
    通话目标经 TwiML 的 `<Parameter>` 与 `state/latest-call.json` 双路传给 bot。
 
