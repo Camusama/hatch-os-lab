@@ -1,11 +1,15 @@
-"""子对话有了结局之后：把结果卡写回派它的对话，同一轮派出的都齐了就唤醒主对话合成答复。"""
+"""子对话有了结局之后，按派的时候选的回报方式（dispatch.REPLIES）送回：
+  resume  把结果卡写回派它的对话，同一轮派出的都齐了就唤醒主对话合成答复
+  poll    只在信箱里放一封未读汇报，主对话下次开口时看到（mailbox.material）
+  none    什么都不送，结果只在登记表和家目录存档里
+"""
 import logging
 import threading
 import time
 import urllib.error
 import uuid
 
-from agent import conversations, db, dispatch, lg_client, runctx
+from agent import conversations, db, dispatch, lg_client, mailbox, runctx
 
 _log = logging.getLogger(__name__)
 
@@ -21,18 +25,33 @@ _parent_locks_guard = threading.Lock()
 
 
 def deliver(sub_id, parent_tid, agent_name, task, status, summary, child_tid) -> None:
-    """把终态结果送回派活的对话：等它空闲 → 写结果卡 → 都齐了就唤醒它。不抛异常。"""
+    """把终态结果送回派活的对话。resume 档：等它空闲 → 写结果卡 → 都齐了就唤醒它。不抛异常。"""
     with _parent_locks_guard:
         lock = _parent_locks.setdefault(parent_tid, threading.Lock())
     try:
-        with lock:
-            _report_and_wake(sub_id, parent_tid, agent_name, task, status, summary, child_tid)
+        if not _settled_quietly(sub_id, parent_tid, status, child_tid):
+            with lock:
+                _report_and_wake(sub_id, parent_tid, agent_name, task, status, summary, child_tid)
     except Exception as exc:
         _log.warning("子对话 %s 的结果没能送回 %s：%s", sub_id, parent_tid, exc)
     try:
         conversations.drop_leftover(sub_id)
     except Exception as exc:
         _log.warning("子对话 %s 的残留没清掉，留给 tools/hub_cleanup.py：%s", sub_id, exc)
+
+
+def _settled_quietly(sub_id: str, parent_tid: str, status: str, child_tid: str | None) -> bool:
+    """poll 和 none 档在这里办完，不碰主对话，返回 True；resume 档返回 False。"""
+    with db.connect() as c:
+        row = c.execute("select reply from subconversations where id=%s for update", (sub_id,)).fetchone()
+        if not row or row[0] == "resume":
+            return False
+        if row[0] == "poll":
+            mailbox.post(c, sub_id, "report", ref="settled")
+        c.execute("update subconversations set reported_at=now() where id=%s", (sub_id,))
+    runctx.record_event_to(parent_tid, "child_finished", sub_id=sub_id, status=status, reply=row[0],
+                           echoed=False, child_thread=child_tid)
+    return True
 
 
 def _report_and_wake(sub_id, parent_tid, agent_name, task, status, summary, child_tid) -> None:
@@ -103,7 +122,7 @@ def _claim_wake(parent_tid: str, sub_id: str) -> tuple[list[tuple], int] | None:
         rows = c.execute(
             "select id, task, status, result_summary, reported_at is not null, "
             "woke_at is not null, wake_parent from subconversations "
-            "where parent_thread_id=%s and provenance->>'batch'=%s order by created_at",
+            "where parent_thread_id=%s and provenance->>'batch'=%s and reply='resume' order by created_at",
             (parent_tid, batch)).fetchall()
         if not dispatch.batch_ready([(status, reported, woke, wake)
                                      for _id, _task, status, _res, reported, woke, wake in rows]):

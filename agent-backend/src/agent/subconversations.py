@@ -21,14 +21,14 @@ def update(c, sub_id: str, waiting: bool = False, **cols) -> None:
 
 
 def register(c, sub_id: str, *, parent: str, child_thread: str | None, agent: str | None, task: str,
-             wake: bool, level: str, provenance: dict, sandbox_env: str | None) -> None:
+             reply: str, wake: bool, level: str, provenance: dict, sandbox_env: str | None) -> None:
     """登记一次派发。created_at 用拿到锁之后的时钟，常驻 thread 的排队顺序靠它；
     tick_at 从登记起就有值，副本此刻死掉也能被协调器判停滞。"""
     c.execute("insert into subconversations "
-              "(id, parent_thread_id, child_thread_id, agent_name, task, status, wake_parent, level, "
+              "(id, parent_thread_id, child_thread_id, agent_name, task, status, reply, wake_parent, level, "
               "provenance, sandbox_env, created_at, tick_at) values (%s, %s, %s, %s, %s, "
-              "'running', %s, %s, %s, %s, clock_timestamp(), now())",
-              (sub_id, parent, child_thread, agent, task, wake, level, json.dumps(provenance), sandbox_env))
+              "'running', %s, %s, %s, %s, %s, clock_timestamp(), now())",
+              (sub_id, parent, child_thread, agent, task, reply, wake, level, json.dumps(provenance), sandbox_env))
     tasks.mirror(c, sub_id)
 
 
@@ -47,7 +47,10 @@ def spawn_facts(c, parent: str, task_sha: str) -> SpawnFacts:
 
 
 def require_wake(c, sub_id: str) -> None:
-    c.execute("update subconversations set wake_parent=true where id=%s", (sub_id,))
+    """改成做完送回并唤醒。原来不是这一档的，单独算一批：它那一轮派出的可能早就唤醒过了。"""
+    c.execute("update subconversations set provenance=case when reply='resume' then provenance "
+              "else jsonb_set(provenance, '{batch}', to_jsonb(id)) end, reply='resume', wake_parent=true "
+              "where id=%s", (sub_id,))
 
 
 def cancel_requested(c, sub_id: str) -> bool | None:
@@ -82,13 +85,16 @@ def request_stop(sub_id: str) -> str | None:
 
 
 def recent(parent: str) -> list[tuple]:
-    """[(id, agent, 任务, 状态, 结果, 进度, 存档路径, 距上次心跳秒数)]，新的在前，最多 10 条。"""
+    """[(id, agent, 任务, 状态, 结果, 进度, 存档路径, 距上次心跳秒数, 汇报未读)]，新的在前。
+    最近 10 条，加上更早但汇报还没读的。"""
     with db.connect() as c:
         return c.execute(
-            "select id, agent_name, task, status, result_summary, progress, "
-            "result_path, extract(epoch from (now() - tick_at))::int "
-            "from subconversations where parent_thread_id=%s "
-            "order by created_at desc limit 10", (parent,)).fetchall()
+            "with mine as (select s.*, row_number() over (order by created_at desc) as nth, "
+            "exists (select 1 from dispatch_mail m where m.sub_id=s.id and m.kind='report' "
+            "and m.read_at is null) as unread from subconversations s where parent_thread_id=%s) "
+            "select id, agent_name, task, status, result_summary, progress, result_path, "
+            "extract(epoch from (now() - tick_at))::int, unread "
+            "from mine where nth <= 10 or unread order by nth", (parent,)).fetchall()
 
 
 def mark_stalled(c) -> list[tuple]:

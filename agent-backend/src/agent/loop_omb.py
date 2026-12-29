@@ -15,7 +15,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.prebuilt.chat_agent_executor import AgentState
 
-from agent import attachments, loop_events
+from agent import attachments, loop_events, mailbox
 from agent.compaction import bound_tool_views, fold_if_needed, view_from_record
 from agent.loop_callbacks import LoopEventHandler
 from agent.loop_settings import SETTINGS, tool_error_text, wrapup_note
@@ -30,11 +30,15 @@ def make_pre_model_hook(llm=None):
     """每次调模型前算出它该看到的消息。state 里的完整消息从不被改写。"""
 
     def hook(state: dict, config: RunnableConfig) -> dict:
-        thread_id = (config or {}).get("configurable", {}).get("thread_id")
+        configurable = (config or {}).get("configurable", {})
+        thread_id = configurable.get("thread_id")
         record: dict | None = state.get("compaction")
         update: dict[str, Any] = {}
 
-        view, summary = view_from_record(attachments.for_model(state["messages"]), record)
+        mail = mailbox.material(state["messages"], configurable)
+        if mail:
+            update["messages"] = mail
+        view, summary = view_from_record(attachments.for_model([*state["messages"], *mail]), record)
         fold = fold_if_needed(view, summary, record, llm)
         if fold:
             new_record, kept = fold

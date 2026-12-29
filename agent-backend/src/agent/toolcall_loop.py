@@ -13,7 +13,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.managed import RemainingSteps
 from langgraph.types import Send
 
-from agent import attachments
+from agent import attachments, mailbox
 from agent.compaction import bound_tool_views
 from agent.loop_callbacks import LoopEventHandler
 from agent.loop_settings import SETTINGS, tool_error_text, wrapup_note
@@ -31,11 +31,12 @@ class ToolCallLoop:
         self.system = SystemMessage(content=prompt)
 
     def call_model(self, state: State, config):
-        msgs = [self.system, *bound_tool_views(attachments.for_model(state["messages"]))]
+        mail = mailbox.material(state["messages"], config.get("configurable", {}))
+        msgs = [self.system, *bound_tool_views(attachments.for_model([*state["messages"], *mail]))]
         note = wrapup_note(state.get("remaining_steps"))
         if note:   # 临近步数上限：不再绑定工具，模型只能用文字收尾
-            return {"messages": [self.llm.invoke([*msgs, SystemMessage(content=note)], config)]}
-        return {"messages": [self.llm_with_tools.invoke(msgs, config)]}
+            return {"messages": [*mail, self.llm.invoke([*msgs, SystemMessage(content=note)], config)]}
+        return {"messages": [*mail, self.llm_with_tools.invoke(msgs, config)]}
 
     def next_step(self, state: State):
         last = state["messages"][-1]

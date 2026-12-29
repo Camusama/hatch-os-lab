@@ -12,7 +12,7 @@ DSN = os.environ["TEST_DATABASE_URL"]
 assert "127.0.0.1" in DSN, "只许对着本地一次性库跑"
 os.environ.update(DATABASE_URL=DSN, SUBAGENT_BASE_URL="http://127.0.0.1:9", AGENT_LOOP_EVENTS_FILE=os.devnull)
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import conversations, db, forks, maintenance, schema, tasks, vmops, vmprovider  # noqa: E402
+from agent import child_reports, conversations, db, forks, lg_client, mailbox, maintenance, schema, subconversations, tasks, vmops, vmprovider  # noqa: E402
 from agent.policy import approval  # noqa: E402
 
 BAD = 0
@@ -115,6 +115,69 @@ mirror("z1", status="done")
 forgot.clear()
 conversations.delete_conversation("z")
 check("删对话：已结束的子对话在编排服务里的登记也清", sorted(forgot), ["c-z1", "z"])
+
+# ---- 回报三档：poll 只留未读汇报，none 什么都不送，resume 照旧写卡唤醒
+q("insert into conversations (thread_id, kind, title) values ('p','side','派活的')")
+calls = []
+
+
+def fake_post(path, obj, timeout=600):
+    calls.append((path.rsplit("/", 1)[1], obj))
+    return {"run_id": "run-1"}
+
+
+lg_client.post = fake_post
+lg_client.get = lambda path, timeout=30: {"status": "success"} if "/runs/" in path else [] if "/runs" in path else {}
+
+
+def child(sid, reply="resume", batch="b1", parent="p", wake=True, status="running", thread=None):
+    with db.connect() as c:
+        subconversations.register(c, sid, parent=parent, child_thread=thread or "t-" + sid, agent=None, task="算 " + sid,
+                                  reply=reply, wake=wake and reply == "resume", level="full",
+                                  provenance={"batch": batch, "chain": 0, "title": "算"}, sandbox_env=None)
+        subconversations.update(c, sid, progress="已启动")
+
+
+def settle(sid, result="391"):
+    with db.connect() as c:
+        subconversations.update(c, sid, status="done", result_summary=result)
+    child_reports.deliver(sid, "p", "", "算", "done", result, "t-" + sid)
+
+
+rev = lambda: q("select rev from conversations where thread_id='p'")[0][0]  # noqa: E731
+for sid, reply in (("k1", "resume"), ("k2", "poll"), ("k3", "none")):
+    child(sid, reply)
+settle("k2")
+settle("k3")
+check("poll、none：不写卡、不唤醒、不动对话", (calls, rev()), ([], 0))
+check("poll、none：面板照常显示终态和结果", [(t["id"], t["status"], t["result"]) for t in tasks.list_tasks("p")][:2],
+      [("k3", "done", "391"), ("k2", "done", "391")])
+check("只有 poll 留下未读汇报", q("select sub_id, kind, read_at is null from dispatch_mail"), [("k2", "report", True)])
+settle("k1", "1")
+check("同批的 resume 照旧：写一张卡、唤醒一次，不受另外两档牵连", ([p for p, _o in calls], "k2" in str(calls), rev()),
+      (["state", "runs"], False, 2))
+check("查看工具：poll 那份标着未读，none 的不算", [(r[0], r[-1]) for r in subconversations.recent("p")],
+      [("k3", False), ("k2", True), ("k1", False)])
+check("别的对话取不到", mailbox.take_reports("s"), [])
+check("取走一次就是已读", (mailbox.take_reports("p"), mailbox.take_reports("p")), ([("k2", "算 k2", "done", "391")], []))
+child("k4", "poll")
+settle("k4")
+mailbox.mark_reports_read(["k4"])
+check("用查看工具读过，开口时不再附", mailbox.take_reports("p"), [])
+child("k5", "poll")
+settle("k5")
+for i in range(11):
+    child(f"n{i}", "none")
+    settle(f"n{i}")
+check("更早的未读汇报也列得出来", ("k5" in [r[0] for r in subconversations.recent("p")], len(subconversations.recent("p"))), (True, 11))
+child("k6", "poll")
+with db.connect() as c:
+    subconversations.require_wake(c, "k6")
+calls.clear()
+settle("k6")
+check("重复派发合并时后一次要回报：改成 resume", [p for p, _o in calls], ["state", "runs"])
+conversations.delete_conversation("p")
+check("删对话：信也跟着删", q("select count(*) from dispatch_mail"), [(0,)])
 
 # ---- VM 授权与审计
 ran = []

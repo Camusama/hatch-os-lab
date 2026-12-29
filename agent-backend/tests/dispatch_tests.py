@@ -68,6 +68,58 @@ check("已唤醒过 → 不再唤醒", not D.batch_ready([("done", True, True, T
 check("全被叫停 → 不唤醒", not D.batch_ready([("cancelled", True, False, True)]))
 check("都不要唤醒 → 不唤醒", not D.batch_ready([("done", True, False, False)]))
 check("唤醒消息带前缀与结果", D.wake_text([("sub-1", "查", "done", "42")]).startswith(D.WAKE_PREFIX))
+# ---- 收件箱：未读汇报附在主对话一轮的开头，两个引擎都一样
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel  # noqa: E402
+from langchain_core.messages import AIMessage  # noqa: E402
+from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
+
+from agent import engines, mailbox  # noqa: E402
+
+
+class Fake(GenericFakeChatModel):
+    seen: list = []
+
+    def bind_tools(self, tools, **kw):
+        return self
+
+    def _generate(self, messages, *a, **kw):
+        self.seen.append([m.content for m in messages])
+        return super()._generate(messages, *a, **kw)
+
+
+os.environ["DATABASE_URL"] = "fake"
+_real_take = mailbox.take_reports
+for engine in engines.ENGINES.values():
+    unread = [("sub-9", "算乘法", "done", "391")]
+    mailbox.take_reports = lambda parent: [unread.pop() for _ in unread[:]] if parent == "p" else []
+    call = AIMessage(content="", tool_calls=[{"name": "list_skills", "args": {}, "id": "c1", "type": "tool_call"}])
+    llm = Fake(messages=iter([call, AIMessage("好"), AIMessage("再答"), AIMessage("子")]), seen=[])
+    graph = engine.build(llm, [list_skills], "提示")
+    graph = getattr(graph, "bound", graph)
+    graph.checkpointer = MemorySaver()
+    conf = {"configurable": {"thread_id": "p"}, "recursion_limit": 30}
+    out = graph.invoke({"messages": [("user", "在吗")]}, conf)["messages"]
+    first, second = llm.seen
+    check(f"{engine.name}：开口前先看到汇报，排在用户的话后面",
+          first[-2] == "在吗" and first[-1].startswith(D.INBOX_PREFIX) and "391" in first[-1])
+    check(f"{engine.name}：同一轮后面几步还看得到，只附一份", sum(D.INBOX_PREFIX in str(t) for t in second) == 1)
+    graph.invoke({"messages": [("user", "再问")]}, conf)
+    check(f"{engine.name}：下一轮在历史里，不重复附", sum(D.INBOX_PREFIX in str(t) for t in llm.seen[-1]) == 1)
+    check(f"{engine.name}：界面不显示这条", [m.id for m in out if D.INBOX_PREFIX in str(m.content)][0].startswith("do-not-render-"))
+    unread.append(("sub-8", "x", "done", "y"))
+    graph.invoke({"messages": [("user", "子任务")]}, {"configurable": {"thread_id": "p", "subconversation_id": "s"}})
+    check(f"{engine.name}：子对话不取主对话的信", len(unread) == 1)
+
+
+def _down(parent):
+    raise OSError("库断了")
+
+
+mailbox.take_reports = _down
+check("库断了：这一轮照常", mailbox.material([D and out[0]], {"thread_id": "p"}) == [])
+mailbox.take_reports = _real_take
+os.environ.pop("DATABASE_URL")
+
 # ---- 「怎么通信」弹窗：数字跟着现行常量走，不写死
 from agent import child_reports, dispatch_info  # noqa: E402
 from agent.policy import decisions  # noqa: E402

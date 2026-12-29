@@ -60,7 +60,7 @@ check("没有 import 环", sorted(m for m in graph if m in reach(m)), [])
 LOW = ("db", "env", "lg_client", "lg_store", "edge_client", "home_client", "voice_client", "loginagent_client",
        "controlplane_client", "docker_cli", "containers", "schema", "vmprovider", "loop_events", "loop_settings",
        "policy.approval", "policy.decisions", "vmops", "cells", "conversations", "tasks", "subconversations", "teammates",
-       "custom_agents", "home_skills")
+       "custom_agents", "home_skills", "mailbox")
 HIGH = {f"agent.{m}" for m in ("api", "graph", "server", "auth", "warden", "subagents", "spawning", "child_reports",
                                "tools.registry")}
 check("底层模块不碰接口层与装配层",
@@ -117,7 +117,7 @@ check("会起线程的只有这几处", sorted(m for m in files if "threading.Th
 WRITERS = {
     "agent_tasks": "conversations maintenance tasks", "agent_task_events": "conversations maintenance tasks",
     "approval_levels": "approval_levels conversations policy.gate", "approved_commands": "policy.gate",
-    "cell_activity": "cells forks warden", "conversations": "conversations", "decide_log": "decide", "forks": "forks",
+    "cell_activity": "cells forks warden", "conversations": "conversations", "decide_log": "decide", "dispatch_mail": "mailbox", "forks": "forks",
     "loop_events": "conversations loop_events", "pace_state": "pace", "routine_state": "routines", "routines": "routines",
     "subconversations": "child_reports conversations maintenance policy.gate subconversations", "teammates": "teammates",
     "vm_audit": "vmops", "warden_lease": "warden_lease"}

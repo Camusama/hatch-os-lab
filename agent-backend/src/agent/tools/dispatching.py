@@ -1,7 +1,7 @@
 """派单与队友的工具，只管说明和措辞。派出的流程在 spawning.py，登记在 subconversations.py，队友在 teammates.py。"""
 from langchain_core.tools import tool
 
-from agent import custom_agents, pace, runctx, spawning, subconversations, teammates
+from agent import custom_agents, dispatch, mailbox, pace, runctx, spawning, subconversations, teammates
 from agent.tools import spec
 from agent.tools.home import home_look
 
@@ -11,7 +11,7 @@ STALE_HINT_S = 90   # 这么久没有心跳就在进度里提一句
 @tool
 @spec.declare("internal")
 def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
-                          sandbox_env: str = "", title: str = "") -> str:
+                          sandbox_env: str = "", title: str = "", reply: str = "resume") -> str:
     """派出一个子对话去独立、异步地完成一个子任务，子对话有自己
     独立的上下文，能多步调工具。实质性工作都用它：两件以上的事、
     要多次调工具的、耗时的。互相独立的在同一次回复里并行派（可连派多个）。
@@ -24,32 +24,37 @@ def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
     以前的任务（同一队友的多个任务会排队，一个个做）；默认 agent
     每次都是全新的一次性对话。同一任务正在跑时重复派发会被合并。
     title 必填：任务面板里显示的短名字，20 字以内（如「查西雅图天气」）。
-    wake 默认 True：同一轮派出的全部结束后唤醒你合成答复；False 只贴结果卡。
+    reply 是回报方式：resume（默认）做完把结果卡送回来，同一轮派出的都结束后唤醒你合成答复；
+    poll 做完不贴卡、不唤醒你，汇报进你的收件箱，你下次开口时系统会附给你，也能用
+    check_subconversations 随时读；none 单向派出，做完什么都不回，只存档。
+    wake 只对 resume 有效，默认 True；False 只贴结果卡、不唤醒。
     sandbox_env 填 fork_sandbox 返回的 fork id 时，子对话在那个独立沙箱里干活；
     留空用主沙箱。
     子对话继承本对话当前的审批等级。"""
-    return spawning.spawn(task, agent, wake, sandbox_env, title)
+    return spawning.spawn(task, agent, wake, sandbox_env, title, reply)
 
 
 @tool
 @spec.declare("read")
 def check_subconversations() -> str:
-    """查看本对话派出的子对话们的状态、进度与回报（最近 10 条）。"""
+    """查看本对话派出的子对话们的状态、进度与回报（最近 10 条，加上所有未读的汇报）。
+    未读的汇报会全文给出，看过就算已读。"""
     rows = subconversations.recent(runctx.thread_id())
     if not rows:
         return "这个对话还没有派过子对话。"
     lines = []
-    for sub_id, ag, task, st, res, prog, rpath, stale in rows:
+    for sub_id, ag, task, st, res, prog, rpath, stale, unread in rows:
         line = f"[{st}] {sub_id}（{ag or '默认'}）：{task[:50]}"
         if st == "running":
             line += f"\n  进度：{prog or '已启动'}"
             if stale and stale > STALE_HINT_S:
                 line += f"（已 {stale}s 无心跳）"
-        if st in ("done", "failed", "cancelled") and res:
-            line += f"\n  回报：{res[:700]}"
+        if st != "running" and res:
+            line += f"\n  回报{'（未读）' if unread else ''}：{res[:dispatch.RESULT_MAX_CHARS if unread else 700]}"
         if rpath and st == "done":
             line += f"\n  完整回报存档：{rpath}"
         lines.append(line)
+    mailbox.mark_reports_read([r[0] for r in rows if r[-1]])
     return "\n".join(lines)
 
 

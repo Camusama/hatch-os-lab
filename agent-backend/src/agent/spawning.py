@@ -21,6 +21,7 @@ class Request:
     sandbox_env: str   # 空 = 主沙箱
     batch: str         # 同一轮派出的算一批，一起唤醒
     chain: int         # 这个请求已经连续派了几轮
+    reply: str         # 结果怎么回来，见 dispatch.REPLIES
 
     @property
     def fingerprint(self) -> str:
@@ -32,7 +33,7 @@ class Request:
 def _refusal(c, req: Request) -> str | None:
     """查事实 → 纯函数裁决。重复派发被合并时，保留后一次的「完成即回报」要求。"""
     facts = subconversations.spawn_facts(c, req.parent, req.fingerprint)
-    if facts.duplicate and req.wake:
+    if facts.duplicate and req.reply == "resume" and req.wake:
         subconversations.require_wake(c, facts.duplicate)
     return decisions.spawn_refusal(facts)
 
@@ -73,7 +74,7 @@ def _register(req: Request, sub_id: str, agent: str, level: str, decided_by: str
                 provenance["rotated"] = True
         subconversations.register(
             c, sub_id, parent=req.parent, child_thread=teammate_tid, agent=agent or None, task=req.task,
-            wake=req.wake, level=level, provenance=provenance, sandbox_env=req.sandbox_env or None)
+            reply=req.reply, wake=req.reply == "resume" and req.wake, level=level, provenance=provenance, sandbox_env=req.sandbox_env or None)
     return None, teammate_tid
 
 
@@ -86,16 +87,18 @@ def _early_refusal(req: Request) -> str | None:
         return _refusal(c, req)
 
 
-def spawn(task: str, agent: str, wake: bool, sandbox_env: str, title: str) -> str:
+def spawn(task: str, agent: str, wake: bool, sandbox_env: str, title: str, reply: str = "resume") -> str:
     parent = runctx.thread_id()
     if not parent:
         return "派子对话失败：拿不到当前对话的 thread。"
+    if reply not in dispatch.REPLIES:
+        return f"派子对话失败：reply 只能是 {' / '.join(dispatch.REPLIES)}。"
     batch, chain = runctx.turn_ref()
     if chain >= dispatch.MAX_CHAIN:
         return (f"没有派出：这个请求已经连续派了 {chain} 轮，到上限了。"
                 "用已有结果答复用户，说明还差什么，由用户决定要不要继续。")
     agent = "" if agent in ("default", "_default") else agent
-    req = Request(parent, task, title, wake, "" if sandbox_env == "main" else sandbox_env, batch, chain)
+    req = Request(parent, task, title, wake, "" if sandbox_env == "main" else sandbox_env, batch, chain, reply)
     refusal = _early_refusal(req)
     if refusal:
         return refusal
@@ -122,8 +125,8 @@ def spawn(task: str, agent: str, wake: bool, sandbox_env: str, title: str) -> st
                      daemon=True).start()
     pace.wake("child_spawned")
     runctx.record_event("child_spawned", sub_id=sub_id, task=task[:200], agent=agent or None,
-                        wake=wake, level=level, decided_by=decided_by)
+                        reply=reply, wake=wake, level=level, decided_by=decided_by)
     return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}，继承等级 {level}"
-            f"{'，结束后自动唤醒你' if wake else ''}"
+            f"，回报方式 {reply}：{dispatch.REPLIES[reply] if wake or reply != 'resume' else '做完只贴结果卡'}"
             f"{'，沙箱环境 ' + req.sandbox_env if req.sandbox_env else ''}）。它独立执行中；"
             "现在告诉用户派了什么，然后结束本轮，不要轮询。")
