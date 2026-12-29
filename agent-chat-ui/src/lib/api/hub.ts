@@ -11,6 +11,10 @@ export type Conversation = {
 export type TaskStatus =
   "queued" | "working" | "waiting_user" | "done" | "failed";
 
+/** 不会再变的状态；其余三种都算进行中 */
+export const isFinished = (status: TaskStatus) =>
+  status === "done" || status === "failed";
+
 export type HubTask = {
   id: string;
   kind: string;
@@ -94,7 +98,9 @@ export function watchTasks(on: {
       try {
         const j = JSON.parse((ev as MessageEvent).data);
         on.tasks(j.tasks ?? [], j.revs ?? {});
-      } catch {}
+      } catch {
+        // 半截或坏掉的一帧：跳过，下一帧是完整快照
+      }
     });
     es.onerror = () => {
       on.live(false);

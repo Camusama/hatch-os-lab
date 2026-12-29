@@ -1,5 +1,5 @@
 import React from "react";
-import { AttachmentPreview } from "./attachment-preview";
+import { AttachmentPreview } from "../attachment-preview";
 import { ContentBlock } from "@langchain/core/messages";
 
 interface AttachmentListProps {

@@ -4,7 +4,7 @@
  * （技能是 agent 的工具），结果先回到 agent，由它用对话方式回应；
  * 原始输出收在工具调用详情里，正文不贴原始转储。
  */
-type SlashCommand = {
+export type SlashCommand = {
   name: string;
   desc: string;
   argHint?: string;

@@ -1,0 +1,90 @@
+import type { ChangeEvent } from "react";
+import { ArrowUp, Mic, Plus, Square } from "lucide-react";
+import { parseAsBoolean, useQueryState } from "nuqs";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { useStreamContext } from "@/providers/stream";
+
+/** 输入框下面那排：上传、隐藏操作记录、语音、停止、发送。 */
+export function ComposerToolbar({
+  empty,
+  onPickFiles,
+  onOpenVoice,
+}: {
+  /** 没有文字也没有附件，不能发 */
+  empty: boolean;
+  onPickFiles: (e: ChangeEvent<HTMLInputElement>) => void;
+  onOpenVoice: () => void;
+}) {
+  const stream = useStreamContext();
+  const [hideToolCalls, setHideToolCalls] = useQueryState(
+    "hideToolCalls",
+    parseAsBoolean.withDefault(false),
+  );
+  return (
+    <div className="flex items-center gap-1.5 pt-1">
+      <Label
+        htmlFor="file-input"
+        title="上传 PDF 或图片"
+        aria-label="上传 PDF 或图片"
+        className="bg-ink/[0.06] text-ink-tertiary hover:bg-ink/[0.09] hover:text-ink inset-ring-[0.5px] inset-ring-ink/[0.08] flex size-8 cursor-pointer items-center justify-center rounded-full transition-colors"
+      >
+        <Plus className="size-[18px]" />
+      </Label>
+      <input
+        id="file-input"
+        type="file"
+        onChange={onPickFiles}
+        multiple
+        accept="image/jpeg,image/png,image/gif,image/webp,application/pdf"
+        className="hidden"
+      />
+      <div className="text-ink-tertiary ml-1 flex items-center gap-2">
+        <Switch
+          id="render-tool-calls"
+          aria-label="隐藏操作记录"
+          checked={hideToolCalls ?? false}
+          onCheckedChange={setHideToolCalls}
+        />
+        <Label
+          htmlFor="render-tool-calls"
+          className="text-ink-tertiary text-[13px] font-normal"
+        >
+          隐藏操作记录
+        </Label>
+      </div>
+      <button
+        type="button"
+        aria-label="语音模式"
+        title="语音模式"
+        onClick={onOpenVoice}
+        className="bg-ink/[0.06] text-ink-tertiary hover:bg-ink/[0.09] hover:text-ink inset-ring-[0.5px] inset-ring-ink/[0.08] ml-auto flex size-8 items-center justify-center rounded-full transition-colors"
+      >
+        <Mic className="size-[17px]" />
+      </button>
+      {stream.isLoading && (
+        <button
+          key="stop"
+          type="button"
+          aria-label="停止"
+          title="停止"
+          onClick={() => stream.stop()}
+          className="bg-ink text-app flex size-8 items-center justify-center rounded-full"
+        >
+          <Square className="size-3 fill-current" />
+        </button>
+      )}
+      {(!stream.isLoading || !empty) && (
+        <button
+          type="submit"
+          aria-label="发送"
+          title={stream.isLoading ? "发送（排队）" : "发送"}
+          className="bg-ink text-app flex size-8 items-center justify-center rounded-full transition-opacity disabled:opacity-25"
+          disabled={empty}
+        >
+          <ArrowUp className="size-[18px]" />
+        </button>
+      )}
+    </div>
+  );
+}

@@ -1,12 +1,12 @@
 import { useStreamContext } from "@/providers/stream";
 import { Message } from "@langchain/langgraph-sdk";
 import { useState } from "react";
-import { getContentString } from "../message-text";
+import { getContentString } from "../message-content";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
 import { BranchSwitcher, CommandBar } from "./message-actions";
 import { AttachmentPreview } from "@/components/thread/attachment-preview";
-import { isBase64ContentBlock } from "@/lib/attachments";
+import { isAttachmentBlock } from "@/lib/attachments";
 
 function EditableContent({
   value,
@@ -106,7 +106,7 @@ export function HumanMessage({
               <div className="flex flex-wrap items-end justify-end gap-2">
                 {message.content.reduce<React.ReactNode[]>(
                   (acc, block, idx) => {
-                    if (isBase64ContentBlock(block)) {
+                    if (isAttachmentBlock(block)) {
                       acc.push(
                         <AttachmentPreview
                           key={idx}

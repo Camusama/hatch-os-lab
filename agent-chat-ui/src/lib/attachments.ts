@@ -1,28 +1,26 @@
 import { ContentBlock } from "@langchain/core/messages";
 import { toast } from "sonner";
 
-// Returns a Promise of a typed multimodal block for images or PDFs
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+const SUPPORTED_TYPES = [...IMAGE_TYPES, "application/pdf"];
+
+export const isSupportedFile = (file: File) =>
+  SUPPORTED_TYPES.includes(file.type);
+
+/** 图片或 PDF → 消息里的附件块。别的类型提示后抛错。 */
 export async function fileToContentBlock(
   file: File,
 ): Promise<ContentBlock.Multimodal.Data> {
-  const supportedImageTypes = [
-    "image/jpeg",
-    "image/png",
-    "image/gif",
-    "image/webp",
-  ];
-  const supportedFileTypes = [...supportedImageTypes, "application/pdf"];
-
-  if (!supportedFileTypes.includes(file.type)) {
+  if (!isSupportedFile(file)) {
     toast.error(
-      `Unsupported file type: ${file.type}. Supported types are: ${supportedFileTypes.join(", ")}`,
+      `Unsupported file type: ${file.type}. Supported types are: ${SUPPORTED_TYPES.join(", ")}`,
     );
-    return Promise.reject(new Error(`Unsupported file type: ${file.type}`));
+    throw new Error(`Unsupported file type: ${file.type}`);
   }
 
   const data = await fileToBase64(file);
 
-  if (supportedImageTypes.includes(file.type)) {
+  if (IMAGE_TYPES.includes(file.type)) {
     return {
       type: "image",
       mimeType: file.type,
@@ -31,7 +29,6 @@ export async function fileToContentBlock(
     };
   }
 
-  // PDF
   return {
     type: "file",
     mimeType: "application/pdf",
@@ -40,44 +37,26 @@ export async function fileToContentBlock(
   };
 }
 
-// Helper to convert File to base64 string
-async function fileToBase64(file: File): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onloadend = () => {
-      const result = reader.result as string;
-      // Remove the data:...;base64, prefix
-      resolve(result.split(",")[1]);
-    };
+    // 结果是 data:类型;base64,正文，只要逗号后面的正文
+    reader.onloadend = () => resolve((reader.result as string).split(",")[1]);
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
 }
 
-// Type guard for Base64ContentBlock
-export function isBase64ContentBlock(
+/** 是不是界面能预览的附件块（图片，或以文件形式存的图片 / PDF） */
+export function isAttachmentBlock(
   block: unknown,
 ): block is ContentBlock.Multimodal.Data {
-  if (typeof block !== "object" || block === null || !("type" in block))
-    return false;
-  // file type (legacy)
-  if (
-    (block as { type: unknown }).type === "file" &&
-    "mimeType" in block &&
-    typeof (block as { mimeType?: unknown }).mimeType === "string" &&
-    ((block as { mimeType: string }).mimeType.startsWith("image/") ||
-      (block as { mimeType: string }).mimeType === "application/pdf")
-  ) {
-    return true;
-  }
-  // image type (new)
-  if (
-    (block as { type: unknown }).type === "image" &&
-    "mimeType" in block &&
-    typeof (block as { mimeType?: unknown }).mimeType === "string" &&
-    (block as { mimeType: string }).mimeType.startsWith("image/")
-  ) {
-    return true;
-  }
-  return false;
+  if (typeof block !== "object" || block === null) return false;
+  const { type, mimeType } = block as { type?: unknown; mimeType?: unknown };
+  if (typeof mimeType !== "string") return false;
+  if (type === "image") return mimeType.startsWith("image/");
+  return (
+    type === "file" &&
+    (mimeType.startsWith("image/") || mimeType === "application/pdf")
+  );
 }

@@ -26,6 +26,7 @@ async function call<T>(method: string, body?: unknown): Promise<T> {
     const code = (e as Error).message;
     throw new Error(
       ERRORS.find(([k]) => code.includes(k))?.[1] ?? `操作失败（${code}）`,
+      { cause: e },
     );
   }
 }

@@ -1,7 +1,7 @@
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
-type Side = "left" | "right";
+export type Side = "left" | "right";
 
 /** 顶栏高度。变暗的遮罩从它下面开始，开着一栏时仍点得到另一栏的按钮。 */
 export const HEADER_H = 52;

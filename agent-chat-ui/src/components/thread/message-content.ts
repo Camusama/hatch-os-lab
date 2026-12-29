@@ -8,3 +8,7 @@ export function getContentString(content: Message["content"]): string {
     .map((c) => c.text);
   return texts.join(" ");
 }
+
+/** 助手在这条对话里有没有留下过东西（说过话或用过工具） */
+export const hasAssistantOutput = (messages: Message[]): boolean =>
+  messages.some((m) => m.type === "ai" || m.type === "tool");
