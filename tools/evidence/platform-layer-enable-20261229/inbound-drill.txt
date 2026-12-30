@@ -1,0 +1,14 @@
+[  0.0s] A. 重启前 平台层 18104 VM 进程 ['17509']
+[  5.0s] 重启后端口拒绝连接约 0.1 秒，之后来的先被接住，0.9 秒时答了： {'service': 'edge', 'ok': True}
+[  5.0s]    重启后 平台层 18224 {'at': 1798612779.725612, 'reason': 'traffic:edge', 'vm_s': 0.7, 'ready_s': 0.7}
+[  5.1s]    VM 进程与每个容器的启动时间都没变： True
+[ 10.7s] B. 提议： approved
+[ 36.2s]    整台睡下，colima： al msg="colima is not running"
+[ 40.2s]    第 1 次发，最多等 4 秒：没等到，走了（timeout）
+[ 44.2s]    第 2 次发，最多等 4 秒：没等到，走了（timeout）
+[ 53.4s]    第 3 次发，最多等 120 秒： {'delivered': True, 'queued': False, 'message_id': '470d01bf-507b-440b-bb00-84ee71ae352e', 'receipt': {'receipt': 'delivered-with-valid-proof', 'proof': '18d7d9e4746798bc…'}}
+[ 53.4s]    唤醒： {'at': 1798612827.678834, 'reason': 'traffic:edge', 'vm_s': 11.1, 'ready_s': 16.7}
+[ 53.4s]    alice 收到这条的次数： 1
+[ 53.6s]    再拿同一张批文重发一次： {'error': 'no unused approval for this content'}
+[ 53.6s]    重发之后仍是： 1
+[ 53.6s]    平台层日志里有没有这条内容： False
