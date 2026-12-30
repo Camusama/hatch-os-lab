@@ -56,7 +56,7 @@ def step_label(kind: str, p: dict) -> str:
     if kind == "step_limit":
         return "临近/触达步数上限"
     if kind == "run_finished":
-        return {"succeeded": "已完成", "failed": "失败", "interrupted": "等审批中断",
+        return {"succeeded": "已完成", "failed": "失败", "interrupted": "等审批中断", "cancelled": "已叫停",
                 "step_limit": "触达步数上限"}.get(p.get("outcome"), "已结束")
     return kind
 

@@ -239,7 +239,7 @@ def rename_conversation(tid: str, title: str) -> dict | None:
 
 
 def bump_rev(tid: str) -> None:
-    """后台往这条对话写了东西（结果卡 / 合成答复）：版本 +1，前端据此重读。"""
+    """后台往这条对话写了东西（结果卡 / 一轮答复）：版本 +1，前端据此重读。"""
     with db.connect(autocommit=True) as c:
         c.execute("update conversations set rev=rev+1 where thread_id=%s", (tid,))
 

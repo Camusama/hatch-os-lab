@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { refusalOf } from "@/lib/refusal";
+import { runIsGone, wasStopped } from "@/lib/running-run";
 import { useStreamContext } from "@/providers/stream";
 
 /** 点了审批卡但没有执行：已经决定过、卡已经不在了、暂时查不到卡。 */
@@ -9,6 +10,7 @@ const REREAD = new Set(["already_decided", "card_gone", "card_not_checked"]);
 /**
  * 这一轮出错时弹一次提示；同一句错误在恢复之前不重复弹。
  * 这次点击没有执行的不算出错：照实说一声，再重读对话（页面上那张可能是旧卡）。
+ * 这一轮被点了停止、或刷新后想接的那一轮后台已经没有了，也不算出错：重读就行。
  */
 export function useStreamErrorToast(reread: () => void) {
   const { error } = useStreamContext();
@@ -21,6 +23,10 @@ export function useStreamErrorToast(reread: () => void) {
     const message = (error as { message?: string }).message;
     if (!message || shownMessage.current === message) return;
     shownMessage.current = message;
+    if (wasStopped(error) || runIsGone(message)) {
+      reread();
+      return;
+    }
     const refusal = refusalOf(message);
     if (refusal && REREAD.has(refusal.code)) {
       toast.info(refusal.message, { closeButton: true });

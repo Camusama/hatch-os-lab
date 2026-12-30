@@ -90,9 +90,9 @@ assert.deepEqual(longFunctions, [], `函数不超过 ${MAX_FUNCTION} 行`);
 // ---------------------------------------------------------------- 转发白名单
 
 for (const [m, p] of [["GET", "info"], ["POST", "threads/a-1/history"], ["POST", "threads/a/runs/stream"],
-  ["GET", "threads/a/runs/b/stream"], ["POST", "threads/a/runs/b/cancel"]]) assert.ok(allowed(m, p), `${m} ${p}`);
+  ["GET", "threads/a/runs/b/stream"]]) assert.ok(allowed(m, p), `${m} ${p}`);
 for (const [m, p] of [["DELETE", "threads/a"], ["PATCH", "threads/a"], ["POST", "threads"], ["POST", "threads/search"],
-  ["POST", "threads/a/state"], ["GET", "threads/a"], ["POST", "threads/a/runs"], ["POST", "runs/stream"], ["GET", "docs"],
+  ["POST", "threads/a/state"], ["GET", "threads/a"], ["POST", "threads/a/runs"], ["POST", "threads/a/runs/b/cancel"], ["POST", "runs/stream"], ["GET", "docs"],
   ["POST", "threads/a/../b/history"], ["DELETE", "threads/a/history"], ["POST", "threads/a/history/x"], ["GET", "info/x"]])
   assert.ok(!allowed(m, p), `${m} ${p} 不该放行`);
 console.log("前端分层：全过");

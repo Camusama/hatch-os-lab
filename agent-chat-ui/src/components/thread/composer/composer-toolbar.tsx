@@ -1,5 +1,5 @@
 import type { ChangeEvent } from "react";
-import { ArrowUp, Mic, Plus, Square } from "lucide-react";
+import { ArrowUp, LoaderCircle, Mic, Plus, Square } from "lucide-react";
 import { parseAsBoolean, useQueryState } from "nuqs";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -45,16 +45,21 @@ export function ComposerToolbar({
       >
         <Mic className="size-[17px]" />
       </button>
-      {stream.isLoading && (
+      {(stream.isLoading || stream.stopping) && (
         <button
           key="stop"
           type="button"
-          aria-label="停止"
-          title="停止"
-          onClick={() => stream.stop()}
-          className="bg-ink text-app flex size-8 items-center justify-center rounded-full"
+          aria-label={stream.stopping ? "正在停止" : "停止"}
+          title={stream.stopping ? "正在停止…" : "停止"}
+          disabled={stream.stopping}
+          onClick={() => void stream.stop()}
+          className="bg-ink text-app flex size-8 items-center justify-center rounded-full disabled:opacity-60"
         >
-          <Square className="size-3 fill-current" />
+          {stream.stopping ? (
+            <LoaderCircle className="size-4 animate-spin" />
+          ) : (
+            <Square className="size-3 fill-current" />
+          )}
         </button>
       )}
       {(!stream.isLoading || !empty) && (

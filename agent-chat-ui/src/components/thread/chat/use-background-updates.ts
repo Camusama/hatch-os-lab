@@ -15,16 +15,19 @@ export function reopenThread(
 }
 
 /**
- * 子对话的结果卡、全部结束后主对话的合成答复，都是后端直接写进对话的，前端没有在流式接收。
+ * 有些内容不是这个页面收着流得来的：子对话的结果卡、主对话的合成答复、别的页面上发起的那一轮。
  * 对话的版本号变了就重读一次；正在回复或有消息排队（busy）时先等它结束，不打断。
+ * 自己这一轮结束也会让版本号变，页面上已经是最新的（isUpToDate）就不重读，免得闪一下。
  */
 export function useBackgroundUpdates({
   threadId,
   busy,
+  isUpToDate,
   openThread,
 }: {
   threadId: string | null;
   busy: boolean;
+  isUpToDate: () => Promise<boolean>;
   openThread: (id: string | null) => void;
 }) {
   const hub = useHub();
@@ -41,11 +44,17 @@ export function useBackgroundUpdates({
       return;
     }
     if (!threadId || seen.current.rev === rev || busy) return;
-    const timer = setTimeout(() => {
+    let off = false;
+    const timer = setTimeout(async () => {
+      const upToDate = await isUpToDate().catch(() => false); // 查不到就照旧重读
+      if (off) return;
       seen.current = { threadId, rev, live: true };
-      reopenThread(threadId, openThread);
+      if (!upToDate) reopenThread(threadId, openThread);
     }, REREAD_AFTER_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      off = true;
+      clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rev, threadId, busy, hub.live]);
 }

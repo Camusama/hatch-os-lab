@@ -25,7 +25,7 @@ export function ensureToolCallsHaveResponses(messages: Message[]): Message[] {
         tool_call_id: tc.id ?? "",
         id: `${DO_NOT_RENDER_ID_PREFIX}${uuidv4()}`,
         name: tc.name,
-        content: "Successfully handled tool call.",
+        content: "（这次调用没有拿到结果，不要当成已经做完。）",
       })) ?? []),
     );
   });

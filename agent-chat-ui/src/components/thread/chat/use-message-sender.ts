@@ -23,7 +23,10 @@ const SEND_QUEUED_AFTER_MS = 150;
  */
 export function useMessageSender(threadId: string | null) {
   const stream = useStreamContext();
-  const { messages, isLoading } = stream;
+  const { messages } = stream;
+  // 正在停的那一轮还没收尾，这时发会从旧位置接着走
+  const isLoading = stream.isLoading || stream.stopping;
+  const sentIds = useRef(new Set<string>());
   const [artifactContext] = useArtifactContext();
   const [outbox, setOutbox] = useState<QueuedMessage[]>([]);
   const queued = outbox.filter((q) => q.threadId === threadId);
@@ -31,6 +34,9 @@ export function useMessageSender(threadId: string | null) {
     useReplyStarted(messages);
 
   const submit = (message: Message, context?: RunContext) => {
+    // 接回上一轮和轮到排队的消息会撞在一起，同一条只发一次
+    if (sentIds.current.has(message.id!)) return;
+    sentIds.current.add(message.id!);
     const toolMessages = ensureToolCallsHaveResponses(messages);
     stream.submit(
       { messages: [...toolMessages, message], context },

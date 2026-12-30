@@ -62,6 +62,16 @@ export async function ensureConversation(tid: string): Promise<boolean> {
   }
 }
 
+/** 停下正在跑的那一轮，后台确认停了才返回。false = 它已经自己结束了；没停成会抛错。 */
+export const stopReply = async (tid: string, runId: string) =>
+  (
+    await api<{ stopped: boolean }>(`hub/conversations/${seg(tid)}/stop`, {
+      method: "POST",
+      body: { run_id: runId },
+      timeoutMs: 30000,
+    })
+  ).stopped;
+
 export const messageDebug = <T>(
   tid: string,
   mid: string,

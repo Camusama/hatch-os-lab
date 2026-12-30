@@ -34,5 +34,6 @@ jobs:
       - run: node --experimental-strip-types scripts/layers.test.mts
       - run: node --experimental-strip-types scripts/plain-words.test.mts
       - run: node --experimental-strip-types scripts/refusal.test.mts
+      - run: node --experimental-strip-types scripts/running-run.test.mts
       - run: node --experimental-transform-types scripts/api-client.test.mts
       - run: node --experimental-strip-types scripts/voice-recorder.test.mts

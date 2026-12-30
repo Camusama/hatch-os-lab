@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from agent import (approval_levels, arch_info, arch_status, computes, conversations, debug_view, deny_ledger, dispatch_info,
-                   engines, pace, system_view, task_progress, tasks)
+                   engines, pace, stopping, system_view, task_progress, tasks)
 
 STREAM_POLL_S = 1.0
 STREAM_PING_EVERY = 15   # 连续这么多轮没变化就发一次心跳，免得中间的代理断开连接
@@ -61,6 +61,11 @@ async def delete_conversation(req: Request):
         return JSONResponse({"error": "主对话不可删除"}, status_code=409)
     return JSONResponse({"deleted": True} if deleted else {"error": "not found"},
                         status_code=200 if deleted else 404)
+
+
+async def stop_reply(req: Request):
+    body = await req.json()
+    return await _json_with_status(stopping.stop, req.path_params["tid"], str(body.get("run_id", "")))
 
 
 async def message_debug(req: Request):
@@ -174,6 +179,8 @@ ROUTES = [
     Route("/hub/conversations/side", create_side, methods=["POST"]),
     # 打开对话前确保编排服务里有这条线程（修 thread not found）
     Route("/hub/conversations/{tid}/ensure", ensure_conversation, methods=["POST"]),
+    # 停下正在跑的那一轮 {run_id}；后台确认停了才回 stopped=true
+    Route("/hub/conversations/{tid}/stop", stop_reply, methods=["POST"]),
     # 这条消息所属一轮的真实运行记录，只读
     Route("/hub/conversations/{tid}/messages/{mid}/debug", message_debug, methods=["GET"]),
     # 第几步、当前在做什么、起止时间、步骤时间线

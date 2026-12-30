@@ -1,6 +1,8 @@
 """把 LangGraph / LangChain 的回调翻成统一事件（loop_events），并在新一轮开始时清掉上一轮的账。"""
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import json
 import logging
 import os
@@ -8,7 +10,7 @@ import os
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import BaseMessage
 
-from agent import deny_ledger, dispatch, loop_events, pace
+from agent import conversations, deny_ledger, dispatch, loop_events, pace
 from agent.compaction import message_text
 from agent.loop_settings import SETTINGS, agent_loop
 
@@ -46,6 +48,25 @@ def _start_turn(tid: str, user_text: str) -> None:
     deny_ledger.fork_latch_reset(tid)
     pace.wake("run_started")
     dispatch.turn_started(tid, user_text)
+
+
+def _tell_open_pages(tid: str) -> None:
+    """一轮结束（办完、停在审批卡、出错、被叫停都算）：对话版本号 +1，开着这条对话的别的页面据此重读。
+    检查点这时已经落库。连库要几百毫秒，放到事件循环外面做。"""
+    if not os.environ.get("DATABASE_URL"):
+        return
+
+    def bump():
+        try:
+            conversations.bump_rev(tid)
+        except Exception as exc:   # 别的页面晚一点看到，不影响这一轮
+            _log.warning("对话 %s 的版本号没加上：%s", tid, exc)
+
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return bump()
+    loop.run_in_executor(None, contextvars.copy_context().run, bump)
 
 
 class LoopEventHandler(BaseCallbackHandler):
@@ -125,6 +146,7 @@ class LoopEventHandler(BaseCallbackHandler):
         tid = self._root.pop(str(run_id), None)
         if tid is not None:
             loop_events.emit("run_finished", tid, run_id=run_id, outcome="succeeded")
+            _tell_open_pages(tid)
 
     def on_chain_error(self, error, *, run_id, parent_run_id=None, **kw):
         tid = self._root.pop(str(run_id), None)
@@ -138,6 +160,9 @@ class LoopEventHandler(BaseCallbackHandler):
                              error=loop_events.preview(str(error)))
         elif name in INTERRUPTS:
             loop_events.emit("run_finished", tid, run_id=run_id, outcome="interrupted")
+        elif name == "CancelledError":
+            loop_events.emit("run_finished", tid, run_id=run_id, outcome="cancelled")
         else:
             loop_events.emit("run_finished", tid, run_id=run_id, outcome="failed",
                              error=loop_events.preview(f"{name}: {error}"))
+        _tell_open_pages(tid)

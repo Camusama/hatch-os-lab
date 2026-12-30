@@ -1,7 +1,7 @@
 """常驻队友：具名 agent 复用同一条 thread，所以记得以前的任务；同一队友的多个任务排队一个个做。"""
 import time
 
-from agent import db, engines, lg_client, subconversations
+from agent import db, lg_client, stopping, subconversations
 
 MAX_MESSAGES = 80        # 常驻 thread 超过这么多条消息就换一条新的
 QUEUE_POLL_S = 3
@@ -58,22 +58,9 @@ def settle_thread(tid: str) -> None:
         time.sleep(QUEUE_POLL_S)
     else:
         raise RuntimeError("常驻对话一直有别的 run 在跑，稍后再派。")
-    state = lg_client.get(f"/threads/{tid}/state")
     # 轮到这里时，线程上的旧任务都已经结束，还挂着的卡没人能再点。下面的写入会把它冲掉，按没有执行算
-    missing = _calls_without_result(lg_client.messages(state))
-    if missing:
-        lg_client.post(f"/threads/{tid}/state", {
-            "as_node": engines.ENGINES[engines.ACTIVE].tool_node,
-            "values": {"messages": [
-                {"type": "tool", "tool_call_id": call["id"], "name": call["name"],
-                 "content": "（上一轮中途停止，这次调用没有拿到结果。）"}
-                for call in missing]}})
-
-
-def _calls_without_result(msgs: list[dict]) -> list[dict]:
-    answered = {m.get("tool_call_id") for m in msgs if m.get("type") == "tool"}
-    return [call for m in msgs if m.get("type") == "ai"
-            for call in (m.get("tool_calls") or []) if call["id"] not in answered]
+    stopping.close_unanswered(tid, lg_client.get(f"/threads/{tid}/state"),
+                              "（上一轮中途停止，这次调用没有拿到结果。）")
 
 
 def listing() -> list[tuple]:
