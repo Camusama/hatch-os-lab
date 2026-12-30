@@ -21,15 +21,15 @@ Atlas Han（MiniMax）2026-12-29 的帖子 <https://x.com/atlashan01/status/2137
 | 云沙箱挂 NAS 做 workspace | 容器自己的 `/workspace` 卷 | 没有 NAS。沙箱也**没有**挂家目录，命令看不到家目录的文件，只有助手的读写文件工具能碰 |
 | 用户的本地电脑 | 「本地电脑」端：`vm_connector.py` + Mac 上的连接器（[local-connector.md](local-connector.md)） | 连接器是独立进程，主动连后端。目前只在后端和连接器同机时跑通过，跨网络还没做 |
 | 算力连接器 | provider 接口（`vm_base.VMProvider`） | 沙箱在后端进程里直接调，本地电脑经连接器 |
-| — | 「云端」端：Sprites | 云端主机器建好、命令行工具已登录才可选，否则面板标「未配置」 |
+| — | 「云端」端：Fly.io Sprites（[对照](sprites-comparison.md)） | 后端 `.env` 填了 `SPRITES_TOKEN`、云端认它才可选；没填标「未配置」，连不上标「连不上」。机器在跑第一条命令时才建。**截至 2026-12-29 只离线测过，没在真机上跑过** |
 
 ## 三、规矩
 
 - **按对话选**，存在 `thread_compute`，没有行就是沙箱。面板上点，或让主对话用 `switch_compute` 切。正在回复、停在审批卡上时，面板不许切。没有全局的那份：切这一条，别的对话不变；新对话从沙箱开始，不沿用别处的选择。
 - **面板上的最近命令也按对话**：只列这条对话和它派出去的任务跑过的，别的对话在跑什么不会混进来。VM 睡没睡、文件层连没连是大家共用的实况，不分对话。
 - **派出去的任务在登记时定死**（`provenance.compute`），主对话之后再切不影响它。任务自己不能切。
-- **互相独立，不同步。** 本地电脑从 `/Users/Shared/hatch-workspace` 开始，沙箱是 `/workspace`。切换不搬文件，提示词也不许助手替用户搬或凭聊天内容重建。
-- **沙箱专有的能力不会偷偷落回沙箱**：脚本型技能、存档、复制在别的端一律答「先切回沙箱」。
+- **互相独立，不同步。** 唯一的例外是云端的 `/workspace/shared`，它和家目录的 `workspace/` 相通。 本地电脑从 `/Users/Shared/hatch-workspace` 开始，沙箱是 `/workspace`。切换不搬文件，提示词也不许助手替用户搬或凭聊天内容重建。
+- **脚本型技能、存档、复制**：沙箱和云端各在自己那台机器上做，本地电脑没有，如实答没有，不会偷偷落到沙箱。复制出来的机器跟着原来那一端，换端之后用不了。云端的这些动作单独审批，沙箱里批过的不算数。
 - **没配好的端**不能选；已经选了又失效，就报错，不换到别的端。
 - **家目录不属于任何一端**，在哪一端都由后台直接读写。
 
@@ -54,4 +54,4 @@ Atlas Han（MiniMax）2026-12-29 的帖子 <https://x.com/atlashan01/status/2137
 
 ## 六、测试
 
-`agent-backend/tests/compute_tests.py`、`connector_tests.py`（离线）、`db_tests.py` 的「算力端」一段和 `connector_db_tests.py`（真库）；界面上是电池 B23–B26。
+`agent-backend/tests/compute_tests.py`、`connector_tests.py`、`cloud_tests.py`（离线）、`db_tests.py` 的「算力端」一段和 `connector_db_tests.py`（真库）；界面上是电池 B23–B26。

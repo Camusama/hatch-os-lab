@@ -2,6 +2,8 @@
 
 > 2026-12-28 补：`graph.py` 已拆开，只剩装配。下文写的 `graph.py` 函数是当时的位置，现在在哪看 `agent-backend/README.md` 的文件表。
 
+> 2026-12-29 补：云端已从 fly 命令行改成官方 HTTP 接口（`sprites_client.py`），凭据只认 `SPRITES_TOKEN`。下文讲命令行、登录态、`FLY_BIN`、`SPRITES_ORG` 的地方是旧做法，耗时数字也是旧实现测的；现状以 [sprites-comparison.md](sprites-comparison.md) 为准。
+
 ## 一、三层架构（硬隔离）
 
 ```
