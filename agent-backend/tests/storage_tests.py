@@ -99,7 +99,9 @@ check("经软链接也出不去", files("escape"), 400)
 # ---- 3 排队写入：同一毫秒、时钟往回拨，先后都不乱
 export = TMP / "export"
 (export / "home").mkdir(parents=True)
-load("fileserver", "home_volume", export=export)
+os.environ["HOME_API_TOKEN"] = "t"
+files = load("fileserver", "files")
+home_volume = load("fileserver", "home_volume", export=export)
 staging = load("fileserver", "staging", export=export)
 clock = [1_800_000_000.0]
 real_time, staging.time = staging.time, type("Clock", (), {"time": staticmethod(lambda: clock[0]), "sleep": None})
@@ -110,12 +112,107 @@ staging.enqueue("memory/notes.md", "最后一版", None)
 staging.time = real_time
 order = [rec["content"] for _f, rec in staging.pending()]
 check("同一毫秒的 40 次加一次时钟回拨，按到达先后排", order, [f"第 {n} 版" for n in range(40)] + ["最后一版"])
-staging.home_mounted = lambda: False
+home_volume.home_mounted = staging.home_mounted = lambda: False
 check("盘没挂上：不落盘，留在队列里", (staging.apply_pending(), len(staging.pending())), ({}, 41))
-staging.home_mounted = lambda: True
+home_volume.home_mounted = staging.home_mounted = lambda: True
 done = staging.apply_pending()
 check("计算 VM 不在也照样落盘，并逐条说结果", (len(done), set(done.values())), (41, {"applied"}))
 check("落盘后留下的是最后写的那份", (export / "home/memory/notes.md").read_text(), "最后一版")
+
+# ---- 4 增删改查：经真的接口走一遍，沙箱的文件和家目录共用这一套
+load("fileserver", "httpjson")
+load("fileserver", "checkpoints")
+load("fileserver", "versions")
+load("fileserver", "filesapi")
+BOX = TMP / "box"
+BOX.mkdir()
+sandboxapi = load("fileserver", "sandboxapi")
+box = ThreadingHTTPServer(("127.0.0.1", 0), sandboxapi.make_handler(str(BOX.resolve()), lambda: True))
+threading.Thread(target=box.serve_forever, daemon=True).start()
+
+
+def ask(path, body=None, token="t", port=box.server_port):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"X-Home-Token": token},
+                                 data=None if body is None else json.dumps(body).encode())
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def look(path):
+    return ask(f"/file?path={urllib.parse.quote(path)}")
+
+
+check("口令不对：什么都不给", (ask("/list?path=", token="x"), ask("/write", {"path": "workspace/a", "content": ""}, token="")), (403, 403))
+made = ask("/write", {"path": "workspace/甲/a.txt", "content": "一\r\n", "must_be_new": True})
+check("新建，连同缺的文件夹；换行原样", look("workspace/甲/a.txt")["content"], "一\r\n")
+check("说好是新文件，那里已经有了就不盖", ask("/write", {"path": "workspace/甲/a.txt", "content": "盖掉", "must_be_new": True}), 409)
+(BOX / "workspace/甲/a.txt").write_text("沙箱刚改过")
+check("我看过之后别人改了：不盖", ask("/write", {"path": "workspace/甲/a.txt", "content": "盖掉", "expected_sha256": made["sha256"]}), 409)
+check("也不删", ask("/delete", {"path": "workspace/甲/a.txt", "expected_sha256": made["sha256"]}), 409)
+now = look("workspace/甲/a.txt")
+check("拿着最新那版就能改", "sha256" in ask("/write", {"path": "workspace/甲/a.txt", "content": "二", "expected_sha256": now["sha256"]}))
+(BOX / "workspace/run.sh").write_text("echo 1")
+(BOX / "workspace/run.sh").chmod(0o755)
+ask("/write", {"path": "workspace/run.sh", "content": "echo 2"})
+check("改内容不丢执行权限", oct((BOX / "workspace/run.sh").stat().st_mode & 0o777), "0o755")
+check("改名；目标已有就不动", (ask("/move", {"path": "workspace/run.sh", "to": "workspace/bin/go.sh"})["path"],
+                     ask("/move", {"path": "workspace/bin/go.sh", "to": "workspace/甲/a.txt"})), ("workspace/bin/go.sh", 409))
+check("文件夹不能挪进自己里面", ask("/move", {"path": "workspace/甲", "to": "workspace/甲/乙"}), 400)
+check("新建文件夹；重复建报已存在", (ask("/mkdir", {"path": "workspace/空的"})["path"], ask("/mkdir", {"path": "workspace/空的"})), ("workspace/空的", 409))
+check("非空的文件夹要写明才删", (ask("/delete", {"path": "workspace/甲"}), ask("/delete", {"path": "workspace/甲", "recursive": True})["deleted"]), (409, True))
+check("根和顶层文件夹删不了、挪不了；树外的写不了", [ask("/delete", {"path": p, "recursive": True}) for p in ("", "/", "workspace", "skills/", "../x", "checkpoints/x", "versions/x", "workspace/../../x")], [400] * 8)
+check("根下只看得到这两个文件夹", ask("/list?path=")["entries"], ["skills/", "workspace/"])
+check("存档和版本从接口上看不到", (ask("/list?path=checkpoints"), look("versions/x")), (400, 400))
+(TMP / "outside").mkdir()
+(TMP / "outside/secret").write_text("家目录里的")
+(BOX / "workspace/esc").symlink_to(TMP / "outside")
+check("沙箱里放个指到外面的软链接：看不到、写不过去", (ask("/list?path=workspace/esc"), look("workspace/esc/secret"), ask("/write", {"path": "workspace/esc/new", "content": "x"}),
+                                       ask("/delete", {"path": "workspace/esc/secret"})), (400, 400, 400, 400))
+check("删软链接删的是它自己", (ask("/delete", {"path": "workspace/esc"})["deleted"], (TMP / "outside/secret").read_text()), (True, "家目录里的"))
+(BOX / "workspace/pic.bin").write_bytes(b"\x89PNG\x00\xff")
+(BOX / "workspace/long.txt").write_text("长" * 400_000)
+check("不是文本、太长，都写明", ([look("workspace/pic.bin")[k] for k in ("binary", "content")], look("workspace/long.txt")["truncated"], look("workspace/long.txt")["binary"]), ([True, ""], True, False))
+raw = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{box.server_port}/raw?path=workspace/long.txt", headers={"X-Home-Token": "t"})).read()
+check("下载是整份", len(raw), 1_200_000)
+
+# ---- 5 历史版本：记一版很轻，能看差别，能整棵退回，退错了还能退回来
+W = BOX / "workspace"
+(W / "bin/link").symlink_to("go.sh")
+(W / "venv").mkdir()
+(W / "venv/big").write_text("缓存")
+v1 = ask("/versions", {"label": "第一轮"})
+check("没变就不另记", ask("/versions", {"label": "第二轮"})["id"], v1["id"])
+check("缓存文件夹不记，并写明", v1["skipped"], ["workspace/venv"])
+before = tree(W / "bin")
+(W / "bin/go.sh").write_text("改坏了")
+(W / "long.txt").unlink()
+(W / "extra/deep").mkdir(parents=True)
+(W / "extra/deep/n.txt").write_text("新的")
+(W / "venv/big").write_text("缓存变了")
+check("退回去会怎样", ask(f"/versions/{v1['id']}"), {"changed": ["workspace/bin/go.sh"], "back": ["workspace/long.txt"], "gone": ["workspace/extra/deep/n.txt"]})
+back = ask(f"/versions/{v1['id']}/restore", {})
+check("退回后内容、权限、链接都一样", tree(W / "bin"), before)
+check("多出来的没了，删掉的回来了，没记的不动", ((W / "extra").exists(), (W / "long.txt").stat().st_size, (W / "venv/big").read_text()), (False, 1_200_000, "缓存变了"))
+ask(f"/versions/{back['before']}/restore", {})
+check("退错了还能退回来", ((W / "bin/go.sh").read_text(), (W / "extra/deep/n.txt").read_text(), (W / "long.txt").exists()), ("改坏了", "新的", False))
+(W / "bin/go.sh").write_text("改坏啦")   # 长度相同、紧接着改：也要认得出来
+check("长度没变也认得出改过", ask("/versions", {})["unchanged"], False)
+sys.modules["versions"].KEEP = 4
+for n in range(9):
+    (W / "n.txt").write_text(f"第 {n} 版")
+    ask("/versions", {"label": str(n)})
+kept = ask("/versions")["versions"]
+check("只留最近一批，最老的那版照样能退", (len(kept) <= 4, ask(f"/versions/{kept[-1]['id']}/restore", {})["restored"], (W / "n.txt").read_text()), (True, kept[-1]["id"], f"第 {kept[-1]['label']} 版"))
+check("编号不对", (ask("/versions/../../etc"), ask("/versions/1/restore", {})), (404, 404))
+
+# ---- 6 沙箱的留底也归这里：睡着也能建、能列、能恢复
+made = ask("/checkpoints", {"name": "留底"})
+(W / "n.txt").write_text("后来的")
+check("恢复留底", (ask(f"/checkpoints/{made['id']}/restore", {})["restored"], (W / "n.txt").read_text() != "后来的"), (made["id"], True))
+check("留底列得出来", [c["id"] for c in ask("/checkpoints")["checkpoints"]], [made["id"]])
 
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

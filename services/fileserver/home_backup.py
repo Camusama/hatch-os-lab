@@ -3,6 +3,7 @@
 两种都是 checkpoints.Store 打的同一种 tar；R2 的搬运、列表和保留份数在 r2snap.py。
 """
 import calendar
+import contextlib
 import json
 import os
 import signal
@@ -14,7 +15,8 @@ from pathlib import Path
 import checkpoints
 import r2snap
 import staging
-from home_volume import HOME_LOCK, ROOT, VM_HEARTBEAT, Refused, require_mounted
+from files import Refused
+from home_volume import HOME_LOCK, ROOT, VM_HEARTBEAT, require_mounted
 
 DRAIN_TIMEOUT_S = 30     # 建检查点前等暂存队列排空的上限
 SNAPSHOT_RETRY_S = 600   # 定时快照失败后的重试间隔
@@ -26,7 +28,7 @@ SNAPSHOT_LOCK = threading.Lock()
 def _store(directory):
     """旧心跳文件不属于环境内容，不打包。
     lost+found 是 ext4 自己的目录，同样不属于家目录内容。"""
-    return checkpoints.Store(directory, "home", "home", {"home": str(ROOT)},
+    return checkpoints.Store(directory, "home", "home", {"home": ROOT},
                              skip=(f"home/{VM_HEARTBEAT}", "home/lost+found"))
 
 
@@ -109,9 +111,16 @@ def _restore(checkpoint_id, store=CHECKPOINTS):
     require_mounted()
     store.verify(checkpoint_id)
     staging.supersede_pending(checkpoint_id)
+    with nfs_paused():
+        return store.restore(checkpoint_id)
+
+
+@contextlib.contextmanager
+def nfs_paused():
+    """整棵换内容的时候用，见 _restore。"""
     _signal_nfs(signal.SIGSTOP)
     try:
-        return store.restore(checkpoint_id)
+        yield
     finally:
         _signal_nfs(signal.SIGCONT)
 

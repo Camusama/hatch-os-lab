@@ -5,4 +5,7 @@ set -euo pipefail
 ip=$(python3 -c 'import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("192.168.5.2", 9)); print(s.getsockname()[0])')
 [[ $ip == 192.168.5.* ]] || { echo "拿不到 VM 内网地址：$ip" >&2; exit 1; }
 sed "s/^NFS_Core_Param {/&\n    Bind_addr = $ip;/" /app/ganesha.conf > /etc/ganesha/ganesha.conf
+/app/sandbox-files.sh mount
+cat /app/sandbox-export.conf >> /etc/ganesha/ganesha.conf
+/app/sandbox-files.sh serve &
 exec /app/start-prod.sh

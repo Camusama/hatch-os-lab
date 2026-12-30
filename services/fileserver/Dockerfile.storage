@@ -1,6 +1,6 @@
 # 存储 VM 用的 fileserver：现网镜像换一个启动入口。
 FROM hatchos/fileserver-livedisk-r2:1.0
 COPY *.py /app/
-COPY ganesha.conf start-storage.sh /app/
-RUN chmod +x /app/start-storage.sh && mkdir -p /export/home
+COPY ganesha.conf sandbox-export.conf start-storage.sh sandbox-files.sh /app/
+RUN chmod +x /app/start-storage.sh /app/sandbox-files.sh && mkdir -p /export/home
 CMD ["/app/start-storage.sh"]

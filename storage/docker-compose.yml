@@ -12,6 +12,7 @@ services:
     environment:
       HOME_API_TOKEN: ${HOME_API_TOKEN:?}
       HOME_API_LISTEN: 127.0.0.1:18083   # Colima 会原样转到 Mac 的 127.0.0.1:18083
+      SANDBOX_API_LISTEN: 127.0.0.1:18084   # 沙箱自己的文件，同样原样转到 Mac
       HOME_R2_SNAPSHOT_HOURS: ${HOME_R2_SNAPSHOT_HOURS:-24}
       VOL: home-prod
       DEV: /dev/nbd0
@@ -22,6 +23,10 @@ services:
     volumes:
       - home_checkpoints:/export/.checkpoints
       - home_staged:/export/.staged
+      - home_versions:/export/.versions
+      - sandbox_disk:/export/.sandbox-disk   # 沙箱的文件：一块 4 GB 封顶的盘
 volumes:
   home_checkpoints: {}
   home_staged: {}
+  home_versions: {}
+  sandbox_disk: {}

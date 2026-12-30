@@ -5,92 +5,59 @@
 - 这个 HTTP API——给编排层用的：计算那台 VM 关着，编排层
   照样能读写家目录（读写和执行是两种权限）。
 
-都要 X-Home-Token，path 必须落在导出根目录内。
-  GET  /list /read /staged      读
-  POST /write                   按到达顺序落盘（见 staging.py）
+增删改查和历史版本见 filesapi.py，家目录另有：
+  GET  /read /staged            原文（最多 512 KB）；排队写入的状态
+  POST /write                   按到达顺序落盘，盘没挂上就先排着（见 staging.py）
   /checkpoints* /snapshots/r2*  检查点、离机快照与回滚（见 home_backup.py）
 """
-import hmac
 import os
 import threading
-import urllib.parse
 from http.server import ThreadingHTTPServer
-from pathlib import Path
 
 import home_backup
 import staging
-from home_volume import HOME_LOCK, safe_path
-from httpjson import JsonHandler
+from files import READ_MAX
+from filesapi import FilesHandler
+from home_volume import HOME, HOME_LOCK
+from versions import Versions
 
-TOKEN = os.environ.get("HOME_API_TOKEN", "")
-READ_MAX = 512 * 1024    # 字节；再长只回前面这些
-WRITE_MAX = 256 * 1024   # 字节；再长拒收
+BACKUPS = {"/checkpoints": home_backup.handle_checkpoints, "/snapshots/r2": home_backup.handle_snapshots}
 
 
-class Handler(JsonHandler):
-    def do_GET(self):
-        if not self._allowed():
-            return self._deny(403, "bad token")
-        if self.path in ("/checkpoints", "/snapshots/r2"):
-            return self._backup("GET", {})
-        with HOME_LOCK:   # 不读到恢复换到一半的目录
-            self._read_routes()
+class Handler(FilesHandler):
+    files = HOME
+    versions = Versions(HOME, "/export/.versions/home")
 
-    def do_POST(self):
-        if not self._allowed():
-            return self._deny(403, "bad token")
-        is_backup = self.path.startswith(("/checkpoints", "/snapshots/r2"))
-        if self.path != "/write" and not is_backup:
-            return self._deny(404, "unknown route")
-        try:
-            data = self.read_json()
-        except Exception:
-            return self._deny(400, "bad json")
-        if is_backup:
-            self._backup("POST", data)
-        else:
-            self._write(data)
+    def get(self, path, query):
+        if path in BACKUPS:
+            return BACKUPS[path]("GET", path, {})
+        if path == "/read":
+            with HOME_LOCK, open(self.files.file(query.get("path", "")), "rb") as f:
+                return self._send_text(f.read(READ_MAX))
+        if path == "/staged":
+            with HOME_LOCK:
+                return 200, {"staged": [
+                    {"id": r["id"], "path": r["path"], "status": r["status"],
+                     "staged_at": r["staged_at"], "applied_at": r.get("applied_at")}
+                    for _f, r in staging.records()]}
+        return super().get(path, query)
 
-    def do_DELETE(self):
-        if not self._allowed():
-            return self._deny(403, "bad token")
-        self._backup("DELETE", {})
+    def post(self, path, data):
+        backup = next((handle for prefix, handle in BACKUPS.items() if path.startswith(prefix)), None)
+        if backup:
+            return backup("POST", path, data)
+        if path == "/write":
+            return self._write(data)
+        with HOME_LOCK:   # 先来的写入先落盘，后面的改动才接在它后面
+            staging.apply_pending()
+        return super().post(path, data)
 
-    def _allowed(self):
-        """没配口令 = 一律拒绝，不回落成放行。"""
-        given = self.headers.get("X-Home-Token", "")
-        return bool(TOKEN) and hmac.compare_digest(given.encode(), TOKEN.encode())
+    def remove(self, path, _query):
+        return home_backup.handle_checkpoints("DELETE", path, {})
 
-    def _deny(self, code, msg):
-        self.send_json(code, {"error": msg})
-
-    def _backup(self, method, data):
-        handle = (home_backup.handle_snapshots if self.path.startswith("/snapshots/r2")
-                  else home_backup.handle_checkpoints)
-        self.send_json(*handle(method, self.path, data or {}))
-
-    def _read_routes(self):
-        url = urllib.parse.urlparse(self.path)
-        rel = urllib.parse.parse_qs(url.query).get("path", [""])[0]
-        path = safe_path(rel)
-        if path is None:
-            self._deny(400, "path outside home")
-        elif url.path == "/list":
-            if not path.is_dir():
-                return self._deny(404, "not a directory")
-            self.send_json(200, {"path": rel, "entries": sorted(
-                e.name + ("/" if e.is_dir() else "") for e in path.iterdir())})
-        elif url.path == "/staged":
-            self.send_json(200, {"staged": [
-                {"id": r["id"], "path": r["path"], "status": r["status"],
-                 "staged_at": r["staged_at"], "applied_at": r.get("applied_at")}
-                for _f, r in staging.records()]})
-        elif url.path == "/read":
-            if not path.is_file():
-                return self._deny(404, "not a file")
-            self._send_text(path.read_bytes()[:READ_MAX])
-        else:
-            self._deny(404, "unknown route")
+    def restore_version(self, version_id):
+        with home_backup.nfs_paused():
+            return super().restore_version(version_id)
 
     def _send_text(self, data):
         self.send_response(200)
@@ -101,18 +68,15 @@ class Handler(JsonHandler):
 
     def _write(self, data):
         rel, content = str(data.get("path", "")), data.get("content", "")
-        if not isinstance(content, str) or len(content.encode()) > WRITE_MAX:
-            return self._deny(400, "content too large or not text")
-        if safe_path(rel) is None or rel == "" or ".git" in Path(rel).parts:
-            return self._deny(400, "path not allowed")
         with HOME_LOCK:
-            staged_id = staging.enqueue(rel, content, data.get("expected_sha256"))
+            self.files.check_writable(rel, content)
+            staged_id = staging.enqueue(rel, content, data.get("expected_sha256"), data.get("must_be_new") is True)
             try:
                 status = staging.apply_pending().get(staged_id, "pending")
             except Exception as e:   # 已经登记好了，后台循环会接着落盘
                 print(f"[homeapi] apply on write failed: {e}", flush=True)
                 status = "pending"
-        self.send_json(202, {"staged_id": staged_id, "status": status})
+        return 202, {"staged_id": staged_id, "status": status}
 
 
 if __name__ == "__main__":

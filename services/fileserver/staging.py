@@ -1,17 +1,17 @@
 """家目录的写入队列：先登记、再按到达顺序落盘。
 
 存储层自己常驻，计算那台 VM 开没开都照样落盘，写完就读得到。落盘前若给了 expected_sha256
-且与现文件不符 → 标 conflict，绝不覆盖。登记先落在导出区之外：盘没挂上或服务中途重启，这次写也不丢。
+且与现文件不符，或要求是新文件而那里已经有了 → 标 conflict，绝不覆盖。登记先落在导出区之外：盘没挂上或服务中途重启，这次写也不丢。
 
 本模块的函数都要求调用方拿着 HOME_LOCK（apply_loop 自己拿）。
 """
-import hashlib
 import json
 import os
 import time
 from pathlib import Path
 
-from home_volume import HOME_LOCK, home_mounted, safe_path
+from files import Refused
+from home_volume import HOME, HOME_LOCK, home_mounted
 
 STAGED = Path("/export/.staged")
 STAGED.mkdir(parents=True, exist_ok=True)
@@ -24,12 +24,12 @@ def _next_ms():
     return max(int(time.time() * 1000), newest + 1)
 
 
-def enqueue(rel, content, expected_sha256):
+def enqueue(rel, content, expected_sha256=None, must_be_new=False):
     """排队一次写入，返回登记号。文件名顺序就是入队顺序，所以编号要在锁内取。"""
     staged_id = f"{_next_ms()}-{os.urandom(3).hex()}"
     _save(STAGED / f"{staged_id}.json",
           {"id": staged_id, "path": rel, "content": content,
-           "expected_sha256": expected_sha256,
+           "expected_sha256": expected_sha256, "must_be_new": must_be_new,
            "staged_at": time.time(), "status": "pending"})
     return staged_id
 
@@ -83,18 +83,10 @@ def apply_loop():
 
 def _apply(rec):
     """落盘一条，返回它的新状态。"""
-    target = safe_path(rec["path"])
-    if target is None:
-        return "rejected-path"
-    expected = rec.get("expected_sha256")
-    if expected is not None:
-        current = hashlib.sha256(target.read_bytes()).hexdigest() if target.is_file() else None
-        if current != expected:
-            return "conflict"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(target.name + ".staged-tmp")
-    tmp.write_text(rec["content"])
-    tmp.replace(target)
+    try:
+        HOME.write(rec["path"], rec["content"], rec.get("expected_sha256"), rec.get("must_be_new", False))
+    except Refused as e:
+        return "conflict" if e.code == 409 else "rejected-path"
     return "applied"
 
 
