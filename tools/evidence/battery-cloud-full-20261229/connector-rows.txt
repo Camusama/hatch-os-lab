@@ -1,0 +1,51 @@
+节点 [('mac-15fed017e866', 'revoked', '17:52:11', '17:56:43', '17:56:43', None, True), ('mac-1996894dec9e', 'revoked', '17:57:39', '19:02:01', '19:02:02', None, True), ('mac-21c1147b5899', 'revoked', '19:02:11', '19:08:52', '19:08:52', None, True), ('mac-df24a598b1bc', 'revoked', '19:09:21', '19:23:51', '19:23:52', None, True), ('mac-37434e1b233a', 'revoked', '19:24:09', '19:30:10', '19:30:10', None, True), ('mac-7bd0f96d2082', 'revoked', '19:30:43', '21:32:05', '21:32:06', None, True), ('mac-89a14d827870', 'revoked', '21:32:23', '21:36:29', '21:36:29', None, True), ('mac-410e7e5eb16b', 'paired', '21:37:50', '21:39:05', None, None, True)]
+配对码 [('17:52:02', '17:57:02', '17:52:11'), ('17:57:12', '18:02:12', '17:57:39'), ('19:02:07', '19:07:07', '19:02:11'), ('19:09:16', '19:14:16', '19:09:21'), ('19:24:07', '19:29:07', '19:24:09'), ('19:30:37', '19:35:37', '19:30:43'), ('21:32:18', '21:37:18', '21:32:23'), ('21:37:43', '21:42:43', '21:37:50')]
+5e7fb5e2 1490d517 {"command": "cd /Users/Shared/hatch-workspace && ls -la && [ -f mark-b.txt ] && [ ! -L mark-b.txt ] && rm mark-b.txt; ls -la /Users/Shared/h 15000 done True  21:38:28 21:38:28 21:38:29 21:38:29 批文 86 {"stderr": "", "stdout": "total 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 21:27 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   15 Dec 29 21:27 mark-b.txt\ntotal 0\ndrwxr-xr-x@  2 _hatchrun  _hatchrun
+b40626a4 266c6c18 {"command": "date '+开始 %H:%M:%S'; sleep 60; date '+结束 %H:%M:%S'", "timeout_ms": 90000} 90000 unknown None 结果不明：命令已经开始，但没有收到结果，不知道跑没跑完。没有自动重跑。 21:33:07 21:33:08 21:33:08 21:33:57 批文 84 
+26ee55bd 39fad3eb {"command": "sw_vers"} 15000 done True  21:32:40 21:32:40 21:32:40 21:32:41 批文 83 {"stderr": "", "stdout": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 16}
+ec61fa63 d0bbd20c {"command": "sw_vers"} 15000 done True  21:30:48 21:30:48 21:30:49 21:30:49 批文 82 {"stderr": "", "stdout": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 15}
+be9be534 9291cdb2 {"command": "du -sh /Users/Shared/hatch-workspace", "timeout_ms": 60000} 60000 done True  21:30:25 21:30:26 21:30:27 21:30:27 批文 81 {"stderr": "", "stdout": "4.0K\t/Users/Shared/hatch-workspace\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 6}
+0503f25a 9291cdb2 {"command": "sw_vers"} 15000 done True  21:30:14 21:30:14 21:30:14 21:30:15 批文 80 {"stderr": "", "stdout": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 21}
+0f14df6d a0dd8aad {"command": "pwd; ls -la; ls -l mark-a.txt"} 15000 done True  21:27:49 21:27:49 21:27:50 21:27:50 批文 79 {"stderr": "ls: mark-a.txt: No such file or directory\n", "stdout": "/Users/Shared/hatch-workspace\ntotal 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 21:27 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun 
+a2938121 a0dd8aad {"command": "if [ -e mark-b.txt ]; then echo \"已存在，未覆盖，原内容：\"; else printf '%s\\n' '我在 Mac 上' > mark-b.txt; fi; cat mark-b.txt; echo '---';  15000 done True  21:27:39 21:27:40 21:27:40 21:27:40 批文 78 {"stderr": "", "stdout": "我在 Mac 上\n---\n/Users/Shared/hatch-workspace\ntotal 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 21:27 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   15 Dec 29 21:27 mark-b.txt
+45f2c814 6896fb74 {"command": "cd /Users/Shared/hatch-workspace && ls -la && [ -f mark-b.txt ] && rm mark-b.txt && echo \"--- 删除后\" && ls -la"} 15000 done True  19:30:01 19:30:01 19:30:02 19:30:02 批文 73 {"stderr": "", "stdout": "total 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 19:28 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   15 Dec 29 19:28 mark-b.txt\n--- 删除后\ntotal 0\ndrwxr-xr-x@  2 _hatchrun  
+ab2b2fdd 6896fb74 {"command": "du -sh /Users/Shared/hatch-workspace"} 15000 done True  19:29:42 19:29:42 19:29:42 19:29:42 批文 72 {"stderr": "", "stdout": "4.0K\t/Users/Shared/hatch-workspace\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 5}
+847ae789 6896fb74 {"command": "sw_vers"} 15000 done True  19:29:27 19:29:28 19:29:28 19:29:29 批文 71 {"stderr": "", "stdout": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 13}
+8f4ca01c 0fe9a8a6 {"command": "pwd; ls -la; if [ -e mark-a.txt ]; then echo '有 mark-a.txt'; else echo '没有 mark-a.txt'; fi"} 15000 done True  19:28:23 19:28:23 19:28:23 19:28:24 批文 70 {"stderr": "", "stdout": "/Users/Shared/hatch-workspace\ntotal 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 19:28 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   15 Dec 29 19:28 mark-b.txt\n没有 mark-a.txt
+审计
+19:30:43 registered  还在跑 0 条
+20:06:32 registered  还在跑 0 条
+20:53:07 registered  还在跑 0 条
+21:27:39 sent a2938121 system.run
+21:27:40 started a2938121 system.run
+21:27:40 finished a2938121 
+21:27:49 sent 0f14df6d system.run
+21:27:50 started 0f14df6d system.run
+21:27:50 finished 0f14df6d 
+21:30:14 sent 0503f25a system.run
+21:30:14 started 0503f25a system.run
+21:30:15 finished 0503f25a 
+21:30:25 sent be9be534 system.run
+21:30:27 started be9be534 system.run
+21:30:27 finished be9be534 
+21:30:48 sent ec61fa63 system.run
+21:30:49 started ec61fa63 system.run
+21:30:49 finished ec61fa63 
+21:32:06 revoked  
+21:32:18 code_created  
+21:32:23 paired  MarcusdeMacBook-Air.local（macOS 26.7.3）
+21:32:23 registered  还在跑 0 条
+21:32:40 sent 26ee55bd system.run
+21:32:40 started 26ee55bd system.run
+21:32:41 finished 26ee55bd 
+21:33:07 sent b40626a4 system.run
+21:33:08 started b40626a4 system.run
+21:33:57 unknown b40626a4 连接器重新连上，这条已经不在跑
+21:33:57 registered  还在跑 0 条
+21:36:29 revoked  
+21:37:43 code_created  
+21:37:50 paired  MarcusdeMacBook-Air.local（macOS 26.7.3）
+21:37:51 registered  还在跑 0 条
+21:38:28 sent 5e7fb5e2 system.run
+21:38:29 started 5e7fb5e2 system.run
+21:38:29 finished 5e7fb5e2 

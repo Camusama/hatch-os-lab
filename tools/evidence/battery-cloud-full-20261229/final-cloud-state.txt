@@ -1,0 +1,3 @@
+hatch-sbx-main suspended {'last_running_at': '2026-12-30T05:39:31Z', 'created_at': '2026-12-30T04:52:13.841651Z', 'updated_at': '2026-12-30T04:52:13.952961Z'}
+留底 []
+副本表 [('fork-d7c0b372', 'sprite:hatch-sandbox-d7c0b372', 'dropped', '2026-12-30 04:58:36.634241+00', False), ('fork-62a7b081', 'hatch-sandbox-62a7b081', 'dropped', '2026-12-30 03:23:03.373735+00', False), ('fork-7f2a8441', 'hatch-sandbox-7f2a8441', 'dropped', '2026-12-30 03:22:05.250931+00', False)]

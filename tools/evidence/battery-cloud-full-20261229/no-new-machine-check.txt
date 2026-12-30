@@ -1,0 +1,6 @@
+本轮侧聊里和复制、建机有关的调用：
+工具用量 {'answer_subconversation': 1, 'ask_requester': 1, 'continue_subconversation': 1, 'create_checkpoint': 1, 'fetch_url': 19, 'list_home_skills': 24, 'load_skill': 22, 'message_subconversation': 1, 'read_home_file': 9, 'restore_checkpoint': 1, 'sandbox_exec': 46, 'spawn_subconversation': 16, 'switch_compute': 12, 'write_home_file': 6}
+含 fork 的工具： 没有
+本轮新增的副本登记： 0
+vm_audit 列 ['id', 'ts', 'caller', 'action', 'env', 'backend', 'level', 'verdict', 'reason', 'content_sha256', 'thread_id']
+本轮机器动作审计： [('host_exec', 8), ('sandbox_checkpoint_create', 1), ('sandbox_checkpoint_restore', 1), ('sandbox_exec', 25)]
