@@ -244,7 +244,7 @@ check("跑到一半的如实说不明", "撤销" in out[0]["error"] and "结果�
 check("连接器收到撤销就停", until(lambda: ended == ["Unpaired"]))
 connector.stop_all()   # run() 收到撤销时做的就是这个
 pid = int((WS / "pid").read_text())
-check("正在跑的被叫停", until(lambda: hc.subprocess.run(["/bin/kill", "-0", str(pid)], capture_output=True).returncode != 0) and not (WS / "never").exists())
+check("正在跑的被叫停", until(lambda: hc.subprocess.run(["/bin/ps", "-p", str(pid)], capture_output=True).returncode != 0) and not (WS / "never").exists())
 mac._checked = (0.0, "")
 approve("echo no > never")
 r = vmops.execute("host", "echo no > never", None)

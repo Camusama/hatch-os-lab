@@ -28,7 +28,8 @@ import uuid
 
 VERSION = "1"
 ACCOUNT = "_hatchrun"
-RUNNER = ["/usr/bin/sudo", "-n", "-u", ACCOUNT, "/usr/local/libexec/hatch-connector/hatch-run"]
+# -H：用那个账号自己的家目录。这台 Mac 的 sudo 默认把你的 HOME 带过去，命令里的 ~ 和临时文件夹会指到读不了的地方
+RUNNER = ["/usr/bin/sudo", "-n", "-H", "-u", ACCOUNT, "/usr/local/libexec/hatch-connector/hatch-run"]
 CONFIG = pathlib.Path.home() / ".hatch-connector" / "pairing.json"
 MAX_MESSAGE_BYTES = 256 * 1024
 MAX_CONCURRENT = 4
