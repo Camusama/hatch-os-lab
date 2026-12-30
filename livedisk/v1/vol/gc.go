@@ -1,7 +1,6 @@
 package vol
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -64,36 +63,16 @@ func GC(s *Store, cacheDir string, grace time.Duration, dryRun bool) (rep *GCRep
 	if err != nil {
 		return nil, err
 	}
-	live := map[string]bool{}
-	mark := func(gen int64, etag string) error {
-		m, _, err := s.readManifest(gen, etag)
-		if err != nil {
-			return err
-		}
-		for _, v := range m.Blocks {
-			live[v[len("sha256:"):]] = true
-		}
-		return nil
-	}
-	if err := mark(h.Generation, h.ManifestETag); err != nil {
-		return nil, err
-	}
-	ckKeys, err := s.listAfter("checkpoints/", "")
+	live, err := s.checkpointBlocks()
 	if err != nil {
 		return nil, err
 	}
-	for _, k := range ckKeys {
-		o, err := s.get(k)
-		if err != nil {
-			return nil, err
-		}
-		var c Checkpoint
-		if err := json.Unmarshal(o.Body, &c); err != nil {
-			return nil, fmt.Errorf("检查点 %s 解析失败: %w", k, err)
-		}
-		if err := mark(c.Generation, ""); err != nil {
-			return nil, fmt.Errorf("检查点 %s: %w", k, err)
-		}
+	m, _, err := s.readManifest(h.Generation, h.ManifestETag)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range m.Blocks {
+		live[b[len("sha256:"):]] = true
 	}
 
 	objs, err := s.listObjects("blocks/")

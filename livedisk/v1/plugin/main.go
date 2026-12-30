@@ -53,7 +53,11 @@ func (p *plugin) GetReady() error {
 	p.v, err = vol.Open(s, p.volID, p.cache, func() {
 		time.AfterFunc(300*time.Millisecond, func() { os.Exit(3) })
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	p.v.StartSweeping()
+	return nil
 }
 
 func (p *plugin) Unload() {
