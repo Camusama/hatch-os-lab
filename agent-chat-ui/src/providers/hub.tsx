@@ -19,6 +19,8 @@ import {
   deleteConversation,
   type Conversation,
   type HubTask,
+  type QueuedMessage,
+  renameConversation,
 } from "@/lib/api/hub";
 import { useConversationList } from "./use-conversation-list";
 import { useTaskRegistry } from "./use-task-registry";
@@ -31,11 +33,16 @@ type HubState = {
   tasks: HubTask[];
   /** 每条对话的版本号：后台写入结果卡 / 合成答复时 +1 */
   revs: Record<string, number>;
+  /** 每条对话忙的时候排着的消息 */
+  queues: Record<string, QueuedMessage[]>;
+  /** 此刻正在回复的对话 */
+  running: string[];
   live: boolean;
   /** + 点下后、后端返回真实 id 前，列表里占位那条的临时 id（无则 null） */
   pendingSideId: string | null;
   createSide: () => Promise<Conversation | null>;
   deleteSide: (tid: string) => Promise<boolean>;
+  renameSide: (tid: string, title: string) => Promise<void>;
   refreshConversations: () => Promise<void>;
 };
 
@@ -55,7 +62,8 @@ export function HubProvider({ children }: { children: ReactNode }) {
   );
   const list = useConversationList(openMainByDefault);
   const { main, routines, sides, placeholderId: pendingSideId } = list;
-  const { tasks, revs, live, forgetTasksOf } = useTaskRegistry();
+  const { tasks, revs, queues, running, live, forgetTasksOf } =
+    useTaskRegistry();
 
   const createSide = async () => {
     if (!list.addPlaceholder()) return null;
@@ -88,6 +96,18 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
+  const renameSide = async (id: string, title: string) => {
+    try {
+      await renameConversation(id, title);
+    } catch (e) {
+      toast.error("没有改成名字", {
+        description: (e as Error).message,
+        richColors: true,
+      });
+    }
+    await list.refresh();
+  };
+
   // 当前打开的对话已不在列表里（别处删了/清库）→ 回到主对话，不停在 404 的空白页
   useEffect(() => {
     if (!threadId || !main || pendingSideId) return;
@@ -105,10 +125,13 @@ export function HubProvider({ children }: { children: ReactNode }) {
         sides,
         tasks,
         revs,
+        queues,
+        running,
         live,
         pendingSideId,
         createSide,
         deleteSide,
+        renameSide,
         refreshConversations: list.refresh,
       }}
     >

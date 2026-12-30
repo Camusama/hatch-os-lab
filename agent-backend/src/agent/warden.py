@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 
-from agent import (cells, child_reports, db, edge_client, lg_client, pace, routines, subconversations,
+from agent import (cells, child_reports, db, edge_client, lg_client, message_queue, pace, routines, subconversations,
                    warden_lease)
 
 _log = logging.getLogger(__name__)
@@ -93,6 +93,7 @@ def _coordinate(lease, holder):
                 if coordinator.should_sweep():
                     _sweep_stalled(c)
                     _start_due_routines(c)
+                    threading.Thread(target=message_queue.sweep, daemon=True).start()
                 deadline = _seconds_to_next_event(c)
                 coordinator.update(c, conditions)
             failing = False

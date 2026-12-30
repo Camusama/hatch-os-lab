@@ -54,6 +54,11 @@ def has_active_run(tid: str) -> bool:
     return any(r.get("status") in ACTIVE_RUN for r in get(f"/threads/{tid}/runs?limit=10"))
 
 
+def busy_threads() -> list[str]:
+    """此刻有 run 在跑或在排的线程。"""
+    return [t["thread_id"] for t in post("/threads/search", {"status": "busy", "limit": 200, "select": ["thread_id"]}, 5)]
+
+
 def messages(state: dict) -> list[dict]:
     """线程状态里的消息列表；空线程没有 values。"""
     return (state.get("values") or {}).get("messages") or []

@@ -45,7 +45,7 @@ export function Thread() {
   const sender = useMessageSender(threadId);
   useBackgroundUpdates({
     threadId,
-    busy: stream.isLoading || stream.stopping || sender.queued.length > 0,
+    busy: stream.isLoading || stream.stopping,
     isUpToDate: stream.isUpToDate,
     openThread,
   });

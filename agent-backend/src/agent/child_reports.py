@@ -104,7 +104,7 @@ def _post_report(parent_tid, sub_id, agent_name, task, status, summary) -> bool:
              f"- {'结果' if status == 'done' else '原因'}：{summary[:1200]}"]
     msg = {"id": uuid.uuid4().hex, "type": "ai",
            "content": "\n".join(lines),
-           "additional_kwargs": {"subconversation_report": {
+           "additional_kwargs": {"message_kind": dispatch.TASK_REPORT, "subconversation_report": {
                "sub_id": sub_id, "agent": agent,
                "task": task[:300], "status": status,
                "summary": summary[:CARD_MAX_CHARS]}}}
@@ -143,7 +143,7 @@ def _claim_wake(parent_tid: str, sub_id: str) -> tuple[list[tuple], int] | None:
 def _start_parent_run(parent_tid: str, text: str, chain: int) -> str:
     # id 前缀让前端不把这条系统消息画成用户气泡
     return lg_client.post(f"/threads/{parent_tid}/runs", {
-        "assistant_id": lg_client.ASSISTANT, "multitask_strategy": "enqueue",
+        "assistant_id": lg_client.ASSISTANT, "multitask_strategy": "reject",   # 排在别人后面的话，前一轮停在卡上时会把卡冲掉
         "config": {"configurable": {"dispatch_chain": chain + 1}},
         "input": {"messages": [{"role": "human",
                                 "id": "do-not-render-wake-" + uuid.uuid4().hex,
@@ -167,8 +167,10 @@ def ask_parent(parent_tid: str, sub_id: str) -> str | None:
                               (sub_id,)).fetchone()[0]
         try:
             run_id = _start_parent_run(parent_tid, dispatch.question_text([q[1:] for q in questions]), chain)
-        except Exception:
+        except Exception as exc:
             mailbox.put_back([q[0] for q in questions])
+            if getattr(exc, "code", None) == 409:   # 刚好被别的一轮占了
+                return None
             raise
     finally:
         lock.release()
@@ -181,10 +183,26 @@ def _wake_parent(parent_tid: str, sub_id: str) -> None:
     if not claimed:
         return
     children, chain = claimed
-    run_id = _start_parent_run(parent_tid, dispatch.wake_text(children), chain)
+    run_id = _start_when_free(parent_tid, dispatch.wake_text(children), chain)
+    if not run_id:
+        return
     runctx.record_event_to(parent_tid, "parent_woken", children=[r[0] for r in children], run=run_id)
     _wait_run_end(parent_tid, run_id)
     conversations.bump_rev(parent_tid)
+
+
+def _start_when_free(parent_tid: str, text: str, chain: int) -> str | None:
+    """等主对话空了再唤醒它；刚好被用户的消息占了就接着等。等太久返回 None，结果卡已经在对话里。"""
+    end = time.monotonic() + PARENT_WAIT_S
+    while time.monotonic() < end and _wait_parent_free(parent_tid):
+        try:
+            return _start_parent_run(parent_tid, text, chain)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 409:
+                raise
+            time.sleep(1)
+    _log.warning("对话 %s 一直没空下来，没能唤醒它合成答复", parent_tid)
+    return None
 
 
 def _wait_run_end(tid: str, run_id: str) -> None:

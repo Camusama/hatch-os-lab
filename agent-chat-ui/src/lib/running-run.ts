@@ -7,6 +7,10 @@ const key = (threadId: string) => `lg:stream:${threadId}`;
 export const runningRun = (threadId: string) =>
   sessionStorage.getItem(key(threadId));
 
+/** 接上不是本页面发起的那一轮（排队的消息轮到了）时记下，停止键和刷新后接回都靠它 */
+export const rememberRun = (threadId: string, runId: string) =>
+  sessionStorage.setItem(key(threadId), runId);
+
 export function forgetRun(threadId: string, runId: string) {
   if (runningRun(threadId) === runId) sessionStorage.removeItem(key(threadId));
 }

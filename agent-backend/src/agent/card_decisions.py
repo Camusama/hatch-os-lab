@@ -22,7 +22,7 @@ from agent import db, lg_client
 from agent.policy import card_rules
 
 _log = logging.getLogger(__name__)
-_RUNS = re.compile(r"/threads/([^/]+)/runs(?:/stream|/wait)?/?")
+RUNS = re.compile(r"/threads/([^/]+)/runs(?:/stream|/wait)?/?")
 _CARD_ID = re.compile(r"[0-9a-f]{32}")
 _POSITION = ("checkpoint", "checkpoint_id", "checkpoint_ns", "checkpoint_map")   # 历史位置在请求里的几种写法
 _SETTLE_S = 8   # 卡先到页面、后落库：线程还在跑时最多等这么久
@@ -127,6 +127,13 @@ def _undo_if_not_started(thread_id: str, card_ids: list[str], status: int | None
         _log.warning("线程 %s 的续跑没起来，决定也没撤成：%s", thread_id, exc)
 
 
+def drop_position(run: dict) -> None:
+    """去掉请求里的历史位置，让这一轮从线程的最新位置接着走。"""
+    for part in (run, (run.get("config") or {}).get("configurable"), run.get("context")):
+        for key in _POSITION if part else ():
+            part.pop(key, None)
+
+
 def _resume_of(body: bytes):
     """（续跑的答复, 去掉历史位置后的请求体）；不是续跑就是 (None, 原样)。"""
     try:
@@ -134,9 +141,7 @@ def _resume_of(body: bytes):
         resume = (run.get("command") or {}).get("resume")
         if resume is None:
             return None, body
-        for part in (run, (run.get("config") or {}).get("configurable"), run.get("context")):
-            for key in _POSITION if part else ():
-                part.pop(key, None)
+        drop_position(run)
         return resume, json.dumps(run).encode()
     except (ValueError, AttributeError, TypeError):   # 不是合法请求：交给编排服务去报错
         return None, body
@@ -149,36 +154,33 @@ class DecideOnce:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        at = _RUNS.fullmatch(scope.get("path", "")) if scope["type"] == "http" and scope["method"] == "POST" else None
+        at = RUNS.fullmatch(scope.get("path", "")) if scope["type"] == "http" and scope["method"] == "POST" else None
         if not at:
             return await self.app(scope, receive, send)
-        body, more = b"", True
-        while more:
-            message = await receive()
-            if message["type"] == "http.disconnect":
-                return
-            body, more = body + message.get("body", b""), message.get("more_body", False)
+        body = await read_body(receive)
+        if body is None:
+            return
         resume, body = _resume_of(body)
         if resume is None:
-            return await self.app(scope, _replay(body, receive), send)
-        await self._decide(at[1], resume, scope, _replay(body, receive), send)
+            return await self.app(scope, replay(body, receive), send)
+        await self._decide(at[1], resume, scope, replay(body, receive), send)
 
     async def _decide(self, thread_id: str, resume, scope, receive, send):
         if not (isinstance(resume, dict) and resume and all(_CARD_ID.fullmatch(k) for k in resume)):
-            return await _refuse(send, 400, "card_id_required", "没写明是哪张卡，这次没有执行。请刷新页面再点一次")
+            return await refuse(send, 400, "card_id_required", "没写明是哪张卡，这次没有执行。请刷新页面再点一次")
         since = dt.datetime.now(dt.timezone.utc)
         try:
             await asyncio.to_thread(claim, thread_id, resume)
         except AlreadyDecided as exc:
             _log.info("线程 %s 的卡重复决定，已忽略", thread_id)
-            return await _refuse(send, 409, "already_decided", str(exc), decision=exc.decision)
+            return await refuse(send, 409, "already_decided", str(exc), decision=exc.decision)
         except Exception as exc:
             _log.warning("决定没有落库，不放行：%s", exc)
-            return await _refuse(send, 503, "decision_not_saved", "你的决定没有存下，这次没有执行，请再点一次")
+            return await refuse(send, 503, "decision_not_saved", "你的决定没有存下，这次没有执行，请再点一次")
         refused = await asyncio.to_thread(_check_cards, thread_id, resume)
         if refused:
             await asyncio.to_thread(release, thread_id, list(resume))
-            return await _refuse(send, *refused)
+            return await refuse(send, *refused)
         status = None
 
         async def watch(message):
@@ -200,7 +202,18 @@ class DecideOnce:
                 await asyncio.to_thread(_undo_if_not_started, thread_id, list(resume), status, since)
 
 
-def _replay(body: bytes, receive):
+async def read_body(receive) -> bytes | None:
+    """整个请求体；对方中途断开返回 None。"""
+    body, more = b"", True
+    while more:
+        message = await receive()
+        if message["type"] == "http.disconnect":
+            return None
+        body, more = body + message.get("body", b""), message.get("more_body", False)
+    return body
+
+
+def replay(body: bytes, receive):
     """已经读出来的请求体还给后面的处理函数，之后照常收（断开通知）。"""
     given = False
 
@@ -213,7 +226,7 @@ def _replay(body: bytes, receive):
     return again
 
 
-async def _refuse(send, status: int, code: str, message: str, **more):
+async def refuse(send, status: int, code: str, message: str, **more):
     body = json.dumps({"error": code, "message": message, **more}, ensure_ascii=False).encode()
     await send({"type": "http.response.start", "status": status,
                 "headers": [(b"content-type", b"application/json"), (b"cache-control", b"no-store")]})

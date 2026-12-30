@@ -28,6 +28,10 @@ export function useStreamErrorToast(reread: () => void) {
       return;
     }
     const refusal = refusalOf(message);
+    if (refusal?.code === "must_queue") {
+      reread(); // 消息由 use-message-sender 改成排队，页面上的可能已经旧了
+      return;
+    }
     if (refusal && REREAD.has(refusal.code)) {
       toast.info(refusal.message, { closeButton: true });
       reread();

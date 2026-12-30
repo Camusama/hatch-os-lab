@@ -179,6 +179,7 @@ def delete_conversation(tid: str) -> bool:
         c.execute("delete from conversations where thread_id=%s", (tid,))
         c.execute("delete from thread_compute where thread_id=%s", (tid,))
         grants.forget(c, [tid])
+        c.execute("delete from queued_messages where thread_id=%s", (tid,))
         threads = [tid] + [thread for _id, thread in finished if thread]
         c.execute("delete from approval_levels where subject = any(%s)", ([f"thread:{t}" for t in threads],))
         gone = _purgeable(c, threads)
@@ -232,8 +233,9 @@ def purge_threads(c, tids: list[str]) -> dict:
 
 
 def rename_conversation(tid: str, title: str) -> dict | None:
+    """改标题，空的不改。返回对话行；没有这条返回 None。"""
     with db.connect(autocommit=True) as c:
-        c.execute("update conversations set title=%s where thread_id=%s",
+        c.execute("update conversations set title=coalesce(nullif(%s, ''), title) where thread_id=%s",
                   (title.strip()[:TITLE_MAX], tid))
         row = c.execute(f"select {_CONV_COLS} from conversations where thread_id=%s",
                         (tid,)).fetchone()
@@ -244,6 +246,11 @@ def bump_rev(tid: str) -> None:
     """后台往这条对话写了东西（结果卡 / 一轮答复）：版本 +1，前端据此重读。"""
     with db.connect(autocommit=True) as c:
         c.execute("update conversations set rev=rev+1 where thread_id=%s", (tid,))
+
+
+def running() -> list[str]:
+    """此刻正在回复（或排队等着跑）的线程，左栏据此标「正在运行」。"""
+    return sorted(lg_client.busy_threads())
 
 
 def revs() -> dict[str, int]:

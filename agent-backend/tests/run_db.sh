@@ -31,6 +31,7 @@ run t_db tests/db_tests.py
 run t_auth tests/auth_tests.py
 run t_cards tests/card_decisions_db_tests.py
 run t_scope tests/approval_scope_db_tests.py
+run t_queue tests/message_queue_db_tests.py
 run t_dialog1 tests/dialog_db_tests.py langgraph
 run t_dialog2 tests/dialog_db_tests.py toolcall
 wait

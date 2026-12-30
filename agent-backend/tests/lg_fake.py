@@ -1,6 +1,7 @@
 """进程内的编排服务替身：真的图、真的检查点、真的停住与续跑，只有模型是脚本。给 dialog_db_tests 用。"""
 import threading
 import time
+import urllib.error
 import uuid
 
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -58,9 +59,14 @@ class FakeServer:
         if method == "GET" and len(parts) == 3:
             return [dict(r) for r in reversed(runs)]
         if method == "GET":
-            return next(dict(r) for r in runs if r["run_id"] == parts[3])
+            found = next((dict(r) for r in runs if r["run_id"] == parts[3]), None)
+            if not found:
+                raise urllib.error.HTTPError(path, 404, "没有这一轮", {}, None)
+            return found
         if parts[-1] == "cancel":
             return {}
+        if obj.get("multitask_strategy") == "reject" and any(r["status"] in ("pending", "running") for r in runs):
+            raise urllib.error.HTTPError(path, 409, "busy", {}, None)
         self.posted.append((tid, "run", obj))
         run = {"run_id": uuid.uuid4().hex, "status": "pending"}
         before = runs[-1] if runs else None

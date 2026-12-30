@@ -1,3 +1,4 @@
+import type { Message } from "@langchain/langgraph-sdk";
 import { api, ApiError, seg } from "./client";
 
 export type Conversation = {
@@ -29,6 +30,22 @@ export type HubTask = {
   finished_at: string | null;
 };
 
+/** 忙的时候发的消息，排在后端。run_id 有值 = 已经轮到，正由那一轮处理 */
+export type QueuedMessage = {
+  id: string;
+  content: Message["content"];
+  run_id: string | null;
+};
+
+/** 后端每次推来的整份快照 */
+export type HubSnapshot = {
+  tasks: HubTask[];
+  revs: Record<string, number>;
+  queues: Record<string, QueuedMessage[]>;
+  /** 此刻正在回复的对话 */
+  running: string[];
+};
+
 type ConversationList = {
   main: Conversation;
   routines?: Conversation[];
@@ -40,6 +57,20 @@ export const listConversations = () =>
 /** 名字由后端起（侧聊 N），规则只有那一份 */
 export const createSideConversation = () =>
   api<Conversation>("hub/conversations/side", { method: "POST", body: {} });
+
+export const renameConversation = (tid: string, title: string) =>
+  api<Conversation>(`hub/conversations/${seg(tid)}`, {
+    method: "PATCH",
+    body: { title },
+  });
+
+export const queueMessage = (
+  tid: string,
+  message: { id: string; content: unknown; context?: unknown },
+) =>
+  api(`hub/conversations/${seg(tid)}/queue`, { method: "POST", body: message });
+export const cancelQueuedMessage = (tid: string, id: string) =>
+  api(`hub/conversations/${seg(tid)}/queue/${seg(id)}`, { method: "DELETE" });
 
 /** 删对话的唯一入口。已经不存在（404）返回 false；主对话不可删等拒绝会抛错。 */
 export async function deleteConversation(tid: string): Promise<boolean> {
@@ -98,9 +129,9 @@ export const decideTask = (
     body: { interrupt_id: interruptId, decision, scope },
   });
 
-/** 任务登记表的实时流，断线自动重连。返回关闭函数。 */
+/** 任务登记表、排着的消息、哪几条对话在跑的实时流，断线自动重连。返回关闭函数。 */
 export function watchTasks(on: {
-  tasks: (tasks: HubTask[], revs: Record<string, number>) => void;
+  snapshot: (snapshot: HubSnapshot) => void;
   live: (live: boolean) => void;
 }): () => void {
   let es: EventSource | null = null;
@@ -112,7 +143,12 @@ export function watchTasks(on: {
     es.addEventListener("tasks", (ev) => {
       try {
         const j = JSON.parse((ev as MessageEvent).data);
-        on.tasks(j.tasks ?? [], j.revs ?? {});
+        on.snapshot({
+          tasks: j.tasks ?? [],
+          revs: j.revs ?? {},
+          queues: j.queues ?? {},
+          running: j.running ?? [],
+        });
       } catch {
         // 半截或坏掉的一帧：跳过，下一帧是完整快照
       }

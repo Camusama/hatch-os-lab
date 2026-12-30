@@ -62,6 +62,7 @@ LOCK_SPAWN = 1         # 同一父对话的派发登记
 LOCK_TEAMMATE = 2      # 同名队友的常驻对话
 LOCK_WAKE_PARENT = 3   # 唤醒同一父对话
 LOCK_LEVEL = 4         # 改同一条对话的审批等级
+LOCK_QUEUE = 5         # 同一条对话排着的消息
 
 
 def lock_until_commit(c, kind: int, key: str) -> None:
