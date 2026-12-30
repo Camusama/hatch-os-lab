@@ -38,3 +38,4 @@
 - OpenMausBot（docs/openmausbot-audit.md）：产品行为与单机机制的参考，映射成云形态。
 - Sprites / SBD（docs/r2-livedisk-v1.md 与调研报告）：活盘底座的产品形态参考。
 - 本文：**状态与算力的分工原则**——前两者回答「怎么做」，这篇回答「为什么这样分、边界划在哪」。
+- 并列参考：docs/efs-agentic-workspace-reference.md（火山引擎 EFS Agentic Workspace，Agent 存储的工业版实践）。
