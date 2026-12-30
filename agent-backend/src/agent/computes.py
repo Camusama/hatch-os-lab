@@ -70,10 +70,16 @@ def _pick(env: str) -> tuple[str, str | None]:
     return compute, None
 
 
-def pin_env(env: str = "main", **_) -> dict | str:
+def pin_env(env: str = "main", command: str = "", timeout: int = 15, **_) -> dict | str:
     """给「跑命令」用：过闸之前把端定下来，审批卡上写的和真正执行的是同一个端。"""
     where, refusal = _pick(env)
-    return refusal or {"env": where}
+    if refusal or where != "host":
+        return refusal or {"env": where}
+    why = vmprovider.host_refusal(command, timeout)
+    if why:
+        return (f"没有执行，也没有去问用户：{LABEL['host']}现在用不了（{why}）。照实告诉用户。"
+                "家目录的文件不受影响，照样能用 read_file、write_file 看和改。")
+    return {"env": where}
 
 
 def pin_machine(env: str = "main", **_) -> dict | str:

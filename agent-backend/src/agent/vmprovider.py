@@ -142,6 +142,11 @@ def missing(compute: str) -> str:
     return why
 
 
+def host_refusal(cmd: str, timeout: int) -> str:
+    """本地电脑现在跑不了这条命令的原因，空 = 可以去问用户了。"""
+    return _host.refusal(cmd, timeout)
+
+
 def cloud_state(max_age_s: float = CLOUD_LOOK_S) -> str:
     """云端主机器：running / sleeping / absent / unknown。只看，不会叫醒它；面板每秒都来问，记几秒。
     max_age_s：最多用多久以前看到的，0 = 现在就去看。"""

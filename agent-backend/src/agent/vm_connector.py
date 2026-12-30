@@ -35,6 +35,14 @@ class ConnectorProvider(VMProvider):
             self._checked = (time.monotonic(), why)
         return why
 
+    def refusal(self, cmd: str, timeout: int) -> str:
+        """还没去问用户就知道跑不了的原因，免得他批了才说没连上。这次调用已经发出去过的不算：那条可能已经跑了，要去取它的结果。"""
+        why = self.missing()
+        if not why:
+            return ""
+        return "" if links.sent_before(runctx.ask_key(approval.digest(approval.action_content(
+            "host_exec", {"cmd": cmd, "timeout": timeout}, "host")))) else why
+
     def is_up(self, cell: str) -> bool | None:
         return not self.missing()
 

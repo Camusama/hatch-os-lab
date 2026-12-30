@@ -150,6 +150,20 @@ def refuses(url):
 
 
 check("口令只走 https 或本机", [refuses(u) for u in ("http://a.com", "http://192.168.1.2:2024", "https://a.com", "http://127.0.0.1:2024")], [True, True, False, False])
+hc.CONFIG = WS / "home" / "pairing.json"
+check("没配对就正常退出：开机自动上线时不会反复重来", hc.run(), 0)
+hc.CONFIG.parent.mkdir()
+WAIT = ("import importlib.util,pathlib,sys; s=importlib.util.spec_from_file_location('c', sys.argv[1]); m=importlib.util.module_from_spec(s); "
+        "s.loader.exec_module(m); m.CONFIG=pathlib.Path(sys.argv[2]); held=m.only_one(); print('轮到我', flush=True)")
+held = hc.only_one()
+second = subprocess.Popen([sys.executable, "-B", "-c", WAIT, str(ROOT / "connector" / "hatch_connector.py"), str(hc.CONFIG)], stdout=subprocess.PIPE, text=True)
+time.sleep(1)
+waiting = second.poll()
+held.close()
+check("同一台只有一个在领命令：第二个排着，前一个退出才接手", (waiting, second.communicate(timeout=10)[0]), (None, "轮到我\n"))
+plist = hc.agent_plist()
+check("自动上线：崩了会再起，正常退出（撤销配对）不再起", (plist["RunAtLoad"], plist["KeepAlive"]), (True, {"SuccessfulExit": False}))
+check("跑命令的账号按编号查名字", hc.account_name({"uid": os.getuid(), "account": "x"}), __import__("pwd").getpwuid(os.getuid()).pw_name)
 check("从头到尾没有动到同账号的别的进程", bystander.poll(), None)
 bystander.kill()
 print("失败", BAD, flush=True)

@@ -184,6 +184,10 @@ for _ in range(2):
     mac.exec("host", "echo 1 >> count")
 runctx.ask_key = lambda sha: os.urandom(8).hex()
 check("同一次调用从头重跑：拿回原来的结果，不跑第二遍", (WS / "count").read_text(), "1\n")
+same_key = q("select call_key from connector_invokes order by sent_at desc limit 1")[0][0]
+real_node, links.node = links.node, lambda: None
+check("重跑时连接器正好掉线：照样认出原来那条，不说成没有执行", links.send("system.run", {"command": "x"}, 1000, grant_id=None, thread_id="t", call_key=same_key), q("select id from connector_invokes where call_key=%s", same_key)[0][0])
+links.node = real_node
 
 # ---- 3 同时最多 4 条
 approve("date +%s; sleep 2", "thread")

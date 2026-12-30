@@ -18,7 +18,7 @@ from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
 from langgraph.prebuilt import create_react_agent  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 
-from agent import cells, computes, forks, lg_client, runctx, vmops, vmprovider  # noqa: E402
+from agent import cells, computes, forks, lg_client, runctx, vm_connector, vmops, vmprovider  # noqa: E402
 from agent.policy import approval as P, gate  # noqa: E402
 from agent.tools.registry import TOOLS  # noqa: E402
 
@@ -51,7 +51,8 @@ def fake_mac(_cell, cmd, session=None, timeout=15):
 
 
 vmprovider._host.exec = fake_mac
-vmprovider._host.missing = lambda: ""
+vmprovider._host.missing = lambda: state.get("off", "")
+vm_connector.links.sent_before = lambda key: state.get("sent")
 computes.current = lambda: state["compute"]
 gate.effective_level = lambda: state["level"]
 gate.standing_approval = lambda sha: sha in approved
@@ -90,6 +91,12 @@ card, _, resume = start("t3", "echo no > nope")
 check("拒绝就不跑", ("owner_denied" in resume(decision="reject", hash=card["hash"]), (WS / "nope").exists()), (True, False))
 card, _, resume = start("t4", "echo no > nope")
 check("没带核对码的批准不算数", ("owner_denied" in resume(decision="approve"), (WS / "nope").exists()), (True, False))
+state["off"] = "连接器不在线"
+card, out, _ = start("t4b", "echo no > nope")
+check("连接器不在线：不弹卡让用户白批一次，说清原因", (card, "连接器不在线" in out, "没有去问用户" in out, (WS / "nope").exists()), (None, True, True, False))
+state["sent"] = "i1"
+check("这条之前已经发出去过：不说「没有执行」，照常往下走去取结果", start("t4c", "echo no > nope")[0] is not None)
+del state["off"], state["sent"]
 state["level"] = "sealed"
 n = len(authed)
 card, out, _ = start("t5", "echo no > nope")

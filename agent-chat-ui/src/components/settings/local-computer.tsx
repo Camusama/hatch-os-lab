@@ -170,10 +170,25 @@ function PairedCard({
           撤销配对
         </Button>
       </div>
-      <p className="text-muted-foreground mt-2 text-xs">
+      <PairedHints />
+    </Card>
+  );
+}
+
+function PairedHints() {
+  return (
+    <div className="text-muted-foreground mt-2 space-y-1 text-xs">
+      <p>
         撤销马上生效：还没开始的命令取消，正在跑的叫停。再用要重新配对。
       </p>
-    </Card>
+      <p>
+        想让它在登录 Mac 后自己上线，在项目文件夹里运行一次：
+        <br />
+        <code className="break-all">
+          /usr/bin/python3 connector/hatch_connector.py autostart on
+        </code>
+      </p>
+    </div>
   );
 }
 

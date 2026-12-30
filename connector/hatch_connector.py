@@ -3,19 +3,23 @@
 
     hatch_connector.py pair --server http://127.0.0.1:2024   配对（配对码从标准输入读，不留在命令历史里）
     hatch_connector.py run                                   常驻
-    hatch_connector.py status                                看配对与执行器装好没有
+    hatch_connector.py status                                看配对、执行器和开机自动上线
+    hatch_connector.py autostart on|off                      登录这台 Mac 后自动上线（只写你自己的 LaunchAgents）
 
 消息形状照 meta/muse-gadget-sdk 的 link.*，说明见 docs/local-connector.md。只用标准库。
 它自己不解释命令：跑命令的是 /usr/local/libexec/hatch-connector/hatch-run，以另一个低权限账号执行。
 执行器没装好就一条都不跑，绝不改用你的账号跑。
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import logging
 import os
 import pathlib
 import platform
+import plistlib
+import pwd
 import socket
 import subprocess
 import sys
@@ -31,6 +35,8 @@ ACCOUNT = "_hatchrun"
 # -H：用那个账号自己的家目录。这台 Mac 的 sudo 默认把你的 HOME 带过去，命令里的 ~ 和临时文件夹会指到读不了的地方
 RUNNER = ["/usr/bin/sudo", "-n", "-H", "-u", ACCOUNT, "/usr/local/libexec/hatch-connector/hatch-run"]
 CONFIG = pathlib.Path.home() / ".hatch-connector" / "pairing.json"
+LABEL = "com.marcus.hatch-connector"
+AGENT = pathlib.Path.home() / "Library" / "LaunchAgents" / (LABEL + ".plist")
 MAX_MESSAGE_BYTES = 256 * 1024
 MAX_CONCURRENT = 4
 DEFAULT_TIMEOUT_MS = 120_000
@@ -170,6 +176,13 @@ class Running:
             return {"ok": False, "error": ("执行器没有给出结果。" + err.decode(errors="replace").strip())[:500]}
 
 
+def account_name(health):
+    try:
+        return pwd.getpwuid(health["uid"]).pw_name
+    except KeyError:
+        return health["account"]
+
+
 def runner_problem(runner):
     """执行器现在能不能用，不能就说原因。真跑一次 device.health，顺带确认不是用主人的账号在跑。"""
     try:
@@ -243,7 +256,10 @@ class Connector:
         run = Running(self.runner, {"command": message["command"], "params": params, "timeout_ms": timeout_ms})
         with self.lock:
             self.running[invoke_id] = run
-        return run.wait(timeout_ms / 1000 + KILL_GRACE_S)
+        result = run.wait(timeout_ms / 1000 + KILL_GRACE_S)
+        if message["command"] == "device.health" and result.get("ok"):   # 执行器按家目录猜的名字不准，按编号查
+            result["payload"]["account"] = account_name(result["payload"])
+        return result
 
     def report(self, invoke_id, result):
         message = {"method": "link.result", "id": invoke_id, "ok": bool(result.get("ok"))}
@@ -266,8 +282,29 @@ class Connector:
             r.stop()
 
 
+def only_one():
+    """同一台只许一个在领命令：两个一起跑，会把对方正在跑的当成断线留下的。已经有一个就排着，等它退出再接手。"""
+    lock = open(CONFIG.parent / "run.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        log.info("已经有一个连接器在跑，等它退出再接手")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
+
+
 def run():
-    saved = load()
+    if not CONFIG.exists():   # 正常退出：开机自动上线时不会反复重来，配对后由 pair 叫起来
+        log.warning("还没有配对：先在设置页生成配对码，再运行 pair")
+        return 0
+    held = only_one()
+    try:
+        return stay_online(load())
+    finally:
+        held.close()
+
+
+def stay_online(saved):
     connector, tries = Connector(Server(saved["server"], saved["token"]), saved["node_id"]), 0
     while True:
         started = time.monotonic()
@@ -307,7 +344,40 @@ def pair(url):
     fd = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump({"server": server.url, "node_id": node_id, "token": got["token"]}, f)
-    print("配对好了。运行 run 就会上线。")
+    if AGENT.exists():
+        launchctl("kickstart", "gui/%d/%s" % (os.getuid(), LABEL))
+        print("配对好了，正在自动上线。")
+    else:
+        print("配对好了。运行 run 就会上线；想登录后自动上线，运行 autostart on。")
+
+
+def launchctl(*args):
+    return subprocess.run(["/bin/launchctl", *args], capture_output=True, text=True, timeout=30)
+
+
+def agent_plist():
+    out = str(CONFIG.parent / "connector.log")
+    return {"Label": LABEL, "ProgramArguments": ["/usr/bin/python3", str(pathlib.Path(__file__).resolve()), "run"],
+            "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False},   # 撤销配对后是正常退出，不再拉起来
+            "StandardOutPath": out, "StandardErrorPath": out}
+
+
+def autostart(on):
+    launchctl("bootout", "gui/%d/%s" % (os.getuid(), LABEL))   # 没装过会报错，不要紧
+    if not on:
+        AGENT.unlink(missing_ok=True)
+        print("已关掉：登录后不再自动上线。")
+        return 0
+    CONFIG.parent.mkdir(mode=0o700, exist_ok=True)
+    AGENT.parent.mkdir(exist_ok=True)
+    AGENT.write_bytes(plistlib.dumps(agent_plist()))
+    for _ in range(10):   # 刚撤下的那个还没退干净时，会说正忙
+        got = launchctl("bootstrap", "gui/%d" % os.getuid(), str(AGENT))
+        if got.returncode == 0:
+            print("好了：登录这台 Mac 后会自动上线，断了也会自己重来。现在手动开着的那个不用管，它退出后由这个接手。")
+            return 0
+        time.sleep(0.5)
+    raise SystemExit("没有设成：%s" % got.stderr.strip())
 
 
 def main():
@@ -317,13 +387,17 @@ def main():
     sub.add_parser("pair").add_argument("--server", default="http://127.0.0.1:2024")
     sub.add_parser("run")
     sub.add_parser("status")
+    sub.add_parser("autostart").add_argument("switch", choices=("on", "off"))
     args = ap.parse_args()
     if args.what == "pair":
         return pair(args.server)
     if args.what == "run":
         return run()
+    if args.what == "autostart":
+        return autostart(args.switch == "on")
     print("配对：%s" % ("有" if CONFIG.exists() else "没有"))
     print("执行器：%s" % (runner_problem(RUNNER) or "装好了"))
+    print("登录后自动上线：%s" % ("开着" if AGENT.exists() else "没开"))
 
 
 if __name__ == "__main__":

@@ -170,10 +170,19 @@ def finish(node_id: str, invoke_id: str, ok: bool, payload: dict | None, error: 
 
 
 # ------------------------------------------------------------------ 后台那一侧
+def sent_before(call_key: str) -> str | None:
+    """同一次调用已经发出去过的那条的编号。"""
+    with db.connect(autocommit=True) as c:
+        row = c.execute("select id from connector_invokes where call_key=%s", (call_key,)).fetchone()
+    return row and row[0]
+
+
 def send(command: str, params: dict, timeout_ms: int, *, grant_id: int | None, thread_id: str, call_key: str) -> str:
     """把一条命令排上，返回编号。同一次调用重跑时返回原来那条，不发第二遍。"""
     if rules.message_size(params) > rules.MAX_MESSAGE_BYTES - 1024:
         raise Refused("命令太长，单条消息不能超过 256 KB")
+    if earlier := sent_before(call_key):   # 先认出来再看在不在线：已经发过的，掉线了也不能说成「没有执行」
+        return earlier
     now = node()
     why = rules.not_ready(now)
     if why:
