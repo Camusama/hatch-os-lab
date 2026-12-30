@@ -20,7 +20,8 @@
 ## 宿主机端口归属
 | 端口 | 绑定 | 容器（新 VM） |
 |---|---|---|
-| 18088 | 0.0.0.0 | hatch-edge:8006（唯一对外口） |
+| 18088 | 127.0.0.1 | hatch-edge:8006（命令入口） |
+| 5002 | 127.0.0.1 | dockge-hatch:5001（只看状态和启停，见 `deploy/dockge/README.md`） |
 | 18083 | 127.0.0.1 | hatch-fileserver:8499（livedisk-r2 变体） |
 | 18082 | 127.0.0.1 | hatch-loginagent:8008 |
 | 18081 | 127.0.0.1 | hatch-authd:8007 |

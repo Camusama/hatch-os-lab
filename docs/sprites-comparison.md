@@ -24,3 +24,50 @@
 ## 结论
 
 Sprites 的四件套（检查点、恢复、休眠、Fork）本项目都有对应实现且实测数字同量级；本项目多出的是它没有的两样——**不唤醒的状态直读**与**自托管的活盘世代管理**；它多出的是 microVM 隔离与零运维的服务端。这份对照只下到行为与数字，不下「谁更好」的结论：两者的约束（托管云 vs 单机自托管）不同。
+
+## 换成第三方沙箱：哪些平台自带，哪些仍是我们的
+
+> 2026-12-29 逐项查两家官方文档写成，只读了文档，没有实测。Sprites 指现行的 Sprites 2。弹窗「VM 是什么」末尾那一小节是它的大白话版，改这里要一起改前端的 `arch-info.tsx`。
+
+本项目按「服务 / 状态 / 计算」三类分，换掉的只是**计算**这一块。
+
+### 平台自带
+
+| 能力 | Sprites | E2B | 本项目现在的对应物 |
+|---|---|---|---|
+| microVM 隔离 | 有，每个一台专用 microVM [S1] | 有，Firecracker，各自内核 [E1] | 容器，共享内核 |
+| 睡与醒 | 有，默认闲置 30 秒就睡，请求或命令来了自动醒；默认连进程一起保留 [S2] | 有，到时间可设成暂停，自动唤醒要打开；连内存一起保留 [E2][E3] | warden 停容器、`ensure_awake` 叫醒，进程不保留 |
+| 检查点、恢复、复制 | 有，存文件系统和服务定义 [S3] | 有，快照含文件系统和内存，可从快照起新沙箱 [E4] | tar 快照、fork |
+| 沙箱里的文件持久 | 有，默认耐久盘 [S4] | 有，随暂停保留；另有独立的卷，仍在内测 [E2][E5] | Docker 卷 |
+| 出口网络策略 | 有，按域名放行或拒绝，在宿主机上执行 [S5] | 有，按 IP、网段、域名放行或拒绝 [E6] | egress 白名单 |
+| 发命令的通道 | 有，exec 接口 [S6] | 有，`commands.run` [E7] | edge → sentinel → 守护进程 |
+
+### 仍是我们的
+
+- **agent loop**：两家提供的是跑它的地方，编排、派单、对话记录要自己做。
+- **文件状态层**：两家的文件默认跟着沙箱走，E2B 睡着时读一个文件就会把它叫醒 [E3]，和「读文件不叫醒计算」相反。E2B 的卷可以不开沙箱直接读写 [E5]，方向一致，但还在内测，也不带我们的暂存、冲突检查和 R2 活盘。
+- **authd 与同伴传输**：两家都能代存外部服务的密钥，出网时替沙箱带上 [S7][E8]，和 loginagent 的用途有一部分重叠。同伴之间的连接密钥、握手和加密往来，没有对应物。
+
+### sentinel：一半重叠，一半不重叠
+
+- **重叠**：隔离，以及管住沙箱能往哪里连。这一半平台有，而且在沙箱外面执行。
+- **不重叠**：命令执行之前的审批。弹卡问主人、批文和内容哈希绑定、按对话定等级，两家文档里都没有找到平台级的对应功能。E2B 的 agent 集成示例里有逐次批准的写法，但那是应用自己的代码在做决定，不是沙箱替你审。
+- 所以换平台时 sentinel 不能整个去掉。本项目切到 Sprites 时命令不经 sentinel，审批由后端 `vmops.py` 那一道负责（见 [vm-provider-layer.md](vm-provider-layer.md)）。
+
+### 出处
+
+- [S1] https://docs.fly.io/sprites/index.md
+- [S2] https://docs.fly.io/sprites/concepts/lifecycle.md
+- [S3] https://docs.fly.io/sprites/concepts/checkpoints.md
+- [S4] https://docs.fly.io/sprites/sprites-2/disks.md
+- [S5] https://docs.fly.io/sprites/sprites-2/egress-policies.md
+- [S6] https://docs.fly.io/sprites/api/exec/execute-command.md
+- [S7] https://docs.fly.io/sprites/concepts/connectors.md
+- [E1] https://docs.e2b.dev/faq/security-and-compliance.md
+- [E2] https://docs.e2b.dev/sandbox/persistence.md
+- [E3] https://docs.e2b.dev/sandbox/auto-resume.md
+- [E4] https://docs.e2b.dev/sandbox/snapshots.md
+- [E5] https://docs.e2b.dev/volumes.md
+- [E6] https://docs.e2b.dev/network/internet-access.md
+- [E7] https://docs.e2b.dev/commands.md
+- [E8] https://docs.e2b.dev/secrets/inject.md

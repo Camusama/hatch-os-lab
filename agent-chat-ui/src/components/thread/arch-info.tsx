@@ -16,6 +16,17 @@ type Info = {
   ends?: Fact[];
 };
 
+/** 固定说明，不查容器。逐项查过两家官方文档，出处在 docs/sprites-comparison.md 末节，改要一起改。 */
+const THIRD_PARTY: Part = {
+  title: "要是换成第三方沙箱（Sprites、E2B 这类）",
+  lines: [
+    "换掉的只是「计算」这一块。",
+    "平台自带，不用我们做：单独的小虚拟机、睡和醒、留底和恢复、复制一台、存住沙箱里的文件、限制能连哪些网站、往里发命令的通道。",
+    "还得我们自己做：后端、你的家目录和数据库、保管同伴密钥的 hatch-authd、和同伴的加密往来。",
+    "hatch-sentinel 要拆开看。平台能替的一半：隔离，和管住沙箱往外连哪里。平台不带的一半是审批：弹卡问你、批过的内容改一个字就作废、每条对话各定各的规矩。",
+  ],
+};
+
 const loadInfo = () => loadArchInfo<Record<"vm" | "fs", Info>>();
 
 /** VM / 文件层行尾的 info 弹窗。内容全部来自后端 /hub/arch/info 现查的容器；查不到就说查不到。 */
@@ -52,7 +63,6 @@ function InfoBody({ id }: { id: "vm" | "fs" }) {
           ))}
         </InfoPart>
       ))}
-      {info.after?.map(textPart)}
       {info.ends && (
         <InfoPart title="命令能在哪几端跑">
           {info.ends.map((e) => (
@@ -62,6 +72,8 @@ function InfoBody({ id }: { id: "vm" | "fs" }) {
           ))}
         </InfoPart>
       )}
+      {info.after?.map(textPart)}
+      {id === "vm" && textPart(THIRD_PARTY)}
       <InfoPart title="端口">{info.ports?.map(fact)}</InfoPart>
       <InfoPart title="路径">{info.paths?.map(fact)}</InfoPart>
     </div>
