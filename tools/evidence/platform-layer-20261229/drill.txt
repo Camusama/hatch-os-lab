@@ -1,0 +1,12 @@
+PASS  平台层由 launchd 启动，认出 VM 醒着  
+PASS  手动休眠：整台 VM 停了（colima 状态 + 端口不通）  用时 14.6s；time="2026-12-29T20:21:30-08:00" level=fatal msg="colima is not running"
+PASS  睡着时观察口不叫醒它  
+PASS  发送方只等 3 秒就放弃  
+PASS  睡着时来信：叫醒 VM，重试后送达，收方恰好记一次  共试 3 次，收方只见过 1 次请求，从第一次发到送达 19.7s
+      唤醒分段： {"at": 1798604509.730088, "reason": "traffic:edge", "vm_s": 19.6, "ready_s": 19.7}
+PASS  要后开的容器也开了，里层睡着的没被顺手叫醒  
+PASS  肯等的发送方：一次连接等到底，直接成功  10.7s
+      唤醒分段： {"at": 1798604534.8216262, "reason": "traffic:edge", "vm_s": 10.5, "ready_s": 10.7}
+PASS  重启平台层：VM 没有跟着死，容器没有重启  
+PASS  平台层日志里没有消息内容  
+全过
