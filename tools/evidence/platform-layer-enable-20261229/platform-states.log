@@ -1,0 +1,53 @@
+{"ts": 1798612592.194, "event": "up", "pid": 15405}
+{"ts": 1798612592.314, "event": "state", "before": "asleep", "now": "waking", "reason": "traffic:fileserver"}
+{"ts": 1798612597.347, "event": "state", "before": "waking", "now": "awake", "reason": "traffic:fileserver", "vm_s": 0.7, "ready_s": 5.0}
+{"ts": 1798612655.493, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798612684.049, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 28.6}
+{"ts": 1798612705.334, "event": "state", "before": "asleep", "now": "waking", "reason": "asked"}
+{"ts": 1798612721.882, "event": "state", "before": "waking", "now": "awake", "reason": "asked", "vm_s": 11.5, "ready_s": 16.5}
+{"ts": 1798612768.606, "event": "up", "pid": 18104}
+{"ts": 1798612769.005, "event": "state", "before": "asleep", "now": "waking", "reason": "found running"}
+{"ts": 1798612769.604, "event": "state", "before": "waking", "now": "awake", "reason": "found running", "vm_s": 0.5, "ready_s": 0.6}
+{"ts": 1798612778.968, "event": "up", "pid": 18224}
+{"ts": 1798612778.986, "event": "state", "before": "asleep", "now": "waking", "reason": "traffic:edge"}
+{"ts": 1798612779.726, "event": "state", "before": "waking", "now": "awake", "reason": "traffic:edge", "vm_s": 0.7, "ready_s": 0.7}
+{"ts": 1798612785.463, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798612810.718, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 25.3}
+{"ts": 1798612810.961, "event": "state", "before": "asleep", "now": "waking", "reason": "traffic:edge"}
+{"ts": 1798612827.679, "event": "state", "before": "waking", "now": "awake", "reason": "traffic:edge", "vm_s": 11.1, "ready_s": 16.7}
+{"ts": 1798612991.353, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798613017.469, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 26.1}
+{"ts": 1798613046.197, "event": "state", "before": "asleep", "now": "waking", "reason": "asked"}
+{"ts": 1798613061.901, "event": "state", "before": "waking", "now": "awake", "reason": "asked", "vm_s": 10.8, "ready_s": 15.7}
+{"ts": 1798613089.343, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798613118.953, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 29.6}
+{"ts": 1798613124.783, "event": "state", "before": "asleep", "now": "waking", "reason": "asked"}
+{"ts": 1798613141.423, "event": "state", "before": "waking", "now": "awake", "reason": "asked", "vm_s": 11.7, "ready_s": 16.6}
+{"ts": 1798613159.889, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798613187.739, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 27.8}
+{"ts": 1798613193.246, "event": "state", "before": "asleep", "now": "waking", "reason": "asked"}
+{"ts": 1798613211.159, "event": "state", "before": "waking", "now": "awake", "reason": "asked", "vm_s": 12.4, "ready_s": 17.9}
+{"ts": 1798613278.709, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798613303.38, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 24.7}
+{"ts": 1798613313.173, "event": "state", "before": "asleep", "now": "waking", "reason": "asked"}
+{"ts": 1798613330.333, "event": "state", "before": "waking", "now": "awake", "reason": "asked", "vm_s": 12.2, "ready_s": 17.2}
+{"ts": 1798613354.289, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798613379.756, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 25.5}
+{"ts": 1798613385.976, "event": "state", "before": "asleep", "now": "waking", "reason": "asked"}
+{"ts": 1798613402.92, "event": "state", "before": "waking", "now": "awake", "reason": "asked", "vm_s": 11.9, "ready_s": 16.9}
+{"ts": 1798614380.128, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": false}
+{"ts": 1798614404.585, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 24.5}
+{"ts": 1798614425.517, "event": "state", "before": "asleep", "now": "waking", "reason": "asked"}
+{"ts": 1798614441.883, "event": "state", "before": "waking", "now": "awake", "reason": "asked", "vm_s": 10.8, "ready_s": 16.4}
+{"ts": 1798614476.028, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798614501.961, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 25.9}
+{"ts": 1798614503.931, "event": "state", "before": "asleep", "now": "waking", "reason": "asked"}
+{"ts": 1798614520.335, "event": "state", "before": "waking", "now": "awake", "reason": "asked", "vm_s": 10.8, "ready_s": 16.4}
+{"ts": 1798614525.101, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798614548.465, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 23.4}
+{"ts": 1798614550.262, "event": "state", "before": "asleep", "now": "waking", "reason": "traffic:authd"}
+{"ts": 1798614565.192, "event": "state", "before": "waking", "now": "awake", "reason": "traffic:authd", "vm_s": 10.5, "ready_s": 14.9}
+{"ts": 1798614627.544, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798614652.918, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 25.4}
+{"ts": 1798614654.879, "event": "state", "before": "asleep", "now": "waking", "reason": "traffic:authd"}
+{"ts": 1798614672.855, "event": "state", "before": "waking", "now": "awake", "reason": "traffic:authd", "vm_s": 13.1, "ready_s": 18.0}
