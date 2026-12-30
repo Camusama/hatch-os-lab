@@ -60,10 +60,16 @@ def recording(side, encrypt):
 
 peer.ask_sentinel = ask_sentinel
 edge.sign = lambda payload, connection: "proof"
-edge._get_ticket = lambda connection: {"ticket": "t", "exp": 0, "nonce": "n"}
+edge._get_ticket = lambda connection: {"ticket": "t", "exp": 0, "nonce": "n", "generation": 1}
+edge.AUTHD = "authd"
 forge = peer.transport.aead_encrypt      # 测试自己伪造帧用，不记账
 peer.transport.aead_encrypt = recording("答", peer.transport.aead_encrypt)
 edge.transport.aead_encrypt = recording("问", edge.transport.aead_encrypt)
+
+
+real_http = edge.call
+real_call = edge.call = lambda url, obj=None, **k: ({"generation": 1} if url == "authd/generation"
+                                                    else real_http(url, obj, **k))
 
 
 def say(text):
@@ -111,7 +117,7 @@ check("把对方的回答原样当问题送回去：密钥不同，解不开", p
 check("之后照常", say("a"), "答a")
 
 # ---- 失败就丢会话
-real_call, broken = edge.call, []
+broken = []
 
 
 def flaky(url, obj=None, **k):

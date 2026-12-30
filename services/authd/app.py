@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -23,11 +24,12 @@ import traceback
 from http.server import ThreadingHTTPServer
 
 from httpjson import JsonHandler
-from store import AuditLog, Vault
+from store import AuditLog, Vault, generation_of
 
 TOKEN_TTL = 120  # 秒，规格上限
 TICKET_TTL = 300  # 秒；准入票 5 分钟，对照原图 admission ticket 的有效期
 DEFAULT_CONNECTION = "peer-link"  # v1 只有一个 peer 时的连接名，不带名字的请求都算它
+CONNECTION_NAME = re.compile(r"[a-z0-9]{1,32}-link")
 ALLOWED_OPS = {"fill_login"}  # 默认拒绝：没列出来的用途一律不批
 
 # 真系统靠进程身份/mTLS 认登录代理，这里用共享令牌是已声明的简化。
@@ -35,21 +37,23 @@ LOGIN_AGENT_TOKEN = os.environ.get("LOGIN_AGENT_TOKEN", "")
 VAULT_ADMIN_TOKEN = os.environ.get("VAULT_ADMIN_TOKEN", "")
 
 LOCK = threading.RLock()  # 判断、改状态、记审计必须是一个整体，否则撤销和兑换会赛跑
-AUDIT = AuditLog("/secrets/audit.log")
-VAULT = Vault("/secrets")
+ROOT = os.environ.get("AUTHD_ROOT", "/secrets")   # 测试时换成临时目录
+AUDIT = AuditLog(os.path.join(ROOT, "audit.log"))
+VAULT = Vault(ROOT)
 TOKENS = {}  # use_token -> {entry_id, origin, session, expires, spent}，只在内存
 
 
-def _pg_set_connection_status(alias, status):
-    """隔离/恢复同步落到系统状态库（sentinel 的执法数据源）。
+def _pg_set_connection(alias, status, generation):
+    """激活/隔离/恢复/结束同步落到系统状态库（sentinel 的执法数据源）。
     没配 AUTHD_PG_DSN 时跳过（本地引导模式）。"""
     dsn = os.environ.get("AUTHD_PG_DSN", "")
     if not dsn:
         return
     import psycopg
     with psycopg.connect(dsn, connect_timeout=5) as c:
-        c.execute("update connections set status=%s where alias=%s",
-                  (status, alias))
+        c.execute("insert into connections (alias, peer, status, generation) values (%s, %s, %s, %s) "
+                  "on conflict (alias) do update set status=excluded.status, generation=excluded.generation",
+                  (alias, alias.removesuffix("-link"), status, generation))
 
 
 class Denied(Exception):
@@ -79,7 +83,7 @@ def connection_entry(name):
     if entry is None:
         raise Denied("denied_unknown_connection")
     if entry["status"] != "active":
-        # 连接被撤销（隔离）后，签名与验签一律拒绝：撤销即刻生效
+        # 连接被撤销（隔离）或已结束，签名与验签一律拒绝：即刻生效
         raise Denied("denied_revoked")
     return entry
 
@@ -90,8 +94,10 @@ def sign(payload, connection=DEFAULT_CONNECTION):
 
 
 def _ticket_mac(entry, connection, expires, nonce):
+    """票面写明代次：同一条连接上一代的票，换了代就验不过。"""
     key = VAULT.open_secret(entry)
-    return hmac.new(key, f"{connection}|{expires}|{nonce}".encode(), hashlib.sha256).hexdigest()
+    material = f"{connection}|{generation_of(entry)}|{expires}|{nonce}"
+    return hmac.new(key, material.encode(), hashlib.sha256).hexdigest()
 
 
 def mint_ticket(connection):
@@ -99,7 +105,21 @@ def mint_ticket(connection):
     nonce = secrets.token_hex(8)
     expires = int(time.time()) + TICKET_TTL
     return {"ticket": _ticket_mac(entry, connection, expires, nonce),
-            "exp": expires, "nonce": nonce, "connection": connection}
+            "exp": expires, "nonce": nonce, "connection": connection,
+            "generation": generation_of(entry)}
+
+
+def current_generation(data):
+    """这条连接现在是第几代。不在激活状态就拒绝。edge 每次提问前都来核对。"""
+    return {"generation": generation_of(connection_entry(required_text(data, "connection")))}
+
+
+def verify_generation(data):
+    """已建立的加密会话是不是还属于现在这段关系。peer 每收一帧都来核对。"""
+    try:
+        return {"valid": data.get("generation") == current_generation(data)["generation"]}
+    except Denied:
+        return {"valid": False}
 
 
 def verify_ticket(data):
@@ -107,6 +127,8 @@ def verify_ticket(data):
     try:
         entry = connection_entry(connection)
     except Denied:
+        return {"valid": False}
+    if data.get("generation") != generation_of(entry):   # 旧代次、没写代次的一律不认
         return {"valid": False}
     mac = _ticket_mac(entry, connection, data.get("exp"), data.get("nonce"))
     genuine = hmac.compare_digest(mac.encode(), str(data.get("ticket", "")).encode())
@@ -234,23 +256,75 @@ def delete_entry(data):
 
 
 def switch_connection(data, target):
-    """隔离（revoked）/恢复（active）一条连接：控制面的 quarantine 开关最终落在这里。"""
-    name = required_text(data, "connection")
-    entry = VAULT.connection(name)
-    if entry is None:
-        raise Denied("not_found", 404)
+    """隔离（revoked）/恢复（active）一条连接：控制面的 quarantine 开关最终落在这里。
+    已结束的连接不能靠恢复复活，只能重新邀请，走新的一代。"""
+    name, generation = required_text(data, "connection"), required_generation(data)
     with LOCK:
+        entry = VAULT.connection(name)
+        if entry is None:
+            raise Denied("not_found", 404)
+        if generation != generation_of(entry):
+            raise Denied("stale_generation", 409)
+        if entry["status"] == "ended":
+            raise Denied("already_ended", 409)
         if entry["status"] != target:
-            before = entry["status"]
-            VAULT.set_status(entry, target)
-            try:
-                _pg_set_connection_status(name, target)
-            except Exception as e:   # 两边要么都改，要么都不改
-                VAULT.set_status(entry, before)
-                raise Denied("pg_sync_failed", 502) from e
-            AUDIT.append("connection_revoked" if target == "revoked" else "connection_restored",
-                         {**entry, "status": target})
+            _change_connection(name, {**entry, "status": target},
+                               "connection_revoked" if target == "revoked" else "connection_restored")
     return {"connection": name, "status": target}
+
+
+def required_generation(data):
+    value = data.get("generation")
+    if type(value) is not int or value < 1:
+        raise Denied("bad_request: generation required", 400)
+    return value
+
+
+def activate_connection(data):
+    """双方都确认了：开始新的一代，换新钥匙。代次只增不减。
+    同一代已经激活过就直接算成，控制面断在半路可以重来。"""
+    name, generation = required_text(data, "connection"), required_generation(data)
+    if not CONNECTION_NAME.fullmatch(name):
+        raise Denied("bad_request: connection name", 400)
+    with LOCK:
+        entry = VAULT.connection(name)
+        same = entry is not None and generation == generation_of(entry)
+        if not (same and entry["status"] == "active"):
+            if entry is not None and entry["status"] != "ended":
+                raise Denied("still_connected", 409)
+            if entry is not None and generation <= generation_of(entry):
+                raise Denied("stale_generation", 409)
+            _change_connection(name, VAULT.next_connection(name, generation), "connection_activated")
+    return {"connection": name, "status": "active", "generation": generation}
+
+
+def end_connection(data):
+    """结束一代关系。报的代次必须就是现在这一代，免得迟到的「断开」断掉新关系。"""
+    name, generation = required_text(data, "connection"), required_generation(data)
+    with LOCK:
+        entry = VAULT.connection(name)
+        if entry is None:
+            raise Denied("not_found", 404)
+        if generation != generation_of(entry):
+            raise Denied("stale_generation", 409)
+        if entry["status"] != "ended":
+            _change_connection(name, {**entry, "status": "ended"}, "connection_ended")
+    return {"connection": name, "status": "ended", "generation": generation}
+
+
+def _change_connection(name, entry, event):
+    """条目和系统状态库要么都改，要么都不改；改成了才记审计。调用方须持锁。"""
+    before = VAULT.get(entry["id"])
+    VAULT.put(entry)
+    try:
+        _pg_set_connection(name, entry["status"], generation_of(entry))
+    except Exception as e:
+        if before is None:
+            VAULT.delete(entry)
+        else:
+            VAULT.put(before)
+        raise Denied("pg_sync_failed", 502) from e
+    AUDIT.append(event, entry, f"generation {generation_of(entry)}")
 
 
 class Base(JsonHandler):
@@ -291,7 +365,7 @@ class UseFace(Base):
             return {"service": "authd", "ok": True}
         if self.path == "/info":
             # 只给指纹（用来核对“还是同一把钥匙”），永不给出密钥本身
-            return {"service": "authd", "secret_fingerprint": FINGERPRINT}
+            return {"service": "authd", "secret_fingerprint": fingerprint()}
         if self.path == "/entries":
             with LOCK:
                 return {"entries": VAULT.public_list()}
@@ -311,6 +385,10 @@ class UseFace(Base):
             return mint_ticket(data.get("connection", ""))
         if self.path == "/verify-ticket":
             return verify_ticket(data)
+        if self.path == "/generation":
+            return current_generation(data)
+        if self.path == "/verify-generation":
+            return verify_generation(data)
         if self.path == "/request-use":
             return request_use(data)
         if self.path == "/redeem":
@@ -350,15 +428,23 @@ class AdminFace(Base):
             return switch_connection(data, "revoked")
         if self.path == "/admin/connections/restore":
             return switch_connection(data, "active")
+        if self.path == "/admin/connections/activate":
+            return activate_connection(data)
+        if self.path == "/admin/connections/end":
+            return end_connection(data)
         raise Denied("no such operation", 404)
 
 
 if VAULT.created_peer_link:
     AUDIT.append("entry_created", VAULT.peer_link())
-FINGERPRINT = hashlib.sha256(VAULT.open_secret(VAULT.peer_link())).hexdigest()[:12]
+
+
+def fingerprint():
+    return hashlib.sha256(VAULT.open_secret(VAULT.peer_link())).hexdigest()[:12]
+
 
 if __name__ == "__main__":
-    print(f"authd v2 up, secret fingerprint={FINGERPRINT}", flush=True)
+    print(f"authd v2 up, secret fingerprint={fingerprint()}", flush=True)
     threading.Thread(target=ThreadingHTTPServer(("0.0.0.0", 8007), AdminFace).serve_forever,
                      daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8001), UseFace).serve_forever()

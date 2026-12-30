@@ -1,6 +1,6 @@
 """Peer Transport（生产级原语版，2026-12-25 升级）。
 
-握手与原图同构：临时密钥交换 → 转录哈希绑定连接名/双方临时公钥/
+握手与原图同构：临时密钥交换 → 转录哈希绑定连接名与代次/双方临时公钥/
 双方 nonce → HKDF 按方向派生两把会话密钥 → 逐帧 AEAD + 序号防重放；准入票
 与 authd 的 HMAC 成绩单证明在 app 层校验（不在本模块）。
 
@@ -59,8 +59,13 @@ def session_keys(shared, transcript):
             hkdf(shared, f"{transcript}|r2i".encode()))
 
 
-def transcript_of(connection, e_init, nonce_i, e_resp, nonce_r):
-    material = f"{connection}|{e_init}|{nonce_i}|{e_resp}|{nonce_r}".encode()
+def relation_of(connection, generation):
+    """握手绑定的是「哪条连接的第几代」，不只是连接名：换了代，上一代的证明和转录都对不上。"""
+    return f"{connection}#{generation}"
+
+
+def transcript_of(relation, e_init, nonce_i, e_resp, nonce_r):
+    material = f"{relation}|{e_init}|{nonce_i}|{e_resp}|{nonce_r}".encode()
     return hashlib.sha256(material).hexdigest()
 
 

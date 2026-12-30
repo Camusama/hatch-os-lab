@@ -140,8 +140,13 @@ async def get_logs(req: Request):
     return await _json(system_view.logs, req.query_params.get("source", ""))
 
 
-async def switch_connection(req: Request):
-    return await _json_with_status(system_view.switch_connection, req.path_params["id"], req.path_params["action"])
+async def change_connection(req: Request):
+    try:
+        body = await req.json()
+    except ValueError:   # 邀请不用带内容
+        body = {}
+    return await _json_with_status(system_view.change_connection, req.path_params["id"], req.path_params["action"],
+                                   body if isinstance(body, dict) else {})
 
 
 async def approval_level(req: Request):
@@ -207,8 +212,8 @@ ROUTES = [
     Route("/hub/system", get_system, methods=["GET"]),
     # 日志 ?source=backend / frontend / tunnel / 容器名
     Route("/hub/logs", get_logs, methods=["GET"]),
-    # 断开 / 恢复和同伴助手的连接，action 是 quarantine 或 restore
-    Route("/hub/connections/{id}/{action}", switch_connection, methods=["POST"]),
+    # 和同伴助手的连接，action 是 invite / confirm {generation, code} / end、quarantine、restore {generation, version}
+    Route("/hub/connections/{id}/{action}", change_connection, methods=["POST"]),
     # 审批等级 {subject, level}，level 为 null = 跟随默认
     Route("/hub/approval-levels", approval_level, methods=["GET", "POST"]),
     # 这条对话的命令换到哪一端跑 {compute}；正在回复或等批准时 409

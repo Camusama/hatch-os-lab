@@ -51,8 +51,9 @@ services:
       SENTINEL_TOKEN_RUNTIME: ${SENTINEL_TOKEN_RUNTIME:?}
       SENTINEL_TOKEN_BOB: ${SENTINEL_TOKEN_BOB:?}
       SENTINEL_TOKEN_ALICE: ${SENTINEL_TOKEN_ALICE:?}
+      SENTINEL_TOKEN_CAROL: ${SENTINEL_TOKEN_CAROL:-}   # 内部测试同伴，没配就是没有它
       EDGE_DELIVER_TOKEN: ${EDGE_DELIVER_TOKEN:?}
-    networks: [trusted, peerzone, peerzone2, hostzone, sandboxzone]
+    networks: [trusted, peerzone, peerzone2, peerzone3, hostzone, sandboxzone]
     volumes:
       - state_data:/state
 
@@ -140,6 +141,22 @@ services:
       - alice_share:/share:ro
       - alice_mail:/mail
 
+  # 内部测试同伴，只用来演练「邀请 → 核对 → 激活 → 结束」（tools/peer_lifecycle_drill.py），默认不起：
+  #   docker compose --profile peer-drill up -d peer-carol
+  peer-carol:
+    profiles: [peer-drill]
+    build: ./services/peer
+    image: hatchos/peer-cell:1.0
+    container_name: hatch-peer-carol
+    environment:
+      PEER_NAME: carol
+      SENTINEL_TOKEN: ${SENTINEL_TOKEN_CAROL:-}
+      PEER_REQUIRE_TRANSPORT: "1"
+    networks: [peerzone3]
+    read_only: true
+    cap_drop: [ALL]
+    tmpfs: [/tmp, /mail]
+
   sandbox:
     build: ./services/sandbox
     image: hatchos/sandbox:1.0
@@ -174,7 +191,7 @@ services:
       MAIN_AGENT_TOKEN: ${MAIN_AGENT_TOKEN:?}
       SENTINEL_TOKEN_EDGE: ${SENTINEL_TOKEN_EDGE:?}
       EDGE_DELIVER_TOKEN: ${EDGE_DELIVER_TOKEN:?}
-    networks: [trusted, peerzone, peerzone2]
+    networks: [trusted, peerzone, peerzone2, peerzone3]
     ports:
       - "127.0.0.1:18088:8006"   # 只在宿主机回环；除健康检查外都要主 agent 口令
 
@@ -210,6 +227,7 @@ networks:
   trusted: {}    # runtime / authd / loginagent / sentinel / edge：可信区内部网
   peerzone: {internal: true}   # bob / sentinel / edge：internal=无 NAT 直出，peer 出网只能经 edge 的受控通道
   peerzone2: {internal: true}  # alice / sentinel / edge
+  peerzone3: {internal: true}  # carol（测试同伴）/ sentinel / edge
   hostzone: {}   # hostsvc / sentinel：host services 只对 sentinel 开门
   sandboxzone: {internal: true}   # sandbox / sentinel / egress-gate：沙箱出网只能经出口门（白名单+IP 检查）
   wan: {}        # 只有出口门接这张网，替沙箱区连外网

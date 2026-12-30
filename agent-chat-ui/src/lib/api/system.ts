@@ -15,10 +15,36 @@ export async function loadSystem(): Promise<Sys> {
 
 export const loadLogs = (source: string) =>
   api<{ lines?: string[]; error?: string }>(`hub/logs?source=${seg(source)}`);
-export const switchConnection = (
-  id: string,
-  action: "quarantine" | "restore",
-) => api(`hub/connections/${seg(id)}/${action}`, { method: "POST" });
+/** 和一位同伴助手的连接。generation 是第几次连接，version 在每次变化时 +1 */
+export type Connection = {
+  id: string;
+  peers: string[];
+  status: "none" | "invited" | "pending" | "active" | "quarantined" | "ended";
+  generation: number;
+  version: number;
+  tickets_issued: number;
+  /** 等待确认时，我这边的核对码 */
+  code?: string;
+  confirmed?: ("inviter" | "invitee")[];
+  /** 邀请到期时刻，秒 */
+  expires_at?: number;
+  end_reason?: string;
+};
+export type ConnectionAction =
+  "invite" | "confirm" | "end" | "quarantine" | "restore";
+/** 带上页面看到的代次和版本：对不上说明页面旧了，后台会拒绝 */
+export const changeConnection = (
+  c: Connection,
+  action: ConnectionAction,
+  code?: string,
+) =>
+  api<Connection & { invite?: string }>(
+    `hub/connections/${seg(c.id)}/${action}`,
+    {
+      method: "POST",
+      body: { generation: c.generation, version: c.version, code },
+    },
+  );
 
 export type Levels = {
   levels: string[];

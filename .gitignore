@@ -1,3 +1,4 @@
 teaching-orchestrator/state.json
 __pycache__/
 .env
+controlplane/state/

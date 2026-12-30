@@ -26,7 +26,7 @@ EFFECTS = ("read", "internal", "additive", "write", "external", "host")
 
 # 动作 → 性质（sentinel 与 agent/vmops.py 用）；表里没有的按 external
 ACTION_EFFECTS = {
-    **dict.fromkeys(("infer", "safety", "verify_proof", "verify_ticket", "sandbox_skills",
+    **dict.fromkeys(("infer", "safety", "verify_proof", "verify_ticket", "verify_generation", "sandbox_skills",
                      "sandbox_files", "sandbox_journal", "sandbox_sessions", "sandbox_processes",
                      "sandbox_checkpoint_list", "home_checkpoint_list"), "read"),
     **dict.fromkeys(("sandbox_checkpoint_create", "home_checkpoint_create"), "additive"),

@@ -35,7 +35,9 @@ EDGE_DELIVER_TOKEN = os.environ.get("EDGE_DELIVER_TOKEN", "")   # 投递时出�
 # 口令 → 调用方。edge 只在验过主 agent 口令之后才转发，所以它那把等于 main-agent
 CALLER_TOKENS = {name: os.environ.get(var, "") for name, var in (
     ("main-agent", "SENTINEL_TOKEN_EDGE"), ("runtime", "SENTINEL_TOKEN_RUNTIME"),
-    ("bob", "SENTINEL_TOKEN_BOB"), ("alice", "SENTINEL_TOKEN_ALICE"))}
+    ("bob", "SENTINEL_TOKEN_BOB"), ("alice", "SENTINEL_TOKEN_ALICE"),
+    ("carol", "SENTINEL_TOKEN_CAROL"))}
+OPTIONAL_CALLERS = {"carol"}   # 内部测试同伴，没配口令就是没有它
 AUDIT_PATH = os.path.join(STATE_DIR, "audit.log")
 REFRESH_S = 5
 
@@ -316,7 +318,8 @@ def _refresh_loop():
 
 
 if __name__ == "__main__":
-    missing = [n for n, t in {**CALLER_TOKENS, "edge-deliver": EDGE_DELIVER_TOKEN}.items() if not t]
+    missing = [n for n, t in {**CALLER_TOKENS, "edge-deliver": EDGE_DELIVER_TOKEN}.items()
+               if not t and n not in OPTIONAL_CALLERS]
     if missing:
         raise SystemExit(f"缺口令，拒绝启动：{missing}")
     start_policy_refresh()

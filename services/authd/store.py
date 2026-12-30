@@ -152,12 +152,34 @@ class Vault:
         return next((e for e in self.entries
                      if e["label"] == name and e["kind"] == "connection_secret"), None)
 
+    def put(self, entry):
+        """用改过的条目换掉同编号的那条；库里没有就是新增。"""
+        rest = [e for e in self.entries if e["id"] != entry["id"]]
+        self._save(rest + [entry] if len(rest) == len(self.entries)
+                   else [entry if e["id"] == entry["id"] else e for e in self.entries])
+
     def set_status(self, entry, status):
-        self._save([{**e, "status": status} if e["id"] == entry["id"] else e for e in self.entries])
+        self.put({**entry, "status": status})
+
+    def next_connection(self, name, generation):
+        """这条连接新一代的条目：换一把新钥匙，上一代签过的东西全部验不过。只算不存。"""
+        old = self.connection(name)
+        entry = dict(old) if old else {
+            "id": str(uuid.uuid4()), "kind": "connection_secret", "label": name,
+            "username_hint": "", "bound_origin": "",
+            "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        entry.update(status="active", generation=generation)
+        self._seal_into(entry, os.urandom(32))
+        return entry
 
     def public_list(self):
         # 按白名单挑字段：以后加了新的密文字段，也不会被顺手带出去
         return [{k: e[k] for k in PUBLIC_FIELDS} for e in self.entries]
+
+
+def generation_of(entry):
+    """连接是第几代。有代次之前建的条目都是第 1 代。"""
+    return entry.get("generation", 1)
 
 
 class AuditLog:

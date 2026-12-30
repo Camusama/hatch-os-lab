@@ -12,7 +12,7 @@ TICKET_SPARE_S = 20   # 准入票剩余时间不到这么多就重新领
 
 BUSY_WAIT_S = 10      # 前面的问题还没答完时最多等这么久，和单次提问的时限一样
 
-_sessions = {}  # peer 名 -> 已建立的会话 {"ask_key", "reply_key", "session_id", "seq"（发）, "rseq"（收）}
+_sessions = {}  # peer 名 -> 已建立的会话 {"ask_key", "reply_key", "session_id", "generation", "seq"（发）, "rseq"（收）}
 _tickets = {}   # 连接名 -> 准入票缓存（到期前复用）
 _locks = {name: threading.Lock() for name in PEERS}
 
@@ -23,6 +23,7 @@ def ask(name, text):
     if not _locks[name].acquire(timeout=BUSY_WAIT_S):
         raise UpstreamDenied(503, {"error": f"{name} is still answering an earlier question"})
     try:
+        _drop_if_older(name)
         if name not in _sessions:
             _handshake(name)
         try:
@@ -37,6 +38,25 @@ def ask(name, text):
     finally:
         _locks[name].release()
     return {f"{name}_reply": reply, "via": "peer-transport(encrypted) -> sentinel -> hostsvc"}
+
+
+def _drop_if_older(name):
+    """关系断开过再连上，就是新的一代：上一代的会话和票都不能接着用。
+    连接不在激活状态时 authd 会拒绝，原样抛给调用方。"""
+    connection = f"{name}-link"
+    try:
+        now = call(AUTHD + "/generation", {"connection": connection})["generation"]
+    except UpstreamDenied:
+        _forget(name)
+        raise
+    for held in (_sessions.get(name), _tickets.get(connection)):
+        if held and held["generation"] != now:
+            _forget(name)
+
+
+def _forget(name):
+    _sessions.pop(name, None)
+    _tickets.pop(f"{name}-link", None)
 
 
 def _exchange(name, text):
@@ -61,14 +81,15 @@ def _handshake(name):
     connection = f"{name}-link"
     priv, pub = transport.new_ephemeral()
     nonce_i = transport.new_nonce()
-    proof = sign(f"{connection}|{pub}|{nonce_i}", connection)
     ticket = _get_ticket(connection)
+    relation = transport.relation_of(connection, ticket["generation"])
+    proof = sign(f"{relation}|{pub}|{nonce_i}", connection)
     hello = call(PEERS[name] + "/transport/hello",
                  {"connection": connection, "e_pub": pub, "nonce_i": nonce_i,
-                  "proof": proof, "ticket": ticket["ticket"],
+                  "proof": proof, "ticket": ticket["ticket"], "generation": ticket["generation"],
                   "exp": ticket["exp"], "tnonce": ticket["nonce"]})
     shared = transport.shared_bytes(priv, hello["e_pub"])
-    transcript = transport.transcript_of(connection, pub, nonce_i,
+    transcript = transport.transcript_of(relation, pub, nonce_i,
                                          hello["e_pub"], hello["nonce_r"])
     ask_key, reply_key = transport.session_keys(shared, transcript)
     expected = hmac.new(reply_key, ("resp|" + hello["session_id"]).encode(),
@@ -76,7 +97,8 @@ def _handshake(name):
     if not hmac.compare_digest(expected, hello.get("mac", "")):
         raise UpstreamDenied(502, {"error": "transport handshake MAC mismatch"})
     _sessions[name] = {"ask_key": ask_key, "reply_key": reply_key,
-                       "session_id": hello["session_id"], "seq": 0, "rseq": 0}
+                       "session_id": hello["session_id"],
+                       "generation": ticket["generation"], "seq": 0, "rseq": 0}
 
 
 def _get_ticket(connection):

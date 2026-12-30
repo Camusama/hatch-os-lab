@@ -283,7 +283,7 @@ const ACTION_LABEL: Record<string, string> = {
   infer: "使用 AI 模型",
   safety: "做安全检查",
   verify_proof: "核对消息真伪",
-  verify_ticket: "核对通行证",
+  verify_ticket: "核对通行证", verify_generation: "核对连接还在不在",
   propose: "提交要发的消息",
   send: "发送消息",
   "human-decision": "记录你的决定",
@@ -304,8 +304,7 @@ const ACTION_LABEL: Record<string, string> = {
   home_checkpoint_list: "查看文件的留底",
   home_checkpoint_restore: "把文件恢复到留底",
   home_checkpoint_delete: "删除文件的留底",
-  vm_fork: "复制一台电脑",
-  vm_fork_drop: "删除复制的电脑",
+  vm_fork: "复制一台电脑", vm_fork_drop: "删除复制的电脑",
 };
 export const actionLabel = (a: string) => ACTION_LABEL[a] ?? a;
 

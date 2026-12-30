@@ -1,4 +1,4 @@
-"""设置页要看的整套系统现状（GET /hub/system）、日志（GET /hub/logs）、同伴连接的开关。
+"""设置页要看的整套系统现状（GET /hub/system）、日志（GET /hub/logs）、同伴连接的开关与邀请。
 
 每个来源各取各的，取不到就是 None，界面照实显示「暂时读不到」，不连累别的。
 只看不动：VM 睡着时这里不会叫醒它。安全盒不在这里：它的管理口令只在前端服务端手里。
@@ -155,14 +155,38 @@ def logs(source: str) -> dict:
         return {"source": source, "error": f"暂时读不到：{exc}"[:300]}
 
 
-def switch_connection(connection: str, action: str) -> tuple[dict, int]:
-    """断开 / 恢复和同伴助手的连接，由控制面执行。"""
-    if action not in ("quarantine", "restore") or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", connection):
+CONNECTION_ACTIONS = ("invite", "confirm", "end", "quarantine", "restore")
+# 控制面的拒绝类别 → 给人看的话
+CONNECTION_REFUSALS = {
+    "stale_generation": "这段连接已经换过了，请看最新状态再操作",
+    "stale_version": "这段连接刚刚有变化，请看最新状态再操作",
+    "code_mismatch": "核对码对不上，没有确认",
+    "code_mismatch_ended": "核对码连续对不上，这次邀请已作废",
+    "already_connected": "已经连着了",
+    "already_invited": "已经有一个没结束的邀请",
+    "already_ended": "这段连接已经结束了",
+    "not_pending": "现在不在等待确认的阶段",
+    "not_active": "这段连接没有在生效",
+    "unknown_connection": "没有这位同伴助手",
+}
+
+
+def change_connection(connection: str, action: str, body: dict) -> tuple[dict, int]:
+    """和同伴助手的连接：邀请、确认、断开、恢复、结束，由控制面执行。
+    body 里是页面看到的代次、版本和核对码，原样转交，对不对由控制面判定。"""
+    if action not in CONNECTION_ACTIONS or not re.fullmatch(r"[a-z0-9-]{1,64}", connection):
         return {"error": "unknown action"}, 400
+    sent = {k: body[k] for k in ("generation", "version", "code") if k in body}
     try:
-        return controlplane_client.request(f"/connections/{connection}/{action}", {}), 200
+        return controlplane_client.request(f"/connections/{connection}/{action}", sent), 200
     except urllib.error.HTTPError as e:
-        return {"error": f"控制面拒绝了（{e.code}）"}, 502
+        try:
+            category = str(json.loads(e.read()).get("error", ""))
+        except ValueError:
+            category = ""
+        _log.info("控制面拒绝 %s %s：%s %s", action, connection, e.code, category)
+        return ({"error": CONNECTION_REFUSALS.get(category, f"控制面拒绝了（{e.code}）"), "reason": category},
+                409 if e.code == 409 else 502)
     except Exception as exc:
         _log.warning("连接管理服务没有响应：%s", exc)
         return {"error": "连接管理服务没有在运行"}, 502

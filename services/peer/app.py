@@ -31,7 +31,7 @@ REQUIRE_TRANSPORT = os.environ.get("PEER_REQUIRE_TRANSPORT") == "1"
 MAIL = "/mail"  # 自己的信箱卷（可写）；/share 是主人共享给它的文件，只读
 RECEIVED = os.path.join(MAIL, "received.log")
 SENTINEL_TOKEN = os.environ.get("SENTINEL_TOKEN", "")   # 本 cell 的身份口令，sentinel 凭它认人
-# session_id -> {"ask_key"（问）, "reply_key"（答）, "expect_seq", "reply_seq", "lock"（动序号时拿着）}
+# session_id -> {"generation", "ask_key"（问）, "reply_key"（答）, "expect_seq", "reply_seq", "lock"（动序号时拿着）}
 SESSIONS = {}
 
 
@@ -118,11 +118,11 @@ class Handler(JsonHandler):
         priv, pub = transport.new_ephemeral()
         nonce_r = transport.new_nonce()
         shared = transport.shared_bytes(priv, data["e_pub"])
-        transcript = transport.transcript_of(CONNECTION, data["e_pub"],
+        transcript = transport.transcript_of(transport.relation_of(CONNECTION, data["generation"]), data["e_pub"],
                                              data["nonce_i"], pub, nonce_r)
         ask_key, reply_key = transport.session_keys(shared, transcript)
         session_id = transcript[:16]
-        SESSIONS[session_id] = {"ask_key": ask_key, "reply_key": reply_key,
+        SESSIONS[session_id] = {"generation": data["generation"], "ask_key": ask_key, "reply_key": reply_key,
                                 "expect_seq": 0, "reply_seq": 0, "lock": threading.Lock()}
         mac = hmac.new(reply_key, ("resp|" + session_id).encode(), hashlib.sha256).hexdigest()
         self.send_json(200, {"e_pub": pub, "nonce_r": nonce_r,
@@ -130,15 +130,16 @@ class Handler(JsonHandler):
 
     @staticmethod
     def _hello_is_genuine(data):
-        """连接名对得上，票是 authd 签发且没过期，转录证明也验得过。查不了也算没通过。"""
+        """连接名对得上，票是 authd 为现在这一代签发且没过期，转录证明也验得过。查不了也算没通过。"""
         if data.get("connection") != CONNECTION:
             return False
         try:
-            return (verified("verify_ticket", {"connection": CONNECTION,
+            relation = transport.relation_of(CONNECTION, data.get("generation"))
+            return (verified("verify_ticket", {"connection": CONNECTION, "generation": data.get("generation"),
                                                "ticket": data.get("ticket", ""),
                                                "exp": data.get("exp", 0),
                                                "nonce": data.get("tnonce", "")})
-                    and proof_is_valid(f"{CONNECTION}|{data.get('e_pub')}|{data.get('nonce_i')}",
+                    and proof_is_valid(f"{relation}|{data.get('e_pub')}|{data.get('nonce_i')}",
                                        data.get("proof", ""), CONNECTION))
         except Exception:
             return False
@@ -146,7 +147,8 @@ class Handler(JsonHandler):
     def _transport_message(self, data):
         """会话里的一帧：序号必须正好是下一个，解得开才回答，回答也是密文帧。"""
         session = SESSIONS.get(data.get("session_id", ""))
-        if session is None:
+        if session is None or not self._still_connected(session):
+            SESSIONS.pop(data.get("session_id", ""), None)
             self._silence()
             return
         try:
@@ -165,6 +167,14 @@ class Handler(JsonHandler):
                 json.dumps({"reply": reply}, ensure_ascii=False).encode())
             session["reply_seq"] += 1
         self.send_json(200, {"frame": answer})
+
+    @staticmethod
+    def _still_connected(session):
+        """会话建好之后关系可能已经断开、甚至换了一代，所以每帧都核对。查不了也算断了。"""
+        try:
+            return verified("verify_generation", {"connection": CONNECTION, "generation": session["generation"]})
+        except Exception:
+            return False
 
     @staticmethod
     def _open_question(session, frame):

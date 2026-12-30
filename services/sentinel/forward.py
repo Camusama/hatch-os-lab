@@ -57,6 +57,8 @@ def call_host_action(action, payload):
                                         for k in ("payload", "proof", "connection")})
     if action == "verify_ticket":
         return call(AUTHD + "/verify-ticket", payload)
+    if action == "verify_generation":
+        return call(AUTHD + "/verify-generation", payload)
     return None
 
 

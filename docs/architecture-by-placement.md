@@ -139,7 +139,7 @@ wake on demand。
 | 组件 | 职责 | 本项目对应 |
 |---|---|---|
 | 主 agent（编排本体） | 对话循环、上下文、工具调度、Human Loop 的 interrupt/resume | LangGraph 后端 ×4 副本 + Caddy LB（:2024） |
-| 控制面 | 连接元数据、签发 5 分钟准入票据、隔离/恢复；只能拒绝 | `controlplane/server.py`（:19090） |
+| 控制面 | 连接元数据与生命周期（邀请、双方确认、代次、结束）、签发 5 分钟准入票据、隔离/恢复 | `controlplane/server.py`（:19090） |
 | 编排账本逻辑 | 长任务步进与幂等：VM 不在就等、回来先验远端再续 | 教学版 orchestrator；正文版 = 主 agent + PG checkpoint |
 
 ### 2.1 在 K8s 里长什么样
