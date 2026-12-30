@@ -21,7 +21,7 @@ LangGraph 后端：agent-chat-ui 的另一半，兼安全盒（hatch-os-lab）�
 | 层 | 文件 |
 |---|---|
 | 进程入口（唯一会起协调器的地方） | `server.py`；`auth.py` 登录门、`thread_owner.py` 线程归属、`checkpointer.py` 检查点存哪 |
-| 接口 `/hub/*` | `api.py` 只做 HTTP 转换，接口表是文件末尾的 `ROUTES` |
+| 接口 `/hub/*` | `api.py` 只做 HTTP 转换，接口表是文件末尾的 `ROUTES`；`files_api.py` 文件页面的 `/hub/files/*`，只找存储服务，不叫醒沙箱 |
 | 本机连接器 | `links.py` 配对、撤销、审计、命令编号与状态；`link_rules.py` 协议的上限与判断（纯函数）；`link_api.py` 连接器连进来的 `/link/*` 与设置页的 `/hub/connector*`。连接器本体在仓库根的 `connector/`，见 `docs/local-connector.md` |
 | 对话与任务 | `conversations.py` 对话、`stopping.py` 停下正在跑的一轮、`tasks.py` 任务登记、`task_tracking.py` 工具自动登记、`task_progress.py` 进度时间线、`dispatch_info.py` 通信说明弹窗、`maintenance.py` 孤儿清理 |
 | 派出去的子对话 | `spawning.py` 派出 → `subconversations.py` 登记 → `subagents.py` 跑和盯 → `child_questions.py` 提问与答复、`child_reports.py` 送回并唤醒；`mailbox.py` 两边的信箱；`teammates.py` 常驻队友、`custom_agents.py` 人格、`decide.py` 选帮手 |

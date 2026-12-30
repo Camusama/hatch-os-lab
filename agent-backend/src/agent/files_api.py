@@ -1,0 +1,105 @@
+"""文件页面的 HTTP 接口：/hub/files/{area}/*。area = home（你的文件）| sandbox（HatchOS 沙箱的工作文件夹和脚本技能）。
+
+全程只找存储服务，不叫醒沙箱，也不叫醒装它的那台 VM。改动都带着页面看到的那一版，对不上回 409，不覆盖。
+"""
+import asyncio
+import json
+import urllib.parse
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse, StreamingResponse
+from starlette.routing import Route
+
+from agent import cells, db, files_client
+from agent.files_client import FilesError
+
+CHUNK = 64 * 1024
+
+
+def _handler(fn):
+    """fn(哪一处, 请求里的参数, 路径里的编号)。文件服务说不行的，原话和状态码带给页面。"""
+    async def run(req: Request):
+        area = files_client.AREAS.get(req.path_params["area"])
+        if area is None:
+            return JSONResponse({"error": "没有这一处"}, status_code=404)
+        try:
+            given = await req.json() if req.method == "POST" else dict(req.query_params)
+            return JSONResponse(await asyncio.to_thread(fn, area, given, req.path_params.get("id", "")))
+        except FilesError as exc:
+            return JSONResponse({"error": str(exc), "reason": exc.error}, status_code=exc.code)
+        except RuntimeError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=409)
+        except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
+            return JSONResponse({"error": "请求格式不对"}, status_code=400)
+    return run
+
+
+def _keep(area, what: str) -> None:
+    """页面动手之前先记一版，删错改错都找得回来。"""
+    area.capture(f"在页面上{what} 之前")
+
+
+def _write(area, d: dict, _id):
+    path, content = str(d["path"]), str(d["content"])
+    if d.get("new"):
+        return area.write(path, content, new=True)
+    expected = str(d["expected"])   # 页面改旧文件必须说明看到的是哪一版
+    _keep(area, f"改 {path}")
+    return area.write(path, content, expected=expected)
+
+
+def _move(area, d: dict, _id):
+    _keep(area, f"改名 {d['path']}")
+    return area.move(str(d["path"]), str(d["to"]))
+
+
+def _delete(area, d: dict, _id):
+    _keep(area, f"删 {d['path']}")
+    return area.delete(str(d["path"]), d.get("expected"), d.get("recursive") is True)
+
+
+def restore(area, version_id: str) -> dict:
+    """整棵退回那一版。沙箱要先睡下：不能在它跑着的时候把脚下的文件换掉。"""
+    if area is not files_client.sandbox:
+        return area.restore_version(version_id)
+    db.current_uid.set(None)   # 鉴权中间件已确认是主人；睡醒登记只许后台身份写。只影响本次调用所在的上下文副本
+    with cells.held_asleep(cells.VM):
+        return area.restore_version(version_id)
+
+
+async def download(req: Request):
+    area = files_client.AREAS.get(req.path_params["area"])
+    path = req.query_params.get("path", "")
+    try:
+        if area is None:
+            raise FilesError(404, "没有这一处")
+        got = await asyncio.to_thread(area.raw, path)
+    except FilesError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=exc.code)
+
+    def chunks():
+        with got:
+            while part := got.read(CHUNK):
+                yield part
+    # 一律当附件存下来：文件内容可能是沙箱里的程序写的，不能在本站的页面里打开
+    name = urllib.parse.quote(path.rsplit("/", 1)[-1])
+    return StreamingResponse(chunks(), media_type="application/octet-stream", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{name}", "X-Content-Type-Options": "nosniff"})
+
+
+AT = "/hub/files/{area}"
+ROUTES = [
+    # 看：目录 ?path=、一个文件 ?path=（内容 + 是哪一版）、整份下载 ?path=
+    Route(AT + "/list", _handler(lambda a, q, _: a.list_dir(q.get("path", ""))), methods=["GET"]),
+    Route(AT + "/file", _handler(lambda a, q, _: a.read(q.get("path", ""))), methods=["GET"]),
+    Route(AT + "/raw", download, methods=["GET"]),
+    # 改：{path, content, new | expected}、{path}、{path, to}、{path, expected?, recursive?}
+    Route(AT + "/write", _handler(_write), methods=["POST"]),
+    Route(AT + "/mkdir", _handler(lambda a, d, _: a.make_dir(str(d["path"]))), methods=["POST"]),
+    Route(AT + "/move", _handler(_move), methods=["POST"]),
+    Route(AT + "/delete", _handler(_delete), methods=["POST"]),
+    # 历史版本：列、退回那一版会改动什么、退回
+    Route(AT + "/versions", _handler(lambda a, *_: {"versions": a.versions()}), methods=["GET"]),
+    Route(AT + "/versions/{id}", _handler(lambda a, _, v: a.compare(v)), methods=["GET"]),
+    Route(AT + "/versions/{id}/restore", _handler(lambda a, _, v: restore(a, v)), methods=["POST"]),
+]

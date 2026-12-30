@@ -9,6 +9,8 @@ const ORCHESTRATOR = process.env.HUB_API_URL ?? "http://localhost:2024";
 const SEND = ["content-type", "accept", "last-event-id", "authorization"];
 const RETURN = [
   "content-type",
+  "content-disposition",
+  "x-content-type-options",
   "content-location",
   "location",
   "x-pagination-total",

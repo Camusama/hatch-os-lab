@@ -2,6 +2,7 @@
 """存储侧的离线测试：检查点恢复前后目录严格一致、沙箱列目录不越界、排队写入不乱序。不连任何真服务：
     cd agent-backend && env -i HOME=$HOME PATH=/usr/bin:/bin .venv/bin/python tests/storage_tests.py
 """
+import contextlib
 import importlib.util
 import json
 import os
@@ -213,6 +214,48 @@ made = ask("/checkpoints", {"name": "留底"})
 (W / "n.txt").write_text("后来的")
 check("恢复留底", (ask(f"/checkpoints/{made['id']}/restore", {})["restored"], (W / "n.txt").read_text() != "后来的"), (made["id"], True))
 check("留底列得出来", [c["id"] for c in ask("/checkpoints")["checkpoints"]], [made["id"]])
+
+# ---- 7 文件页面的接口：真的文件服务，前面换成后端那层
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+from starlette.applications import Starlette  # noqa: E402
+from starlette.testclient import TestClient  # noqa: E402
+
+from agent import cells, files_api, files_client  # noqa: E402
+
+os.environ.update(SANDBOX_FILES_URL=f"http://127.0.0.1:{box.server_port}", HOME_API_TOKEN="t")
+HELD = []
+
+
+@contextlib.contextmanager
+def held(cell):
+    HELD.append(cell)
+    yield
+
+
+cells.held_asleep = held
+page = TestClient(Starlette(routes=files_api.ROUTES))
+AT = "/hub/files/sandbox/"
+
+
+def post(what, **body):
+    return page.post(AT + what, json=body)
+
+
+check("页面新建", (post("write", path="workspace/p.txt", content="一", new=True).status_code, (W / "p.txt").read_text()), (200, "一"))
+check("同名的不盖", post("write", path="workspace/p.txt", content="二", new=True).status_code, 409)
+check("改旧文件不说看到哪一版，不给改", post("write", path="workspace/p.txt", content="二").status_code, 400)
+seen = page.get(AT + "file", params={"path": "workspace/p.txt"}).json()["sha256"]
+(W / "p.txt").write_text("沙箱里改的")
+check("看过之后被改过，不覆盖", (post("write", path="workspace/p.txt", content="二", expected=seen).status_code, (W / "p.txt").read_text()), (409, "沙箱里改的"))
+(W / "p.txt").write_text("沙箱又改了")
+check("删掉", (post("delete", path="workspace/p.txt").status_code, (W / "p.txt").exists()), (200, False))
+newest = page.get(AT + "versions").json()["versions"][0]
+check("删之前记了一版，找得回来；退回时沙箱睡着", (newest["label"], post(f"versions/{newest['id']}/restore").status_code, (W / "p.txt").read_text(), HELD),
+      ("在页面上删 workspace/p.txt 之前", 200, "沙箱又改了", ["sandbox"]))
+(W / "网页.html").write_text("<script>1</script>")
+got = page.get(AT + "raw", params={"path": "workspace/网页.html"})
+check("下载只当附件存，不在本站打开", (got.text, got.headers["content-disposition"].split(";")[0], got.headers["content-type"]), ("<script>1</script>", "attachment", "application/octet-stream"))
+check("没有的地方、没有的文件", (page.get("/hub/files/nope/list").status_code, page.get(AT + "file", params={"path": "workspace/none"}).status_code), (404, 404))
 
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

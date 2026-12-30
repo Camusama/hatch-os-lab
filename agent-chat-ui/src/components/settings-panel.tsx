@@ -22,6 +22,7 @@ import {
   Plug,
   Monitor,
   Folder,
+  FolderOpen,
   Mic,
   Wallet,
   Shield,
@@ -42,6 +43,7 @@ import { ComputerSection } from "./settings/computer";
 import { ConnectorsSection } from "./settings/connectors";
 import { ConversationDataSection } from "./settings/conversation-data";
 import { DevicesSection } from "./settings/devices";
+import { FilesSection } from "./settings/files";
 import { FilesystemSection } from "./settings/filesystem";
 import { GeneralSection } from "./settings/general";
 import { HelpSection } from "./settings/help";
@@ -105,6 +107,12 @@ const SECTIONS: Section[] = [
     label: "电脑使用",
     icon: Monitor,
     render: ({ sys }) => <ComputerSection sys={sys} />,
+  },
+  {
+    id: "files",
+    label: "文件和技能",
+    icon: FolderOpen,
+    render: () => <FilesSection />,
   },
   {
     id: "filesystem",
@@ -242,8 +250,8 @@ export function SettingsPanel() {
               刷新状态
             </Button>
           </div>
-          {/* 安全存储自己会叫醒整台，也自己说明 */}
-          {section.id !== "vault" && sys?.machine && sys.machine.state !== "awake" && (
+          {/* 安全存储自己会叫醒整台，也自己说明；文件不在那台里 */}
+          {!["vault", "files"].includes(section.id) && sys?.machine && sys.machine.state !== "awake" && (
             <p className="text-muted-foreground mb-3 text-sm">
               整台 VM 没醒着，里面的东西暂时读不到；打开设置不会叫醒它，用到时会自动醒。
             </p>

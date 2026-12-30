@@ -46,6 +46,8 @@ class LocalProvider(VMProvider):
         return self._compose("start", cell)
 
     def stop(self, cell: str) -> str | None:
+        if platform_client.state(edge_client.url()) == "asleep":
+            return None   # 整台都没开着，里面本来就什么都没在跑；不为了停它先把整台叫醒
         return self._compose("stop", cell)
 
     def wake_host(self, cell: str) -> bool:

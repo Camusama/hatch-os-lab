@@ -11,7 +11,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from agent import (approval_levels, arch_info, arch_status, computes, conversations, debug_view, deny_ledger, dispatch_info,
-                   engines, grants, link_api, message_queue, pace, routines, stopping, system_view, task_progress, tasks)
+                   engines, files_api, grants, link_api, message_queue, pace, routines, stopping, system_view, task_progress, tasks)
 
 STREAM_POLL_S = 1.0
 STREAM_PING_EVERY = 15   # 连续这么多轮没变化就发一次心跳，免得中间的代理断开连接
@@ -292,4 +292,4 @@ ROUTES = [
 
 
 def build_app(lifespan=None) -> Starlette:
-    return Starlette(lifespan=lifespan, routes=ROUTES + link_api.ROUTES)
+    return Starlette(lifespan=lifespan, routes=ROUTES + files_api.ROUTES + link_api.ROUTES)
