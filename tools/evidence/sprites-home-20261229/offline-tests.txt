@@ -1,6 +1,6 @@
 过    attachments_tests（18 条）
 过    cells_tests（43 条）
-过    cloud_tests（47 条）
+过    cloud_tests（49 条）
 过    compute_tests（34 条）
 过    connector_tests（40 条）
 过    contract_tests（81 条）

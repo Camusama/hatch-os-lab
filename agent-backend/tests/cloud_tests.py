@@ -117,6 +117,8 @@ class Cloud(http.server.BaseHTTPRequestHandler):
             return self.reply(200, {"type": "info", "data": "saving"}, {"type": "info", "data": f"  ID: {cid}"})
         if op == "checkpoints":
             return self.reply(200, [{"id": k, "comment": v, "create_time": "2026-12-29T00:00:00Z"} for k, v in box["cps"].items()])
+        if op == "restore" and box["status"] != "running":   # 真机睡着时恢复不了
+            return self.reply(503, {"error": "asleep", "code": "sprite_unavailable"})
         if op in ("restore", "fork"):
             if body["id"] not in box["cps"]:
                 return self.reply(200, {"type": "error", "code": "checkpoint_not_found", "error": "no such checkpoint"})
@@ -210,6 +212,18 @@ P.exec("sandbox", "printf '蛋糕 红酒' > 清单; touch extra")
 check("留底列得出来", [(c["id"], c["name"]) for c in P.list_checkpoints("sandbox")], [(v["id"], "第一版")])
 back = P.restore("sandbox", v["id"])
 check("恢复：内容回来，后建的没了", (back["restored"], P.exec("sandbox", "cat 清单; ls extra 2>/dev/null")["stdout"]), (v["id"], "牛奶 鸡蛋 面包"))
+P.stop("sandbox")
+check("睡着时恢复：先叫醒再恢复", P.restore("sandbox", v["id"])["restored"], v["id"])
+P._ready.clear()
+runs, plain = [], P._run
+def flaky(*a, **k):
+    runs.append(a[1])
+    if len(runs) == 1:
+        raise sprites_client.SpritesError(503, "sprite_unavailable", "")
+    return plain(*a, **k)
+P._run = flaky
+check("刚建好回 503：只重试准备那一句，用户的命令只跑一次", (P.exec("sandbox", "echo once")["stdout"], len(runs)), ("once\n", 3))
+P._run = plain
 check("恢复不存在的编号：报错，不当成功", "checkpoint_not_found" in raises(lambda: P.restore("sandbox", "v99")))
 h = P.fork("sandbox", P.fork_handle("fork-12345678"))
 P.exec(h, "rm 清单")

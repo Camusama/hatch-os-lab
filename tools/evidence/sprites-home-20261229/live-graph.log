@@ -1,0 +1,19 @@
+# graph-sprites drill — main=hatch-vp-graph-58bc80
+PASS [vmops 执行（授权 + 审计 + provider）] 0.8s — {'exit': 0, 'stdout': 'ops-path-ok\n', 'stderr': '', 'output': 'ops-path-ok\n', 'truncated': False, 'timed_out': False, 'ms': 255}
+PASS [技能：存、列、跑] 2.2s — hi.py
+PASS [vmops 建检查点] 1.7s — v1
+PASS [vmops 恢复] 2.1s — {'restored': 'v1', 'files': 0}
+PASS [恢复验真] 文件回到检查点状态
+Traceback (most recent call last):
+  File "/tmp/omb_drill.py", line 6, in <module>
+    runpy.run_path('../tools/vm_provider_drill.py',run_name='__main__')
+  File "<frozen runpy>", line 287, in run_path
+  File "<frozen runpy>", line 98, in _run_module_code
+  File "<frozen runpy>", line 88, in _run_code
+  File "../tools/vm_provider_drill.py", line 382, in <module>
+    {"sprites": drill_sprites, "graph-sprites": drill_vmops, "local": drill_local}[mode]()
+  File "../tools/vm_provider_drill.py", line 281, in drill_vmops
+    expect(p.info(MAIN) is None, "主机没销毁干净")
+  File "../tools/vm_provider_drill.py", line 54, in expect
+    raise AssertionError(msg)
+AssertionError: 主机没销毁干净

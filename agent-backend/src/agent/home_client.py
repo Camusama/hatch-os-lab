@@ -44,13 +44,9 @@ def is_missing_file(raw: str) -> bool:
     return raw.startswith('{"error": "not a file"')
 
 
-def write(path: str, content: str, expected_sha256: str | None = None) -> str:
-    """交给文件服务排队写入，返回登记号；真正写进去要看 /staged 里的状态。
-    给了 expected_sha256，落盘时现有内容对不上就记冲突、不覆盖。"""
-    body = {"path": path, "content": content}
-    if expected_sha256:
-        body["expected_sha256"] = expected_sha256
-    return json.loads(request("/write", body))["staged_id"]
+def write(path: str, content: str) -> str:
+    """交给文件服务排队写入，返回登记号；真正写进去要看 /staged 里的状态。"""
+    return json.loads(request("/write", {"path": path, "content": content}))["staged_id"]
 
 
 def archive(path: str, content: str) -> None:

@@ -1,0 +1,28 @@
+# sprites drill — provider=sprites main=hatch-vp-drill-5c1eb1 fork=hatch-vp-drill-5c1eb1-fork
+PASS [dispatch] provider_for(peer-bob)=local, provider_for(sandbox)=sprites
+FAIL [create] 1.8s — 云端报错 503：sprite_unavailable
+PASS [exec 真命令] 2.6s — output 含 drill-ok 与 python 版本
+PASS [exec 退出码] 0.2s — exit=3 透传
+PASS [取 HOME] 0.2s — /home/sprite
+PASS [write_file] 1.3s — a.txt 与 big.bin(100000B) 已写
+PASS [read_file 小文件] 0.3s — a.txt 逐字节一致
+PASS [read_file 100KB] 0.5s — sha256=cbf1bc38a2276fb5… 一致
+PASS [时限到了真停] 23.5s — 3 秒停掉，后半截没有跑
+PASS [出网规则] 0.4s — 白名单里的通，白名单外的域名和直连 IP 都不通
+PASS [stop 停机] 2.6s — 平台状态=suspended
+PASS [start 开机] 1.5s — 运行中
+PASS [停机/开机后文件在] 0.3s — a.txt 逐字节一致
+PASS [装一个包、写一个文件] 4.2s — cowsay 6.1 与 note.txt
+PASS [闲置自己停、来命令自己醒] 35.5s — 闲置 33 秒后停（suspended），下一条命令 1.5 秒出结果，停之前的后台进程：alive
+PASS [睡过之后包和文件都还在] 0.3s — 包能导入，文件内容没变
+PASS [checkpoint] 0.8s — {'id': 'v1', 'target': 'sandbox', 'name': 'drill baseline', 'created_at': '2026-12-30T04:45:33Z'}
+# 检查点 id=v1
+PASS [破坏] 0.3s — 已删 a、改 big、建 c
+PASS [restore] 2.3s — {'restored': 'v1', 'files': 918}
+PASS [恢复验真] 1.9s — a 回来、big 哈希回正、c 消失
+PASS [停机恢复] 107.4s — 停机下 restore 不行，先 start 再 restore 成功
+PASS [fork 自检查点] 2.8s — hatch-vp-drill-5c1eb1-fork
+PASS [fork 验真+独立] 3.1s — fork 里 a.txt 一致，fork 写的文件不回流
+FAIL [destroy fork] 0.7s — fork 没销毁干净
+FAIL [destroy 主机+零残留] 0.2s — 还有残留
+# FAILURES: ['create', 'destroy fork', 'destroy 主机+零残留']

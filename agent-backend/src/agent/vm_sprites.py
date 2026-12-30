@@ -92,7 +92,8 @@ class SpritesProvider(VMProvider):
     def info(self, cell: str, timeout: float = 20) -> dict | None:
         """看一眼，不会叫醒它。没有这台是 None。"""
         try:
-            return api.call("GET", api.sprite(self.resolve(cell)), timeout=timeout)
+            found = api.call("GET", api.sprite(self.resolve(cell)), timeout=timeout)
+            return None if (found or {}).get("status") == "deleting" else found   # 删除在后台收尾，要几秒
         except api.SpritesError as exc:
             if exc.status == 404:
                 return None
@@ -124,7 +125,7 @@ class SpritesProvider(VMProvider):
             name = self.resolve(cell)
             try:
                 api.call("POST", "/sprites", {
-                    "name": name, "start": False, "labels": ["hatch"], "url_settings": {"auth": "sprite"},
+                    "name": name, "start": False,   # 网址默认就是私有的。标签、网址设置收窄的令牌都不许传
                     "config": {"max_cpus": int(os.environ.get("SPRITES_CPUS", "1")),
                                "max_ram_gb": float(os.environ.get("SPRITES_RAM_GB", "1"))}}, timeout=180)
             except api.SpritesError as exc:
@@ -155,7 +156,14 @@ class SpritesProvider(VMProvider):
         have = api.call("GET", api.sprite(name, "/policy/network")) or {}
         if not _same_rules(have.get("rules"), egress_rules()):
             api.call("POST", api.sprite(name, "/policy/network"), {"rules": egress_rules()}, timeout=120)
-        r = self._run(name, ["sh", "-c", f"mkdir -p {WORKDIR} && chown sprite {WORKDIR}"], 30, user="root", dir_="/")
+        for wait in (1, 3, 0):   # 刚建好的机器偶尔先回 503。这一句重复跑没有副作用才重试，用户的命令不重试
+            try:
+                r = self._run(name, ["sh", "-c", f"mkdir -p {WORKDIR} && chown sprite {WORKDIR}"], 30, user="root", dir_="/")
+                break
+            except api.SpritesError as exc:
+                if exc.status != 503 or not wait:
+                    raise
+                time.sleep(wait)
         if r["exit"] != 0:
             raise RuntimeError(f"云端机器的工作文件夹没建成：{r['stderr'][:200]}")
         self._ready[name] = time.monotonic()
@@ -301,6 +309,10 @@ class SpritesProvider(VMProvider):
     def restore(self, cell: str, checkpoint_id: str) -> dict:
         """整台退回去，留底之后的改动全没了。"""
         name = self.resolve(cell)
+        if self.state(cell) == "sleeping":   # 实测：睡着时直接恢复会等一分多钟再失败，先叫醒只要一两秒
+            err = self.start(cell)
+            if err:
+                raise RuntimeError(f"没有恢复：云端机器没叫醒（{err}）")
         _drain(api.stream("POST", api.sprite(name, "/restore"), {"id": checkpoint_id}, timeout=300), "restore")
         self._ready.pop(name, None)
         files = None

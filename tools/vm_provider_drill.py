@@ -226,16 +226,9 @@ def files_restored(p, base, big):
 def restore_while_stopped(p, base, checkpoint):
     err = p.stop(MAIN)
     expect(err is None, f"stop 失败：{err}")
-    try:
-        p.restore(MAIN, checkpoint)
-        how = "停机状态下直接 restore 成功"
-    except Exception:
-        p.start(MAIN)
-        p.restore(MAIN, checkpoint)
-        how = "停机下 restore 不行，先 start 再 restore 成功"
-    expect(p.start(MAIN) is None, "start 失败")
+    p.restore(MAIN, checkpoint)   # 睡着时由 provider 先叫醒
     small_file_intact(p, base)
-    return how
+    return "睡着时恢复成功"
 
 
 def fork_is_independent(p, fork, base):

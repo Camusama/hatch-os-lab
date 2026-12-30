@@ -1,0 +1,12 @@
+create main 3.3s -> {'name': 'hatch-sbx-main', 'status': 'cold'}
+state 0.2s -> running
+list 0.2s -> ['hatch-sbx-main']
+write 0.2s -> 0
+cp 0.8s -> {'id': 'v1', 'target': 'sandbox', 'name': 'drill', 'created_at': '2026-12-30T04:52:18Z'}
+break 0.2s -> 0
+sleep 1.4s -> None
+state 0.2s -> sleeping
+restore asleep 3.3s -> {'restored': 'v1', 'files': 1}
+read + clean 0.7s -> {'exit': 0, 'stdout': 'one\n', 'stderr': '', 'output': 'one\n', 'truncated': False, 'timed_out': False, 'ms': 263}
+drop cp 0.5s -> None
+cps 0.5s -> []
