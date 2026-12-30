@@ -6,12 +6,12 @@ MCP 工具由 mcp_tools.py 调 exec_gate。
 import logging
 import re
 
-from agent import db, deny_ledger, runctx
-from agent.policy import approval
+from agent import approval_cards, db, deny_ledger, grants, runctx
+from agent.policy import approval, card_rules
 
 _log = logging.getLogger(__name__)
-ASK_REASON = "当前审批等级 ask：该动作需主人批准（批过一次后，同一内容下次免问）"
-HOST_REASON = "这条命令会直接在你的 Mac 上跑，不在沙箱里，所以不管什么等级都要你先批准（批过一次后，同一条命令下次免问）"
+ASK_REASON = "当前审批等级 ask：该动作需主人批准"
+HOST_REASON = "这条命令会直接在你的 Mac 上跑，不在沙箱里，所以不管什么等级都要你先批准"
 
 
 def _level_in(c, tid: str, sub_id: str) -> str:
@@ -54,23 +54,26 @@ def level_source() -> str:
     return "全局默认"
 
 
-def is_approved(sha: str) -> bool | None:
+def standing_approval(sha: str) -> int | bool | None:
+    """以前批过、现在还有效的批文编号；没有是 False，查不到是 None。"""
     try:
         with db.connect() as c:
-            return bool(c.execute("select 1 from approved_commands where cmd_sha256=%s",
-                                  (sha,)).fetchone())
+            return grants.standing(c, sha, grants.conversation(c, runctx.thread_id(), runctx.sub_id())) or False
     except Exception as exc:
         _log.warning("批文查不到，按拒绝处理：%s", exc)
         return None
 
 
-def remember_approval(sha: str, action: str) -> None:
+def remember_approval(sha: str, action: str, content: str, scope: str) -> int | None:
+    """主人刚批了：按他选的范围记下来，返回批文编号；没存下是 None。"""
     try:
         with db.connect() as c:
-            c.execute("insert into approved_commands (cmd_sha256, action) "
-                      "values (%s, %s) on conflict do nothing", (sha, action))
+            return grants.give(c, sha, action=action, content=content, scope=scope,
+                               conversation=grants.conversation(c, runctx.thread_id(), runctx.sub_id()),
+                               place=card_rules.place_of(content), ask_key=runctx.ask_key(sha))
     except Exception as exc:
-        _log.warning("批文没有存下，下次同一内容会再问：%s", exc)
+        _log.warning("批文没有存下，这次不执行：%s", exc)
+        return None
 
 
 def _approves(answer, sha: str, effect: str) -> bool:
@@ -85,17 +88,24 @@ def _ask_owner(action: str, content: str, sha: str, facts: dict) -> tuple[str, s
     """弹审批卡等主人决定，返回 (verdict, reason)。第一次走到这里会中断整个 run，
     主人点了之后从头重跑，interrupt 直接返回他的决定。"""
     from langgraph.types import interrupt
+    place = card_rules.place_of(content)
+    scopes = card_rules.scopes_for(place)
     try:
         answer = interrupt({"type": "approval_request", "action": action,
-                            "content": content, "hash": sha,
+                            "content": content, "hash": sha, **approval_cards.facts(place, scopes), "timeout_s": card_rules.timeout_of(content),
                             "reason": HOST_REASON if facts["effect"] == "host" else ASK_REASON})
     except BaseException:
         runctx.record_event("tool_gated", verdict="ask", **facts)
         raise
-    if _approves(answer, sha, facts["effect"]):
-        remember_approval(sha, action)
-        return "allow", "owner_approved"
-    return "deny", "owner_denied"
+    if not _approves(answer, sha, facts["effect"]):
+        return "deny", "owner_denied"
+    scope = card_rules.chosen_scope(answer)
+    facts["scope"] = scope = scope if scope in scopes else "once"   # 没给的范围不认，只当作一次
+    grant_id = remember_approval(sha, action, content, scope)
+    if grant_id is None:
+        return "deny", "approval_unavailable"
+    runctx.use_approval(grant_id)
+    return "allow", "owner_approved"
 
 
 def exec_gate(action: str, content: str, effect: str = "external") -> str | None:
@@ -104,6 +114,7 @@ def exec_gate(action: str, content: str, effect: str = "external") -> str | None
     回给模型换方案；同一调用被拒后再提交会在评估前直接短路，每轮次数有上限。"""
     if approval.decide(None, effect)[0] == "allow":
         return None   # 只读与内部登记：不查库
+    runctx.use_approval(None)   # 上一次调用的批文不能带到这一次
     tid = runctx.thread_id()
     already_denied = deny_ledger.precheck(tid, action, content)
     if already_denied is not None:
@@ -114,9 +125,11 @@ def exec_gate(action: str, content: str, effect: str = "external") -> str | None
     sha = approval.digest(content)
     verdict, reason = approval.decide(level, effect)
     if verdict == "ask":   # 要问主人的，先看以前批过没有
-        verdict, reason = approval.decide(level, effect, is_approved(sha))
+        found = standing_approval(sha)
+        verdict, reason = approval.decide(level, effect, None if found is None else bool(found))
+        runctx.use_approval(found or None)
     facts = {"action": action, "level": level, "effect": effect}
-    if where := re.match(r"\[env=([^\]]+)\]", content):
+    if where := re.match(r"\[env=([^\]\s]+)", content):
         facts["env"] = where[1]
     if level == "ask" or effect == "host":
         facts["hash"] = sha[:16]

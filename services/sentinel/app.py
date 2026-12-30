@@ -6,7 +6,7 @@
 - 每个 conversation 一份 scope，越权动作直接拒绝（见 policy_store.py）
 - 审批卡与内容哈希绑定：peer 想对外发消息，必须先经 runtime 审查，
   审查通过的内容哈希登记成一张批文；发送时哈希对不上（哪怕改一个字）就拒绝；
-  批文只能用一次（见 approval_store.py）
+  批文只能用一次（见 approval_store.py），核销后进发件箱，送到为止（见 outbox.py）
 - caller 维度的审批等级：/propose 与 /call 先过等级再过规则；
   thread 维度的闸在编排层，两层并存，裁决表是同一份（approval.py）
 - 调用方身份只看口令（X-Caller-Token，每个调用方各持一把）：请求体里自报的 caller 一律忽略
@@ -26,12 +26,12 @@ from http.server import ThreadingHTTPServer
 import approval   # 与编排层 agent/policy/approval.py 逐字相同的一份
 import approval_store
 import forward
+import outbox
 import policy_store
 from httpjson import JsonHandler
 from sandbox_zone import MAIN_SANDBOX, from_sandbox, sandbox_base
 from storage import PG_DSN, STATE_DIR
 
-EDGE_DELIVER_TOKEN = os.environ.get("EDGE_DELIVER_TOKEN", "")   # 投递时出示给 edge
 # 口令 → 调用方。edge 只在验过主 agent 口令之后才转发，所以它那把等于 main-agent
 CALLER_TOKENS = {name: os.environ.get(var, "") for name, var in (
     ("main-agent", "SENTINEL_TOKEN_EDGE"), ("runtime", "SENTINEL_TOKEN_RUNTIME"),
@@ -111,7 +111,7 @@ def level_for_message(caller, action):
     return level
 
 
-def authorize_call(caller, action, env, payload):
+def authorize_call(caller, action, env, payload, grant_id=None):
     """/call 的裁决：等级与范围 → 目标沙箱 → 批文。放行返回 (等级, 沙箱地址)，
     否则抛 Refused。与沙箱无关的动作，沙箱地址是 None。"""
     level = policy_store.caller_level(caller)
@@ -126,7 +126,7 @@ def authorize_call(caller, action, env, payload):
 
     sandbox = locate_sandbox(action, env) if action.startswith("sandbox_") else None
     if verdict == "ask":
-        require_approved(caller, level, allowed, action, env, payload)
+        require_approved(caller, level, allowed, action, env, payload, grant_id)
     return level, sandbox
 
 
@@ -142,11 +142,11 @@ def locate_sandbox(action, env):
     return sandbox
 
 
-def require_approved(caller, level, allowed, action, env, payload):
-    """该问主人的动作：sentinel 自己弹不了卡，没批过就是拒绝。"""
+def require_approved(caller, level, allowed, action, env, payload, grant_id):
+    """该问主人的动作：sentinel 自己弹不了卡，拿不出有效批文就是拒绝。"""
     digest = approval.digest(approval.action_content(action, payload, env))
     try:
-        verdict, _ = approval.decide_call(level, allowed, action, approval_store.command_approved(digest))
+        verdict, _ = approval.decide_call(level, allowed, action, approval_store.spend_command(grant_id, digest))
     except Exception as e:
         raise store_unavailable(action, e) from e
     if verdict != "allow":
@@ -204,7 +204,7 @@ class Handler(JsonHandler):
     def _call(self, caller, subject, data):
         """通用受控调用：裁决 -> 记审计 -> 转发给上游。"""
         action, payload = subject["action"], data.get("payload", {})
-        level, sandbox = authorize_call(caller, action, data.get("env", "main"), payload)
+        level, sandbox = authorize_call(caller, action, data.get("env", "main"), payload, data.get("approval"))
         audit({**subject, "level": level, "verdict": "ALLOW"})
         try:
             if "_checkpoint_" in action:
@@ -233,12 +233,23 @@ class Handler(JsonHandler):
                                            "任何消息都需主人审批"})
             return
         try:
-            review = forward.call(forward.RUNTIME + "/review", {"payload": payload, "hash": digest})
+            settled = approval_store.only_human_may_pass(digest)
+        except Exception as e:
+            raise store_unavailable("propose", e) from e
+        if settled:
+            audit({**subject, "hash": digest, "level": level, "verdict": "held"})
+            self.send_json(200, {"decision": "held", "hash": digest, "reason": "这条内容之前被扣下过，要你来决定"})
+            return
+        try:
+            review = forward.call_once(forward.RUNTIME + "/review", {"payload": payload, "hash": digest},
+                                       forward.REVIEW_TIMEOUT_S)
         except Exception as e:
             self.send_json(502, {"error": f"runtime unreachable: {e}"})
             return
         if review.get("decision") == "approved":
             self._register(subject, digest, payload, "approve", data.get("to", "user"), caller, "reviewer")
+        else:
+            self._stored(subject, approval_store.hold, digest, payload, data.get("to", "user"), caller)
         audit({**subject, "hash": digest, "level": level, "verdict": review.get("decision")})
         self.send_json(200, {"decision": review.get("decision"), "hash": digest,
                              "reason": review.get("reason", "")})
@@ -269,9 +280,9 @@ class Handler(JsonHandler):
         to = data.get("to", "user")
         if to != "user" and to not in policy_store.scope_of(caller).get("may_message", []):
             raise Refused(403, {"error": f"scope violation: {caller} may not message {to}"}, "DENY-scope-target")
-        # 先核销后投递：投递失败也不退批文（至多一次），要重发就重新批
+        # 核销和放进发件箱是一步；这一次没送到也不丢，后台接着试
         try:
-            spent = approval_store.spend(digest, caller, to)
+            spent, message_id = approval_store.spend(digest, caller, to, payload)
         except Exception as e:
             raise store_unavailable("send", e) from e
         if spent == "binding":
@@ -279,19 +290,22 @@ class Handler(JsonHandler):
                           "DENY-approval-binding")
         if spent != "ok":
             raise Refused(403, {"error": "no unused approval for this content"}, "DENY-no-or-spent-approval")
-        audit({**subject, "verdict": "ALLOW"})
+        audit({**subject, "message_id": message_id, "verdict": "ALLOW"})
         try:
-            receipt = forward.call(forward.EDGE + "/deliver", {"payload": payload, "from": caller, "to": to},
-                                   {"X-Deliver-Token": EDGE_DELIVER_TOKEN})
-        except Exception as e:
-            self.send_json(502, {"error": f"edge unreachable: {e}"})
-            return
-        self.send_json(200, {"delivered": True, "receipt": receipt})
+            receipt = outbox.deliver(message_id)
+        except Exception as e:   # 已经在发件箱里了
+            print(f"[outbox] first try of {message_id} failed: {e}", flush=True)
+            receipt = None
+        self.send_json(200, {"delivered": bool(receipt), "queued": not receipt,
+                             "message_id": message_id, "receipt": receipt})
+
+    def _register(self, subject, *decision):
+        self._stored(subject, approval_store.register, *decision)
 
     @staticmethod
-    def _register(subject, *decision):
+    def _stored(subject, write, *row):
         try:
-            approval_store.register(*decision)
+            write(*row)
         except Exception as e:
             raise store_unavailable(subject["action"], e) from e
 
@@ -308,6 +322,7 @@ def start_policy_refresh():
         policy_store.load_cache()
     approval_store.import_legacy()
     threading.Thread(target=_refresh_loop, daemon=True).start()
+    outbox.start(audit)
 
 
 def _refresh_loop():
@@ -318,7 +333,7 @@ def _refresh_loop():
 
 
 if __name__ == "__main__":
-    missing = [n for n, t in {**CALLER_TOKENS, "edge-deliver": EDGE_DELIVER_TOKEN}.items()
+    missing = [n for n, t in {**CALLER_TOKENS, "edge-deliver": outbox.EDGE_DELIVER_TOKEN}.items()
                if not t and n not in OPTIONAL_CALLERS]
     if missing:
         raise SystemExit(f"缺口令，拒绝启动：{missing}")

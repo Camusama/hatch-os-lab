@@ -18,7 +18,7 @@
                                      Sprites 本尊（整机 FS 检查点、fork、
                                      冷停/唤醒都是它原生能力）。
 
-按对话选端（computes.py）时另有两个去处，与 VM_BACKEND 无关：host 是本地电脑（vm_host.py），
+按对话选端（computes.py）时另有两个去处，与 VM_BACKEND 无关：host 是本地电脑（vm_connector.py，经用户 Mac 上的连接器），
 cloud 是云端那台主机器。compute_target() 把端名翻成 (provider, cell)。
 
 provider 内部细节（CLI 语法、docker 参数、compose 服务名、检查点编号
@@ -32,9 +32,12 @@ cell 名与检查点 id，格式由各 provider 自己解释。
 - create(cell) -> dict               机器不存在就建出来并启动；已存在则
                                      返回现状。返回 {name, status, ...}
 - destroy(cell) -> str | None        幂等：本来就不存在也算成功
-- exec(cell, cmd, session, timeout) -> {"exit", "output", "ms", ...}
-                                     output 是 stdout+stderr 合流（与本地
-                                     守护进程的既有契约一致）。session 是
+- exec(cell, cmd, session, timeout) -> {"exit", "output", "stdout", "stderr",
+                                      "truncated", "timed_out", "ms", ...}
+                                     stdout / stderr 分开给，output 是两路
+                                     合在一起的（早先的契约，保留）；truncated
+                                     = 截断过，timed_out = 到时限被停掉。
+                                     timeout 默认 15 秒，最长 120。session 是
                                      可选会话标识：本地 provider 有持久
                                      shell；Sprites 的 exec 是无状态的，
                                      不保证 cwd/环境跨调用保留（命令须
@@ -61,14 +64,14 @@ import os
 import time
 
 from agent.vm_base import VMProvider
-from agent.vm_host import HostProvider
+from agent.vm_connector import ConnectorProvider
 from agent.vm_local import LocalProvider, VpsProvider
 from agent.vm_sprites import SpritesProvider
 
 _local: LocalProvider | None = None
 _sprites: SpritesProvider | None = None
 _selected: VMProvider | None = None
-_host = HostProvider()
+_host = ConnectorProvider()
 _cloud_checked: tuple[float, str] = (0.0, "")   # (什么时候查的, 不能用的原因)
 CLOUD_CHECK_S = 300
 

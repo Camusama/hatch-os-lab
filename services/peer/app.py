@@ -30,6 +30,8 @@ CONNECTION = f"{NAME}-link"
 REQUIRE_TRANSPORT = os.environ.get("PEER_REQUIRE_TRANSPORT") == "1"
 MAIL = "/mail"  # 自己的信箱卷（可写）；/share 是主人共享给它的文件，只读
 RECEIVED = os.path.join(MAIL, "received.log")
+RECEIVED_LOCK = threading.Lock()   # 查重和落盘是一步：同一条同时来两次也只收一次
+SENTINEL_TIMEOUT_S = 18   # 逐跳时限见 sentinel 的 forward.py
 SENTINEL_TOKEN = os.environ.get("SENTINEL_TOKEN", "")   # 本 cell 的身份口令，sentinel 凭它认人
 # session_id -> {"generation", "ask_key"（问）, "reply_key"（答）, "expect_seq", "reply_seq", "lock"（动序号时拿着）}
 SESSIONS = {}
@@ -47,7 +49,7 @@ def ask_sentinel(path, obj):
         SENTINEL + path, data=json.dumps(obj).encode(),
         headers={"Content-Type": "application/json", "X-Caller-Token": SENTINEL_TOKEN})
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with urllib.request.urlopen(req, timeout=SENTINEL_TIMEOUT_S) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         # sentinel 的拒绝要能原样透传，不包装成 502
@@ -220,11 +222,14 @@ class Handler(JsonHandler):
         if not valid:
             self.send_json(403, {"error": "bad proof, delivery refused"})
             return
-        with open(RECEIVED, "a") as f:
-            f.write(json.dumps({"ts": time.time(), "from": sender,
-                                "payload": payload, "proof_ok": True},
-                               ensure_ascii=False) + "\n")
-        self.send_json(200, {"received": True})
+        message_id = data.get("message_id")
+        with RECEIVED_LOCK:   # 发件箱会重试：编号见过就是同一条，回「收到」但不再记一遍
+            seen = bool(message_id) and any(m.get("message_id") == message_id for m in read_received())
+            if not seen:
+                with open(RECEIVED, "a") as f:
+                    f.write(json.dumps({"ts": time.time(), "from": sender, "payload": payload, "proof_ok": True,
+                                        "message_id": message_id}, ensure_ascii=False) + "\n")
+        self.send_json(200, {"received": True, "duplicate": seen})
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import uuid
 
 from sse_starlette.sse import EventSourceResponse
 from starlette.applications import Starlette
@@ -10,7 +11,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from agent import (approval_levels, arch_info, arch_status, computes, conversations, debug_view, deny_ledger, dispatch_info,
-                   engines, pace, stopping, system_view, task_progress, tasks)
+                   engines, grants, link_api, message_queue, pace, routines, stopping, system_view, task_progress, tasks)
 
 STREAM_POLL_S = 1.0
 STREAM_PING_EVERY = 15   # 连续这么多轮没变化就发一次心跳，免得中间的代理断开连接
@@ -65,7 +66,25 @@ async def delete_conversation(req: Request):
 
 async def stop_reply(req: Request):
     body = await req.json()
-    return await _json_with_status(stopping.stop, req.path_params["tid"], str(body.get("run_id", "")))
+    tid = req.path_params["tid"]
+    out, code = await asyncio.to_thread(stopping.stop, tid, str(body.get("run_id", "")))
+    if code == 200:   # 停下并收拾好了，轮到排着的
+        await asyncio.to_thread(message_queue.pump, tid)
+    return JSONResponse(out, status_code=code)
+
+
+async def queue_message(req: Request):
+    body = await req.json()
+    try:
+        message_id = str(uuid.UUID(str(body.get("id", ""))))
+    except ValueError:
+        return JSONResponse({"error": "消息没有编号"}, status_code=400)
+    return await _json_with_status(message_queue.add, req.path_params["tid"], message_id,
+                                   body.get("content"), body.get("context"))
+
+
+async def cancel_queued(req: Request):
+    return await _json_with_status(message_queue.cancel, req.path_params["tid"], str(req.path_params["mid"]))
 
 
 async def message_debug(req: Request):
@@ -90,14 +109,18 @@ async def list_task_events(req: Request):
 async def decide_approval(req: Request):
     body = await req.json()
     return await _json_with_status(tasks.decide_task, req.path_params["id"],
-                                   str(body.get("interrupt_id", "")), body.get("decision", ""))
+                                   str(body.get("interrupt_id", "")), body.get("decision", ""),
+                                   str(body.get("scope") or "once"))
 
 
 def _task_snapshot() -> tuple[str, dict]:
     """(指纹, 完整快照)。指纹变了才推。"""
     rows, revs = tasks.list_tasks(""), conversations.revs()
-    key = [(t["id"], t["status"], t["progress"], t["updated_at"]) for t in rows] + [sorted(revs.items())]
-    return hashlib.md5(json.dumps(key).encode()).hexdigest(), {"tasks": rows, "revs": revs}
+    queues, running = message_queue.snapshot(), conversations.running()
+    key = [(t["id"], t["status"], t["progress"], t["updated_at"]) for t in rows] + [
+        sorted(revs.items()), running, [(tid, [(m["id"], m["run_id"]) for m in q]) for tid, q in queues.items()]]
+    return hashlib.md5(json.dumps(key).encode()).hexdigest(), {
+        "tasks": rows, "revs": revs, "queues": queues, "running": running}
 
 
 async def stream_tasks(req: Request):
@@ -159,6 +182,23 @@ async def approval_level(req: Request):
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
 
+async def list_routines(req: Request):
+    return JSONResponse({"routines": await asyncio.to_thread(routines.listing)})
+
+
+async def manage_routine(req: Request):
+    return await _json_with_status(routines.manage, req.path_params["name"], req.path_params["action"])
+
+
+async def list_approvals(req: Request):
+    return JSONResponse({"approvals": await asyncio.to_thread(grants.listing)})
+
+
+async def revoke_approval(req: Request):
+    revoked = await asyncio.to_thread(grants.revoke, req.path_params["id"])
+    return JSONResponse({"revoked": revoked}, status_code=200 if revoked else 404)
+
+
 async def get_arch(req: Request):
     return await _json(arch_status.arch_status, req.query_params.get("thread", ""))
 
@@ -186,6 +226,9 @@ ROUTES = [
     Route("/hub/conversations/{tid}/ensure", ensure_conversation, methods=["POST"]),
     # 停下正在跑的那一轮 {run_id}；后台确认停了才回 stopped=true
     Route("/hub/conversations/{tid}/stop", stop_reply, methods=["POST"]),
+    # 忙的时候发的消息排在这里 {id, content, context?}；没轮到前可以取消
+    Route("/hub/conversations/{tid}/queue", queue_message, methods=["POST"]),
+    Route("/hub/conversations/{tid}/queue/{mid:uuid}", cancel_queued, methods=["DELETE"]),
     # 这条消息所属一轮的真实运行记录，只读
     Route("/hub/conversations/{tid}/messages/{mid}/debug", message_debug, methods=["GET"]),
     # 第几步、当前在做什么、起止时间、步骤时间线
@@ -194,9 +237,9 @@ ROUTES = [
     Route("/hub/conversations/{tid}", rename_conversation, methods=["PATCH"]),
     # 删侧聊；主对话不可删（409）
     Route("/hub/conversations/{tid}", delete_conversation, methods=["DELETE"]),
-    # SSE：登记表一有变化就推完整快照
+    # SSE：登记表、排着的消息、哪几条对话正在跑，一有变化就推完整快照
     Route("/hub/tasks/stream", stream_tasks, methods=["GET"]),
-    # 批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision}
+    # 批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision, scope}
     Route("/hub/tasks/{id}/approval", decide_approval, methods=["POST"]),
     # 该任务的状态流转
     Route("/hub/tasks/{id}/events", list_task_events, methods=["GET"]),
@@ -216,6 +259,12 @@ ROUTES = [
     Route("/hub/connections/{id}/{action}", change_connection, methods=["POST"]),
     # 审批等级 {subject, level}，level 为 null = 跟随默认
     Route("/hub/approval-levels", approval_level, methods=["GET", "POST"]),
+    # 定时任务：开着没有、下次什么时候、最近几次；action 是 run / pause / resume
+    Route("/hub/routines", list_routines, methods=["GET"]),
+    Route("/hub/routines/{name}/{action}", manage_routine, methods=["POST"]),
+    # 长期有效的批准（本对话内、以后都允许），撤销马上生效
+    Route("/hub/approvals", list_approvals, methods=["GET"]),
+    Route("/hub/approvals/{id:int}/revoke", revoke_approval, methods=["POST"]),
     # 这条对话的命令换到哪一端跑 {compute}；正在回复或等批准时 409
     Route("/hub/conversations/{tid}/compute", switch_compute, methods=["POST"]),
     # 架构状态：VM 睡醒 + 文件层连着没有（实况）+ ?thread= 那条对话用哪个算力端
@@ -228,4 +277,4 @@ ROUTES = [
 
 
 def build_app(lifespan=None) -> Starlette:
-    return Starlette(lifespan=lifespan, routes=ROUTES)
+    return Starlette(lifespan=lifespan, routes=ROUTES + link_api.ROUTES)

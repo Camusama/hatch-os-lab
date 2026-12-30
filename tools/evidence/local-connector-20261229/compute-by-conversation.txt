@@ -1,0 +1,7 @@
+thread_compute 全表: [('01a2c4a5-410f', 'host', '有归属'), ('01a2c4a5-609c', 'host', '有归属'), ('01a2c4a5-629e', 'host', '有归属'), ('01a2c4a5-5ef1', 'sandbox', '有归属'), ('01a2c4a5-65e5', 'sandbox', '有归属')]
+侧聊 9 01a2c4a5-410f 端= host | 沙箱: [] | 本地: ['whoami; head -c 5 /Users/marcusyang/hatch-os-lab/agent-backe', 'sw_vers']
+侧聊 27 01a2c4a5-5ef1 端= sandbox | 沙箱: ['pwd; ls -la; for f in mark-a.txt mark-b.txt; do if [ -e "$f"', 'pwd; if [ -e mark-a.txt ]; then echo "已存在,原内容:"; cat mark-a.'] | 本地: ['pwd; ls -la; if [ -e mark-a.txt ]; then echo "有 mark-a.txt";', 'pwd; if [ -e mark-b.txt ]; then echo "已存在,未改动,原内容:"; else pr']
+侧聊 28 01a2c4a5-609c 端= host | 沙箱: [] | 本地: ['pwd; du -sh /Users/Shared/hatch-workspace; ls -lah /Users/Sh', 'sw_vers; uname -r']
+侧聊 29 01a2c4a5-629e 端= host | 沙箱: [] | 本地: []
+侧聊 30 01a2c4a5-65e5 端= sandbox | 沙箱: [] | 本地: ['pwd']
+侧聊 31 01a2c4a5-676b 端= sandbox | 沙箱: ["date '+%Y-%m-%d %H:%M:%S %Z %z %A'"] | 本地: []

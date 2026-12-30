@@ -7,7 +7,7 @@ import asyncio
 import contextlib
 import os
 
-from agent import schema, warden
+from agent import loop_callbacks, message_queue, schema, warden
 from agent.auth import AuthMiddleware
 from agent.api import build_app
 from agent.card_decisions import DecideOnce
@@ -26,6 +26,8 @@ async def lifespan(_app):
 
 
 app = build_app(lifespan)
+app.add_middleware(message_queue.SendWhenFree)
 app.add_middleware(DecideOnce)
-app.add_middleware(AuthMiddleware)   # 后加的在外层：先鉴权，再轮到上面那道
+app.add_middleware(AuthMiddleware)   # 后加的在外层：先鉴权，再轮到上面那两道
+loop_callbacks.AFTER_RUN.append(message_queue.after_run)   # 前一轮结束，轮到排着的消息
 graph = build_graph()

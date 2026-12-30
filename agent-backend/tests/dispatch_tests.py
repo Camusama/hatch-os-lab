@@ -136,4 +136,28 @@ for k, value in _real.items():
     setattr(*k, value)
 check("弹窗里的上限跟着现行值变", all(shown in _text for _v, shown in _limits.values()))
 
+# ---- 分层标记：派过活的那一轮，收尾那句是过程话；别的都是正式答复。两个引擎都走一遍
+from langchain_core.tools import tool  # noqa: E402
+from lg_fake import Scripted  # noqa: E402
+
+
+@tool
+def send_out(ok: bool) -> str:
+    """派一件活。"""
+    if ok:
+        D.note_dispatched("标记")
+    return "派了" if ok else "没派出去"
+
+
+for e in engines.ENGINES.values():
+    app = e.build(Scripted(reply=lambda ms: "收尾" if ms[-1].type == "tool" else "直接答" if ms[-1].content == "聊天" else [("send_out", {"ok": ms[-1].content == "派"})]), [send_out], "")
+
+    def kinds(text):
+        out = app.invoke({"messages": [("user", text)]}, {"configurable": {"thread_id": "标记"}})
+        return [m.additional_kwargs.get("message_kind") for m in out["messages"] if m.type == "ai"]
+
+    check(f"{e.name}：派出去了，收尾那句是过程话，发起调用的那条不标", kinds("派") == [None, "commentary"])
+    check(f"{e.name}：下一轮正常答，不沿用上一轮的标记", kinds("聊天") == [None])
+    check(f"{e.name}：没派出去的不标", kinds("没派成") == [None, None])
+
 sys.exit(1 if BAD else 0)

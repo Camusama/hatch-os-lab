@@ -120,7 +120,7 @@ readOnlyHint 且非 openWorldHint 的工具在加载期登记免闸）。
 |---|---|
 | full | 放行 |
 | approve-for-me | 放行（敏感消息的扣留由 message_peer 的 reviewer 链负责） |
-| ask | 未豁免则 interrupt 等批准；批准后把 sha256(content) 存入 approved_commands，同内容下次免问 |
+| ask | 未豁免则 interrupt 等批准；批准后按主人选的范围（一次 / 本对话 / 以后都允许）把 sha256(content) 存入 approved_commands |
 | sealed | 一律拒绝，返回拒绝理由 |
 
 隐性约定（实测捞出，补进 spec）：豁免键是 content 的 sha256，而

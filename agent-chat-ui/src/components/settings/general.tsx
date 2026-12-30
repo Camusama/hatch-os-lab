@@ -5,6 +5,7 @@ import { type Sys } from "@/lib/api/system";
 import { usePreference } from "@/hooks/use-preference";
 import { applyAppearance, PREFERENCE } from "@/lib/preferences";
 import { Card, Row } from "./parts";
+import { RoutinesCard } from "./routines-card";
 import { RunModeCard } from "./run-mode-card";
 
 export function GeneralSection({ sys }: { sys: Sys }) {
@@ -20,6 +21,7 @@ export function GeneralSection({ sys }: { sys: Sys }) {
           value="在自己的电脑上运行，不按订阅计费"
         />
       </Card>
+      <RoutinesCard />
       <RunModeCard />
       <UsageCard sys={sys} />
       <LanguageCard />

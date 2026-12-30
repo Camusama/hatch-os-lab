@@ -17,6 +17,7 @@ from agent.loop_settings import SETTINGS, agent_loop
 _log = logging.getLogger(__name__)
 INTERRUPTS = ("GraphInterrupt", "NodeInterrupt")   # 停在审批卡上，不是出错
 PREVIEW_CHARS = 240
+AFTER_RUN: list = []   # 一轮结束后还要做的事（函数，收线程编号），由 server.py 装上
 COMMAND_PREVIEW_CHARS = 8000   # 命令要能在任务卡里看全，其余参数只留预览
 
 
@@ -61,6 +62,11 @@ def _tell_open_pages(tid: str) -> None:
             conversations.bump_rev(tid)
         except Exception as exc:   # 别的页面晚一点看到，不影响这一轮
             _log.warning("对话 %s 的版本号没加上：%s", tid, exc)
+        for then in AFTER_RUN:
+            try:
+                then(tid)
+            except Exception as exc:
+                _log.warning("对话 %s 这一轮的收尾没做完：%s", tid, exc)
 
     try:
         loop = asyncio.get_running_loop()

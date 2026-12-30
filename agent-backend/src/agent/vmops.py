@@ -7,7 +7,7 @@
 """
 import logging
 
-from agent import db, runctx, vmprovider
+from agent import db, grants, runctx, vmprovider
 from agent.policy import approval
 
 _log = logging.getLogger(__name__)
@@ -39,8 +39,8 @@ def _authorize(backend: str, action: str, env: str, payload: dict) -> str | None
             level = levels.get(f"caller:{CALLER}", levels.get("default", approval.DEFAULT_LEVEL))
             verdict, reason = approval.decide_call(level, allowed, action)
             if verdict == "ask":
-                ok = c.execute("select 1 from approved_commands where cmd_sha256=%s", (sha,)).fetchone()
-                verdict, reason = approval.decide_call(level, allowed, action, bool(ok))
+                ok = grants.spend(c, runctx.approval_id(), sha, "executor")
+                verdict, reason = approval.decide_call(level, allowed, action, ok)
             c.execute("insert into vm_audit (caller, action, env, backend, level, verdict, reason, content_sha256, "
                       "thread_id) values (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                       (CALLER, action, env, backend, level, verdict, reason, sha, runctx.thread_id() or None))
@@ -67,9 +67,12 @@ def _call(action: str, env: str, payload: dict, fn) -> dict:
         return {"error": str(exc)[:300]}
 
 
-def execute(env: str, cmd: str, session: str | None) -> dict:
+def execute(env: str, cmd: str, session: str | None, timeout: int = approval.COMMAND_DEFAULT_S) -> dict:
     """env=host 在主人的电脑上跑，是单独的动作：单独授权，没批过的一律不执行。"""
-    return _call("host_exec" if env == "host" else "sandbox_exec", env, {"cmd": cmd}, lambda p, c: p.exec(c, cmd, session=session))
+    asked = {"cmd": cmd, "timeout": timeout}
+    limit = approval.command_timeout(asked)
+    return _call("host_exec" if env == "host" else "sandbox_exec", env, asked,
+                 lambda p, c: p.exec(c, cmd, session=session, timeout=limit))
 
 
 def skills() -> dict:

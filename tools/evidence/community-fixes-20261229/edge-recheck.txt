@@ -1,0 +1,34 @@
+复验 2026-12-29 17:02:57，线上 a0f2000
+-- 从宿主机
+                      无口令                              乱写的口令                          有口令
+GET  /health          200  |  200  |  200
+GET  /policy          403（main-agent token required）  |  403（main-agent token required）  |  200
+GET  /received-bob    403（main-agent token required）  |  403（main-agent token required）  |  200
+GET  /received-alice  403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /chat            403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /ask-bob         403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /ask-alice       403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /propose-alice   403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /send-alice      403（main-agent token required）  |  403（main-agent token required）  |  403（approval hash does not match payload (content changed after approval)）
+-- 从 bob 的容器里
+                      无口令                              乱写的口令                          有口令
+GET  /health          200  |  200  |  200
+GET  /policy          403（main-agent token required）  |  403（main-agent token required）  |  200
+GET  /received-bob    403（main-agent token required）  |  403（main-agent token required）  |  200
+GET  /received-alice  403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /chat            403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /ask-bob         403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /ask-alice       403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /propose-alice   403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /send-alice      403（main-agent token required）  |  403（main-agent token required）  |  403（approval hash does not match payload (content changed after approval)）
+-- 从 alice 的容器里
+                      无口令                              乱写的口令                          有口令
+GET  /health          200  |  200  |  200
+GET  /policy          403（main-agent token required）  |  403（main-agent token required）  |  200
+GET  /received-bob    403（main-agent token required）  |  403（main-agent token required）  |  200
+GET  /received-alice  403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /chat            403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /ask-bob         403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /ask-alice       403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /propose-alice   403（main-agent token required）  |  403（main-agent token required）  |  200
+POST /send-alice      403（main-agent token required）  |  403（main-agent token required）  |  403（approval hash does not match payload (content changed after approval)）

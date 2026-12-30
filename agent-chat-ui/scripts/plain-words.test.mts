@@ -1,5 +1,6 @@
 // 跑法：node --experimental-strip-types scripts/plain-words.test.mts
 import * as p from "../src/lib/plain-words.ts";
+import * as a from "../src/lib/approval-words.ts";
 import assert from "node:assert/strict";
 const eq=(a:any,b:any)=>assert.equal(a,b);
 eq(p.taskTitle("fork","fork 沙箱 试验用"),"复制一台电脑：试验用");
@@ -20,12 +21,12 @@ eq(p.plainStep(`执行工具 sandbox_exec：{'command': 'python3 -c "print(1)"',
 eq(p.plainStep("执行工具 list_skills：{}"),"查看有哪些技能");
 eq(p.plainStep("工具 run_skill 返回（失败）"),"使用技能：没有成功");
 eq(p.plainStep("闸门裁决 sandbox_exec：ask"),"权限检查「运行命令」：要先问你");
-eq(p.approvalContent("sandbox_exec","[env=main] skill x; rm -rf $1 [env=a]"),"skill x; rm -rf $1 [env=a]");
-eq(p.approvalContent("run_skill","[env=main] skill weather.py Seattle"),"weather.py Seattle");
-eq(p.approvalContent("sandbox_exec","[env=fork-1] ls\n$& b"),"（在复制出来的那台上，编号 fork-1）ls\n$& b");
-eq(p.approvalContent("fork_sandbox","fork_sandbox 试验用 20261228-010101-abcdef"),"试验用 20261228-010101-abcdef");
-eq(p.approvalContent("sandbox_exec","[env=host] rm -rf \"$HOME/x\" [env=main]"),"（直接在你的 Mac 上跑）rm -rf \"$HOME/x\" [env=main]");
-eq(p.approvalContent("message_peer","fork_sandbox a"),"fork_sandbox a");
+eq(a.approvalContent("sandbox_exec","[env=main] skill x; rm -rf $1 [env=a]"),"skill x; rm -rf $1 [env=a]");
+eq(a.approvalContent("run_skill","[env=main] skill weather.py Seattle"),"weather.py Seattle");
+eq(a.approvalContent("sandbox_exec","[env=fork-1] ls\n$& b"),"（在复制出来的那台上，编号 fork-1）ls\n$& b");
+eq(a.approvalContent("fork_sandbox","fork_sandbox 试验用 20261228-010101-abcdef"),"试验用 20261228-010101-abcdef");
+eq(a.approvalContent("sandbox_exec","[env=host] rm -rf \"$HOME/x\" [env=main]"),"（直接在你的 Mac 上跑）rm -rf \"$HOME/x\" [env=main]");
+eq(a.approvalContent("message_peer","fork_sandbox a"),"fork_sandbox a");
 eq(p.paceReason("刚有活动（run_started，3s 前，余温 30s）"),"3 秒前刚有活动（有新消息要处理），30 秒内仍算忙");
 eq(p.auditVerdict("DENY-sandbox-initiated"),"拦下");
 eq(p.plainToolResult("$ skill weather.py X\n9°C\n[exit=0 · 887ms · env=main]"),"$ weather.py X\n9°C");
@@ -48,7 +49,7 @@ eq(p.plainTaskText("读 /home/sandbox/a.txt 和 my_file_x"),"读 /home/sandbox/a
 // 实际跑过的命令、工具原始结果不许换词
 eq(p.plainStep("执行工具 sandbox_exec：{'command': 'echo 沙箱 sandbox_exec 子对话', 'env': 'main'}"),"运行命令：echo 沙箱 sandbox_exec 子对话");
 eq(p.plainToolResult("$ echo 沙箱\n沙箱 sandbox_exec\n[exit=0 · 8ms · env=main]"),"$ echo 沙箱\n沙箱 sandbox_exec");
-eq(p.approvalContent("sandbox_exec","[env=main] echo 沙箱 sandbox_exec"),"echo 沙箱 sandbox_exec");
+eq(a.approvalContent("sandbox_exec","[env=main] echo 沙箱 sandbox_exec"),"echo 沙箱 sandbox_exec");
 // 回报三档、补话
 eq(p.plainToolResult("已派出子对话 sub-05a5de90（agent：默认，继承等级 full，回报方式 poll：x）。"),"任务已经派出去了。做完不打扰你，下次说话时再告诉你结果。");
 eq(p.plainToolResult("已派出子对话 sub-05a5de90（agent：默认，继承等级 full，回报方式 none：x）。"),"任务已经派出去了。做完不会回来报告，结果看右侧面板。");

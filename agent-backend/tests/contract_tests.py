@@ -142,7 +142,7 @@ def down(*a, **k):
 
 gate.db.connect = down
 check("库连不上：等级查不到、批文查不到、改等级也不改",
-      (gate.effective_level(), gate.is_approved("x"), "没有改" in level.invoke({"level": "sealed"})), (None, None, True))
+      (gate.effective_level(), gate.standing_approval("x"), "没有改" in level.invoke({"level": "sealed"})), (None, None, True))
 
 # ---- 6 sentinel：身份只看口令
 for i, k in enumerate(("EDGE", "RUNTIME", "BOB", "ALICE")):
@@ -188,10 +188,11 @@ check("主 agent 口令 → 命令放行（不自报也行）", ask("/call", {k:
 check("审计与策略只给主 agent 看", [ask("/policy", token=t)[0] for t in (None, "tok-ALICE", "tok-EDGE")], [403, 403, 200])
 n = len(done)
 S.policy_store.CURRENT["levels"] = {"default": "ask"}
-S.approval_store.command_approved = lambda d: d == P.digest("[env=main] id")
-check("ask：批过的命令放行", ask("/call", run, "tok-EDGE")[0], 200)
+S.approval_store.spend_command = lambda grant, d: (grant, d) == ("7", P.digest("[env=main] id"))
+check("ask：批过的命令放行", ask("/call", {**run, "approval": "7"}, "tok-EDGE")[0], 200)
+check("ask：只有内容对得上、没说是哪条批文 → 拒", ask("/call", run, "tok-EDGE")[0], 403)
 check("ask：没批过的拒绝", ask("/call", {**run, "payload": {"cmd": "rm"}}, "tok-EDGE")[1].get("reason"), "level_ask_unapproved")
-S.approval_store.command_approved = down
+S.approval_store.spend_command = down
 check("ask：批文查不到 → 拒", ask("/call", run, "tok-EDGE")[0], 502)
 S.policy_store.CURRENT.update(levels={"default": "乱写"})
 check("不认识的等级 → 按 sealed", ask("/call", run, "tok-EDGE")[1].get("reason"), "denied_level_sealed")

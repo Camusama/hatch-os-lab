@@ -1,0 +1,24 @@
+######## s3 01a2c44d-a44a-716a-8970-d7e6626684ea
+16:17:08.317 run_started 01a2c44e-ccd2
+16:17:12.106 tool_gated  allow level main
+16:17:24.652 tool_executed 01a2c44e-d867 $ sleep 12; echo 睡醒了 ⏎ 睡醒了 ⏎  ⏎ [exit=0 · 12008ms · session=main · env=main]
+16:17:26.436 run_finished 01a2c44e-ccd2
+16:17:26.826 run_started 01a2c44f-1524
+16:17:28.756 run_finished 01a2c44f-1524
+######## s6 01a2c44d-a5a5-7239-a915-b94cc6a0bb98
+16:17:45.952 run_started 01a2c44f-5fbd
+16:17:49.449 tool_gated  allow level main
+16:18:03.950 tool_executed 01a2c44f-6bbc $ sleep 14; echo 睡醒了 ⏎ 睡醒了 ⏎  ⏎ [exit=0 · 14009ms · session=main · env=main]
+16:18:05.322 run_finished 01a2c44f-5fbd
+16:18:06.113 run_started 01a2c44f-ae99
+16:18:07.641 run_finished 01a2c44f-ae99
+######## s7 01a2c44d-a702-7280-9fb9-e0c4b1ffbd11
+16:18:18.228 run_started 01a2c44f-dde9
+16:18:21.786 tool_gated  ask main acc19fbb823febf7
+16:18:21.802 interrupted 01a2c44f-e9a9
+16:18:21.842 run_finished 01a2c44f-dde9
+16:18:22.789 run_started 01a2c44f-efbf
+16:18:23.510 tool_gated  allow owner_approved main acc19fbb823febf7
+16:18:26.367 run_finished 01a2c44f-efbf
+16:18:29.003 run_started 01a2c450-07f5
+16:18:31.227 run_finished 01a2c450-07f5

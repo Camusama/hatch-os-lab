@@ -5,7 +5,6 @@ import json
 import os
 import pathlib
 import sys
-import tempfile
 import threading
 import time
 
@@ -14,7 +13,7 @@ DSN = os.environ["TEST_DATABASE_URL"]
 assert "127.0.0.1" in DSN, "只许对着本地一次性库跑"
 os.environ.update(DATABASE_URL=DSN, SUBAGENT_BASE_URL="http://127.0.0.1:9", AGENT_LOOP_EVENTS_FILE=os.devnull)
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import arch_status, child_reports, computes, conversations, db, forks, lg_client, mailbox, maintenance, runctx, schema, subconversations, tasks, vmops, vmprovider  # noqa: E402
+from agent import arch_status, child_reports, computes, conversations, db, forks, grants, lg_client, mailbox, maintenance, routines, runctx, schema, subconversations, tasks, vmops, vmprovider  # noqa: E402
 from agent.policy import approval  # noqa: E402
 
 BAD = 0
@@ -198,7 +197,15 @@ last = lambda: q("select action, backend, level, verdict, reason from vm_audit o
 check("默认等级放行，并留下审计", (vmops.execute("main", "ls", None)["output"], last()), ("ok", ("sandbox_exec", "fake", "approve-for-me", "allow", "level")))
 q("update approval_levels set level='ask' where subject='default'")
 check("ask 没批过：不执行，审计记下", ("error" in vmops.execute("main", "rm x", None), last()[2:], len(ran)), (True, ("ask", "ask", "needs_approval"), 1))
-q("insert into approved_commands (cmd_sha256) values (%s)", approval.digest("[env=main] rm x"))
+
+
+def approve(content, place="sandbox"):
+    """当作主人批过「本对话内」，闸门已经放行，批文编号交到了 runctx。"""
+    with db.connect() as c:
+        runctx.use_approval(grants.give(c, approval.digest(content), action="x", content=content, scope="thread", conversation="s", place=place, ask_key="k"))
+
+
+approve("[env=main] rm x")
 check("批过：执行", vmops.execute("main", "rm x", None).get("output"), "ok")
 q("insert into approval_levels values ('caller:main-agent','sealed')")
 check("封住：只读的也不许", "error" in vmops.skills() and last()[4] == "sealed")
@@ -239,15 +246,16 @@ q("insert into conversations (thread_id, kind, title) values ('k3','side','新�
 check("别的对话切过之后，新对话仍从沙箱开始", (computes.switch("k", "host"), now("k3"), now("k2"))[1:], ("sandbox", "sandbox"))
 computes.switch("k", "sandbox")
 runctx.thread_id, runctx.sub_id = real_tid, real_sub
-os.environ["HOST_WORKSPACE"] = tempfile.mkdtemp()
+# 真连接器走一遍在 connector_db_tests.py；这里只看授权与审计
+vmprovider._host.exec = lambda c, cmd, session=None, timeout=15: {"exit": 0, "output": "hi\n", "ms": 1}
 n = len(ran)
 for lvl in ("full", "approve-for-me", "ask"):
     q("update approval_levels set level=%s where subject='default'", lvl)
     check(f"本地电脑，{lvl} 档没批过：执行层自己也不执行，审计写明端", ("error" in vmops.execute("host", "echo hi", None), last()),
           (True, ("host_exec", "host", lvl, "ask", "needs_approval")))
-q("insert into approved_commands (cmd_sha256) values (%s)", approval.digest("[env=main] echo hi"))
+approve("[env=main] echo hi")
 check("沙箱那边批过的不算", "error" in vmops.execute("host", "echo hi", None))
-q("insert into approved_commands (cmd_sha256) values (%s)", approval.digest("[env=host] echo hi"))
+approve("[env=host] echo hi", "host")
 check("批过才跑，审计写明端", (vmops.execute("host", "echo hi", None)["output"], last(), q("select env from vm_audit order by id desc limit 1")),
       ("hi\n", ("host_exec", "host", "ask", "allow", "exempt"), [("host",)]))
 q("update approval_levels set level='sealed' where subject='default'")
@@ -257,6 +265,30 @@ check("全程没有碰沙箱后端", len(ran), n)
 computes.switch("k", "host")
 conversations.delete_conversation("k")
 check("删对话：选的端一起删", q("select count(*) from thread_compute where thread_id='k'"), [(0,)])
+
+# ---- 定时任务的管理
+q("update routines set next_due = now() + interval '5 hours', last_error='x' where name='daily-brief'")
+for n in range(7):
+    q("insert into loop_events (thread_id, kind, payload) values ('-', 'routine', %s)", json.dumps({"routine": "daily-brief", "outcome": "succeeded", "trigger": "schedule", "wrote": True, "summary": f"第{n}份"}))
+q("insert into loop_events (thread_id, kind, payload) values ('-', 'routine', '{\"routine\": \"别的\", \"outcome\": \"failed\"}')")
+one = lambda: next(r for r in routines.listing() if r["name"] == "daily-brief")  # noqa: E731
+check("列表：名字、开着、最近五次从新到旧，不混别的任务", (one()["title"], one()["enabled"], [r["summary"] for r in one()["runs"]]), ("每日简报", True, [f"第{n}份" for n in (6, 5, 4, 3, 2)]))
+hours = lambda: q("select round(extract(epoch from next_due - now()) / 3600) from routines where name='daily-brief'")[0][0]  # noqa: E731
+check("暂停：不再到期，也没有下次时间", (routines.manage("daily-brief", "pause"), one()["enabled"], one()["next_due"]), (({"ok": True}, 200), False, None))
+q("update routines set next_due = now() - interval '3 days'")
+with db.connect() as c:
+    check("暂停着就算过了点也不跑", routines.due(c), [])
+check("暂停着不能立即运行，照实说", (routines.manage("daily-brief", "run")[1], routines.make_due_now("daily-brief")), (409, False))
+check("恢复：早过了点的从现在重新数一个周期，不突然跑", (routines.manage("daily-brief", "resume")[1], one()["enabled"], hours()), (200, True, 24))
+routines.manage("daily-brief", "resume")
+q("update routines set next_due = now() + interval '5 hours'")
+routines.manage("daily-brief", "resume")
+check("本来就开着，再点恢复不改时间", hours(), 5)
+with db.connect() as c:
+    before_run = routines.due(c)
+check("立即运行：马上到期，记着是手动点的", (before_run, routines.manage("daily-brief", "run")[1], routines._claim("daily-brief")[3]), ([], 200, "manual"))
+check("正在跑：标出来，再点不重复启动", (one()["running"], routines.manage("daily-brief", "run")[1]), (True, 409))
+check("没有的任务、乱写的动作", (routines.manage("没有", "run")[1], routines.manage("daily-brief", "delete")[1]), (404, 400))
 
 # ---- 复制：登记、上限、清理
 made = []

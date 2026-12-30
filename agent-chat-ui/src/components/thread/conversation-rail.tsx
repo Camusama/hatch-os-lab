@@ -2,15 +2,22 @@
 
 import { useQueryState } from "nuqs";
 import { useState } from "react";
-import { CalendarClock, MessageSquare, Plus, Star, Trash2 } from "lucide-react";
-import { type Conversation, isFinished } from "@/lib/api/hub";
+import { CalendarClock, MessageSquare, Plus, Star } from "lucide-react";
+import { type Conversation } from "@/lib/api/hub";
 import { cn } from "@/lib/utils";
 import { useHub } from "@/providers/hub";
 import { SettingsPanel } from "@/components/settings-panel";
 import { COLUMN, drawerStyle } from "./side-drawer";
 import { CloseDrawerButton } from "./side-drawer-buttons";
+import {
+  ActivityMark,
+  DeleteSideControl,
+  RenameButton,
+  RenameInput,
+  UnfinishedBadge,
+} from "./rail-row-parts";
 
-/** 左栏：主对话在最上面，下面是定时任务的对话（只读，不可删），再下面是侧聊，+ 新建一条空白侧聊；侧聊可删除（主对话不可删）。1280 以下是抽屉。 */
+/** 左栏：主对话在最上面，下面是定时任务的对话（只读，不可删），再下面是侧聊，+ 新建一条空白侧聊；侧聊可改名、可删除（主对话不行）。1280 以下是抽屉。 */
 export function ConversationRail({
   open,
   onClose,
@@ -79,9 +86,11 @@ export function ConversationRail({
 
 /** 侧聊一组：标题、新建按钮、可删除的列表 */
 function SideChats({ onNavigate }: { onNavigate: () => void }) {
-  const { sides, createSide, deleteSide, pendingSideId } = useHub();
+  const { sides, createSide, deleteSide, renameSide, pendingSideId } = useHub();
   /** 正在问「删除这条侧聊？」的那一条，同时只有一条 */
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  /** 正在改名的那一条，同时只有一条 */
+  const [renamingId, setRenamingId] = useState<string | null>(null);
   return (
     <>
       <div className="mt-4 flex items-center justify-between px-2.5 pb-1">
@@ -107,6 +116,18 @@ function SideChats({ onNavigate }: { onNavigate: () => void }) {
         {sides.map((side) => {
           const id = side.thread_id;
           const deletable = id !== pendingSideId;
+          if (renamingId === id)
+            return (
+              <RenameInput
+                key={id}
+                id={id}
+                title={side.title}
+                onDone={(title) => {
+                  setRenamingId(null);
+                  if (title) void renameSide(id, title);
+                }}
+              />
+            );
           return (
             <div
               key={id}
@@ -119,6 +140,12 @@ function SideChats({ onNavigate }: { onNavigate: () => void }) {
                 icon={<MessageSquare className="size-4 shrink-0" />}
                 deletable={deletable}
               />
+              {deletable && confirmingId !== id && (
+                <RenameButton
+                  id={id}
+                  onClick={() => setRenamingId(id)}
+                />
+              )}
               {deletable && (
                 <DeleteSideControl
                   id={id}
@@ -170,83 +197,13 @@ function RailItem({
         "text-ink-secondary hover:bg-menu-hover hover:text-ink flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] transition-colors",
         selected && "bg-raised text-ink hover:bg-raised",
         // 删除按钮常显时给它让出位置，不压标题和角标
-        deletable && "pr-12 xl:[@media(hover:hover)]:pr-2.5",
+        deletable && "pr-20 xl:[@media(hover:hover)]:pr-2.5",
       )}
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{conversation.title}</span>
+      <ActivityMark threadId={conversation.thread_id} />
       <UnfinishedBadge threadId={conversation.thread_id} />
     </button>
-  );
-}
-
-/** 这条对话派出去、还没结束的任务数；有等主人处理的就变色。 */
-function UnfinishedBadge({ threadId }: { threadId: string }) {
-  const { tasks } = useHub();
-  const unfinished = tasks.filter(
-    (t) => t.conversation_id === threadId && !isFinished(t.status),
-  );
-  if (unfinished.length === 0) return null;
-  const waiting = unfinished.some((t) => t.status === "waiting_user");
-  return (
-    <span
-      data-testid={`rail-badge-${threadId}`}
-      className={cn(
-        "ml-auto rounded-full px-1.5 text-[11px] leading-[18px] font-medium tabular-nums",
-        waiting ? "bg-warning/15 text-warning" : "bg-brand/15 text-brand",
-      )}
-    >
-      {unfinished.length}
-    </span>
-  );
-}
-
-/** 侧聊右边的垃圾桶；点了先在原地问一句。 */
-function DeleteSideControl({
-  id,
-  confirming,
-  onAsk,
-  onCancel,
-  onConfirm,
-}: {
-  id: string;
-  confirming: boolean;
-  onAsk: () => void;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  if (!confirming)
-    return (
-      <button
-        data-testid={`rail-delete-${id}`}
-        title="删除这条侧聊"
-        aria-label="删除这条侧聊"
-        onClick={onAsk}
-        className="text-ink-tertiary hover:text-danger hover:bg-menu-active absolute top-1/2 right-0 flex size-9 -translate-y-1/2 items-center justify-center rounded-md p-1 xl:[@media(hover:hover)]:right-2 xl:[@media(hover:hover)]:size-[22px] xl:[@media(hover:hover)]:not-group-hover:not-focus:opacity-0"
-      >
-        <Trash2 className="size-3.5" />
-      </button>
-    );
-  return (
-    <div
-      data-testid={`rail-confirm-${id}`}
-      className="bg-raised absolute inset-0 flex items-center justify-end gap-1 rounded-lg px-2 text-xs"
-    >
-      <span className="text-ink-secondary mr-auto pl-1">删除这条侧聊？</span>
-      <button
-        data-testid={`rail-delete-yes-${id}`}
-        className="bg-danger h-8 rounded-md px-3 py-1 text-white hover:opacity-90 xl:[@media(hover:hover)]:h-auto xl:[@media(hover:hover)]:px-2"
-        onClick={onConfirm}
-      >
-        删除
-      </button>
-      <button
-        data-testid={`rail-delete-no-${id}`}
-        className="hover:bg-menu-active h-8 rounded-md px-3 py-1 xl:[@media(hover:hover)]:h-auto xl:[@media(hover:hover)]:px-2"
-        onClick={onCancel}
-      >
-        取消
-      </button>
-    </div>
   );
 }

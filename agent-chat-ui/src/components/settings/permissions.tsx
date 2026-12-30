@@ -12,6 +12,7 @@ import {
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, Row } from "./parts";
+import { StandingApprovalsCard } from "./standing-approvals";
 
 function LevelSelect({
   label,
@@ -202,6 +203,7 @@ export function PermissionsSection({ sys }: { sys: Sys }) {
   return (
     <div>
       <ApprovalLevelsCard sys={sys} />
+      <StandingApprovalsCard sys={sys} />
       <p className="text-muted-foreground mb-3 text-sm">
         每个角色能做什么是固定好的，超出范围的当场拦下并记录。下面是现在的规定。
       </p>

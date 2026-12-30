@@ -3,6 +3,8 @@
 逐跳时限由内到外递增，让最里面那层自己报超时：
   命令    sandbox t < sentinel t+5 < edge t+10 < 编排层 t+15
   检查点  sentinel 120 < edge 130 < 编排层 140
+  审查    模型 10 < sentinel 等安全检查 12 < runtime 14 < sentinel 等审查 16 < peer 18 < edge 20 < 编排层 25
+  投递    edge 等收方 10 < sentinel 12 < peer 18 < edge 20 < 编排层 25
 """
 import json
 import os
@@ -12,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import approval
 from sandbox_zone import MAIN_SANDBOX
 
 HOSTSVC = "http://hostsvc:8003"
@@ -24,6 +27,8 @@ HOME_API_TOKEN = os.environ.get("HOME_API_TOKEN", "")
 TRIES = 3
 RETRY_PAUSE_S = 0.6
 CHECKPOINT_TIMEOUT_S = 120
+SAFETY_TIMEOUT_S, REVIEW_TIMEOUT_S = 12, 16
+DELIVER_TIMEOUT_S = 12
 
 # 会改动沙箱的动作走 POST；只读的走 GET
 SANDBOX_POSTS = {"sandbox_exec": "/exec", "sandbox_skill_save": "/skills",
@@ -46,10 +51,18 @@ def call(url, obj, headers=None):
             time.sleep(RETRY_PAUSE_S)
 
 
+def call_once(url, obj, timeout, headers=None):
+    """不在这里重发的请求：要么另有重试（发件箱），要么慢，重发三遍会让上游先超时。"""
+    with urllib.request.urlopen(_json_request(url, obj, headers=headers), timeout=timeout) as r:
+        return json.loads(r.read())
+
+
 def call_host_action(action, payload):
     """不碰沙箱和检查点的几个动作；不认识的返回 None。"""
-    if action in ("infer", "safety"):
-        return call(f"{HOSTSVC}/{action}", payload)
+    if action == "infer":
+        return call(f"{HOSTSVC}/infer", payload)
+    if action == "safety":
+        return call_once(f"{HOSTSVC}/safety", payload, SAFETY_TIMEOUT_S)
     if action == "verify_proof":
         # peer 收到别的 peer 的投递时，自己够不着 authd，
         # 只能请 sentinel 转问 authd 验明证明（连接钥匙在 authd 手里）
@@ -71,11 +84,8 @@ def call_sandbox_action(action, sandbox, payload):
 
 
 def exec_timeout(payload):
-    """命令自己的时限，口径与 sandbox 的 run_command 一致：默认 15，夹在 1–60 秒。"""
-    try:
-        return max(1, min(int(payload.get("timeout", 15)), 60))
-    except (TypeError, ValueError):
-        return 15
+    """命令自己的时限，口径与 sandbox 的 run_command 一致。"""
+    return approval.command_timeout(payload)
 
 
 def call_sandbox(url, payload):

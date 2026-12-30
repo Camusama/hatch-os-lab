@@ -3,7 +3,7 @@ import re
 
 from langchain_core.tools import tool
 
-from agent import cells, edge_client
+from agent import approval_cards, cells, edge_client
 from agent.policy import approval
 from agent.tools import spec
 
@@ -46,7 +46,8 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
         asleep = cells.ensure_awake(f"peer-{name}")
         if asleep:
             return asleep
-    prop = edge_client.request(f"/propose-{peer}", {"payload": content, "to": to}, main_agent=True)
+    prop = edge_client.request(f"/propose-{peer}", {"payload": content, "to": to}, main_agent=True,
+                               timeout=PEER_TIMEOUT_S)
     if "error" in prop:
         return f"提议失败：{prop}"
     if prop.get("decision") == "approved":
@@ -70,11 +71,15 @@ def _owner_approves(peer: str, to: str, content: str, prop: dict) -> bool:
     code = _card_code(peer, to, prop["hash"])
     while True:
         answer = interrupt({"type": "approval_request", "peer": peer, "to": to, "content": content,
-                            "hash": code, "reason": prop.get("reason", "")})
+                            "hash": code, "reason": prop.get("reason", ""),
+                            **approval_cards.facts(None, ("once",))})   # 批文绑着这条内容、只能发一次，没有更长的范围
         if not isinstance(answer, dict) or answer.get("decision") != "approve":
             return False
         if answer.get("hash") == code:
             return True
+
+
+PEER_TIMEOUT_S = 25   # 提议要等小模型审查，发送要等投递；逐跳时限见 services/sentinel/forward.py
 
 
 def _card_code(peer: str, to: str, content_hash: str) -> str:
@@ -92,8 +97,11 @@ def _register_decision(content: str, to: str, content_hash: str, decision: str) 
 def _send(peer: str, to: str, content: str, content_hash: str, passed: str) -> str:
     """凭内容哈希发送并投递。passed 是放行的依据，开头这几个字也是「办成了」的判据（见 track）。"""
     sent = edge_client.request(f"/send-{peer}", {"payload": content, "approval_hash": content_hash, "to": to},
-                               main_agent=True)
+                               main_agent=True, timeout=PEER_TIMEOUT_S)
     if "error" in sent:
         return f"{passed}，但发送失败，没有送达：{sent}"
     cells.touch(f"peer-{peer}")
+    if not sent.get("delivered"):
+        return (f"{passed}，但对方暂时收不到，还没有送达。消息已经存进发件箱，系统会自动重试，最多一天；"
+                f"不要重发，照实告诉用户还没送到。消息编号 {sent.get('message_id')}")
     return f"{passed}，已发送并投递。内容哈希 {content_hash[:16]}…，回执：{sent}"

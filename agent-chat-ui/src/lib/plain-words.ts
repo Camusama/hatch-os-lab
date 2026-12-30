@@ -84,6 +84,7 @@ const RESULT_PHRASES: [RegExp, string | ((...m: string[]) => string)][] = [
   [/^cell 唤醒(失败|超时)：[\s\S]*$/, "没有执行：要用的电脑没能启动。"],
   [/^(审查通过|用户已批准)，已发送并投递。[\s\S]*$/, "消息已经送达。"],
   [/^(审查通过|用户已批准)，但发送失败，没有送达：[\s\S]*$/, "消息没有送达：发送时出错了。"],
+  [/^(审查通过|用户已批准)，但对方暂时收不到，还没有送达。[\s\S]*$/, "消息还没送到：对方暂时收不到。已经存好，会自动重试，最多一天。"],
   [/^用户拒绝了这条消息，未发送[\s\S]*$/, "没有发送：你拒绝了这条消息。"],
   [/^(提议|批准登记)失败：[\s\S]*$/, "消息没有发出去：发送前的检查没有完成。"],
   [/^问 (\S+) 出错：[\s\S]*$/, "没有问到 $1：对方没有回应。"],
@@ -223,26 +224,6 @@ export function plainStep(label: string): string {
   for (const [re, to] of STEP_PHRASES) if (re.test(label)) return label.replace(re, to as any);
   return label;
 }
-
-/** 审批卡上的内容：命令和正文必须一字不少，只换掉后台加的前缀 */
-export function approvalContent(action: unknown, content: unknown): string {
-  const s = String(content ?? "");
-  let m: RegExpExecArray | null;
-  if (action === "fork_sandbox" && (m = /^fork_sandbox ([\s\S]*?)\s*$/.exec(s))) return m[1];
-  if (action === "drop_fork" && (m = /^drop_fork (\S+)$/.exec(s))) return `编号 ${m[1]}`;
-  if ((action === "sandbox_exec" || action === "run_skill") && (m = /^\[env=([^\]]*)\] ([\s\S]*)$/.exec(s))) {
-    const body = action === "run_skill" ? m[2].replace(/^skill /, "") : m[2];
-    if (m[1] === "host") return `（直接在你的 Mac 上跑）${body}`;
-    if (m[1] === "cloud") return `（在云端机器上）${body}`;
-    return m[1] === "main" ? body : `（在复制出来的那台上，编号 ${m[1]}）${body}`;
-  }
-  return s;
-}
-
-export const approvalReason = (reason: unknown) =>
-  /^当前审批等级 ask：/.test(String(reason ?? ""))
-    ? "审批等级是「动手前都先问你」。批准过一次后，同样的内容不再问。"
-    : String(reason ?? "");
 
 /* ---------------------------------------------------------------- 设置页 */
 

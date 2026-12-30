@@ -157,6 +157,22 @@ r = decide({A: YES}, tid="down")
 db.connect = real
 check("决定存不下就不放行", (r.status_code, r.json()["error"], ran), (503, "decision_not_saved", []))
 
+# ---- 范围和决定写在同一行；过期、没给的范围不放行
+now = dt.datetime.now(dt.timezone.utc)
+face = {"type": "approval_request", "hash": "h", "expires_at": (now + dt.timedelta(minutes=5)).isoformat(), "options": [{"scope": "once"}, {"scope": "thread"}]}
+faces = {A: face, B: {**face, "expires_at": (now - dt.timedelta(seconds=1)).isoformat()}, C: {"type": "approval_request", "hash": "h"}}
+lg_client.get = lambda path, timeout=30: {"tasks": [{"interrupts": [{"id": i, "value": v} for i, v in faces.items()]}]} if path.endswith("/state") else []
+ran.clear()
+wide = lambda s: {**YES, "scope": s}  # noqa: E731
+check("卡上没给的范围不收", ([decide({A: wide(s)}, tid="f").json()["error"] for s in ("always", "乱写")], ran), (["scope_not_offered"] * 2, []))
+check("给了的范围收下，和决定在同一行", (decide({A: wide("thread")}, tid="f").status_code, q("select decision, scope from card_decisions where thread_id='f'")), (200, [("approve", "thread")]))
+check("没写范围就是只这一次；拒绝没有范围", (decide({A: YES}, tid="f1").status_code, decide({A: NO}, tid="f2").status_code, q("select thread_id, scope from card_decisions where thread_id in ('f1','f2') order by 1")), (200, 200, [("f1", "once"), ("f2", None)]))
+r = decide({B: wide("once")}, tid="f")
+check("过期的卡批不动，决定不留下", (r.status_code, r.json()["error"], q("select 1 from card_decisions where card_id=%s and thread_id='f'", B)), (409, "card_expired", []))
+check("过期的卡还能拒绝，好让对话接着走", decide({B: NO}, tid="f").status_code, 200)
+check("改版前弹的旧卡：能批一次，不能批更宽", (decide({C: wide("always")}, tid="f").json()["error"], decide({C: YES}, tid="f").status_code), ("scope_not_offered", 200))
+check("一共放行了这几次", len(ran), 5)
+
 # ---- 右侧面板
 q("insert into conversations (thread_id, kind, title) values ('p','side','侧聊')")
 q("insert into subconversations (id, parent_thread_id, child_thread_id, task, status) values ('s1','p','child','算数','running')")

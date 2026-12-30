@@ -5,6 +5,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from agent import runctx
+
 DEFAULT_URL = "http://localhost:18088"
 
 
@@ -17,6 +19,8 @@ def request(path: str, obj: dict | None, main_agent: bool = False,
     headers = {"Content-Type": "application/json"}
     if main_agent:   # 除了 /health 都是主 agent 专属，要带口令
         headers["X-Main-Agent-Token"] = os.environ.get("MAIN_AGENT_TOKEN", "")
+        if runctx.approval_id():   # sentinel 自己还要核一遍批文，告诉它是哪一条
+            headers["X-Approval-Id"] = str(runctx.approval_id())
     req = urllib.request.Request(url() + path, method=method, headers=headers,
                                  data=None if obj is None else json.dumps(obj).encode())
     try:

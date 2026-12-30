@@ -12,10 +12,10 @@ from __future__ import annotations
 from typing import Any, NotRequired
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
-from langchain_core.runnables import RunnableConfig
+from langchain_core.runnables import RunnableConfig, RunnableLambda
 from langgraph.prebuilt.chat_agent_executor import AgentState
 
-from agent import attachments, loop_events, mailbox
+from agent import attachments, dispatch, loop_events, mailbox
 from agent.compaction import bound_tool_views, fold_if_needed, view_from_record
 from agent.loop_callbacks import LoopEventHandler
 from agent.loop_settings import SETTINGS, tool_error_text, wrapup_note
@@ -70,10 +70,19 @@ def build_llm(base_url: str, api_key: str, model: str):
                       timeout=SETTINGS.model_timeout_s, max_retries=SETTINGS.model_max_retries)
 
 
+def marking_model(llm, tools):
+    """绑好工具的模型，后面接一步：给「已派出」这类过程话打标记。按「每次现取模型」的写法交给预制图，图的节点不变。"""
+    def mark(message, config: RunnableConfig):
+        return dispatch.mark_commentary(message, (config.get("configurable") or {}).get("thread_id"))
+
+    marked = llm.bind_tools(tools) | RunnableLambda(mark)
+    return lambda state, runtime: marked
+
+
 def build_agent(llm, tools, prompt, *, engine="langgraph", checkpointer=None, summary_llm="same"):
     """create_react_agent + 压缩钩子 + 显式步数上限 + 事件采集。"""
     from langgraph.prebuilt import ToolNode, create_react_agent
-    agent = create_react_agent(llm, tools=ToolNode(tools, handle_tool_errors=tool_error_text), prompt=prompt,
+    agent = create_react_agent(marking_model(llm, tools), tools=ToolNode(tools, handle_tool_errors=tool_error_text), prompt=prompt,
                                state_schema=OmbState,
                                pre_model_hook=make_pre_model_hook(llm if summary_llm == "same" else summary_llm),
                                checkpointer=checkpointer)

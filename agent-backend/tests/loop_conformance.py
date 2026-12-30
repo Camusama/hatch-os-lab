@@ -120,8 +120,8 @@ def t2_ask_gate_interrupt():
     BODY.clear()
     saved = []
     G.effective_level = lambda: "ask"  # noqa: E731
-    G.is_approved = lambda sha: False
-    G.remember_approval = lambda sha, action: saved.append((sha, action))
+    G.standing_approval = lambda sha: False
+    G.remember_approval = lambda sha, action, content, scope: saved.append((sha, action, scope)) or 1
     model = FakeModel(messages=iter([
         tc_ai("gated_exec", {"command": "echo hi"}, "c1"),
         AIMessage(content="final2"),
@@ -143,8 +143,8 @@ def t2_ask_gate_interrupt():
     check("T2 INV-02 hash == sha256(content)",
           payload.get("hash") == expect_hash, payload.get("hash", "")[:16])
     r2 = agent.invoke(Command(resume={"decision": "approve"}), config=cfg)
-    check("T2 INV-02 批准后执行体恰好运行一次、豁免同 hash 落库一次",
-          BODY == ["echo hi"] and saved == [(expect_hash, "sandbox_exec")]
+    check("T2 INV-02 批准后执行体恰好运行一次、批文同 hash 落库一次、没说范围就是只这一次",
+          BODY == ["echo hi"] and saved == [(expect_hash, "sandbox_exec", "once")]
           and r2["messages"][-1].content == "final2",
           f"BODY={BODY} saved={saved}")
 
@@ -206,7 +206,7 @@ class FakeProvider:
     def __init__(self):
         self.exec_calls = []
 
-    def exec(self, cell, command, session=None):
+    def exec(self, cell, command, session=None, timeout=15):
         self.exec_calls.append((cell, command, session))
         return {"exit": 0, "output": "fake-output", "ms": 7}
 
@@ -223,7 +223,8 @@ def t6_provider_boundary():
     run = next(t for t in TOOLS if t.name == "sandbox_exec")
     out = run.invoke({"command": "echo hi"})
     check("T6 INV-05 换 provider 不改上层：先授权审计，再经 provider.exec，结果形状合规",
-          seen == [(fake.name, "sandbox_exec", "main")] and fake.exec_calls == [("sandbox", "echo hi", "main")]
+          seen == [(fake.name, "sandbox_exec", "main")] and fake.exec_calls == [("sandbox", "echo hi", "main@")]   # 窗口按对话分开，这里没有对话
+         
           and "fake-output" in out and "[exit=0 · 7ms · session=main · env=main]" in out,
           out.replace("\n", " ")[:120])
     vmops._authorize = lambda *a: "没有得到批准"
@@ -263,8 +264,8 @@ def t8_gate_events_and_switch():
               len(a) == 1 and a[0]["payload"]["verdict"] == "deny" and a[0]["payload"]["action"] == "sandbox_exec",
               json.dumps(a[0], ensure_ascii=False)[:150] if a else "")
         G.effective_level = lambda: "ask"  # noqa: E731
-        G.is_approved = lambda sha: False
-        G.remember_approval = lambda sha, action: None
+        G.standing_approval = lambda sha: False
+        G.remember_approval = lambda sha, action, content, scope: 1
         ag = create_react_agent(FakeModel(messages=iter([
             tc_ai("gated_exec", {"command": "echo hi"}, "c1"), AIMessage(content="f")])),
             tools=[gated_exec], checkpointer=MemorySaver())

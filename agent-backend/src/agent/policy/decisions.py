@@ -81,7 +81,7 @@ def split_cards(cards: list[dict]) -> tuple[list[dict], list[dict]]:
 # ------------------------------------------------------------------ 子对话终态
 NOT_DONE = "没办成："
 WORK_LIMIT_S = 600
-APPROVAL_WAIT_S = 3 * 24 * 3600   # 与 OpenMausBot 的 inputWaitMs 一致
+APPROVAL_WAIT_S = 3 * 24 * 3600   # 与 OpenMausBot 的 inputWaitMs 一致；任务的审批卡同样到这时失效
 
 
 @dataclass(frozen=True)

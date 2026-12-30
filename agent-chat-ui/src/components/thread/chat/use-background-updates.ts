@@ -16,7 +16,7 @@ export function reopenThread(
 
 /**
  * 有些内容不是这个页面收着流得来的：子对话的结果卡、主对话的合成答复、别的页面上发起的那一轮。
- * 对话的版本号变了就重读一次；正在回复或有消息排队（busy）时先等它结束，不打断。
+ * 对话的版本号变了就重读一次；正在回复（busy）时先等它结束，不打断。
  * 自己这一轮结束也会让版本号变，页面上已经是最新的（isUpToDate）就不重读，免得闪一下。
  */
 export function useBackgroundUpdates({

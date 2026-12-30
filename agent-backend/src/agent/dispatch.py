@@ -29,6 +29,8 @@ ASK_PREFIX = "【任务提问】"
 # 结果怎么回来，派的时候三选一（对照 OpenMausBot 的 Assignment.reply）
 REPLIES = {"resume": "做完自动送回来并唤醒你", "poll": "做完不唤醒你，结果放进收件箱等你读",
            "none": "单向派出，做完什么都不回"}
+COMMENTARY = "commentary"     # 过程话：「已派出」这类。正式答复没有标记
+TASK_REPORT = "task_report"   # 任务自己送回来的结果卡：不是对用户那句话的直接答复
 AMEND_MISSED = "\n\n（中途补的话没来得及用上。）"
 RESULT_MAX_CHARS = 2000   # 每个任务的汇报，登记和给主对话看的都最多这么长
 
@@ -81,6 +83,20 @@ def turn_started(tid: str | None, user_text: str = "") -> None:
         waived = (bool(_KEEP_HERE.search(user_text)) if user_text
                   else _turns.get(tid, {}).get("waived", False))
         _turns[tid] = {"n": 0, "at": now, "waived": waived}
+
+
+def note_dispatched(tid: str | None) -> None:
+    """这一轮真的派出去了一件：之后那句「已派出」是过程话，不是答复。"""
+    with _lock:
+        if tid in _turns:
+            _turns[tid]["dispatched"] = True
+
+
+def mark_commentary(message, tid: str | None):
+    """派过活的那一轮，收尾的那段话打上 commentary 标记（对照 Muse 的 message_kind）。就地改并返回原消息。"""
+    if message.type == "ai" and message.content and not message.tool_calls and _turns.get(tid, {}).get("dispatched"):
+        message.additional_kwargs["message_kind"] = COMMENTARY
+    return message
 
 
 def spend(tid: str | None) -> str | None:

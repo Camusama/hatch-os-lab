@@ -19,7 +19,7 @@ import { useQueryState } from "nuqs";
 import { getApiKey, setApiKey as storeApiKey } from "@/lib/api-key";
 import { resolveApiUrl } from "@/lib/resolve-api-url";
 import { ensureConversation } from "@/lib/api/hub";
-import { canRejoin, forgetRun } from "@/lib/running-run";
+import { canRejoin, forgetRun, runningRun } from "@/lib/running-run";
 import { ConnectForm } from "@/components/connect-form";
 import { toast } from "sonner";
 import { useStopReply } from "./use-stop-reply";
@@ -109,8 +109,13 @@ function useRegisteredThread(threadId: string | null) {
       return;
     }
     let off = false;
-    void ensureConversation(threadId).then((exists) => {
-      if (!off) setRegistered(exists ? threadId : null);
+    void ensureConversation(threadId).then(({ exists, activeRuns }) => {
+      if (off) return;
+      // 记着的那一轮已经结束了就别接：SDK 会从头重放一遍，把之后的新内容盖住
+      const remembered = runningRun(threadId);
+      if (remembered && activeRuns && !activeRuns.includes(remembered))
+        forgetRun(threadId, remembered);
+      setRegistered(exists ? threadId : null);
     });
     return () => {
       off = true;

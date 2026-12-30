@@ -15,6 +15,15 @@
 `{"command": {"resume": {...}}}` 续跑同一条 thread；批准经 edge 的
 `/human-decision` 在 sentinel 登记「哈希 → 待用批文」，peer 随后拿
 哈希 `/send`，sentinel 核对哈希与内容一致、批文未用过，才投递。
+投递走**持久发件箱**（`services/sentinel/outbox.py`、表 `outbox`）：核销批文和放进发件箱在同一个事务里，马上投一次，
+没送到就 5 秒起翻倍重试（5 分钟封顶，最多一天），收件的同伴睡着时由协调器叫醒。每条消息有编号，收方（runtime 的收件箱、
+同伴的收件记录）按编号去重，所以重试不会送出两份。没送到时助手照实说「还没送达、会自动重试」，面板不显示已完成。
+发送方的连接断开后，箱里还没送出去的不再送。
+
+**审查两层**：先是写死的敏感词，再是小模型（runtime → sentinel → hostsvc → 模型网关）。模型只能把放行改成扣下；
+它连不上、超时、答得不合格式，都算扣下。扣下过、或你拒绝过的内容不再问模型，只能由你放行：模型两次说法可能不同，
+而批完卡工具会从头重跑，不固定住就可能绕过刚点的「拒绝」。没配模型网关时每条消息都会先问你。
+
 **哈希绑定**是关键：批准的是这一个字节的内容，换一字哈希就对不上。
 
 **一张卡只决定一次**：前端按 `{"resume": {卡的编号: {decision, hash}}}` 续跑，编排服务收到后先把
@@ -27,10 +36,11 @@
 - **续跑只从最新位置走**：页面点卡时会带上它手里的历史位置，而新卡是从流里先到的，那一刻位置还是上一张卡的；
   照它续跑，上一张批过的命令会再执行一遍（点拒绝也一样）。所以后端把请求里的历史位置去掉，再核对这张卡确实
   挂在最新位置上，不在就回 409 `card_gone`、不执行；查不到就回 503，也不执行。
+- **过期的、范围不是卡上给的，不放行**：409 `card_expired` / `scope_not_offered`，决定不留下。拒绝随时都收，好让对话接着走。
 - 平台另外的续跑口子（事件流协议）由 `thread_owner.py` 拦下。
 
 **一次动作弹两张卡时，各认各的**：「动手前都先问你」档下让同伴发消息、内容又被扣下，会先问「要不要做」，
-再问「内容敏感，发不发」。续跑时工具从头重跑，LangGraph 按「第几次停」给答案，而闸门那张批过就不再停，
+再问「内容敏感，发不发」。续跑时工具从头重跑，LangGraph 按「第几次停」给答案，而闸门那张要是批到「本对话内」以上就不再停，
 次序会错开一位。所以第二张卡有自己的核对码（同伴 + 收件人 + 内容哈希算出来的，不等于内容哈希），
 批的不是这张就不算，会把这张弹出来；任何一张点了拒绝都立即停（`tools/peers.py` 的 `_owner_approves`）。
 
@@ -93,8 +103,8 @@ pending / applied / conflict 的哪一态。
 | `messages` | payload(UNIQUE), delivered_at——投递台账，payload 唯一约束就是恰好一次的最后一道闸 |
 | `approvals` | hash(主键), payload, decision(approve/reject), used, caller, to_target, decided_by, created_at, used_at——批文：哈希绑定内容、单次核销 |
 | `approval_levels` | subject, level——审批等级：`thread:<id>` 归编排层读，`caller:<name>` 归 sentinel 读，`default` 两层共用 |
-| `card_decisions` | thread_id + card_id(主键), decision, decided_at——每张卡的那一次决定，删对话时一起清 |
-| `approved_commands` | cmd_sha256, action, created_at——ask 档下批过的动作内容哈希 |
+| `card_decisions` | thread_id + card_id(主键), decision, scope, decided_at——每张卡的那一次决定和批的范围，删对话时一起清 |
+| `approved_commands` | id(主键), cmd_sha256, action, content, scope(once/thread/always), thread_id, place, spent, expires_at, revoked_at——批过的动作，范围见 agent-layer/04 |
 
 其余状态载体：sentinel 的 `/state/policy-cache.json`
 （grants 与等级的快照，PG 不可达时兜底；旧的 `approvals.json`

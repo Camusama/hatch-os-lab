@@ -118,7 +118,7 @@ gates:
   gate_semantics:
     full: 放行
     approve-for-me: 放行（敏感消息的扣留由 message_peer 的 reviewer 链负责）
-    ask: 未豁免则 interrupt 等人批准；批准后把 sha256(content) 存入 approved_commands，同内容下次免问
+    ask: 未豁免则 interrupt 等人批准；批准后按主人选的范围把 sha256(content) 存入 approved_commands
     sealed: 一律拒绝，返回拒绝理由字符串
   gate_content_note: >
     豁免键是 content 的 sha256；sandbox_exec / run_skill 的 content 带 [env=<env>] 前缀，
@@ -178,6 +178,12 @@ schemas:
       content: {type: string}
       hash: {type: string, pattern: "^[0-9a-f]{64}$"}
       reason: {type: string}
+      where: {enum: [sandbox, host, cloud, null]}      # 在哪跑；null = 和在哪跑无关。以下几个 2026-12-29 起才有，旧卡没有
+      origin: {type: object}                           # {kind: conversation | task, id?, title}
+      timeout_s: {type: [integer, "null"]}             # 命令最多跑几秒；不是跑命令的为空
+      requested_at: {type: string}
+      expires_at: {type: string}
+      options: {type: array, items: {type: object, required: [scope, label]}}   # 能批到什么范围
   approval_request_message: # message_peer 被 reviewer 扣下时抛出的 interrupt 负载
     type: object
     additionalProperties: false
@@ -189,6 +195,12 @@ schemas:
       content: {type: string}
       hash: {type: string, pattern: "^[0-9a-f]{64}$"}
       reason: {type: string}
+      where: {enum: [sandbox, host, cloud, null]}      # 在哪跑；null = 和在哪跑无关。以下几个 2026-12-29 起才有，旧卡没有
+      origin: {type: object}                           # {kind: conversation | task, id?, title}
+      timeout_s: {type: [integer, "null"]}             # 命令最多跑几秒；不是跑命令的为空
+      requested_at: {type: string}
+      expires_at: {type: string}
+      options: {type: array, items: {type: object, required: [scope, label]}}   # 能批到什么范围
   subconversation_record: # subconversations 表一行（to_jsonb 形态），只钉关键字段
     type: object
     required: [id, parent_thread_id, task, status, level, provenance]

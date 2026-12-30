@@ -8,7 +8,7 @@ import urllib.error
 import uuid
 
 from agent import card_decisions, db, lg_client
-from agent.policy import decisions
+from agent.policy import card_rules, decisions
 
 STATUSES = ("queued", "working", "waiting_user", "done", "failed")
 TERMINAL = ("done", "failed")
@@ -82,7 +82,7 @@ def child_approval(child_tid) -> dict | None:
             "value": its[0].get("value")}
 
 
-def decide_task(task_id: str, interrupt_id: str, decision: str) -> tuple[dict, int]:
+def decide_task(task_id: str, interrupt_id: str, decision: str, scope: str = "once") -> tuple[dict, int]:
     """主人在任务面板里批准 / 拒绝一张子对话的审批卡，子对话从原处继续。
     interrupt_id 必须是当前这张卡：界面上看到的和实际批的不是同一张就拒绝。
     同时来两次的，由 card_decisions 只放一次过去。"""
@@ -96,11 +96,14 @@ def decide_task(task_id: str, interrupt_id: str, decision: str) -> tuple[dict, i
     card = child_approval(row[0])
     if not card or card["interrupt_id"] != interrupt_id:
         return _not_accepted(row[0], interrupt_id, "这张审批卡已经处理过或换了内容，请看最新的")
+    why = card_rules.refusal(card["value"], {"decision": decision, "scope": scope})
+    if why:
+        return {"error": why[1], "code": why[0]}, 409
     try:
         lg_client.request("POST", f"/threads/{row[0]}/runs", {
             "assistant_id": lg_client.ASSISTANT, "multitask_strategy": "reject",
             "config": {"configurable": {"subconversation_id": task_id}},
-            "command": {"resume": {interrupt_id: {"decision": decision, "hash": (card["value"] or {}).get("hash")}}}})
+            "command": {"resume": {interrupt_id: {"decision": decision, "scope": scope, "hash": (card["value"] or {}).get("hash")}}}})
     except urllib.error.HTTPError as exc:
         if exc.code != 409:
             raise

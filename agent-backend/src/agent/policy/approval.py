@@ -38,6 +38,18 @@ ACTION_EFFECTS = {
 }
 
 
+# 批文（approved_commands 的一行）还算不算数，以及过一道关怎么记账。编排层和 sentinel 各连各的库连接，语句只有这一份。
+# 「只这一次」在每道关各能过一次：两道关共用一次的话，第二道会把自己人拦下。
+GRANT_LIVE = "revoked_at is null and (expires_at is null or expires_at > now())"
+SPEND_GRANT = ("update approved_commands set spent = case when scope = 'once' then spent || %s::text else spent end "
+               "where id = %s and cmd_sha256 = %s "
+               f"and {GRANT_LIVE} and (scope <> 'once' or not (%s = any(spent))) returning 1")
+
+
+def spend_args(grant_id, digest, gate):
+    return gate, grant_id, digest, gate
+
+
 def normalize(level):
     """None = 没查到，原样留着；写了不认识的值按 sealed：配置写错宁可停。"""
     return level if level is None or level in LEVELS else "sealed"
@@ -76,10 +88,23 @@ def is_loosening(old, new):
     return LEVELS.index(normalize(new)) < LEVELS.index(normalize(old))
 
 
+COMMAND_DEFAULT_S, COMMAND_MAX_S = 15, 120   # 一条命令跑多久。沙箱、edge 各有一份同样的数，tests/services_tests.py 比对
+
+
+def command_timeout(payload):
+    try:
+        return max(1, min(int(payload.get("timeout", COMMAND_DEFAULT_S)), COMMAND_MAX_S))
+    except (TypeError, ValueError):
+        return COMMAND_DEFAULT_S
+
+
 def action_content(action, payload, env="main"):
-    """批文哈希的原文。命令与技能带 env：在一个环境里批过，换个环境要重新批。"""
+    """批文哈希的原文。命令与技能带 env：在一个环境里批过，换个环境要重新批。
+    时限不是默认的也写进去：批的是跑 15 秒，不等于批了跑两分钟。"""
     if action in ("sandbox_exec", "host_exec"):
-        return f"[env={env}] {payload.get('cmd', '')}"
+        limit = command_timeout(payload)
+        longer = "" if limit == COMMAND_DEFAULT_S else f" timeout={limit}"
+        return f"[env={env}{longer}] {payload.get('cmd', '')}"
     if action == "sandbox_skill_run":
         return f"[env={env}] skill {payload.get('name', '')} {payload.get('args', '')}"
     if action.endswith("_checkpoint_restore"):

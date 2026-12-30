@@ -2,11 +2,12 @@
 import logging
 import time
 
-from agent import db, home_client, lg_client, loop_events, pace, runctx
+from agent import conversations, db, home_client, lg_client, loop_events, pace, runctx
 
 _log = logging.getLogger(__name__)
 ROUTINE_MAX_ATTEMPTS = 3      # 一轮最多试几次；用完就停到下个正常周期，不无限重试
 ROUTINE_RETRY_MINUTES = 5
+RUNS_SHOWN = 5                # 设置页上每个任务列最近几次
 ROUTINE_CLAIM_MINUTES = 15    # 大于 lg_client.post 的 600 秒超时，跑着的那次不会被重复接手
 INBOX_MAX_LINES = 20
 
@@ -88,9 +89,14 @@ def _check_brief(out):
         raise RuntimeError("运行结束了，但没有写出简报")
 
 
-def _claim(name) -> tuple[str | None, int, int] | None:
+def _text(content) -> str:
+    """消息正文：纯文字，或分块的（只取文字块）。"""
+    return content if isinstance(content, str) else " ".join(b.get("text", "") for b in content if isinstance(b, dict))
+
+
+def _claim(name) -> tuple[str | None, int, int, str] | None:
     """先占住再跑：扫描每几秒一次，不占住的话跑着的这段时间会被重复启动。
-    返回 (简报对话, 间隔小时, 第几次尝试)；没到期或别人占着返回 None。"""
+    返回 (简报对话, 间隔小时, 第几次尝试, 为什么跑)；没到期或别人占着返回 None。"""
     with db.connect() as c:
         return c.execute(
             "update routines set attempts=attempts+1, "
@@ -98,18 +104,21 @@ def _claim(name) -> tuple[str | None, int, int] | None:
             "next_due=now() + make_interval(mins => %s) "
             "where name=%s and enabled and next_due <= now() "
             "and (claimed_until is null or claimed_until < now()) "
-            "returning brief_thread_id, interval_hours, attempts",
+            "returning brief_thread_id, interval_hours, attempts, next_trigger",
             (ROUTINE_CLAIM_MINUTES, ROUTINE_CLAIM_MINUTES, name)).fetchone()
 
 
-def _write_brief(name, brief_tid, materials) -> None:
+def _write_brief(name, brief_tid, materials) -> str:
+    """写一份简报，返回正文。"""
     msg = (f"【routine:{name}】这是例行简报任务，不是用户在说话。"
            "请根据材料写一段简洁的中文简报（先说最要紧的）。"
            "不要派子对话，不要对外发消息。\n\n" + materials)
-    _check_brief(lg_client.post(
+    out = lg_client.post(
         f"/threads/{brief_tid}/runs/wait",
         {"assistant_id": lg_client.ASSISTANT,
-         "input": {"messages": [{"role": "human", "content": msg}]}}))
+         "input": {"messages": [{"role": "human", "content": msg}]}})
+    _check_brief(out)
+    return _text(out["messages"][-1]["content"])
 
 
 def _record_success(name, hours, new_cursors) -> None:
@@ -117,25 +126,25 @@ def _record_success(name, hours, new_cursors) -> None:
         for check_name, cursor in new_cursors.items():
             c.execute("update routine_state set cursor=%s "
                       "where routine=%s and check_name=%s", (cursor, name, check_name))
-        c.execute("update routines set attempts=0, claimed_until=null, last_ok_at=now(), "
+        c.execute("update routines set attempts=0, claimed_until=null, last_ok_at=now(), next_trigger='schedule', "
                   "next_due=now() + make_interval(hours => %s) where name=%s",
                   (hours, name))
 
 
-def _record_failure(name, hours, attempt, brief_tid, exc) -> None:
+def _record_failure(name, hours, attempt, trigger, brief_tid, exc) -> None:
     """游标不动，材料留到下次；次数用完就等下个正常周期，再从第 1 次算起。"""
     give_up = attempt >= ROUTINE_MAX_ATTEMPTS
     wait_minutes = hours * 60 if give_up else ROUTINE_RETRY_MINUTES
     error = f"{type(exc).__name__}: {exc}"[:500]
     _log.warning("routine %s 第 %s/%s 次失败，%s：%s", name, attempt, ROUTINE_MAX_ATTEMPTS,
                  f"本轮不再重试，{hours} 小时后再跑" if give_up else f"{wait_minutes} 分钟后重试", error)
-    runctx.record_event_to(loop_events.NO_THREAD, "routine", routine=name, outcome="failed", attempt=attempt,
+    runctx.record_event_to(loop_events.NO_THREAD, "routine", routine=name, outcome="failed", trigger=trigger, attempt=attempt,
                            max_attempts=ROUTINE_MAX_ATTEMPTS, gave_up=give_up, error=error,
                            brief_thread_id=brief_tid)
     with db.connect() as c:
         c.execute("update routines set attempts=%s, claimed_until=null, last_error=%s, "
-                  "last_error_at=now(), next_due=now() + make_interval(mins => %s) "
-                  "where name=%s", (0 if give_up else attempt, error, wait_minutes, name))
+                  "last_error_at=now(), next_due=now() + make_interval(mins => %s), next_trigger=%s "
+                  "where name=%s", (0 if give_up else attempt, error, wait_minutes, "schedule" if give_up else "retry", name))
     pace.wake(f"routine_retry:{name}")   # 协调器可能已按占用时间睡下，叫它重算下次到期
 
 
@@ -144,18 +153,19 @@ def run(name):
     claimed = _claim(name)
     if not claimed:
         return
-    brief_tid, hours, attempt = claimed
+    brief_tid, hours, attempt, trigger = claimed
+    summary = None   # 空 = 没有新内容，没写简报
     try:
         materials, new_cursors = _collect_materials(name)
         if materials is not None:
             brief_tid = _brief_thread(name, brief_tid)
-            _write_brief(name, brief_tid, materials)
+            summary = _write_brief(name, brief_tid, materials)
         _record_success(name, hours, new_cursors)
-        if materials is not None:
-            runctx.record_event_to(loop_events.NO_THREAD, "routine", routine=name, outcome="succeeded",
-                                   attempt=attempt, brief_thread_id=brief_tid)
+        runctx.record_event_to(loop_events.NO_THREAD, "routine", routine=name, outcome="succeeded", trigger=trigger,
+                               attempt=attempt, brief_thread_id=brief_tid, wrote=summary is not None,
+                               summary=loop_events.preview(summary or ""))
     except Exception as exc:
-        _record_failure(name, hours, attempt, brief_tid, exc)
+        _record_failure(name, hours, attempt, trigger, brief_tid, exc)
 
 
 def due(c) -> list[str]:
@@ -164,7 +174,55 @@ def due(c) -> list[str]:
 
 
 def make_due_now(name) -> bool:
-    """改成立刻到期，由协调器接手。没有这个例行任务返回 False。"""
+    """改成立刻到期，由协调器接手。没有这个例行任务、或它暂停着，返回 False。"""
     with db.connect() as c:
-        return bool(c.execute("update routines set next_due=now(), attempts=0 where name=%s "
-                              "returning name", (name,)).fetchone())
+        return bool(c.execute("update routines set next_due=now(), attempts=0, next_trigger='manual' "
+                              "where name=%s and enabled returning name", (name,)).fetchone())
+
+
+# ------------------------------------------------------------------ 设置页上的管理
+def _recent_runs(c, name: str) -> list[dict]:
+    """最近几次运行，直接读事件日志。更早的记录没有 trigger 和 summary。"""
+    rows = c.execute("select ts, payload from loop_events where thread_id=%s and kind='routine' "
+                     "and payload->>'routine'=%s order by id desc limit %s",
+                     (loop_events.NO_THREAD, name, RUNS_SHOWN)).fetchall()
+    return [{"at": ts.isoformat(), **{k: p.get(k) for k in ("outcome", "trigger", "attempt", "wrote", "summary", "error")}}
+            for ts, p in rows]
+
+
+def listing() -> list[dict]:
+    """全部例行任务：开着没有、多久一次、下次什么时候、是不是正在跑、最近几次怎么样。"""
+    with db.connect(autocommit=True) as c:
+        rows = c.execute("select name, interval_hours, enabled, next_due, next_trigger, brief_thread_id, "
+                         "coalesce(claimed_until > now(), false) from routines order by name").fetchall()
+        return [{"name": name, "title": conversations.ROUTINE_TITLES.get(name, name), "interval_hours": hours, "enabled": enabled,
+                 "next_due": due_at.isoformat() if enabled else None, "next_trigger": trigger, "thread_id": tid,
+                 "running": running, "runs": _recent_runs(c, name)}
+                for name, hours, enabled, due_at, trigger, tid, running in rows]
+
+
+def _set_enabled(name: str, enabled: bool) -> bool:
+    """暂停 / 恢复。正在跑的那次会跑完。恢复时已经过点的，从现在起重新数一个周期，不会一恢复就突然跑。"""
+    with db.connect() as c:
+        return bool(c.execute(
+            "update routines set enabled=%s, next_due=case when %s and not enabled and next_due <= now() "
+            "then now() + make_interval(hours => interval_hours) else next_due end where name=%s returning 1",
+            (enabled, enabled, name)).fetchone())
+
+
+def manage(name: str, action: str) -> tuple[dict, int]:
+    """用户在设置页上点的：run（立即运行）/ pause / resume。返回 (内容, HTTP 码)。"""
+    task = next((r for r in listing() if r["name"] == name), None)
+    if not task:
+        return {"error": "没有这个定时任务"}, 404
+    if action == "run":
+        if task["running"]:
+            return {"error": "它正在跑，等这次结束再说"}, 409
+        if not make_due_now(name):
+            return {"error": "它暂停着，先恢复再运行"}, 409
+    elif action in ("pause", "resume"):
+        _set_enabled(name, action == "resume")
+    else:
+        return {"error": "只能是 run / pause / resume"}, 400
+    pace.wake(f"run_routine_now:{name}")   # 协调器可能正按旧的到期时间睡着
+    return {"ok": True}, 200

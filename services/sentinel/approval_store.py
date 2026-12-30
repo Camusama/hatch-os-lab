@@ -5,6 +5,8 @@ PG 不可用时这里的函数都会抛出，调用方必须拒绝（fail-closed
 import json
 import os
 
+import approval
+import outbox
 from storage import STATE_DIR, pg
 
 LEGACY_PATH = os.path.join(STATE_DIR, "approvals.json")
@@ -27,8 +29,25 @@ def register(digest, payload, decision, to, caller, decided_by):
             (digest, payload, decision, caller, to, decided_by))
 
 
-def spend(digest, caller, to):
-    """核销批文，返回 "ok" / "none"（没有或用过了）/ "binding"（有，但不是批给这一方的）。
+def hold(digest, payload, to, caller):
+    """审查扣下了：记一笔。主人刚批、还没发出去的那张批文不动。"""
+    with pg() as c:
+        c.execute("insert into approvals (hash, payload, decision, caller, to_target, decided_by) "
+                  "values (%s, %s, 'reject', %s, %s, 'held') on conflict (hash) do update "
+                  "set decision = 'reject', decided_by = 'held', created_at = now() "
+                  "where approvals.used or approvals.decision = 'reject'", (digest, payload, caller, to))
+
+
+def only_human_may_pass(digest):
+    """这条内容被扣下过、或主人拒绝过，之后还没有人批准：不再问审查员，只能由人放行。
+    审查员里有小模型，同一条内容两次可能说法不同；批完卡工具会从头重跑，靠它改口就能绕过刚点的「拒绝」。"""
+    with pg() as c:
+        return c.execute("select 1 from approvals where hash = %s and decision = 'reject'", (digest,)).fetchone() is not None
+
+
+def spend(digest, caller, to, payload):
+    """核销批文并把消息放进发件箱，同一个事务。返回 (结果, 消息编号)，
+    结果是 "ok" / "none"（没有或用过了）/ "binding"（有，但不是批给这一方的）。
     判定与置位是同一条 UPDATE，并发的两次发送由行锁排队，只有一个能看到 used=false。
     函数返回时事务已提交；提交前出任何错都会抛出，调用方不得投递。"""
     with pg() as c:
@@ -38,18 +57,20 @@ def spend(digest, caller, to):
             "and (caller is null or caller = %s) and to_target = %s "
             "returning hash", (digest, caller, to)).fetchone()
         if spent:
-            return "ok"
+            return "ok", outbox.put(c, digest, payload, caller, to)
         live = c.execute(
             "select 1 from approvals where hash = %s and used = false "
             "and decision = 'approve'", (digest,)).fetchone()
-        return "binding" if live else "none"
+        return ("binding" if live else "none"), None
 
 
-def command_approved(digest):
-    """主人批过这条命令没有。现查不走快照：编排层刚写进去的批准，下一毫秒就要认得。"""
+def spend_command(grant_id, digest):
+    """编排层说这条命令凭 grant_id 那条批文放行：内容对得上、没过期没撤销才算；「只这一次」的在这里只过一次。
+    现查不走快照：刚写进去的批准、刚点的撤销，下一毫秒就要算数。"""
+    if not str(grant_id or "").isdigit():
+        return False
     with pg() as c:
-        return c.execute("select 1 from approved_commands where cmd_sha256 = %s",
-                         (digest,)).fetchone() is not None
+        return c.execute(approval.SPEND_GRANT, approval.spend_args(int(grant_id), digest, "sentinel")).fetchone() is not None
 
 
 _legacy_done = False

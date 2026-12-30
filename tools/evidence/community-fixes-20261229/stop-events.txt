@@ -1,0 +1,5 @@
+######## stop 01a2c468-1ad9-71e0-afef-973d89d083e3
+17:06:15.262 run_started 01a2c47b-c43b
+17:06:19.888 tool_gated  allow level main
+17:06:22.137 run_finished 01a2c47b-c43b
+17:06:29.482 tool_executed 01a2c47b-d4af $ sleep 9 && if [ -e stop-1.txt ]; then echo "已存在,未改动"; cat stop-1.txt; else printf '一\n' > stop-1.txt && pwd && cat stop-1.txt; fi ⏎ /workspace ⏎ 一 ⏎  ⏎ [exit=0 · 9007ms

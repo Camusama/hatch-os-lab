@@ -17,7 +17,7 @@
 | fileserver（hatch-fileserver） | livedisk/v1 → livedisk/v1/fileserver → services/fileserver/Dockerfile.livedisk，三层依次构建 | 127.0.0.1:18083→8499；NFS 只在内网 | home_checkpoints、home_staged；家目录本体在 R2 活盘 `home-prod` | 随栈走；特权容器，要宿主机内核的 `nbd` 模块 |
 | runtime-cell（hatch-runtime） | services/runtime | 无 | 无（/home 经 NFS 挂自 fileserver） | 随栈走；要内核的 `nfsv4` 模块 |
 | sentinel（hatch-sentinel） | services/sentinel | 无 | state_data | 随栈走 |
-| hostsvc（hatch-hostsvc） | services/hostsvc | 无 | 无 | 随栈走 |
+| hostsvc（hatch-hostsvc） | services/hostsvc | 无 | `HOSTSVC_LLM_BASE_URL`、`HOSTSVC_LLM_API_KEY`（审查同伴消息的小模型；不配就每条都先问主人） | 随栈走 |
 | peer-bob / peer-alice | services/peer | 无 | bob_share、bob_mail / alice_share、alice_mail | 随栈走 |
 | sandbox（hatch-sandbox） | services/sandbox | 无 | sandbox_ws、sandbox_skills、checkpoints_data | 随栈走 |
 | egress-gate（hatch-egress） | services/egressgate | 无 | 无 | 随栈走 |

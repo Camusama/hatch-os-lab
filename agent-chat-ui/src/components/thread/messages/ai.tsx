@@ -12,7 +12,7 @@ import { getContentString, hasAssistantOutput } from "../message-content";
 import { ApprovalRequestCard, isApprovalRequest } from "./approval-card";
 import { GenericInterruptView } from "./generic-interrupt";
 import { BranchSwitcher, MessageActions } from "./message-actions";
-import { TaskReportCard, taskReportOf } from "./task-report-card";
+import { messageKind, TaskReportCard, taskReportOf } from "./task-report-card";
 import { ToolCalls, ToolResult } from "./tool-calls";
 
 const FADE_IN_ON_HOVER =
@@ -83,6 +83,7 @@ function Reply({
 }) {
   const stream = useStreamContext();
   const text = getContentString(message?.content ?? []);
+  const isCommentary = messageKind(message) === "commentary";
   const meta = message ? stream.getMessagesMetadata(message) : undefined;
   const parentCheckpoint = meta?.firstSeenState?.parent_checkpoint;
   return (
@@ -90,8 +91,17 @@ function Reply({
       {text.length > 0 && (
         <div
           data-chat-bubble="simple"
-          className="bg-card text-ink w-fit max-w-full min-w-9 rounded-[18px] px-4 py-3 [overflow-wrap:anywhere]"
+          data-message-kind={isCommentary ? "commentary" : undefined}
+          className={cn(
+            "w-fit max-w-full min-w-9 [overflow-wrap:anywhere]",
+            isCommentary
+              ? "border-edge text-ink-tertiary border-l-2 py-0.5 pl-3 text-[13px]"
+              : "bg-card text-ink rounded-[18px] px-4 py-3",
+          )}
         >
+          {isCommentary && (
+            <div className="mb-0.5 text-[11px]">过程，不是最后的答复</div>
+          )}
           <MarkdownText>{text}</MarkdownText>
         </div>
       )}
