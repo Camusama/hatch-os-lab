@@ -97,15 +97,15 @@ R2 侧独立核对（用 Mac 本地 `.env` 的 R2 S3 凭据直列桶内 `cf-fs/b
 
 - 账户：与 Mac `.env` 的 `R2_ACCOUNT_ID` 同一个账户；账户里此前已有 Workers 脚本与
   两个 SQLite 版 DO 命名空间在跑，workers.dev 子域为 `marquezyang`——DO+SQLite 在此账户可用，先验通过。
-- Mac 本地凭据盘点（2026-12-26）：**没有装 node/npm/wrangler，也没有 wrangler 登录态**；
+- Mac 本地工具链与凭据（2026-12-29 实测）：node v24.22.2、npm、wrangler 都装在 nvm 下，非交互 shell 不自动加载 nvm，
+  调用前先把 `~/.nvm/versions/node/*/bin` 加进 PATH；**wrangler 已登录**（OAuth），与上面是同一个账户，有 Workers 写权限。
   `.env` 里只有 R2 的 S3 凭据（桶级、只能走 S3 API）；`~/.cloudflared/cert.pem` 是隧道/DNS
-  用的源站证书，管不了 Workers。三者都不能在 Mac 本地部署 Worker。
-- 因此首版部署走的是已连接的 Cloudflare API 上传（与 `wrangler deploy` 调的是同一个
+  用的源站证书，这两样都管不了 Workers。
+- 首版部署（2026-12-26）时本机还没有 wrangler 和登录态，走的是已连接的 Cloudflare API 上传（与 `wrangler deploy` 调的是同一个
   Workers 脚本上传 API），密钥经 Secrets API 写入，子域经 API 启用。
   之后的全部演练与 R2 核对都是从 Mac 发起的（HTTPS + `.env` 里的 R2 S3 凭据），不经任何中间连接器。
-- 要把部署也收回 Mac 本地，缺的只有一步（需用户本人）：`brew install node` 后在
-  Cloudflare 后台建一个 Workers 权限的 API 令牌放进 `.env`，或本人跑一次 `wrangler login`。
-  仓库里的 `wrangler.toml` 已按部署实况写好，届时 `npx wrangler deploy` 可直接接管。
+- 把部署收回 Mac 本地：工具和登录态都已具备，仓库里的 `wrangler.toml` 已按部署实况写好，
+  但用本机 wrangler 部署 cf-fs 尚未实测。
 
 ## 向公司项目迁移的抽象点
 
@@ -123,5 +123,5 @@ S3 兼容 API、workers.dev 路由、Secrets 管理。
 - 写是整文件写：DO 把整个请求体读进内存再分块，超大文件（百 MiB 级）不适用；块级随机写 API 未做（v1 范围外）。
 - 孤儿块 GC 未实现：改写/回滚后旧块留在 R2 只增不减（本地版已有 GC，此处待补，逻辑可平移：存活集 = 所有世代链引用到的块）。
 - 没有多文件事务、没有目录级配额、没有列世代历史的 API（世代链在库里，暂未暴露）。
-- wrangler 本地 dev 未跑（Mac 无 node，见上）；线上演练即全量验收，wrangler 接管部署未验。
+- wrangler 本地 dev 未跑；线上演练即全量验收，wrangler 接管部署未验。
 - 演练卷 demo1 的数据保留在线上，供复看；API_KEY 已按约定只存 Mac `.env` 与 Worker secret。

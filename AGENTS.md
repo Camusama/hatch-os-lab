@@ -79,9 +79,9 @@
 ### Cloudflare（铁律：只走本机登录态）
 
 - **一切 Cloudflare 操作走这台 Mac 的本地登录态/凭据，不许用任何外部连接器代办**（主人 2026-12-26 定，起因是反复弹批准）。
-- 隧道：命名隧道 muse-replica，用户级 LaunchAgent（com.cloudflare.cloudflared.replica）托管，配置在 ~/.cloudflared/config.yml。replica.896324.xyz → localhost:3080（只能看渲染）；app.896324.xyz → :3081 验证副本；api.896324.xyz → localhost:2024。**api.896324.xyz 主人已决定删掉、公网只留 replica，动手前先向主人确认现状，不要擅自恢复。**
+- 隧道：命名隧道 muse-replica，用户级 LaunchAgent（com.cloudflare.cloudflared.replica）托管，配置在 ~/.cloudflared/config.yml。现在只有一条映射：replica.896324.xyz → localhost:3080。**app.896324.xyz、api.896324.xyz 都已删除，公网只留 replica，不要擅自恢复**（api 的删除记录见 tools/evidence/api-removal-20261229/REPORT.md）。
 - ~/.cloudflared/cert.pem 只授权 896324.xyz 区，marquez.cc 不在内；要绑 marquez.cc 必须主人本人重跑 cloudflared tunnel login，Agent 办不了。
-- Workers（cf-fs 部署在这）：**本机没有 node/npm/wrangler，也没做过 wrangler login**；.env 里现有的 token 只有 R2 的 S3 权限，动不了 Workers。要把 cf-fs 部署本地化，需主人本人 wrangler login 或新建 Workers 权限的 token——这是待办，不要绕过去用别家凭据凑。
+- Workers（cf-fs 部署在这）：工具链已装在 nvm 下（node v24.22.2，npm、wrangler 同目录）。**注意非交互 shell 不自动加载 nvm，调 node/wrangler 前先把 ~/.nvm/versions/node/*/bin 加进 PATH。** wrangler 已登录（2026-12-29 实测 `wrangler whoami`）：OAuth 登录态，账户与 .env 的 R2_ACCOUNT_ID 是同一个，权限含 workers、workers_scripts、workers_routes、workers_kv、d1、pages 的写，zone 只读，列表里没有 R2 一项。.env 里现有的 token 只有 R2 的 S3 权限，动不了 Workers。用本机 wrangler 部署 cf-fs 尚未实测。
 - R2：桶 hatch-home-snapshots，livedisk 的块/manifest/head 与 cf-fs 的块都在里面；访问走 S3 兼容凭据，在 .env 里，不进仓库。
 
 ### Supabase
