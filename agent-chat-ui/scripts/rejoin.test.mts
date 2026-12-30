@@ -45,8 +45,10 @@ const LATEST = [...LEFT, say("结果卡", "ai"), say("最终答复", "ai")];
 let activeRuns: string[] | null | undefined; // ensure 的回答；undefined = 旧后端没有这个字段
 let latest: unknown[] = LATEST;
 let joined = 0;
+let changed = 0; // 最近一次请求或重画的时刻
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 globalThis.fetch = (async (input: any) => {
+  changed = Date.now();
   const path = new URL(input?.url ?? String(input), "http://x.test").pathname;
   if (path.endsWith("/info")) return json({});
   if (path.endsWith("/ensure")) return json({ thread_id: "t", active_runs: activeRuns });
@@ -67,17 +69,21 @@ const { StreamProvider, useStreamContext } = await import(new URL("providers/str
 
 let shown: string[] = [];
 const Probe = () => {
+  changed = Date.now();
   shown = useStreamContext().messages.map((m: any) => m.id);
   return null;
 };
 /** 打开对话 t，等画面定下来，返回看得到的消息 */
 async function comeBack() {
   joined = 0;
+  changed = Date.now();
   shown = [];
   store.set("lg:stream:t", "r1"); // 离开时那一轮，本标签页还记着
   const root = createRoot(Object.assign(node("DIV"), { ownerDocument: document }));
   root.render(h(NuqsTestingAdapter, { searchParams: "?threadId=t" } as any, h(StreamProvider, null, h(Probe))));
-  await new Promise((done) => setTimeout(done, 400));
+  // 有内容、且 300 毫秒没有新请求也没有重画，才算定下来；机器忙时第一次渲染就可能要半秒
+  const until = Date.now() + 10_000;
+  while (Date.now() < until && !(shown.length && Date.now() - changed > 300)) await new Promise((done) => setTimeout(done, 20));
   root.unmount();
   return shown;
 }
