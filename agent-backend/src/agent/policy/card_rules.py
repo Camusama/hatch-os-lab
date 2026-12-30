@@ -20,7 +20,9 @@ def place_of(content: str) -> str | None:
 def timeout_of(content: str) -> int | None:
     """命令最多跑几秒；不是跑命令的是 None。"""
     env = _ENV.match(content)
-    return int(env[2] or approval.COMMAND_DEFAULT_S) if env else None
+    if not env or _ON_VM.match(content[env.end():].lstrip()):   # 云端的复制与恢复也写了 env，但不是跑命令
+        return None
+    return int(env[2] or approval.COMMAND_DEFAULT_S)
 
 
 def scopes_for(place: str | None) -> tuple[str, ...]:

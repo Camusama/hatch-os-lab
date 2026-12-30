@@ -27,9 +27,16 @@ def locate(env: str):
     return vmprovider.by_handle(row[0]), row[0]
 
 
+def content_of(action: str, payload: dict, env: str = "main") -> str:
+    """送审和核对批文用的原文。云端的一律写明在云端：沙箱里批过的复制、恢复，到云端要重新批。
+    （approval.py 与 sentinel 是同一份，云端不经过 sentinel，所以这一条加在这里。）"""
+    text = approval.action_content(action, payload, env)
+    return text if env != "cloud" or text.startswith("[env=") else f"[env=cloud] {text}"
+
+
 def _authorize(backend: str, action: str, env: str, payload: dict) -> str | None:
     """放行返回 None，否则返回原因。裁决与审计在同一次连接里做完。"""
-    sha = approval.digest(approval.action_content(action, payload, env))
+    sha = approval.digest(content_of(action, payload, env))
     try:
         with db.connect() as c:
             allowed = [r[0] for r in c.execute(
@@ -75,12 +82,12 @@ def execute(env: str, cmd: str, session: str | None, timeout: int = approval.COM
                  lambda p, c: p.exec(c, cmd, session=session, timeout=limit))
 
 
-def skills() -> dict:
-    return _call("sandbox_skills", "main", {}, lambda p, c: {"skills": p.skills(c)})
+def skills(env: str = "main") -> dict:
+    return _call("sandbox_skills", env, {}, lambda p, c: {"skills": p.skills(c)})
 
 
-def save_skill(name: str, content: str) -> dict:
-    return _call("sandbox_skill_save", "main", {"name": name, "content": content},
+def save_skill(name: str, content: str, env: str = "main") -> dict:
+    return _call("sandbox_skill_save", env, {"name": name, "content": content},
                  lambda p, c: p.save_skill(c, name, content))
 
 
@@ -89,22 +96,22 @@ def run_skill(env: str, name: str, args: str) -> dict:
                  lambda p, c: p.run_skill(c, name, args))
 
 
-def checkpoints() -> dict:
-    return _call("sandbox_checkpoint_list", "main", {}, lambda p, c: {"checkpoints": p.list_checkpoints(c)})
+def checkpoints(env: str = "main") -> dict:
+    return _call("sandbox_checkpoint_list", env, {}, lambda p, c: {"checkpoints": p.list_checkpoints(c)})
 
 
-def checkpoint(name: str) -> dict:
-    return _call("sandbox_checkpoint_create", "main", {"name": name}, lambda p, c: p.checkpoint(c, name))
+def checkpoint(name: str, env: str = "main") -> dict:
+    return _call("sandbox_checkpoint_create", env, {"name": name}, lambda p, c: p.checkpoint(c, name))
 
 
-def restore(checkpoint_id: str) -> dict:
-    return _call("sandbox_checkpoint_restore", "main", {"checkpoint_id": checkpoint_id},
+def restore(checkpoint_id: str, env: str = "main") -> dict:
+    return _call("sandbox_checkpoint_restore", env, {"checkpoint_id": checkpoint_id},
                  lambda p, c: p.restore(c, checkpoint_id))
 
 
-def fork(handle: str, name: str, from_checkpoint: str) -> dict:
-    """按事先登记好的句柄把主 VM 复制一台。"""
-    return _call("vm_fork", "main", {"name": name, "checkpoint": from_checkpoint},
+def fork(handle: str, name: str, from_checkpoint: str, env: str = "main") -> dict:
+    """按事先登记好的句柄把 env 那台机器（main 沙箱 / cloud 云端）复制一台。"""
+    return _call("vm_fork", env, {"name": name, "checkpoint": from_checkpoint},
                  lambda p, c: {"forked": p.fork(c, handle, from_checkpoint)})
 
 

@@ -14,14 +14,14 @@
                   VM_BACKEND=vps     同一套自研实现，机器换成远端 VPS
                                      （docs/vps-deploy.md）：docker 与各端点
                                      经 SSH 隧道，compose 定义叠 VPS 那层。
-                  VM_BACKEND=sprites Fly.io Sprites provider：fly CLI 消费
-                                     Sprites 本尊（整机 FS 检查点、fork、
-                                     冷停/唤醒都是它原生能力）。
+                  VM_BACKEND=sprites Fly.io Sprites provider：经官方 HTTP 接口用
+                                     云端整机（整机文件检查点、fork、
+                                     闲置停转与按需唤醒都是平台原生能力）。
 
 按对话选端（computes.py）时另有两个去处，与 VM_BACKEND 无关：host 是本地电脑（vm_connector.py，经用户 Mac 上的连接器），
 cloud 是云端那台主机器。compute_target() 把端名翻成 (provider, cell)。
 
-provider 内部细节（CLI 语法、docker 参数、compose 服务名、检查点编号
+provider 内部细节（接口路径、docker 参数、compose 服务名、检查点编号
 格式、Sprites 的 v1/v2 版本号）不得漏到接口以上：runtime 只拿不透明的
 cell 名与检查点 id，格式由各 provider 自己解释。
 
@@ -56,9 +56,8 @@ cell 名与检查点 id，格式由各 provider 自己解释。
 - missing() -> str                   没配好的原因，空 = 可以用（给「选算力端」用）
 - 能力差异用属性表达（local_resources 等），上层不看后端叫什么名字。
 
-令牌与凭据：Sprites 走 fly CLI 的本地登录态（或环境里的 FLY_API_TOKEN，
-fly CLI 自己认）；本模块不读、不存任何令牌。VM_BACKEND 只从环境读，
-默认 local。
+令牌与凭据：Sprites 的访问令牌只由 sprites_client.py 从环境变量 SPRITES_TOKEN 读，
+不落日志；没有就算没配置，不会去借本机 fly 的登录态。VM_BACKEND 只从环境读，默认 local。
 """
 import os
 import time
@@ -73,7 +72,8 @@ _sprites: SpritesProvider | None = None
 _selected: VMProvider | None = None
 _host = ConnectorProvider()
 _cloud_checked: tuple[float, str] = (0.0, "")   # (什么时候查的, 不能用的原因)
-CLOUD_CHECK_S = 300
+CLOUD_CHECK_S = 300        # 能用时多久再问一次
+CLOUD_RETRY_S = 20         # 不能用时多久再问一次
 
 
 def _backend() -> str:
@@ -134,10 +134,17 @@ def missing(compute: str) -> str:
     if compute != "cloud":
         return _host.missing() if compute == "host" else ""
     at, why = _cloud_checked
-    if not at or time.monotonic() - at > CLOUD_CHECK_S:
-        try:
-            why = sprites_provider().missing()
-        except RuntimeError:   # 连命令行工具都没有
-            why = "未配置：没有装云端的命令行工具"
+    if not at or time.monotonic() - at > (CLOUD_RETRY_S if why else CLOUD_CHECK_S):
+        why = sprites_provider().missing()
         _cloud_checked = (time.monotonic(), why)
     return why
+
+
+def machine_of(env: str) -> tuple[VMProvider, str]:
+    """能留底、复制、存技能的那台机器：main 是沙箱，cloud 是云端。"""
+    return compute_target("cloud") if env == "cloud" else (get_provider(), "sandbox")
+
+
+def compute_of_handle(handle: str) -> str:
+    """复制出来的这台归哪一端：sandbox / cloud。"""
+    return "sandbox" if by_handle(handle) is get_provider() else "cloud"

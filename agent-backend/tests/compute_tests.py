@@ -116,7 +116,7 @@ for name, args in (("run_skill", {"name": "a"}), ("save_skill", {"name": "a", "c
                    ("create_checkpoint", {"target": "sandbox"}), ("list_checkpoints", {"target": "sandbox"}),
                    ("restore_checkpoint", {"target": "sandbox", "checkpoint_id": "x"})):
     forks.precheck = lambda *_a: None
-    check(f"本地电脑端没有 {name}，不会偷偷落到沙箱", "只在沙箱里有" in next(t for t in TOOLS if t.name == name).invoke(args))
+    check(f"本地电脑端没有 {name}，不会偷偷落到沙箱", "没有这个功能" in next(t for t in TOOLS if t.name == name).invoke(args))
 check("点名沙箱那边的副本：不跑", "先切回沙箱" in start("t9", "ls", env="fork-12345678")[1])
 
 

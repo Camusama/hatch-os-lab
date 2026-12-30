@@ -86,9 +86,12 @@ def _latched(why: str) -> str:
     return deny_ledger.fork_latch_check(tid) or f"fork 被拒：{why}。什么都没创建。"
 
 
-def precheck(from_checkpoint: str) -> str | None:
+def precheck(from_checkpoint: str, env: str = "main") -> str | None:
     """闸门之前先只读查格式和上限：注定被拒的 fork 不该让用户批一张卡。"""
-    provider = vmprovider.get_provider()
+    try:
+        provider, _ = vmprovider.machine_of(env)
+    except RuntimeError as exc:
+        return str(exc)
     latched = deny_ledger.fork_latch_check(runctx.thread_id())
     if latched and provider.local_resources:
         return latched
@@ -139,9 +142,9 @@ def _wait_healthy(provider, handle: str) -> None:
         time.sleep(0.5)
 
 
-def create(name: str, from_checkpoint: str) -> str:
-    """复制一台出来，返回给模型看的结果。先登记再动机器：半途死掉也查得到有哪些东西要清。"""
-    provider = vmprovider.get_provider()
+def create(name: str, from_checkpoint: str, env: str = "main") -> str:
+    """把 env 那台机器（main 沙箱 / cloud 云端）复制一台，返回给模型看的结果。先登记再动机器：半途死掉也查得到有哪些东西要清。"""
+    provider, _ = vmprovider.machine_of(env)
     checkpoint = provider.parse_checkpoint(from_checkpoint)
     fork_id = f"fork-{uuid.uuid4().hex[:8]}"
     handle = provider.fork_handle(fork_id)
@@ -153,7 +156,7 @@ def create(name: str, from_checkpoint: str) -> str:
     except Exception as exc:
         return f"fork 失败：登记不了 forks 表（{exc}），什么都没创建。"[:400]
     try:
-        made = vmops.fork(handle, name, from_checkpoint.strip())
+        made = vmops.fork(handle, name, from_checkpoint.strip(), env)
         if "error" in made:
             raise RuntimeError(made["error"])
         _mark_running(fork_id, sleeps_when_idle=provider.local_resources)   # sentinel 只放行 running，探活之前就得改
@@ -162,7 +165,7 @@ def create(name: str, from_checkpoint: str) -> str:
         left = _remove(fork_id, "failed", vmops.destroy)
         return f"fork 失败：{exc}。" + (left or "已清理。")
     return (f"已建好独立沙箱 {fork_id}（{name}），来源："
-            f"{'检查点 ' + checkpoint if checkpoint else '主沙箱当前状态'}，"
+            f"{'检查点 ' + checkpoint if checkpoint else '这台机器现在的样子' if env == 'cloud' else '主沙箱当前状态'}，"
             f"用时 {time.monotonic() - t0:.1f} 秒。调用 sandbox_exec / run_skill 时传 "
             f"env=\"{fork_id}\"；用完 drop_fork。")
 

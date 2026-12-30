@@ -89,8 +89,9 @@ def _register(req: Request, sub_id: str, agent: str, level: str, decided_by: str
 
 def _early_refusal(req: Request) -> str | None:
     """先查一遍注定不派的，省掉选帮手那次模型调用；登记时在锁里还会再查。"""
-    if req.sandbox_env and req.compute != computes.DEFAULT:
-        return f"派子对话失败：这条对话现在用的是{computes.LABEL[req.compute]}，{req.sandbox_env} 在沙箱那边。要用它，先切回沙箱。"
+    elsewhere = req.sandbox_env and computes.wrong_end(req.sandbox_env, req.compute)
+    if elsewhere:
+        return f"派子对话失败：{elsewhere}"
     with db.connect() as c:
         if req.sandbox_env and not c.execute("select 1 from forks where id=%s and status='running'",
                                              (req.sandbox_env,)).fetchone():
