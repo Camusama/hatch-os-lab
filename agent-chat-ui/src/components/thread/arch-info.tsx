@@ -7,8 +7,8 @@ import { InfoDialog, InfoPart, useLiveInfo } from "./info-dialog";
 type Fact = { label: string; value: string };
 type Info = {
   error?: string;
-  containers?: { name: string; image: string; running: boolean; role: string }[];
-  how?: string[];
+  parts?: { title: string; ordered?: boolean; lines: string[] }[];
+  groups?: { title: string; containers: { name: string; image: string; running: boolean; role: string }[] }[];
   ports?: Fact[];
   paths?: Fact[];
   ends?: Fact[];
@@ -33,6 +33,31 @@ function InfoBody({ id }: { id: "vm" | "fs" }) {
   if (info.error) return <div className="text-danger">{info.error}</div>;
   return (
     <div className="space-y-4">
+      {info.parts?.map((p) => (
+        <InfoPart key={p.title} title={p.title}>
+          {p.lines.map((t, i) => (
+            <li key={t} className="flex gap-2">
+              {p.ordered && <span className="text-ink-tertiary w-4 shrink-0 text-right tabular-nums">{i + 1}</span>}
+              <span className="min-w-0 break-words">{t}</span>
+            </li>
+          ))}
+        </InfoPart>
+      ))}
+      {info.groups?.map((g) => (
+        <InfoPart key={g.title} title={`${g.title}（${g.containers.length} 个容器）`}>
+          {g.containers.map((c) => (
+            <li key={c.name}>
+              <div className="flex flex-wrap items-center gap-x-1.5">
+                <span className="font-mono font-medium">{c.name}</span>
+                <span className={cn("size-1.5 shrink-0 rounded-full", c.running ? "bg-success" : "bg-ink-tertiary/50")} />
+                <span className="text-ink-tertiary text-xs">{c.running ? "开着" : "停着"}</span>
+                {c.role && <span className="text-ink-secondary text-xs">· {c.role}</span>}
+              </div>
+              <div className="text-ink-tertiary font-mono text-xs break-all">{c.image}</div>
+            </li>
+          ))}
+        </InfoPart>
+      ))}
       {info.ends && (
         <InfoPart title="命令能在哪几端跑">
           {info.ends.map((e) => (
@@ -42,20 +67,6 @@ function InfoBody({ id }: { id: "vm" | "fs" }) {
           ))}
         </InfoPart>
       )}
-      <InfoPart title="由哪些容器组成">
-        {info.containers?.map((c) => (
-          <li key={c.name}>
-            <div className="flex flex-wrap items-center gap-x-1.5">
-              <span className="font-mono font-medium">{c.name}</span>
-              <span className={cn("size-1.5 shrink-0 rounded-full", c.running ? "bg-success" : "bg-ink-tertiary/50")} />
-              <span className="text-ink-tertiary text-xs">{c.running ? "开着" : "停着"}</span>
-              <span className="text-ink-secondary text-xs">· {c.role}</span>
-            </div>
-            <div className="text-ink-secondary font-mono text-xs break-all">{c.image}</div>
-          </li>
-        ))}
-      </InfoPart>
-      <InfoPart title="怎么提供服务">{info.how?.map((t) => <li key={t}>{t}</li>)}</InfoPart>
       <InfoPart title="端口">{info.ports?.map(fact)}</InfoPart>
       <InfoPart title="路径">{info.paths?.map(fact)}</InfoPart>
     </div>

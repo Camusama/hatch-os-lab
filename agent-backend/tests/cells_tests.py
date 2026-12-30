@@ -7,6 +7,7 @@ import os
 import pathlib
 import sys
 import threading
+import types
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
@@ -209,6 +210,38 @@ _live = arch_info.parse_live(
 check("只算对外监听的端口，回环和已建立的连接不算", _live["ports"], [2049, 8499])
 check("挂载与套接字", (_live["mounts"], _live["sockets"]),
       ([("/dev/nbd0", "/export/home", "ext4")], ["/run/livedisk.sock"]))
+
+# ---- info 弹窗：会睡的和一直开着的分开列，状态照容器实况
+def _c(name, up=True, **kw):
+    return {"name": f"hatch-{name}", "image": f"i/{name}", "running": up, "ports": [], "mounts": [], "env": {}, **kw}
+
+
+_cs = {"fileserver": _c("fileserver", env={"DEV": "/dev/nbd0", "VOL": "v"},
+                        ports=[{"host_ip": "127.0.0.1", "host_port": 18083, "container_port": 8499}]),
+       "peer-bob": _c("peer-bob"), "new-thing": _c("new-thing"), "sentinel": _c("sentinel"),
+       "sandbox": _c("sandbox", up=False, env={"HTTP_PROXY": "http://egress-gate:3128"}),
+       "egress-gate": _c("egress"), "runtime-cell": _c("runtime", up=False),
+       "edge": _c("edge", ports=[{"host_ip": "127.0.0.1", "host_port": 18088, "container_port": 8006}])}
+_saved = (arch_info.containers, arch_info.edge_client, arch_info._ends, arch_info._port_of)
+arch_info.containers = types.SimpleNamespace(
+    inspect_all=lambda: _cs, host=lambda: "unix:///x/.colima-hatch/default/docker.sock",
+    read_live=lambda *_: "/dev/nbd0 /export/home ext4 rw 0 0\n@@\n@@\n")
+arch_info.edge_client = types.SimpleNamespace(DEFAULT_URL="", request=lambda *a, **k: {"sandbox": {"port": 8009}})
+arch_info._ends = lambda: []
+arch_info._port_of = lambda env, _d: {"EDGE_URL": 18088, "HOME_API_URL": 18083}[env]
+_vm, _fs = arch_info.vm_info(), arch_info.fs_info()
+_names = lambda g: [(c["name"], c["running"]) for c in g["containers"]]  # noqa: E731
+check("VM 弹窗：会休眠的只有主沙箱和同伴，主沙箱排头", (_vm["groups"][0]["title"], _names(_vm["groups"][0])),
+      ("会休眠的", [("hatch-sandbox", False), ("hatch-peer-bob", True)]))
+check("VM 弹窗：其余全在「一直开着的」，没写说明的新服务也列", _names(_vm["groups"][1]),
+      [("hatch-edge", True), ("hatch-sentinel", True), ("hatch-egress", True), ("hatch-fileserver", True),
+       ("hatch-runtime", False), ("hatch-new-thing", True)])
+check("VM 弹窗：此刻谁停着照实说", _vm["parts"][-1]["lines"][-1],
+      "现在停着的是 hatch-runtime、hatch-sandbox，其余 6 个开着。")
+check("FS 弹窗：只列文件层的容器，状态照实况", _names(_fs["groups"][0]),
+      [("hatch-fileserver", True), ("hatch-runtime", False)])
+arch_info.containers, arch_info.edge_client, arch_info._ends, arch_info._port_of = _saved
+
 arch_info.vm_info = lambda: 1 / 0
 arch_info.fs_info = lambda: {"containers": []}
 check("一边查不到不连累另一边，也不给写死的值", arch_info.info(),
