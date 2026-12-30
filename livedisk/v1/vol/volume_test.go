@@ -277,6 +277,40 @@ func TestLease(t *testing.T) {
 	must(t, v2.Close())
 }
 
+// 断一会儿网不该停写；租约真被别人接手了才停。
+func TestHeartbeatSurvivesOutage(t *testing.T) {
+	f, s := setup(t)
+	v := open(t, s, t.TempDir())
+	data := random(100)
+	must(t, v.WriteAt(data, 0))
+	f.mu.Lock()
+	f.before = func(_, key string) int {
+		if key == "lease.json" {
+			return 403 // 不重试的失败，测试不用等退避
+		}
+		return 0
+	}
+	f.mu.Unlock()
+	err := v.lease.beat()
+	if err == nil || !v.keepLease(err) {
+		t.Fatalf("断网时不该停写: %v", err)
+	}
+	expect(t, v, 0, data)
+	must(t, v.Flush())
+	f.mu.Lock()
+	f.before = nil
+	f.mu.Unlock()
+	must(t, v.lease.beat()) // 网络回来，接着续
+	f.mu.Lock()
+	f.mtime["lease.json"] = time.Now().Add(-2 * time.Minute)
+	f.mu.Unlock()
+	v2 := open(t, s, t.TempDir())
+	if v.keepLease(v.lease.beat()) || !errors.Is(v.Flush(), ErrStopped) {
+		t.Fatal("租约被接手后必须停写")
+	}
+	must(t, v2.Close())
+}
+
 func TestCheckpointRollback(t *testing.T) {
 	_, s := setup(t)
 	dir := t.TempDir()

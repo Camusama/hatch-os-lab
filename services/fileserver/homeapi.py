@@ -16,6 +16,7 @@ from http.server import ThreadingHTTPServer
 
 import home_backup
 import staging
+import volume_watch
 from files import READ_MAX
 from filesapi import FilesHandler
 from home_volume import HOME, HOME_LOCK
@@ -81,6 +82,7 @@ class Handler(FilesHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=staging.apply_loop, daemon=True).start()
+    threading.Thread(target=volume_watch.watch, daemon=True).start()
     home_backup.start_snapshot_schedule()
     host, _, port = os.environ.get("HOME_API_LISTEN", "0.0.0.0:8499").rpartition(":")
     ThreadingHTTPServer((host, int(port)), Handler).serve_forever()

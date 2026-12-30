@@ -12,7 +12,11 @@ const REREAD = new Set(["already_decided", "card_gone", "card_not_checked", "car
  * 这次点击没有执行的不算出错：照实说一声，再重读对话（页面上那张可能是旧卡）。
  * 这一轮被点了停止、或刷新后想接的那一轮后台已经没有了，也不算出错：重读就行。
  */
-export function useStreamErrorToast(reread: () => void) {
+export function useStreamErrorToast(
+  reread: () => void,
+  /** 对话没读出来：聊天区中间已经写着，不再弹 */
+  openFailed: boolean,
+) {
   const { error } = useStreamContext();
   const shownMessage = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -37,6 +41,7 @@ export function useStreamErrorToast(reread: () => void) {
       reread();
       return;
     }
+    if (openFailed) return;
     toast.error("这一轮出错了，请再试一次", {
       description: (
         <p>

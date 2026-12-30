@@ -9,6 +9,7 @@ import {
   StickyToBottomContent,
 } from "./chat-scroll";
 import { MessageList } from "./message-list";
+import { OpenStatus, useOpenFailed } from "./open-status";
 import type { MessageSender } from "./use-message-sender";
 import type { OpenConversation } from "./use-open-conversation";
 
@@ -20,6 +21,7 @@ export function ChatView({
   sender,
   inert,
   onOpenVoice,
+  onReopen,
 }: {
   threadId: string | null;
   conversation: OpenConversation;
@@ -28,9 +30,11 @@ export function ChatView({
   /** 抽屉盖着时点不到 */
   inert: boolean;
   onOpenVoice: () => void;
+  onReopen: () => void;
 }) {
   const { loadedThreadId } = useStreamContext();
   const [restoring, setRestoring] = useState(false);
+  const failed = useOpenFailed(threadId);
   return (
     <StickToBottom
       inert={inert}
@@ -42,6 +46,10 @@ export function ChatView({
         settled={!!threadId && loadedThreadId === threadId}
         onRestoring={setRestoring}
       />
+      <OpenStatus
+        threadId={threadId}
+        onRetry={onReopen}
+      />
       <StickyToBottomContent
         className={cn(
           restoring && "opacity-0",
@@ -52,7 +60,7 @@ export function ChatView({
         contentClassName="chat-column pt-4 pb-10 mx-auto flex flex-col gap-6 w-full min-w-0 max-w-[45rem]"
         content={
           <MessageList
-            emptyHint={chatStarted ? conversation.emptyHint : undefined}
+            emptyHint={chatStarted && !failed ? conversation.emptyHint : undefined}
             readOnly={conversation.readOnly}
             waitingForReply={sender.waitingForReply}
             onRegenerate={sender.regenerate}

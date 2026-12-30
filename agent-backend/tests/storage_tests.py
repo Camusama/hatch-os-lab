@@ -120,6 +120,23 @@ done = staging.apply_pending()
 check("计算 VM 不在也照样落盘，并逐条说结果", (len(done), set(done.values())), (41, {"applied"}))
 check("落盘后留下的是最后写的那份", (export / "home/memory/notes.md").read_text(), "最后一版")
 
+# ---- 盘背后的进程死了：等网络回来再重启容器，正常卸载不误判
+volume_watch = load("fileserver", "volume_watch")
+procs = TMP / "proc"
+for pid, stat in (("1", "1 (python3) S 0"), ("54", "54 (nbd-client) Z 1"), ("50", "50 (nbdkit) S 49")):
+    (procs / pid).mkdir(parents=True)
+    (procs / pid / "stat").write_text(stat)
+mounted = "/"   # 随便一个确实是挂载点的地方
+check("挂盘进程活着，不算坏", volume_watch.broken(mounted, str(procs)), False)
+(procs / "50/stat").write_text("50 (nbdkit) Z 49")
+check("还挂着但进程死了，算坏", volume_watch.broken(mounted, str(procs)), True)
+check("已经卸了盘的不算坏", volume_watch.broken(str(procs), str(procs)), False)
+network, steps = iter([False, False, True]), []
+volume_watch.broken = lambda: len(steps) > 1
+volume_watch.reachable = lambda: next(network)
+volume_watch.watch(leave=lambda code: steps.append(("退出", code)), sleep=lambda _s: steps.append("等"))
+check("没坏时不动；坏了等到连得上才退", steps, ["等"] * 4 + [("退出", 1)])
+
 # ---- 4 增删改查：经真的接口走一遍，沙箱的文件和家目录共用这一套
 load("fileserver", "httpjson")
 load("fileserver", "checkpoints")

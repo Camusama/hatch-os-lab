@@ -14,6 +14,7 @@ import {
 } from "./chat/use-background-updates";
 import { useMessageSender } from "./chat/use-message-sender";
 import { useOpenConversation } from "./chat/use-open-conversation";
+import { useOpenFailed } from "./chat/open-status";
 import { useStreamErrorToast } from "./chat/use-stream-error-toast";
 import { ConversationRail } from "./conversation-rail";
 import { HEADER_H, useSideDrawer } from "./side-drawer";
@@ -49,7 +50,8 @@ export function Thread() {
     isUpToDate: stream.isUpToDate,
     openThread,
   });
-  useStreamErrorToast(() => reopenThread(threadId, openThread));
+  const reopen = () => reopenThread(threadId, openThread);
+  useStreamErrorToast(reopen, useOpenFailed(threadId));
 
   const conversation = useOpenConversation(threadId);
   const chatStarted = !!threadId || stream.messages.length > 0;
@@ -89,6 +91,7 @@ export function Thread() {
             sender={sender}
             inert={!!drawer}
             onOpenVoice={() => setVoiceOpen(true)}
+            onReopen={reopen}
           />
         </ChatColumn>
         {voiceOpen && (

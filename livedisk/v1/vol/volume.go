@@ -145,12 +145,25 @@ func (v *Volume) heartbeat() {
 		case <-v.stop:
 			return
 		case <-t.C:
-			if err := v.lease.beat(); err != nil {
-				v.fail(fmt.Errorf("租约心跳失败: %w", err))
+			if !v.keepLease(v.lease.beat()) {
 				return
 			}
 		}
 	}
+}
+
+// keepLease 处理一次心跳的结果，返回还要不要继续。
+// 只有「租约被别人动过」才停写。断网时继续服务、下一拍再试：万一这期间有别的主人接手，
+// 恢复后的第一次心跳会 412，提交也过不了 head.json 的 CAS，不会写坏数据。
+func (v *Volume) keepLease(err error) bool {
+	if errors.Is(err, ErrPrecondition) {
+		v.fail(fmt.Errorf("租约心跳失败: %w", err))
+		return false
+	}
+	if err != nil {
+		log.Printf("租约心跳没送到，%v 后再试: %v", heartbeatEvery, err)
+	}
+	return true
 }
 
 // fail 让卷永久停写：之后一切读写都返回错误，然后 onFail 退出进程。
