@@ -71,7 +71,7 @@ function recentOf(arch: Arch | null): { id: string; title: string; items?: Recen
     case "host":
       return { id: "host", title: "这条对话在本地电脑上最近的命令", items: arch.compute.recent.host };
     case "microvm":
-      return { id: "microvm", title: "这条对话在 Sandbox 里最近的命令", items: arch.compute.recent.microvm };
+      return { id: "microvm", title: "这条对话在 E2B 里最近的命令", items: arch.compute.recent.microvm };
     case "cloud":
       return { id: "cloud", title: "这条对话在 Sprites 上最近的命令", items: arch.compute.recent.cloud };
     default:
@@ -163,7 +163,19 @@ function RowButton({ id, disabled, onClick, children }: {
 
 type Act = (request: () => Promise<unknown>) => void;
 
-/** HatchOS 这一端：整台 VM、里面的沙箱，还有单独常开、给它挂载的文件层 */
+/** 一台虚拟机一个框，框里是跑在它里面的东西 */
+function VmBox({ id, title, note, children }: { id: string; title: string; note: string; children: React.ReactNode }) {
+  return (
+    <div data-testid={`arch-box-${id}`} role="group" aria-label={title} className="border-ink/20 space-y-2.5 rounded-md border px-2.5 pt-2 pb-2.5">
+      <div className="text-ink-tertiary text-[11px] leading-4">
+        <span className="text-ink-secondary font-medium">{title}</span> · {note}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** HatchOS 这一端：计算 VM 和里面的沙箱，还有另一台单独常开、给它挂载的存储 VM */
 function HatchEnd({ arch, busy, act, follow, children }: {
   arch: Arch;
   busy: boolean;
@@ -173,7 +185,7 @@ function HatchEnd({ arch, busy, act, follow, children }: {
   children: React.ReactNode;
 }) {
   const { machine, vm, fs } = arch;
-  return (
+  const compute = (
     <>
       {machine && (
         <Row
@@ -201,8 +213,20 @@ function HatchEnd({ arch, busy, act, follow, children }: {
         </RowButton>
       </Row>
       {children}
+    </>
+  );
+  const files = (
+    <>
       <Row id="fs" name="文件（FS）" state={fs.state} dot={FS_STATE[fs.state].dot} label={FS_STATE[fs.state].label} hint={fsHint(fs)} />
       <RecentList id="fs" items={fs.recent} empty="还没有读写文件的记录" />
+    </>
+  );
+  // 没有平台层的部署只有一台机器，不分框
+  if (!machine) return <>{compute}{files}</>;
+  return (
+    <>
+      <VmBox id="compute" title="计算 VM" note="没活干就整台休眠">{compute}</VmBox>
+      <VmBox id="storage" title="存储 VM" note="另一台，一直开着">{files}</VmBox>
     </>
   );
 }
@@ -219,7 +243,7 @@ function CloudRow({ end, machine, busy, onSleep }: { end: CloudEnd; machine: Clo
   const { dot, label, hint } = CLOUD_STATE[machine];
   const own = end === "microvm" ? MICROVM_HINT[machine] : undefined;
   return (
-    <Row id={end} name={end === "microvm" ? "Sandbox" : "Sprites"} state={machine} dot={dot} label={label} hint={own ?? hint}>
+    <Row id={end} name={end === "microvm" ? "E2B" : "Sprites"} state={machine} dot={dot} label={label} hint={own ?? hint}>
       <RowButton id={`${end}-sleep`} disabled={busy || machine !== "running"} onClick={onSleep}>
         休眠
       </RowButton>
@@ -227,7 +251,7 @@ function CloudRow({ end, machine, busy, onSleep }: { end: CloudEnd; machine: Clo
   );
 }
 
-/** Sandbox 的文件：存在 R2，经常开的文件服务看和改，和机器开没开无关 */
+/** E2B 的文件：存在 R2，经常开的文件服务看和改，和机器开没开无关 */
 function R2Row({ option }: { option?: Compute["options"][number] }) {
   const state = option?.ready ? "connected" : "disconnected";
   const { dot, label } = FS_STATE[state];

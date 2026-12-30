@@ -7,6 +7,8 @@
 再加一处：查看、日志、终端、启停改为按项目名找容器，不再解析 stacks 里的 compose 副本。
 副本里口令是空缺的（没有 .env），解析会失败；而「部署」「更新」仍要解析它，于是会被拒绝，
 不会拿副本重建线上容器。部署只在仓库里做。
+
+最后一处：文件服务在另一台 VM，这里的 docker 查不到它。去连一下它的端口，连得上就算在跑（OTHER_VM_SERVICE）。
 """
 import pathlib
 import sys
@@ -44,4 +46,19 @@ swap_from = '[ "compose", "up", "-d", "--remove-orphans" ]'
 if swap_from not in text.split("    async stop(", 1)[0]:
     sys.exit("start() 里找不到 compose up")
 text = head + start + text.replace(swap_from, '[ "compose", "-p", this.name, "start" ]', 1)
+# 另一台 VM 里的服务：探端口。两秒连不上就算没在跑
+swap("            return statusList;\n        } catch (e) {\n            log.error(\"getServiceStatusList\", e);",
+     "            const [ other, host, port ] = (process.env.OTHER_VM_SERVICE ?? \"\").split(\"|\");\n"
+     "            if (other && statusList.size > 0) {\n"
+     "                statusList.set(other, await portOpen(host, Number(port)) ? \"running\" : \"exited\");\n"
+     "            }\n"
+     "            return statusList;\n        } catch (e) {\n            log.error(\"getServiceStatusList\", e);")
+swap('import { Settings } from "./settings";\n',
+     'import { Settings } from "./settings";\n'
+     'import net from "net";\n\n'
+     'const portOpen = (host: string, port: number) => new Promise<boolean>((resolve) => {\n'
+     '    const s = net.connect({ host, port, timeout: 2000 });\n'
+     '    const done = (ok: boolean) => { s.destroy(); resolve(ok); };\n'
+     '    s.on("connect", () => done(true)).on("timeout", () => done(false)).on("error", () => done(false));\n'
+     '});\n')
 path.write_text(text, encoding="utf-8")
