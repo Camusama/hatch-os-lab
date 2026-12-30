@@ -242,7 +242,8 @@ export function SettingsPanel() {
               刷新状态
             </Button>
           </div>
-          {sys?.machine && sys.machine.state !== "awake" && (
+          {/* 安全存储自己会叫醒整台，也自己说明 */}
+          {section.id !== "vault" && sys?.machine && sys.machine.state !== "awake" && (
             <p className="text-muted-foreground mb-3 text-sm">
               整台 VM 没醒着，里面的东西暂时读不到；打开设置不会叫醒它，用到时会自动醒。
             </p>

@@ -94,9 +94,17 @@ def _home_get(path: str) -> dict:
 def _fs() -> dict:
     """文件层：真去列一次家目录根（只读），不经过沙箱。
     卷没挂上时服务照样会答，但根是空的，不能算连着。它住在整台 VM 里，整台睡着时跟着睡，不是出了故障。"""
+    switching = ("asleep", "waking", "going_to_sleep")
     whole = platform_client.state(home_client.url())
-    if whole in ("asleep", "waking", "going_to_sleep"):
+    if whole in switching:
         return {"state": whole}
+    seen = _look_at_home()
+    if seen["state"] == "disconnected":   # 刚才还醒着、一问就断：先看是不是正好开始停，别把睡下说成故障
+        whole = platform_client.state(home_client.url())
+    return {"state": whole} if whole in switching else seen
+
+
+def _look_at_home() -> dict:
     t0 = time.monotonic()
     try:
         entries = _home_get("/list?path=.").get("entries") or []

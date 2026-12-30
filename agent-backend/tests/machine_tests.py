@@ -138,6 +138,19 @@ def with_db(**kw):
     machine.db.connect = lambda *a, **k: Db(**kw)
 
 
+def shut_midway(*_a, **_k):
+    vm["state"] = "going_to_sleep"   # 问状态时还醒着，真去连时刚好开始停
+    raise ConnectionResetError
+
+
+real_request, home_client.request = home_client.request, shut_midway
+given("awake")
+check("读到一半整台开始停：说正在休眠，不说未连接", arch_status._fs(), {"state": "going_to_sleep"})
+home_client.request = lambda *a, **k: (_ for _ in ()).throw(ConnectionRefusedError())
+given("awake")
+check("整台醒着、文件服务真坏了：照实说未连接", arch_status._fs()["state"], "disconnected")
+home_client.request = real_request
+
 looked = []
 cells.vmprovider.provider_for = lambda c: type("P", (), {"is_up": lambda _s, _c: looked.append(c) or True})()
 for state, want in (("asleep", ("sleeping", "asleep")), ("waking", ("waking", "waking")), ("going_to_sleep", ("going_to_sleep", "going_to_sleep"))):
