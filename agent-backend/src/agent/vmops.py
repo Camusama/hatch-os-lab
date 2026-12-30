@@ -67,9 +67,12 @@ def _call(action: str, env: str, payload: dict, fn) -> dict:
         return {"error": str(exc)[:300]}
 
 
-def execute(env: str, cmd: str, session: str | None) -> dict:
+def execute(env: str, cmd: str, session: str | None, timeout: int = approval.COMMAND_DEFAULT_S) -> dict:
     """env=host 在主人的电脑上跑，是单独的动作：单独授权，没批过的一律不执行。"""
-    return _call("host_exec" if env == "host" else "sandbox_exec", env, {"cmd": cmd}, lambda p, c: p.exec(c, cmd, session=session))
+    asked = {"cmd": cmd, "timeout": timeout}
+    limit = approval.command_timeout(asked)
+    return _call("host_exec" if env == "host" else "sandbox_exec", env, asked,
+                 lambda p, c: p.exec(c, cmd, session=session, timeout=limit))
 
 
 def skills() -> dict:

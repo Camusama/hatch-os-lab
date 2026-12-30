@@ -2,8 +2,10 @@
 import datetime as dt
 import re
 
+from agent.policy import approval
+
 SCOPES = {"once": "只这一次", "thread": "本对话内", "always": "以后都允许"}
-_ENV = re.compile(r"\[env=([^\]]+)\]")
+_ENV = re.compile(r"\[env=([^\]\s]+)(?: timeout=(\d+))?\]")
 _ON_VM = re.compile(r"(?:fork_sandbox|drop_fork|sandbox) ")   # 复制电脑、沙箱的存档：内容里没有 env，但动的就是沙箱
 
 
@@ -13,6 +15,12 @@ def place_of(content: str) -> str | None:
     if env:
         return env[1] if env[1] in ("host", "cloud") else "sandbox"
     return "sandbox" if _ON_VM.match(content) else None
+
+
+def timeout_of(content: str) -> int | None:
+    """命令最多跑几秒；不是跑命令的是 None。"""
+    env = _ENV.match(content)
+    return int(env[2] or approval.COMMAND_DEFAULT_S) if env else None
 
 
 def scopes_for(place: str | None) -> tuple[str, ...]:

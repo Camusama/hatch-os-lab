@@ -92,7 +92,7 @@ def _ask_owner(action: str, content: str, sha: str, facts: dict) -> tuple[str, s
     scopes = card_rules.scopes_for(place)
     try:
         answer = interrupt({"type": "approval_request", "action": action,
-                            "content": content, "hash": sha, **approval_cards.facts(place, scopes),
+                            "content": content, "hash": sha, **approval_cards.facts(place, scopes), "timeout_s": card_rules.timeout_of(content),
                             "reason": HOST_REASON if facts["effect"] == "host" else ASK_REASON})
     except BaseException:
         runctx.record_event("tool_gated", verdict="ask", **facts)
@@ -129,7 +129,7 @@ def exec_gate(action: str, content: str, effect: str = "external") -> str | None
         verdict, reason = approval.decide(level, effect, None if found is None else bool(found))
         runctx.use_approval(found or None)
     facts = {"action": action, "level": level, "effect": effect}
-    if where := re.match(r"\[env=([^\]]+)\]", content):
+    if where := re.match(r"\[env=([^\]\s]+)", content):
         facts["env"] = where[1]
     if level == "ask" or effect == "host":
         facts["hash"] = sha[:16]

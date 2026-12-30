@@ -6,6 +6,8 @@ export type ApprovalScope = "once" | "thread" | "always";
 /** 卡上除了「做什么」以外的几项，全由后端给（agent/approval_cards.py）；改版前弹的旧卡没有。 */
 export type ApprovalTerms = {
   where?: "sandbox" | "host" | "cloud" | null;
+  /** 命令最多跑几秒；不是跑命令的没有 */
+  timeout_s?: number | null;
   origin?: { kind: "conversation" | "task"; title?: string };
   requested_at?: string;
   expires_at?: string;
@@ -47,6 +49,7 @@ export function termRows(
   const { origin } = terms;
   const rows: [string, string | undefined][] = [
     ["在哪跑", terms.where === undefined ? undefined : placeLabel(terms.where)],
+    ["最长跑", terms.timeout_s ? `${terms.timeout_s} 秒` : undefined],
     [
       "谁发起",
       origin &&

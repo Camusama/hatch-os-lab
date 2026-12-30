@@ -158,11 +158,12 @@ class SpritesProvider(VMProvider):
                                capture_output=True, text=True, timeout=timeout + 90)
         except subprocess.TimeoutExpired as exc:
             out = (exc.stdout or b"").decode(errors="replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-            return {"error": f"timeout after {timeout}s", "exit": None, "output": out}
+            return {"error": f"timeout after {timeout}s", "exit": None, "output": out,
+                    "stdout": out, "stderr": "", "truncated": False, "timed_out": True}
         except OSError as exc:
             return {"error": f"fly exec 起不来：{exc}", "exit": None, "output": ""}
-        output = p.stdout + p.stderr  # 本地契约是合流，这里对齐
-        return {"exit": p.returncode, "output": output,
+        return {"exit": p.returncode, "output": p.stdout + p.stderr,
+                "stdout": p.stdout, "stderr": p.stderr, "truncated": False, "timed_out": False,
                 "ms": int((time.time() - t0) * 1000)}
 
     # -- 检查点：Sprites 原生版本（v1、v2…），整机 FS --

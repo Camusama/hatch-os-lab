@@ -21,6 +21,14 @@ def _record_use(env: str, op: str, detail: str) -> None:
         cells.touch(env)
 
 
+def _said(r: dict) -> str:
+    """命令说了什么：两路分开给，分得清报错和正常输出。没分开的后端给合在一起的那份。"""
+    if not r.get("stderr"):
+        return r.get("output", "")
+    out = r.get("stdout", "")
+    return out + ("\n" if out and not out.endswith("\n") else "") + "[错误输出]\n" + r["stderr"]
+
+
 def _exec_error(r: dict) -> str:
     """沙箱回了 error 又带着已有输出（超时、会话忙）时，把原因写进结果，别只剩 exit=None。"""
     return f"\n[没有正常跑完：{r['error']}]" if r.get("error") else ""
@@ -28,26 +36,28 @@ def _exec_error(r: dict) -> str:
 
 @tool
 @spec.declare(lambda env, **_: "host" if env == "host" else "write",
-              content=lambda command, env, **_: approval.action_content("sandbox_exec", {"cmd": command}, env or "main"),
+              content=lambda command, env, timeout, **_: approval.action_content(
+                  "sandbox_exec", {"cmd": command, "timeout": timeout}, env or "main"),
               pin=computes.pin_env)
-def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extra) -> str:
+def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout: int = 15, **_extra) -> str:
     """执行一条 shell 命令。在哪跑由这条对话现在的算力端决定，结果末尾的 env 写明是哪一端：
     main = 沙箱（默认；隔离的执行面，独立网络，碰不到密钥与家目录）；
     host = 用户自己的 Mac（不在沙箱里，从专用文件夹 ~/hatch-local-workspace 开始，每条新命令系统会先请用户批准；
     每条命令各自独立，cwd、变量、后台进程都不保留）；cloud = 云端机器。换端用 switch_compute。
-    下面两个参数只对沙箱有意义。session 是持久会话：同一 session 里
+    timeout 是最多跑几秒，默认 15，最长 120；估计要跑更久才加大，要用户批准的会写在卡上。
+    session 只对沙箱有意义，是持久会话：同一 session 里
     cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
-    命令有超时（默认 15 秒），输出过长会截断并存档。
+    结果里 [错误输出] 后面的是标准错误，前面的是标准输出；太长会截断，沙箱里另存全文。
     env 不用填；只有要在 fork_sandbox 建的独立沙箱里跑时才填 fork-<id>。"""
     env = env or "main"
     asleep = forks.awake(env)
     if asleep:
         return asleep
-    r = vmops.execute(env, command, session)
+    r = vmops.execute(env, command, session, timeout)
     if "error" in r and "output" not in r:
         return f"执行失败：{r['error']}"
     _record_use(env, "exec", command)
-    return (f"$ {command}\n{r.get('output', '')}{_exec_error(r)}"
+    return (f"$ {command}\n{_said(r)}{_exec_error(r)}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session} · env={env}]")
 
 
@@ -93,7 +103,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
     if "error" in r and "output" not in r:
         return f"运行失败：{r['error']}"
     _record_use(env, "skill", f"{name} {skill_args}".strip())
-    return (f"$ skill {name} {skill_args}\n{r.get('output', '')}{_exec_error(r)}"
+    return (f"$ skill {name} {skill_args}\n{_said(r)}{_exec_error(r)}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · env={env}]")
 
 

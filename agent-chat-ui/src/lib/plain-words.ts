@@ -231,7 +231,7 @@ export function approvalContent(action: unknown, content: unknown): string {
   let m: RegExpExecArray | null;
   if (action === "fork_sandbox" && (m = /^fork_sandbox ([\s\S]*?)\s*$/.exec(s))) return m[1];
   if (action === "drop_fork" && (m = /^drop_fork (\S+)$/.exec(s))) return `编号 ${m[1]}`;
-  if ((action === "sandbox_exec" || action === "run_skill") && (m = /^\[env=([^\]]*)\] ([\s\S]*)$/.exec(s))) {
+  if ((action === "sandbox_exec" || action === "run_skill") && (m = /^\[env=([^\]\s]*)[^\]]*\] ([\s\S]*)$/.exec(s))) {
     const body = action === "run_skill" ? m[2].replace(/^skill /, "") : m[2];
     if (m[1] === "host") return `（直接在你的 Mac 上跑）${body}`;
     if (m[1] === "cloud") return `（在云端机器上）${body}`;

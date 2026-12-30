@@ -33,10 +33,11 @@ def check(name, got, want=True):
 # ---- 1 本地电脑端：真跑
 run = lambda cmd, **k: vm_host.HostProvider().exec("host", cmd, **k)  # noqa: E731
 r = run("pwd; echo err >&2; exit 3")
-check("从专用文件夹开始，输出合流，退出码照实", (r["output"], r["exit"], "error" in r), (f"{WS}\nerr\n", 3, False))
+check("从专用文件夹开始，两路分开也留合在一起的，退出码照实", (r["stdout"], r["stderr"], sorted(r["output"].split()), r["exit"], "error" in r), (f"{WS}\n", "err\n", sorted([str(WS), "err"]), 3, False))
+check("没截断、没超时都写明", (r["truncated"], r["timed_out"]), (False, False))
 check("后端的口令和连接串不带过去", "secret" in run("env")["output"], False)
 q = """printf '%s|' "a  b" '$HOME' "it's" "\\\\"; echo; echo 中文 >&2; python3 -c 'import fcntl,sys\nfor n in range(3,250):\n try: fcntl.fcntl(n,1); print(\"leak\",n)\n except OSError: pass'"""
-check("引号、中文原样执行，没有多带文件口子", run(q)["output"].splitlines(), ["a  b|$HOME|it's|\\|", "中文"])
+check("引号、中文原样执行，没有多带文件口子", (run(q)["stdout"].splitlines(), run(q)["stderr"]), (["a  b|$HOME|it's|\\|"], "中文\n"))
 import threading  # noqa: E402
 # 后端句柄多的时候，管道号会是三位数
 held = [os.open(os.devnull, os.O_RDONLY) for _ in range(120)]
@@ -48,6 +49,7 @@ run("cd /tmp; X=1")
 check("每条命令各自独立", run("pwd; echo [$X]")["output"], f"{WS}\n[]\n")
 t = time.monotonic()
 r = run("echo a; sleep 30", timeout=1)
+check("超时写进 timed_out", r["timed_out"])
 check("超时：停掉，说明原因，已有的输出还在", (r["exit"], "timed out" in r["error"], r["output"], time.monotonic() - t < 5), (None, True, "a\n", True))
 r = run("sleep 40 & echo $!")
 
@@ -63,6 +65,7 @@ def alive(pid):
 time.sleep(0.2)
 check("后台进程不拖住结果，也不留在电脑上", (r["exit"], r["ms"] < 5000, alive(int(r["output"]))), (0, True, False))
 r = run("yes", timeout=10)
+check("刷屏的写明截断，不算超时", (r["truncated"], r["timed_out"]), (True, False))
 check("刷屏的命令读到上限就停", ("太多" in r["error"], len(r["output"]) < 9000), (True, True))
 r = run("exec >&- 2>&-; sleep 30", timeout=1)
 check("关掉输出再赖着不走，也按超时停掉", "timed out" in r.get("error", ""), True)
@@ -77,7 +80,7 @@ check("批文分端：沙箱批过的，在本地电脑要重新批", P.action_c
 
 # ---- 3 从工具走一遍：过闸、弹卡、换端
 state = {"compute": "host", "level": "approve-for-me"}
-approved, authed, touched = set(), [], []
+approved, authed, touched, limits = set(), [], [], []
 check("后端不在 Mac 上就没有这一端", bool(vm_host.HostProvider().missing()), sys.platform != "darwin")
 vmprovider._host.missing = lambda: ""   # CI 在 Linux 上跑，下面照样当它可用
 computes.current = lambda: state["compute"]
@@ -85,7 +88,7 @@ gate.effective_level = lambda: state["level"]
 gate.standing_approval = lambda sha: sha in approved
 gate.remember_approval = lambda sha, action, content, scope: (scope != "once" and approved.add(sha)) or 1
 vmops._authorize = lambda backend, action, env, payload: authed.append((backend, action, env))
-vmprovider.get_provider = lambda: type("Box", (), {"name": "local", "exec": lambda s, c, cmd, session=None: {"exit": 0, "output": "BOX", "ms": 1}})()
+vmprovider.get_provider = lambda: type("Box", (), {"name": "local", "exec": lambda s, c, cmd, session=None, timeout=15: limits.append(timeout) or {"exit": 0, "output": "BOX", "ms": 1}})()
 forks.awake = cells.touch = lambda *_a: None
 runctx.record_touch = lambda target, op, detail: touched.append((target, detail))
 exec_tool = next(t for t in TOOLS if t.name == "sandbox_exec")
@@ -130,6 +133,13 @@ state["compute"] = "host"   # 弹卡之后换了端
 check("弹卡之后换端：那张卡不作数，什么都没跑", ("owner_denied" in resume(decision="approve", hash=card["hash"]), (WS / "nope").exists()), (True, False))
 state.update(compute="sandbox", level="full")
 check("沙箱端照旧", ("BOX" in start("t7", "ls")[1], authed[-1]), (True, ("local", "sandbox_exec", "main")))
+start("t7b", "ls", timeout=999)
+check("时限默认 15 秒，最长 120", limits, [15, 120])
+check("时限写进批的内容：批了 15 秒不等于批了两分钟；默认的和以前一样", [P.action_content("sandbox_exec", {"cmd": "ls", "timeout": t}, "host") for t in (15, 60)], ["[env=host] ls", "[env=host timeout=60] ls"])
+state.update(level="ask")
+card = start("t7c", "sleep 50", timeout=60)[0]
+check("时限写在卡上", (card["timeout_s"], card["where"]), (60, "sandbox"))
+state.update(level="full")
 check("没切换就点名 host：不跑", "switch_compute" in start("t8", "ls", env="host")[1])
 
 state["compute"] = "host"

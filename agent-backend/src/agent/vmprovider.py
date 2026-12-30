@@ -32,9 +32,12 @@ cell 名与检查点 id，格式由各 provider 自己解释。
 - create(cell) -> dict               机器不存在就建出来并启动；已存在则
                                      返回现状。返回 {name, status, ...}
 - destroy(cell) -> str | None        幂等：本来就不存在也算成功
-- exec(cell, cmd, session, timeout) -> {"exit", "output", "ms", ...}
-                                     output 是 stdout+stderr 合流（与本地
-                                     守护进程的既有契约一致）。session 是
+- exec(cell, cmd, session, timeout) -> {"exit", "output", "stdout", "stderr",
+                                      "truncated", "timed_out", "ms", ...}
+                                     stdout / stderr 分开给，output 是两路
+                                     合在一起的（早先的契约，保留）；truncated
+                                     = 截断过，timed_out = 到时限被停掉。
+                                     timeout 默认 15 秒，最长 120。session 是
                                      可选会话标识：本地 provider 有持久
                                      shell；Sprites 的 exec 是无状态的，
                                      不保证 cwd/环境跨调用保留（命令须

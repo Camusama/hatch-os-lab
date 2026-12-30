@@ -87,10 +87,23 @@ def is_loosening(old, new):
     return LEVELS.index(normalize(new)) < LEVELS.index(normalize(old))
 
 
+COMMAND_DEFAULT_S, COMMAND_MAX_S = 15, 120   # 一条命令跑多久。沙箱、edge 各有一份同样的数，tests/services_tests.py 比对
+
+
+def command_timeout(payload):
+    try:
+        return max(1, min(int(payload.get("timeout", COMMAND_DEFAULT_S)), COMMAND_MAX_S))
+    except (TypeError, ValueError):
+        return COMMAND_DEFAULT_S
+
+
 def action_content(action, payload, env="main"):
-    """批文哈希的原文。命令与技能带 env：在一个环境里批过，换个环境要重新批。"""
+    """批文哈希的原文。命令与技能带 env：在一个环境里批过，换个环境要重新批。
+    时限不是默认的也写进去：批的是跑 15 秒，不等于批了跑两分钟。"""
     if action in ("sandbox_exec", "host_exec"):
-        return f"[env={env}] {payload.get('cmd', '')}"
+        limit = command_timeout(payload)
+        longer = "" if limit == COMMAND_DEFAULT_S else f" timeout={limit}"
+        return f"[env={env}{longer}] {payload.get('cmd', '')}"
     if action == "sandbox_skill_run":
         return f"[env={env}] skill {payload.get('name', '')} {payload.get('args', '')}"
     if action.endswith("_checkpoint_restore"):

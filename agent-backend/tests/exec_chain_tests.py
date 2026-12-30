@@ -43,6 +43,7 @@ checkpoints.Store = lambda *a, **k: None   # 测试不碰 /checkpoints
 sys.path.pop(0)
 sandbox = load("sandbox")
 sandbox.runner.WORKSPACE = tmp
+sandbox.runner.OUTPUTS = os.path.join(tmp, ".outputs")
 
 hits = []
 
@@ -106,6 +107,23 @@ check("会话忙：等 3 秒后明说没有执行",
       and not pathlib.Path("second.txt").exists())
 check("先跑的那条输出没被搅乱", res["hold"]["output"] == "first\n")
 check("时限取值与沙箱一致", [sentinel.forward.exec_timeout(p) for p in
-      ({}, {"timeout": 0}, {"timeout": 999}, {"timeout": None})] == [15, 1, 60, 15])
+      ({}, {"timeout": 0}, {"timeout": 999}, {"timeout": None})] == [15, 1, 120, 15])
+R = sandbox.runner
+both = "echo out; echo err >&2; exit 3"
+r = R.run_command(both)
+check("一次性命令：两路分开，合在一起的那份还在", (r["stdout"], r["stderr"], sorted(r["output"].split()), r["exit"], r["timed_out"]) == ("out\n", "err\n", ["err", "out"], 3, False))
+r = R.run_command("echo out; sleep 0.1; echo err >&2; sleep 0.1; echo out2; (exit 3)", "s1", 5)
+check("会话里：两路分开，合在一起的按先后，收口标记不漏出来", (r["stdout"], r["stderr"], r["output"], r["exit"], r["timed_out"]) == ("out\nout2\n", "err\n", "out\nerr\nout2\n", 3, False))
+check("会话里：cwd 和变量照旧保留", (R.run_command("cd /; X=7", "s1", 5)["exit"], R.run_command("pwd; echo $X; echo e >&2", "s1", 5)["stdout"]) == (0, "/\n7\n"))
+t0 = time.time()
+R.run_command("exec 2>/dev/null", "s2", 5)
+r = R.run_command("echo 还在", "s2", 5)
+check("会话把标准错误关掉了也收得了口", (r["stdout"], r["timed_out"], time.time() - t0 < 3) == ("还在\n", False, True))
+r = R.run_command("printf 半截; echo 错 >&2; sleep 9", None, 1)
+check("一次性命令超时：写明，已有的两路输出都带回来", (r["timed_out"], r["stdout"], r["stderr"], r["exit"]) == (True, "半截", "错\n", None))
+check("会话超时同样写明", (res["over"][1]["timed_out"], "part" in res["over"][1]["stdout"]) == (True, True))
+r = R.clip(R.run_command("yes 甲 | head -20000; echo 要紧的 >&2", "s1", 10))
+check("太长就截断并写明；短的那一路原样", (r["truncated"], len(r["stdout"]) < 9000, r["stderr"]) == (True, True, "要紧的\n"))
+check("没截断也写明", R.clip(R.run_command("echo 1"))["truncated"] is False)
 print("失败", BAD)
 sys.exit(bool(BAD))

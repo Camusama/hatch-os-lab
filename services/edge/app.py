@@ -44,9 +44,9 @@ def token_matches(given, expected):
 
 
 def exec_timeout(payload):
-    """命令自己的时限，口径与 sandbox 的 run_command 一致：默认 15，夹在 1–60 秒。"""
+    """命令自己的时限，口径与 sandbox 的 run_command 一致：默认 15，夹在 1–120 秒。"""
     try:
-        return max(1, min(int(payload.get("timeout", 15)), 60))
+        return max(1, min(int(payload.get("timeout", 15)), 120))
     except (TypeError, ValueError):
         return 15
 

@@ -14,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import approval
 from sandbox_zone import MAIN_SANDBOX
 
 HOSTSVC = "http://hostsvc:8003"
@@ -81,11 +82,8 @@ def call_sandbox_action(action, sandbox, payload):
 
 
 def exec_timeout(payload):
-    """命令自己的时限，口径与 sandbox 的 run_command 一致：默认 15，夹在 1–60 秒。"""
-    try:
-        return max(1, min(int(payload.get("timeout", 15)), 60))
-    except (TypeError, ValueError):
-        return 15
+    """命令自己的时限，口径与 sandbox 的 run_command 一致。"""
+    return approval.command_timeout(payload)
 
 
 def call_sandbox(url, payload):

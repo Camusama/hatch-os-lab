@@ -206,7 +206,7 @@ class FakeProvider:
     def __init__(self):
         self.exec_calls = []
 
-    def exec(self, cell, command, session=None):
+    def exec(self, cell, command, session=None, timeout=15):
         self.exec_calls.append((cell, command, session))
         return {"exit": 0, "output": "fake-output", "ms": 7}
 
