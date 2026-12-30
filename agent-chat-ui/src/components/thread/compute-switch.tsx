@@ -14,7 +14,7 @@ export type Compute = {
 
 const HINT: Record<string, string> = {
   sandbox: "命令在沙箱里跑，碰不到你的 Mac",
-  host: "命令直接在你的 Mac 上跑、不在沙箱里，每条新命令都要你先批准",
+  host: "命令在你的 Mac 上跑、不在沙箱里，用单独的低权限账号，每条新命令都要你先批准",
   cloud: "命令在云端机器上跑",
 };
 const NOTICE_MS = 8000;
@@ -70,7 +70,7 @@ export function ComputeSwitch({ threadId, compute, stale, onSwitched }: {
             )}
           >
             {o.label}
-            {!o.ready && "（未配置）"}
+            {!o.ready && (o.id === "host" ? "（未连接）" : "（未配置）")}
           </button>
         ))}
       </div>

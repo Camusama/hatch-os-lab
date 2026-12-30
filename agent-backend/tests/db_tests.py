@@ -5,7 +5,6 @@ import json
 import os
 import pathlib
 import sys
-import tempfile
 import threading
 import time
 
@@ -247,7 +246,8 @@ q("insert into conversations (thread_id, kind, title) values ('k3','side','新�
 check("别的对话切过之后，新对话仍从沙箱开始", (computes.switch("k", "host"), now("k3"), now("k2"))[1:], ("sandbox", "sandbox"))
 computes.switch("k", "sandbox")
 runctx.thread_id, runctx.sub_id = real_tid, real_sub
-os.environ["HOST_WORKSPACE"] = tempfile.mkdtemp()
+# 真连接器走一遍在 connector_db_tests.py；这里只看授权与审计
+vmprovider._host.exec = lambda c, cmd, session=None: {"exit": 0, "output": "hi\n", "ms": 1}
 n = len(ran)
 for lvl in ("full", "approve-for-me", "ask"):
     q("update approval_levels set level=%s where subject='default'", lvl)

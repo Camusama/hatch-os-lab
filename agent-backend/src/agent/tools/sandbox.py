@@ -33,7 +33,7 @@ def _exec_error(r: dict) -> str:
 def sandbox_exec(command: str, session: str = "main", env: str = "main", **_extra) -> str:
     """执行一条 shell 命令。在哪跑由这条对话现在的算力端决定，结果末尾的 env 写明是哪一端：
     main = 沙箱（默认；隔离的执行面，独立网络，碰不到密钥与家目录）；
-    host = 用户自己的 Mac（不在沙箱里，从专用文件夹 ~/hatch-local-workspace 开始，每条新命令系统会先请用户批准；
+    host = 用户自己的 Mac（不在沙箱里，从专用文件夹 /Users/Shared/hatch-workspace 开始，每条新命令系统会先请用户批准；
     每条命令各自独立，cwd、变量、后台进程都不保留）；cloud = 云端机器。换端用 switch_compute。
     下面两个参数只对沙箱有意义。session 是持久会话：同一 session 里
     cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
