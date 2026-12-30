@@ -1,0 +1,43 @@
+[0s] 排队的写：0
+[0s] 卸前文件数      337
+[0s] 卸前租约
+vol/home-prod/lease.json {
+ "owner": "a6f1f3bbe3ac/3e6463dd73574669",
+ "state": "held",
+ "acquired": "2026-12-30T06:28:07Z",
+ "heartbeat": "2026-12-30T06:28:33Z",
+ "seq": 11417
+}
+
+[29s] runtime 已停
+已卸载并停守护（最后一次 flush 已完成）
+[40s] detach 返回 0
+[41s] 盘已卸、设备已放、守护已退
+2026/12/30 06:29:03.457745 COMMIT generation=29317 prev=29316 脏块=1 PUT=1 块上传=397ms 总=1384ms 累计flush=12
+2026/12/30 06:29:04.809419 COMMIT generation=29318 prev=29317 脏块=1 PUT=0 块上传=291ms 总=1351ms 累计flush=14
+2026/12/30 06:29:06.218480 COMMIT generation=29319 prev=29318 脏块=1 PUT=0 块上传=288ms 总=1408ms 累计flush=16
+2026/12/30 06:29:07.455888 COMMIT generation=29320 prev=29319 脏块=1 PUT=0 块上传=256ms 总=1351ms 累计flush=17
+2026/12/30 06:29:07.816800 CLOSE generation=29320 err=<nil>
+守护进程退出，rc=0
+[41s] 卸后租约
+vol/home-prod/lease.json {
+ "owner": "a6f1f3bbe3ac/3e6463dd73574669",
+ "state": "released",
+ "acquired": "2026-12-30T06:28:07Z",
+ "heartbeat": "2026-12-30T06:29:07Z",
+ "seq": 11419
+}
+
+[75s] fileserver 已重开
+[80s] 家目录重新可读（没有等 90 秒租约过期）
+bs=4096, sz=536870912 bytes
+[start-prod] home-prod 已挂到 /export/home（generation 见 /var/log/livedisk.log）
+30/12/2026 06:29:44 : epoch 6b34a4d8 : a6f1f3bbe3ac : nfs-ganesha-48[main] main :MAIN :EVENT :nfs-ganesha Starting: Ganesha Version 4.3
+[r2snap] scheduler started, every 24h, keep 7
+[80s] runtime 已重新挂上家目录
+[81s] 内容逐字节一致：     337 个文件
+[20899.762134] block nbd0: NBD_DISCONNECT
+[20899.762164] block nbd0: Disconnected due to user request.
+[20899.762165] block nbd0: shutting down sockets
+[20935.675574] nbd0: detected capacity change from 0 to 1048576
+[20936.991473] EXT4-fs (nbd0): mounted filesystem af53051f-75cc-4c06-9710-c7cc650273a4 r/w with ordered data mode. Quota mode: none.
