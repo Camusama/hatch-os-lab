@@ -4,11 +4,13 @@
     先：控制面带 CONTROLPLANE_TEST_PEERS=carol 启动；docker compose --profile peer-drill up -d peer-carol
     再：set -a; . ./.env; set +a; python3 tools/peer_lifecycle_drill.py
 
-邀请 → 短码核对（先故意填错一次）→ 双方确认 → 激活 → 问一句、发一条 → 结束 → 旧票据被拒 → 重新邀请代次 +1。
-结束时把关系也结束掉。票面值和口令不打印。
+邀请 → 短码核对（先故意填错一次）→ 双方确认 → 激活 → 问一句、发一条 → 结束 → 旧票据被拒 → 重新邀请代次 +1，
+上一代的票和会话都被拒 → 再各开一段，验过期的邀请、错 3 次作废。结束时把关系也结束掉。票面值和口令不打印。
+过期那步不等 7 天：把注册表里 carol 这一行的到期时间改到过去，其余照走。
 """
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import time
@@ -22,6 +24,8 @@ TOKEN = {"X-Main-Agent-Token": os.environ["MAIN_AGENT_TOKEN"], "Content-Type": "
 DOCKER = {**os.environ, "DOCKER_HOST": os.environ.get(
     "DOCKER_HOST", f"unix://{os.path.expanduser('~')}/.colima-hatch/default/docker.sock")}
 LINK = "carol-link"
+STATE = pathlib.Path(os.environ.get("CONTROLPLANE_STATE") or
+                     pathlib.Path(__file__).resolve().parents[1] / "controlplane/state/registry.json")
 BAD = 0
 
 
@@ -62,6 +66,68 @@ def in_edge(path, body):
     return json.loads(out.stdout)
 
 
+class HeldSession:
+    """在 edge 容器里另握一次手，把这条会话一直拿着：换代之后再用它说话，看 peer 认不认。
+    绕过 edge 自己「换代就丢掉旧会话」那一层，考的是 peer 那一层。"""
+    CODE = """
+import sys, peer_session as p
+p._handshake("carol")
+for _ in sys.stdin:
+    try:
+        print("答了" if p._exchange("carol", "旧会话还能用吗") else "空", flush=True)
+    except Exception as e:
+        print("没有回应", type(e).__name__, flush=True)
+"""
+
+    def __init__(self):
+        self.proc = subprocess.Popen(["docker", "exec", "-i", "hatch-edge", "python3", "-c", self.CODE], env=DOCKER,
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def say(self):
+        self.proc.stdin.write("\n")
+        self.proc.stdin.flush()
+        return self.proc.stdout.readline().strip()
+
+    def close(self):
+        self.proc.stdin.close()
+        self.proc.wait(timeout=10)
+
+
+def refused(call, *args):
+    """被邀方这一步该被拒：返回 (拒了没有, 原因)。"""
+    try:
+        call(*args)
+        return False, "没有被拒"
+    except peer_side.Refused as reason:
+        return True, str(reason)
+
+
+def expired_invite():
+    _, invite = owner("invite")
+    state = json.loads(STATE.read_text())
+    for record in state["connections"]:
+        if record["id"] == LINK:
+            record["expires_at"] = int(time.time()) - 1
+    fresh = STATE.with_suffix(".drill")
+    fresh.touch(0o600)
+    fresh.write_text(json.dumps(state, ensure_ascii=False, indent=2))
+    os.replace(fresh, STATE)
+    step("过期的邀请：接受被拒", *refused(peer_side.accept, invite["invite"]))
+    step("过期的邀请：算已结束", (now()["status"], now()["end_reason"]) == ("ended", "invite_expired"),
+         f"第 {now()['generation']} 代")
+
+
+def three_wrong_codes():
+    _, invite = owner("invite")
+    _, theirs = peer_side.accept(invite["invite"])
+    bad = f"{(int(theirs.replace(' ', '')) + 1) % 1000000:06d}"
+    said = [owner("confirm", generation=invite["generation"], code=bad)[1].get("error") for _ in range(3)]
+    step("错 3 次：这次邀请作废", said == ["code_mismatch"] * 2 + ["code_mismatch_ended"]
+         and (now()["status"], now()["end_reason"]) == ("ended", "code_mismatch"), said)
+    code, answer = owner("confirm", generation=invite["generation"], code=theirs)
+    step("作废之后再填对的也没用", (code, now()["status"]) == (409, "ended"), answer)
+
+
 def ask():
     return http(EDGE + "/ask-carol", {"text": "生命周期演练：在吗"})
 
@@ -86,11 +152,7 @@ def connect(wrong_first=False):
         bad = f"{(int(theirs.replace(' ', '')) + 1) % 1000000:06d}"
         code, answer = owner("confirm", generation=invite["generation"], code=bad)
         step("填错短码：不许激活", (code, now()["status"]) == (409, "pending"), answer)
-        try:
-            peer_side.accept(invite["invite"])
-            step("同一封邀请用第二次：拒绝", False)
-        except peer_side.Refused as refused:
-            step("同一封邀请用第二次：拒绝", True, refused)
+        step("同一封邀请用第二次：拒绝", *refused(peer_side.accept, invite["invite"]))
     peer_side.confirm(peer, mine)
     step("只有一方确认：还没激活", now()["status"] == "pending", now()["confirmed"])
     code, after = owner("confirm", generation=invite["generation"], code=theirs)
@@ -113,6 +175,8 @@ def main():
     code, answer = ask_until_ok()
     step("加密问答", code == 200, answer)
     send_to_alice()
+    held = HeldSession()
+    step("另握一条会话，第一代里能用", held.say() == "答了")
     ticket = owner("ticket")[1]
     step("结束前票有效", in_edge("/verify-ticket", ticket)["valid"], f"票面代次 {ticket['generation']}")
     before = seen()
@@ -130,7 +194,12 @@ def main():
     step("迟到的旧「断开」断不掉新关系", (code, now()["status"]) == (409, "active"), answer)
     code, answer = ask_until_ok()
     step("新一代问答", code == 200, answer)
-    step("演练收尾：结束", owner("end", **seen())[1].get("status") == "ended")
+    said = held.say()
+    step("上一代的会话在新一代里：peer 不回应", said.startswith("没有回应"), said)
+    held.close()
+    step("第二代结束", owner("end", **seen())[1].get("status") == "ended")
+    expired_invite()
+    three_wrong_codes()
     print("失败", BAD)
     return bool(BAD)
 
