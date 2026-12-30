@@ -75,5 +75,5 @@ def switch_compute(target: str = "") -> str:
         return "没有切换：后台暂时连不上。"
     if target == now:
         return f"没有变化：本来就在{computes.LABEL[now]}。"
-    extra = "从用户 Mac 上的专用文件夹 ~/hatch-local-workspace 开始，每条新命令系统会先请用户批准。" if target == "host" else ""
+    extra = "从用户 Mac 上的专用文件夹 /Users/Shared/hatch-workspace 开始，每条新命令系统会先请用户批准。" if target == "host" else ""
     return f"已切到{computes.LABEL[target]}（原来是{computes.LABEL[now]}）。{extra}两边的文件互相看不见，也没有搬动任何文件。"
