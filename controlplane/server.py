@@ -92,7 +92,8 @@ def authd(path, record):
         ADMIN + path, data=json.dumps({"connection": record["id"], "generation": record["generation"]}).encode(),
         headers={"Content-Type": "application/json", "X-Admin-Token": ADMIN_TOKEN})
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        # authd 在 VM 里。整台睡着时平台层会接住这个连接、叫醒再送，冷启动要几十秒，所以等得久
+        with urllib.request.urlopen(req, timeout=180) as r:
             return json.loads(r.read())
     except Exception as e:
         print(f"authd {path} failed: {type(e).__name__} {getattr(e, 'code', '')}", flush=True)

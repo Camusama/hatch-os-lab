@@ -10,6 +10,7 @@
 #   authd = Secure Credential Storage    edge = Edge + Peer Transport
 #   loginagent = 浏览器登录代理（安全盒规格 6.2），唯一能兑换到明文的组件
 #   sentinel = Sentinel            hostsvc = host services（推理/安全检查的桩）
+#   宿主机上的 180xx 由平台层（platform-layer/）守着，再转到这里映射的 170xx；没有平台层的部署（VPS）用变量改回 180xx
 #   编排层（agent-backend/）不在本文件里：它在“VM”之外，跑在宿主机上
 
 services:
@@ -25,7 +26,7 @@ services:
       VAULT_ADMIN_TOKEN: ${VAULT_ADMIN_TOKEN:?}   # 写入面口令，只给 authd
       AUTHD_PG_DSN: ${LAB_PG_DSN:-}
     ports:
-      - "127.0.0.1:18081:8007"   # 写入面，只在宿主机回环；使用面 8001 不映射
+      - "127.0.0.1:${AUTHD_HOST_PORT:-17081}:8007"   # 写入面，只在宿主机回环；使用面 8001 不映射
     volumes:
       - authd_secrets:/secrets
 
@@ -93,7 +94,7 @@ services:
       R2_ACCESS_KEY_ID: 
       R2_SECRET_ACCESS_KEY: 
     ports:
-      - "127.0.0.1:18083:8499"
+      - "127.0.0.1:${HOME_HOST_PORT:-17083}:8499"
     volumes:
       - home_checkpoints:/export/.checkpoints # 导出根之外，VM 看不见
       - home_staged:/export/.staged           # 写暂存队列，同样在导出根之外
@@ -198,7 +199,7 @@ services:
       EDGE_DELIVER_TOKEN: ${EDGE_DELIVER_TOKEN:?}
     networks: [trusted, peerzone, peerzone2, peerzone3]
     ports:
-      - "127.0.0.1:18088:8006"   # 只在宿主机回环；除健康检查外都要主 agent 口令
+      - "127.0.0.1:${EDGE_HOST_PORT:-17088}:8006"   # 只在宿主机回环；除健康检查外都要主 agent 口令
 
   # 只用于离线播种和 m7 演练，默认不启动：系统状态的权威是托管 PG（LAB_PG_DSN），
   # 见 docs/persistence-and-recovery.md「单一事实源定版」。

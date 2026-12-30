@@ -1,4 +1,4 @@
 services:
   loginagent:
     ports:
-      - "127.0.0.1:18082:8008"
+      - "127.0.0.1:${LOGINAGENT_HOST_PORT:-17082}:8008"

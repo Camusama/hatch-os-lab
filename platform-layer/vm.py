@@ -88,7 +88,9 @@ class VM:
                 await self._must("docker", *step, timeout=90)
 
     async def wake(self):
-        """启动 VM，等睡前在跑的容器都回来、探测口都应答。返回各段耗时（秒）。"""
+        """启动 VM，等该在的容器都在跑、探测口都应答。返回各段耗时（秒）。
+        该在的 = 睡前那份名单；没有名单（平台层自己重启、VM 本来就开着，或 Mac 重启过）只等常驻服务，
+        沙箱和同伴睡没睡由编排层管。名单用完就删：留着的话，下次平台层重启会拿它去等早就各自睡下的沙箱。"""
         t0, took = time.monotonic(), {}
         if not await self.running():
             await self._must("colima", "start", timeout=400)
@@ -100,7 +102,12 @@ class VM:
         started, waiting = False, "容器"
         deadline = time.monotonic() + self.cfg.get("ready_timeout_s", 180)
         while time.monotonic() < deadline:
-            now = await self._containers()
+            try:
+                now = await self._containers()
+            except VMError as exc:   # 刚开机 docker 还没答话，或列名单的间隙有个临时容器没了：再看一次
+                waiting = str(exc)
+                await asyncio.sleep(0.5)
+                continue
             missing = [n for n in expected if n not in now]
             if missing:   # 睡着期间被删掉的不等，但要说出来
                 raise VMError(f"睡前在跑的容器不见了：{', '.join(missing)}")
@@ -114,6 +121,7 @@ class VM:
                     continue
             if not down and not sick and await self._probes_answer():
                 took["ready_s"] = round(time.monotonic() - t0, 1)
+                self.record.unlink(missing_ok=True)
                 return took
             waiting = ", ".join(down + sick) or "探测口"
             await asyncio.sleep(0.5)

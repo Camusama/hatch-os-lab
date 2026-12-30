@@ -120,7 +120,7 @@ class Gate:
 
 
 class Control:
-    """GET /status；POST /wake 等到醒了才答；POST /sleep?idle_s=900 闲够了才停，idle_s=0 是手动。"""
+    """GET /status；POST /wake 等到醒了才答（?auto=1 是程序叫的，刚失败过就不再冷启动）；POST /sleep?idle_s=900 闲够了才停，idle_s=0 是手动。"""
 
     def __init__(self, gate):
         self.gate = gate
@@ -148,7 +148,7 @@ class Control:
             return 200, self.gate.status()
         if (method, path) == ("POST", "/wake"):
             try:
-                await self.gate.ensure_awake("asked", retry=True)
+                await self.gate.ensure_awake("asked", retry=query != "auto=1")
             except VMError as exc:
                 return 503, {**self.gate.status(), "error": str(exc)}
             return 200, self.gate.status()

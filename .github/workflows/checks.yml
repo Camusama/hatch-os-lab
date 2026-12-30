@@ -12,6 +12,7 @@ jobs:
         working-directory: agent-backend
       # 含「服务间各存一份的文件必须逐字相同」、分层、审批契约（contract_tests / layers_tests）
       - run: agent-backend/tests/run_all.sh
+      - run: python3 platform-layer/tests.py
       - run: agent-backend/tests/run_db.sh
         env:
           DOCKER_HOST: unix:///var/run/docker.sock

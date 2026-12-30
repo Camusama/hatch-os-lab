@@ -76,6 +76,8 @@ render() {
     echo "COMPOSE_FILE='docker-compose.yml:docker-compose.override.yml:deploy/vps/compose.vps.yml:deploy/vps/compose.home-$HB.yml'"
     echo "COMPOSE_PROFILES='$PROFILES'"
     echo "HOME_BACKEND='$HB'"
+    # VPS 上没有平台层，四个口直接给客户端用
+    printf "%s\n" "EDGE_HOST_PORT='18088'" "AUTHD_HOST_PORT='18081'" "LOGINAGENT_HOST_PORT='18082'" "HOME_HOST_PORT='18083'"
     echo "LAB_PG_DSN='$DSN'"
     for k in $TOKENS POSTGRES_PASSWORD \
              LIVEDISK_VOL R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY HOME_R2_SNAPSHOT_HOURS; do

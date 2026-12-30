@@ -7,6 +7,7 @@ import pathlib
 import socket
 import sys
 import tempfile
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -175,7 +176,48 @@ def guard_tests():
               and env["DOCKER_HOST"] == f"unix://{env['COLIMA_HOME']}/default/docker.sock")
 
 
+async def record_tests():
+    """该等哪些容器：睡前名单只用一次；没有名单只等常驻服务，不去等各自睡下的沙箱。"""
+    with tempfile.TemporaryDirectory() as d:
+        home = pathlib.Path(d) / ".colima-hatch"
+        (home / "default").mkdir(parents=True)
+        (home / "default" / "colima.yaml").touch()
+        vm = VM({"colima_home": str(home), "identity": "edge", "required": ["edge", "runtime"], "start_last": ["runtime"],
+                 "probes": [], "before_stop": [["stop", "runtime"]], "ready_timeout_s": 1.5}, d)
+        box, hiccups = {"edge": True, "runtime": True, "sandbox": True}, [0]
+        up = [True]
+
+        async def running():
+            return up[0]
+
+        async def containers():
+            if hiccups[0]:
+                hiccups[0] -= 1
+                raise VMError("docker 还没答话")
+            return {n: (on, "-") for n, on in box.items()}
+
+        async def must(*argv, timeout=60):
+            if argv[:2] == ("colima", "stop"):
+                up[0] = False
+            elif argv[:2] == ("colima", "start"):
+                up[0] = True
+                hiccups[0] = 1
+            elif argv[1] in ("stop", "start"):
+                box.update({n: argv[1] == "start" for n in argv[2:]})
+            return ""
+        vm.running, vm._containers, vm._must = running, containers, must
+        await vm.stop()
+        check("停之前记下谁在跑", json.loads(vm.record.read_text()) == ["edge", "runtime", "sandbox"])
+        await vm.wake()
+        check("醒来把收掉的开回来，名单用完就删", box["runtime"] and not vm.record.exists())
+        box["sandbox"] = False   # 沙箱后来自己睡了，平台层又重启一次
+        t0 = time.monotonic()
+        await vm.wake()
+        check("平台层重启：不等也不叫醒各自睡下的沙箱", time.monotonic() - t0 < 1 and not box["sandbox"])
+
+
 blind_test()
 guard_tests()
+asyncio.run(record_tests())
 asyncio.run(relay_tests())
 sys.exit(1 if bad else 0)
