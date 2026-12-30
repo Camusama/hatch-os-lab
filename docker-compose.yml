@@ -176,7 +176,7 @@ services:
       EDGE_DELIVER_TOKEN: ${EDGE_DELIVER_TOKEN:?}
     networks: [trusted, peerzone, peerzone2]
     ports:
-      - "127.0.0.1:18088:8006"   # 只在宿主机回环：/chat、/ask-*、/received-* 这些路由不要口令
+      - "127.0.0.1:18088:8006"   # 只在宿主机回环；除健康检查外都要主 agent 口令
 
   # 只用于离线播种和 m7 演练，默认不启动：系统状态的权威是托管 PG（LAB_PG_DSN），
   # 见 docs/persistence-and-recovery.md「单一事实源定版」。

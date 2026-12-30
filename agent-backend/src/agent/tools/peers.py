@@ -19,7 +19,7 @@ def ask_peer(question: str, peer: str = "bob") -> str:
     asleep = cells.ensure_awake(f"peer-{peer}")
     if asleep:
         return asleep
-    r = edge_client.request(f"/ask-{peer}", {"text": question})
+    r = edge_client.request(f"/ask-{peer}", {"text": question}, main_agent=True)
     reply = r.get(f"{peer}_reply")
     if not reply:
         return f"问 {peer} 出错：{r}"
@@ -46,7 +46,7 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
         asleep = cells.ensure_awake(f"peer-{name}")
         if asleep:
             return asleep
-    prop = edge_client.request(f"/propose-{peer}", {"payload": content, "to": to})
+    prop = edge_client.request(f"/propose-{peer}", {"payload": content, "to": to}, main_agent=True)
     if "error" in prop:
         return f"提议失败：{prop}"
     if prop.get("decision") == "approved":
@@ -91,7 +91,8 @@ def _register_decision(content: str, to: str, content_hash: str, decision: str) 
 
 def _send(peer: str, to: str, content: str, content_hash: str, passed: str) -> str:
     """凭内容哈希发送并投递。passed 是放行的依据，开头这几个字也是「办成了」的判据（见 track）。"""
-    sent = edge_client.request(f"/send-{peer}", {"payload": content, "approval_hash": content_hash, "to": to})
+    sent = edge_client.request(f"/send-{peer}", {"payload": content, "approval_hash": content_hash, "to": to},
+                               main_agent=True)
     if "error" in sent:
         return f"{passed}，但发送失败，没有送达：{sent}"
     cells.touch(f"peer-{peer}")

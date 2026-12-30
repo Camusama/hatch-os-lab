@@ -98,6 +98,8 @@ def status(method, path, headers=None, body=None):
 
 GUARDED = [*(("GET", p) for p in edge.SANDBOX_READS), *(("POST", p) for p in edge.SANDBOX_WRITES),
            ("GET", "/status"), ("GET", "/policy"), ("GET", "/audit"), ("GET", "/inbox"), ("POST", "/human-decision"), ("POST", "/deliver"),
+           ("POST", "/chat"), *((m, f"/{verb}-{who}") for who in ("bob", "alice", "nobody")
+                                for m, verb in (("GET", "received"), ("POST", "ask"), ("POST", "propose"), ("POST", "send"))),
            *((m, f"/{t}/checkpoints{rest}") for t in ("sandbox", "home")
              for m, rest in (("GET", ""), ("POST", ""), ("POST", "/c1/restore"), ("DELETE", "/c1")))]
 check("不带口令：主 agent 专属的路由和投递一律 403", {status(*route) for route in GUARDED}, {403})
@@ -109,7 +111,20 @@ check("带口令放行，并按路径换成受审的动作名",
       (200, ("/call", {"action": "sandbox_exec", "env": "fork-1", "payload": {"cmd": "ls", "timeout": 30}}, 40)))
 
 check("策略、审计、收件箱：带口令照常", [status("GET", p, main) for p in ("/policy", "/audit", "/inbox")], [200] * 3)
+asked.clear()
+check("问答、提议、发送、收件记录：带口令照常，路由到对的 peer",
+      ([status(m, p, main) for m, p in (("POST", "/chat"), ("GET", "/received-alice"), ("POST", "/propose-bob"), ("POST", "/send-alice"))],
+       [a[0].split("//")[1] for a in asked]),
+      ([200] * 4, ["runtime-cell:8004/chat", "peer-alice:8005/received", "peer-bob:8005/propose", "peer-alice:8005/send"]))
+check("带了口令、没有这个 peer：404", (status("GET", "/received-nobody", main), status("POST", "/ask-nobody", main)), (404, 404))
 check("口令不对也是 403", status("GET", "/inbox", {"X-Main-Agent-Token": "x"}), 403)
+
+calls = [(f.name, ast.unparse(n)) for f in (ROOT / "agent-backend/src/agent").rglob("*.py") for n in ast.walk(ast.parse(f.read_text()))
+         if isinstance(n, ast.Call) and ast.unparse(n.func) == "edge_client.request"]
+check("后端找 edge 都带口令", (len(calls) > 8, [c for c in calls if "main_agent=" not in c[1]]), (True, []))
+scripts = {f.relative_to(ROOT).as_posix(): f.read_text() for g in ("*.sh", "deploy/vps/*.sh") for f in ROOT.glob(g)}
+check("脚本直连 edge 也带口令（健康检查除外）", [(n, line.strip()[:80]) for n, s in scripts.items() for line in s.splitlines()
+      if re.search(r":18088/(?!health)", line) and "X-Main-Agent-Token" not in line], [])
 
 # ---- 4 命令时限：edge 与 sentinel 各算一份，口径要一样
 for name in ("httpjson", "transport", "upstream", "peer_session"):

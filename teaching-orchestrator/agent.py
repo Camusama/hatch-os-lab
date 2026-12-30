@@ -13,7 +13,7 @@ import sys
 import urllib.request
 
 EDGE = "http://localhost:18088"
-ENV_FILE = pathlib.Path(__file__).resolve().parents[1] / ".env"   # 口令只在仓库根 .env；读收件箱要用
+ENV_FILE = pathlib.Path(__file__).resolve().parents[1] / ".env"   # 口令只在仓库根 .env；edge 除健康检查外都要它
 TOKEN = next((line.partition("=")[2].strip() for line in ENV_FILE.read_text().splitlines()
               if line.startswith("MAIN_AGENT_TOKEN=")), "")
 

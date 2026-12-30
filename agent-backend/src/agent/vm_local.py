@@ -57,7 +57,8 @@ class LocalProvider(VMProvider):
         if cell == "sandbox" or cell.startswith(("fork-", self._HANDLE)):
             return edge_client.request(edge_client.env_path("/sandbox/journal", self._env_of(cell)), None,
                                        main_agent=True, method="GET", timeout=5)
-        return edge_client.request(f"/received-{cell.removeprefix('peer-')}", None, method="GET", timeout=5)
+        return edge_client.request(f"/received-{cell.removeprefix('peer-')}", None,
+                                   main_agent=True, method="GET", timeout=5)
 
     def create(self, cell: str) -> dict:
         """命名 cell 是 compose 服务：up -d 即建并启动（幂等）。"""

@@ -6,7 +6,8 @@
 - 它自己不做信任决定：投递前先请 authd 对内容签名（sign），
   收方再请 authd 验明（verify）；edge 本人不持有任何连接密钥
 - 对应用层（宿主机上的编排层）提供 /chat（进 runtime）、/ask-bob（进 peer）、
-  /sandbox/* 与 /home/checkpoints*（经 sentinel 审过才执行）等入口
+  /sandbox/* 与 /home/checkpoints*（经 sentinel 审过才执行）等入口。除了健康检查和
+  sentinel 的投递，都要主 agent 口令：两个 peer 也够得着这个端口
 
 本文件只装路由；怎么调上游在 upstream.py，和 peer 的加密会话在 peer_session.py。
 """
@@ -72,11 +73,7 @@ class Handler(JsonHandler):
         elif self.path == "/loginagent-health":
             self._fetch(lambda: call(LOGINAGENT + "/health"))
         elif self.path.startswith("/received-"):
-            name = self.path.removeprefix("/received-")
-            if name not in PEERS:
-                self.send_json(404, {"error": f"unknown peer {name}"})
-                return
-            self._fetch(lambda: call(PEERS[name] + "/received"))
+            self._received(self.path.removeprefix("/received-"))
         else:
             self.send_json(404, {"error": "not found"})
 
@@ -86,7 +83,8 @@ class Handler(JsonHandler):
         if self._checkpoints("POST", data):
             return
         if self.path == "/chat":
-            self._relay(lambda: call(RUNTIME + "/chat", data))
+            if self._is_main_agent():
+                self._relay(lambda: call(RUNTIME + "/chat", data))
         elif self.path.startswith(("/ask-", "/propose-", "/send-")):
             self._to_peer(data)
         elif self.path == "/human-decision":
@@ -165,8 +163,20 @@ class Handler(JsonHandler):
                                                  CHECKPOINT_TIMEOUT_S))
         return True
 
+    def _received(self, name):
+        """某个 peer 的收件记录，同样主 agent 专属。"""
+        if not self._is_main_agent():
+            return
+        if name not in PEERS:
+            self.send_json(404, {"error": f"unknown peer {name}"})
+            return
+        self._fetch(lambda: call(PEERS[name] + "/received"))
+
     def _to_peer(self, data):
-        """/ask-bob、/propose-alice 这类：按名字路由到对应的 peer cell。"""
+        """/ask-bob、/propose-alice 这类：按名字路由到对应的 peer cell。
+        主 agent 专属：edge 同时接着两个 peer 的网，不验口令，一个就能借另一个的入口说话。"""
+        if not self._is_main_agent():
+            return
         action, name = self.path[1:].split("-", 1)
         if name not in PEERS:
             self.send_json(404, {"error": f"unknown peer {name}"})

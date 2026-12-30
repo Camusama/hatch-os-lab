@@ -38,7 +38,7 @@ ck nfs        "runtime 写的文件，fileserver 读得到" nfs_ok
 ck hostsvc    "推理桩端口" docker exec hatch-sentinel python3 -c "import socket; socket.create_connection(('hostsvc',8003),5)"
 ck edge       "/health" get http://127.0.0.1:18088/health
 for p in bob alice; do
-  if asleep hatch-peer-$p; then echo "休眠  peer-$p       由编排层按需唤醒"; else ck peer-$p "经 edge 可达" get http://127.0.0.1:18088/received-$p; fi
+  if asleep hatch-peer-$p; then echo "休眠  peer-$p       由编排层按需唤醒"; else ck peer-$p "经 edge 可达" get -H "X-Main-Agent-Token: $MT" http://127.0.0.1:18088/received-$p; fi
 done
 if asleep hatch-sandbox; then echo "休眠  sandbox      由编排层按需唤醒"; else
   ck sandbox  "经 edge→sentinel 真执行" sandbox_ok

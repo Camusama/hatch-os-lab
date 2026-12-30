@@ -15,7 +15,7 @@ def url() -> str:
 def request(path: str, obj: dict | None, main_agent: bool = False,
             method: str = "POST", timeout: float = 15) -> dict:
     headers = {"Content-Type": "application/json"}
-    if main_agent:   # 沙箱、检查点、审批决定、策略、审计、收件箱是主 agent 专属，要带口令
+    if main_agent:   # 除了 /health 都是主 agent 专属，要带口令
         headers["X-Main-Agent-Token"] = os.environ.get("MAIN_AGENT_TOKEN", "")
     req = urllib.request.Request(url() + path, method=method, headers=headers,
                                  data=None if obj is None else json.dumps(obj).encode())

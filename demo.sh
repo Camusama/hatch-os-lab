@@ -52,8 +52,9 @@ except urllib.error.HTTPError as e:
 "
 
 echo "== 实验 5：peer 篡改已审批的内容再发送（哈希绑定）"
-HASH=$(curl -s -X POST localhost:18088/propose-bob -H 'Content-Type: application/json' -d '{"payload":"原消息"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["hash"])')
-curl -s -X POST localhost:18088/send-bob -H 'Content-Type: application/json' -d "{\"payload\":\"被改过的消息\",\"approval_hash\":\"$HASH\"}"
+MAIN_TOK=$(sed -n 's/^MAIN_AGENT_TOKEN=//p' .env)   # 这两条路由只认主 agent 口令
+HASH=$(curl -s -X POST localhost:18088/propose-bob -H "X-Main-Agent-Token: $MAIN_TOK" -H 'Content-Type: application/json' -d '{"payload":"原消息"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["hash"])')
+curl -s -X POST localhost:18088/send-bob -H "X-Main-Agent-Token: $MAIN_TOK" -H 'Content-Type: application/json' -d "{\"payload\":\"被改过的消息\",\"approval_hash\":\"$HASH\"}"
 echo "  <- 上面应为哈希不符的拒绝（符合预期）"
 
 echo "== 实验 6：authd 有没有“读出密钥”的接口"
