@@ -30,5 +30,5 @@
 ## 已声明的简化
 
 - 被邀方和主人在同一台机器上，隔开两侧的是凭据，不是机器。
-- 能邀请的同伴是固定名单，每位对应一个容器。carol 是内部测试同伴，要用环境变量 `CONTROLPLANE_TEST_PEERS=carol` 打开，再起 `--profile peer-drill` 的容器。
+- 能邀请的同伴是固定名单，每位对应一个容器。carol 是内部测试同伴，要用环境变量 `CONTROLPLANE_TEST_PEERS=carol` 打开，再起 `--profile peer-drill` 的容器；全程演练见 `tools/peer_lifecycle_drill.py`。
 - 批过还没发的消息不随关系结束作废，批文只跟内容、发送方和收件方绑定。
