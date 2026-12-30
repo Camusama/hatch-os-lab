@@ -1,16 +1,17 @@
 "use client";
 
 import { useQueryState } from "nuqs";
-import { useState } from "react";
-import { CalendarClock, MessageSquare, Plus, Star, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { CalendarClock, MessageSquare, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { type Conversation, isFinished } from "@/lib/api/hub";
 import { cn } from "@/lib/utils";
 import { useHub } from "@/providers/hub";
 import { SettingsPanel } from "@/components/settings-panel";
 import { COLUMN, drawerStyle } from "./side-drawer";
 import { CloseDrawerButton } from "./side-drawer-buttons";
+import { useUnread } from "./use-unread";
 
-/** 左栏：主对话在最上面，下面是定时任务的对话（只读，不可删），再下面是侧聊，+ 新建一条空白侧聊；侧聊可删除（主对话不可删）。1280 以下是抽屉。 */
+/** 左栏：主对话在最上面，下面是定时任务的对话（只读，不可删），再下面是侧聊，+ 新建一条空白侧聊；侧聊可改名、可删除（主对话不行）。1280 以下是抽屉。 */
 export function ConversationRail({
   open,
   onClose,
@@ -79,9 +80,11 @@ export function ConversationRail({
 
 /** 侧聊一组：标题、新建按钮、可删除的列表 */
 function SideChats({ onNavigate }: { onNavigate: () => void }) {
-  const { sides, createSide, deleteSide, pendingSideId } = useHub();
+  const { sides, createSide, deleteSide, renameSide, pendingSideId } = useHub();
   /** 正在问「删除这条侧聊？」的那一条，同时只有一条 */
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  /** 正在改名的那一条，同时只有一条 */
+  const [renamingId, setRenamingId] = useState<string | null>(null);
   return (
     <>
       <div className="mt-4 flex items-center justify-between px-2.5 pb-1">
@@ -107,6 +110,18 @@ function SideChats({ onNavigate }: { onNavigate: () => void }) {
         {sides.map((side) => {
           const id = side.thread_id;
           const deletable = id !== pendingSideId;
+          if (renamingId === id)
+            return (
+              <RenameInput
+                key={id}
+                id={id}
+                title={side.title}
+                onDone={(title) => {
+                  setRenamingId(null);
+                  if (title) void renameSide(id, title);
+                }}
+              />
+            );
           return (
             <div
               key={id}
@@ -119,6 +134,17 @@ function SideChats({ onNavigate }: { onNavigate: () => void }) {
                 icon={<MessageSquare className="size-4 shrink-0" />}
                 deletable={deletable}
               />
+              {deletable && confirmingId !== id && (
+                <button
+                  data-testid={`rail-rename-${id}`}
+                  title="给这条侧聊改名"
+                  aria-label="给这条侧聊改名"
+                  onClick={() => setRenamingId(id)}
+                  className={cn(ROW_BUTTON, "right-9 xl:[@media(hover:hover)]:right-8")}
+                >
+                  <Pencil className="size-3.5" />
+                </button>
+              )}
               {deletable && (
                 <DeleteSideControl
                   id={id}
@@ -170,13 +196,77 @@ function RailItem({
         "text-ink-secondary hover:bg-menu-hover hover:text-ink flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[14px] transition-colors",
         selected && "bg-raised text-ink hover:bg-raised",
         // 删除按钮常显时给它让出位置，不压标题和角标
-        deletable && "pr-12 xl:[@media(hover:hover)]:pr-2.5",
+        deletable && "pr-20 xl:[@media(hover:hover)]:pr-2.5",
       )}
     >
       {icon}
       <span className="min-w-0 flex-1 truncate">{conversation.title}</span>
+      <ActivityMark threadId={conversation.thread_id} />
       <UnfinishedBadge threadId={conversation.thread_id} />
     </button>
+  );
+}
+
+/** 正在回复的转圈；有没看过的新内容时一个点。打开着的那条不标未读。 */
+function ActivityMark({ threadId }: { threadId: string }) {
+  const { running } = useHub();
+  const unread = useUnread(threadId);
+  if (running.includes(threadId))
+    return (
+      <span
+        data-testid={`rail-running-${threadId}`}
+        title="正在运行"
+        aria-label="正在运行"
+        className="border-brand size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-t-transparent"
+      />
+    );
+  if (!unread) return null;
+  return (
+    <span
+      data-testid={`rail-unread-${threadId}`}
+      title="有未读"
+      aria-label="有未读"
+      className="bg-brand size-2 shrink-0 rounded-full"
+    />
+  );
+}
+
+/** 原地改名：回车或点别处保存，Esc 不改。 */
+function RenameInput({
+  id,
+  title,
+  onDone,
+}: {
+  id: string;
+  title: string;
+  /** 没改、或改成空的，给 null */
+  onDone: (title: string | null) => void;
+}) {
+  const [text, setText] = useState(title);
+  const done = useRef(false); // 回车之后输入框消失还会再失焦一次
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    const next = text.trim();
+    onDone(save && next && next !== title ? next : null);
+  };
+  return (
+    <input
+      autoFocus
+      data-testid={`rail-rename-input-${id}`}
+      aria-label="侧聊的新名字"
+      maxLength={80}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onFocus={(e) => e.target.select()}
+      onBlur={() => finish(true)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Enter") finish(true);
+        if (e.key === "Escape") finish(false);
+      }}
+      className="bg-raised text-ink ring-brand h-9 w-full shrink-0 rounded-lg px-2.5 text-[14px] ring-1 outline-none"
+    />
   );
 }
 
@@ -201,6 +291,10 @@ function UnfinishedBadge({ threadId }: { threadId: string }) {
   );
 }
 
+/** 侧聊右边的小按钮：手指够得着，鼠标悬停才显示 */
+const ROW_BUTTON =
+  "text-ink-tertiary hover:text-ink hover:bg-menu-active absolute top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md p-1 xl:[@media(hover:hover)]:size-[22px] xl:[@media(hover:hover)]:not-group-hover:not-focus:opacity-0";
+
 /** 侧聊右边的垃圾桶；点了先在原地问一句。 */
 function DeleteSideControl({
   id,
@@ -222,7 +316,10 @@ function DeleteSideControl({
         title="删除这条侧聊"
         aria-label="删除这条侧聊"
         onClick={onAsk}
-        className="text-ink-tertiary hover:text-danger hover:bg-menu-active absolute top-1/2 right-0 flex size-9 -translate-y-1/2 items-center justify-center rounded-md p-1 xl:[@media(hover:hover)]:right-2 xl:[@media(hover:hover)]:size-[22px] xl:[@media(hover:hover)]:not-group-hover:not-focus:opacity-0"
+        className={cn(
+          ROW_BUTTON,
+          "hover:text-danger right-0 xl:[@media(hover:hover)]:right-2",
+        )}
       >
         <Trash2 className="size-3.5" />
       </button>
