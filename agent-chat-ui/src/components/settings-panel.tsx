@@ -282,7 +282,7 @@ function useSystem(open: boolean) {
     try {
       setSys(await loadSystem());
     } catch {
-      toast.error("系统状态拉取失败");
+      toast.error("系统状态拉取失败", { id: "system-status" }); // 自动更新时不叠一串
     } finally {
       setLoading(false);
     }

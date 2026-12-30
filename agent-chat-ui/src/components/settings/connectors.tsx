@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -12,6 +12,8 @@ import {
 import { whoLabel } from "@/lib/plain-words";
 import { toast } from "sonner";
 import { Badge, Card, OnlineBadge, Row } from "./parts";
+
+const WAITING_REFRESH_MS = 4000;
 
 type Act = (action: ConnectionAction, code?: string) => Promise<void>;
 
@@ -48,6 +50,16 @@ export function ConnectorsSection({
   sys: Sys;
   refresh: () => void;
 }) {
+  const connections = (sys?.connections ?? []) as Connection[];
+  // 对方接受、确认都不经过这个页面，等的时候得自己去看
+  const waiting = connections.some(
+    (c) => c.status === "invited" || c.status === "pending",
+  );
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(refresh, WAITING_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [waiting, refresh]);
   return (
     <div>
       <Card title="各项服务是否正常">
@@ -69,7 +81,7 @@ export function ConnectorsSection({
         />
       </Card>
       <div className="mb-2 font-medium">和同伴助手的连接</div>
-      {((sys?.connections ?? []) as Connection[]).map((c) => (
+      {connections.map((c) => (
         <ConnectionCard
           key={c.id}
           connection={c}
