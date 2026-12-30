@@ -27,7 +27,7 @@
 2. 跑通后再反向优化本复刻——复刻的最终目的就是复现 Sprites 这套模型。平台层已于 2026-12-29 启用。
 3. **HatchOS 和本地电脑两端按存算分离做完**（主人 12-30）：文件放在常开的存储那边，机器要用时才挂上，不用机器也能直接增删改查、用没有脚本的技能。
    「同一份」只指 HatchOS 的页面和它自己的沙箱；**各端不共用文件夹**，主人确认过这样合理。沙箱里的命令看不到家目录。现状见 docs/storage-layer.md。
-4. **命令在哪跑有四种**（主人 12-30 定的名字）：Sandbox（E2B 微型虚拟机，文件在 R2，存算分离）、HatchOS VM（原「HatchOS 沙箱」，完整 Linux）、本地电脑、Sprites。Sandbox 见 docs/microvm-sandbox.md；R2 主密钥不许放进沙箱，只给限定目录、会过期的临时凭证。
+4. **命令在哪跑有四种**（主人 12-30 定的名字，E2B 起初叫 Sandbox）：E2B（微型虚拟机，文件在 R2，存算分离）、HatchOS VM（原「HatchOS 沙箱」，完整 Linux）、本地电脑、Sprites。E2B 见 docs/microvm-sandbox.md；R2 主密钥不许放进沙箱，只给限定目录、会过期的临时凭证。
 
 ## 环境地图（代码里看不出来的部分）
 
@@ -70,7 +70,7 @@
 
 - 后端编排：LangGraph 4 个副本，前面挂 Caddy 做负载（lb_policy first），对外 :2024。副本逐个间隔启动，不许一拥而上。
 - 前端：主实例 :3080（仍是开发模式跑的）、验证副本 :3081（脚手架，可删，代码改动先落主仓库再同步过去）。
-- 容器：都在 ~/.colima-hatch 的两台 VM 里。计算 VM（default）：edge、sentinel、authd、egress-gate 等，宿主机的 18088/18082/18081 由平台层守着，转到容器映射的 170xx。存储 VM（fs）：只有文件服务，家目录走 18083、HatchOS VM 的文件走 18084，Sandbox 的文件（R2）走 18085，都直达，docker 套接字是 ~/.colima-hatch/fs/docker.sock。
+- 容器：都在 ~/.colima-hatch 的两台 VM 里。计算 VM（default）：edge、sentinel、authd、egress-gate 等，宿主机的 18088/18082/18081 由平台层守着，转到容器映射的 170xx。存储 VM（fs）：只有文件服务，家目录走 18083、HatchOS VM 的文件走 18084，E2B 的文件（R2）走 18085，都直达，docker 套接字是 ~/.colima-hatch/fs/docker.sock。
 - 容器面板 Dockge：:5002 是本项目这摊（:5001 是 homelab 的，不许碰）。**坑：Dockge 里存的 compose 副本不会自动同步——在 Dockge 里点「启动」会拿旧配置重建线上容器。改完仓库里的 compose 配置，必须跑一次同步脚本再说。**
 - 文件服务：镜像 hatchos/fileserver-storage:1.0，在存储 VM 里（装和更新用 storage/up.sh，不许在计算 VM 里再起一份），特权模式跑（已记档），把 R2 上的 livedisk 卷 home-prod（512MiB）以 NFS 供出，即家目录；沙箱的 /workspace 和 /skills 是另一块限 4 GB 的盘，只在这台 Mac 上，没有离机备份。
 - 模型调用：后端经本机 magpie 网关调模型，不要另配官方 API 直连。

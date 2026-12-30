@@ -311,7 +311,7 @@ class MicrovmProvider(VMProvider):
         if state == "absent":
             return
         if state == "unknown":
-            raise RuntimeError("查不到 Sandbox 那台机器的状态，没有动它的文件")
+            raise RuntimeError("查不到 E2B 那台机器的状态，没有动它的文件")
         box = self._connect(IDLE_S)
         self._good_until.pop(box.sandbox_id, None)
         self._root(box, f"[ ! -x {_FS_PATH} ] || {_FS_PATH} release")
@@ -322,7 +322,7 @@ class MicrovmProvider(VMProvider):
 
     # -- 复制：没有。文件只有一份，复制出来的会和主机器抢着写 --
     def parse_checkpoint(self, raw: str) -> str:
-        raise ValueError("Sandbox 这一端不能复制一台。")
+        raise ValueError("E2B 这一端不能复制一台。")
 
     def owns_handle(self, handle: str) -> bool:
         return False

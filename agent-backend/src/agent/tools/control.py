@@ -57,7 +57,7 @@ def run_routine_now(name: str = "daily-brief") -> str:
 @tool
 @spec.declare("internal")
 def switch_compute(target: str = "") -> str:
-    """看或换这条对话的命令在哪跑。target：sandbox HatchOS VM（默认，完整的 Linux）、microvm Sandbox（用完就停的微型虚拟机，文件存在 R2）、host 用户自己的 Mac、cloud Sprites（云端整机）；留空只查看。
+    """看或换这条对话的命令在哪跑。target：sandbox HatchOS VM（默认，完整的 Linux）、microvm E2B（用完就停的微型虚拟机，文件存在 R2）、host 用户自己的 Mac、cloud Sprites（云端整机）；留空只查看。
     只在用户明确要求时才切，不要因为一端办不成就自己换到另一端。立刻生效，下一条命令就在新的那端跑。
     各端是独立的环境，文件互相看不见、也不同步，切换不搬任何文件。"""
     try:

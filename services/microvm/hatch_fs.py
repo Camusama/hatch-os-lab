@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sandbox 微型虚拟机里的挂载工具：把 R2 上的用户目录挂成 /workspace（rclone）。后台每次准备机器时把它写成 /usr/local/sbin/hatch-fs。
+"""E2B 微型虚拟机里的挂载工具：把 R2 上的用户目录挂成 /workspace（rclone）。后台每次准备机器时把它写成 /usr/local/sbin/hatch-fs。
 
 hatch-fs ready | mount <凭证文件> | refresh | flush <最多等几秒> | release。只给 root 用。
 ready 答挂载凭证什么时候到期，没挂着答 0。后台有好几个副本都会来，谁先挂上算谁的。"""

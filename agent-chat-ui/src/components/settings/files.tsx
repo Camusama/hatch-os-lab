@@ -53,11 +53,11 @@ const PLACES: Place[] = [
   },
   {
     id: "microvm",
-    label: "Sandbox 的文件",
+    label: "E2B 的文件",
     area: "microvm",
     root: "",
     about:
-      "Sandbox 里的 /workspace，存在 R2。不用开机器就能看和改，它下一条命令就看得到。脚本技能在 .hatch-skills 里。",
+      "E2B 里的 /workspace，存在 R2。不用开机器就能看和改，它下一条命令就看得到。脚本技能在 .hatch-skills 里。",
     create: ["file", "folder"],
   },
 ];

@@ -1,4 +1,4 @@
-"""三处文件的增删改查：你的文件（home）、HatchOS VM 的文件（sandbox）和 Sandbox 的文件（microvm，数据在 R2）。
+"""三处文件的增删改查：你的文件（home）、HatchOS VM 的文件（sandbox）和 E2B 的文件（microvm，数据在 R2）。
 都经常开的存储服务（services/fileserver），不经过机器，机器睡着也照样用，不会叫醒它们。
 
 改动要带「我看到的是哪一版」（expected）或「我以为还没有」（new）；对不上就不动，抛 Conflict。
@@ -125,7 +125,7 @@ class Area:
 
 
 class MountedArea(Area):
-    """Sandbox 的用户目录：机器自己凭一份临时凭证挂上它。"""
+    """E2B 的用户目录：机器自己凭一份临时凭证挂上它。"""
 
     def mount(self, ttl_s: int) -> dict:
         """只能读写这个目录、到点作废的凭证。正在整个换版本时要等换完。"""

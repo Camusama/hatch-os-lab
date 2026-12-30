@@ -111,7 +111,7 @@ export const loadArchInfo = <T>() =>
 export const switchMachine = (to: "wake" | "sleep") =>
   api(`hub/arch/machine/${to}`, { method: "POST", timeoutMs: 600000 });
 export const sleepVm = () => api("hub/arch/vm/sleep", { method: "POST" });
-/** 外部服务上的两端：Sprites 和 Sandbox */
+/** 外部服务上的两端：Sprites 和 E2B */
 export type CloudEnd = "cloud" | "microvm";
 /** 让那一端的机器现在就睡，要几秒 */
 export const sleepCloud = (end: CloudEnd, tid: string | null) =>

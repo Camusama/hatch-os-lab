@@ -10,7 +10,7 @@ export type Compute = {
   current: string | null;
   options: { id: string; label: string; ready: boolean; reason: string }[];
   recent: { host: RecentActions; cloud: RecentActions; microvm: RecentActions };
-  /** Sandbox 或 Sprites 那台机器的实况，只有这条对话在用它时才有 */
+  /** E2B 或 Sprites 那台机器的实况，只有这条对话在用它时才有 */
   machine?: "running" | "sleeping" | "waking" | "going_to_sleep" | "absent" | "unknown" | null;
 };
 
@@ -59,8 +59,8 @@ export function ComputeSwitch({ threadId, compute, stale, onSwitched }: {
   return (
     <div data-testid="compute-switch" data-current={current ?? ""} className="space-y-1">
       <div className="text-[13px] leading-5 font-medium">这条对话的命令在哪跑</div>
-      <div role="radiogroup" aria-label="命令在哪跑" className="ring-ink/20 grid grid-cols-2 gap-0.5 rounded-md p-0.5 ring-[0.5px]">
-        {compute.options.map((o) => (
+      <div role="radiogroup" aria-label="命令在哪跑" className="border-ink/20 grid grid-cols-2 overflow-hidden rounded-md border">
+        {compute.options.map((o, i) => (
           <button
             key={o.id}
             type="button"
@@ -71,7 +71,10 @@ export function ComputeSwitch({ threadId, compute, stale, onSwitched }: {
             title={o.reason || HINT[o.id]}
             onClick={() => void choose(o.id)}
             className={cn(
-              "min-h-7 rounded-[5px] px-1.5 py-1 text-xs",
+              // 分隔线：左列画右边，第二行起画上边
+              "border-ink/20 min-h-8 px-1.5 py-1 text-xs -outline-offset-2",
+              i % 2 === 0 && "border-r",
+              i > 1 && "border-t",
               o.id === current ? "bg-ink text-app" : "enabled:hover:bg-ink/[0.05] disabled:opacity-50",
             )}
           >

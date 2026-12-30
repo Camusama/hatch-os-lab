@@ -1,12 +1,12 @@
 """算力端：这条对话的命令在哪跑（对照 MiniMax Code，见 docs/compute-switch.md）。
 
-  microvm  Sandbox               外部服务上的微型虚拟机，用完就停；文件不在机器里，存在 R2，配好了才能选
+  microvm  E2B                   外部服务上的微型虚拟机，用完就停；文件不在机器里，存在 R2，配好了才能选
   sandbox  HatchOS VM（默认）    本机的一个容器，完整的 Linux
   host     本地电脑              经连接器在用户的 Mac 上跑，不在沙箱里
   cloud    Sprites               一台云端整机，配好了才能选
 
 各端是独立的环境，文件互相看不见，也不同步；换端只换以后的命令在哪跑，不搬文件。
-Sprites 的工作区就在那台机器自己的盘上，睡了醒了都在，由平台保管；Sandbox 的机器可以随时换，文件一直在 R2。
+Sprites 的工作区就在那台机器自己的盘上，睡了醒了都在，由平台保管；E2B 的机器可以随时换，文件一直在 R2。
 按对话存在 thread_compute；派出去的任务在登记时定死，之后主对话再切也不影响它。
 """
 import logging
@@ -15,7 +15,7 @@ from agent import db, lg_client, runctx, subconversations, vmprovider
 
 _log = logging.getLogger(__name__)
 DEFAULT = "sandbox"
-LABEL = {"microvm": "Sandbox", "sandbox": "HatchOS VM", "host": "本地电脑", "cloud": "Sprites"}
+LABEL = {"microvm": "E2B", "sandbox": "HatchOS VM", "host": "本地电脑", "cloud": "Sprites"}
 _AREA = {"main": "sandbox", "microvm": "microvm"}   # 命令跑的环境 → 它的 /workspace 在 files_client 的哪一处
 BUSY = "这条对话正在回复，或停着等你批准。等它结束再切。"
 

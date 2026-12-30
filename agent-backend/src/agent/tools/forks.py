@@ -17,7 +17,7 @@ from agent.tools import spec
               track=("fork", lambda name="", from_checkpoint="", **_: f"fork 沙箱 {name}"[:200],
                      lambda out: out.startswith("已建好独立沙箱")))
 def fork_sandbox(name: str, from_checkpoint: str = "", env: Annotated[str, InjectedToolArg] = "main") -> str:
-    """把这条对话用的那台机器（HatchOS VM 或 Sprites，Sandbox 没有这个功能）克隆出一套独立的（独立容器 + 独立的 /workspace 与 /skills），
+    """把这条对话用的那台机器（HatchOS VM 或 Sprites，E2B 没有这个功能）克隆出一套独立的（独立容器 + 独立的 /workspace 与 /skills），
     与主沙箱互不影响，适合拿来试有风险的改动或给子对话单独用。
     from_checkpoint 填 list_checkpoints 里 sandbox 的检查点 id；留空 = 主沙箱当前的文件。
     只复制文件，不复制运行中的进程。返回 fork id，之后把它当 env 参数传给

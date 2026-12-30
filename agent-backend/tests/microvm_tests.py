@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sandbox（E2B 微型虚拟机 + R2 用户目录）这一端的离线测试。E2B 和文件服务都是替身：
+"""E2B（微型虚拟机 + R2 用户目录）这一端的离线测试。E2B 和文件服务都是替身：
     cd agent-backend && env -i HOME=$HOME PATH=/usr/bin:/bin .venv/bin/python tests/microvm_tests.py
 R2 目录自己的规矩在 objectfiles_tests.py；真的沙箱、真的挂载要在页面上走一遍（docs/microvm-sandbox.md）。
 """
@@ -232,7 +232,7 @@ real_connect, cells.db.connect = cells.db.connect, lambda *a, **k: Conn()
 check("动手前叫醒它，只标它自己那一行", (forks.awake("microvm"), P.state("sandbox"), marks), (None, "running", [("waking", "microvm"), ("microvm", "waking")]))
 cells.db.connect = real_connect
 text = vmops.content_of("sandbox_checkpoint_restore", {"checkpoint_id": "x"}, "microvm")
-check("在 HatchOS VM 批过的，到 Sandbox 要重新批，卡上写明在哪", (text != vmops.content_of("sandbox_checkpoint_restore", {"checkpoint_id": "x"}), card_rules.place_of(text)), (True, "microvm"))
+check("在 HatchOS VM 批过的，到 E2B 要重新批，卡上写明在哪", (text != vmops.content_of("sandbox_checkpoint_restore", {"checkpoint_id": "x"}), card_rules.place_of(text)), (True, "microvm"))
 check("跑命令的卡也写明", card_rules.place_of(approval.action_content("sandbox_exec", {"cmd": "ls"}, "microvm")), "microvm")
 now = {"at": "microvm"}
 computes.current = lambda: now["at"]
@@ -246,8 +246,8 @@ now["at"] = "cloud"
 check("Sprites 的文件不在存储服务那边，照旧不许", isinstance(file_tools._own_machine("/workspace/a"), str))
 now["at"] = "microvm"
 check("不能复制一台，先说清楚，不让用户白批", "不能复制" in (forks.precheck("", "microvm") or ""))
-check("派出去的任务知道自己在哪", "Sandbox" in subagents._task_message("t", "", "microvm"))
-check("四端的名字", list(computes.LABEL.values()), ["Sandbox", "HatchOS VM", "本地电脑", "Sprites"])
+check("派出去的任务知道自己在哪", "E2B" in subagents._task_message("t", "", "microvm"))
+check("四端的名字", list(computes.LABEL.values()), ["E2B", "HatchOS VM", "本地电脑", "Sprites"])
 
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

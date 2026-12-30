@@ -74,7 +74,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout
 @spec.declare("write", content=lambda name, content, env, **_: vmops.content_of(
     "sandbox_skill_save", {"name": name, "content": content}, env), pin=computes.pin_machine)
 def save_skill(name: str, content: str, env: Where = "main") -> str:
-    """把一个脚本存进技能库（持久存储），以后用 run_skill 在 Sandbox 里跑。
+    """把一个脚本存进技能库（持久存储），以后用 run_skill 在沙箱里跑。
     name 带扩展名：.py 用 python3 跑，其余按 shell 脚本跑。"""
     asleep = forks.awake_for_files(env)
     if asleep:
@@ -100,7 +100,7 @@ def _skill_args(skill_args: str, extra: dict) -> str:
     "sandbox_skill_run", {"name": name, "args": _skill_args(skill_args, kw)}, env or "main"),
               pin=computes.pin_machine)
 def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> str:
-    """在 Sandbox 里运行技能库中的一个技能，skill_args 是传给技能脚本的命令行参数字符串（参数名不能叫 args：LangChain 会把它改名成 v__args 导致参数丢失）。
+    """在沙箱里运行技能库中的一个技能，skill_args 是传给技能脚本的命令行参数字符串（参数名不能叫 args：LangChain 会把它改名成 v__args 导致参数丢失）。
     env 选在哪个沙箱里跑：main 是主沙箱，fork-<id> 是 fork_sandbox 建的独立沙箱
     （它有自己的一份技能库，是 fork 那一刻的副本）。"""
     skill_args = _skill_args(skill_args, _extra)
@@ -120,7 +120,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
 @spec.declare("read", pin=computes.pin_machine)
 def list_skills(env: Where = "main") -> str:
     """列出技能库里已保存的脚本型技能（<名>.py），要用 run_skill 才跑得起来。
-    HatchOS VM 和 Sandbox 的技能库不用叫醒机器就能看；Sprites 的在它自己机器上，会叫醒它。
+    HatchOS VM 和 E2B 的技能库不用叫醒机器就能看；Sprites 的在它自己机器上，会叫醒它。
     找技能先用 list_home_skills，那里没有对得上的、又确实要跑脚本时才用这个。"""
     asleep = forks.awake_for_files(env)
     if asleep:
@@ -158,7 +158,7 @@ def _awake_then(env: str, fn, *args) -> dict:
 @spec.declare("additive", content=lambda target, name, **_: f"{target} 建存档 {name}".strip(), pin=_pin_target)
 def create_checkpoint(target: str, name: str = "", env: Where = "main") -> str:
     """给一个环境建检查点（存档），以后可用 restore_checkpoint 回到这个时间点。
-    target=sandbox：这条对话用的那台机器（HatchOS VM 和 Sandbox 是 /workspace 与技能库，Sprites 是整台机器的文件）；target=home：家目录。
+    target=sandbox：这条对话用的那台机器（HatchOS VM 和 E2B 是 /workspace 与技能库，Sprites 是整台机器的文件）；target=home：家目录。
     只存文件，不存运行中的进程。name 是可选的说明。做有风险的改动（删文件、批量改、升级或卸载包）前先建一个。"""
     if target not in CHECKPOINT_TARGETS:
         return "target 只能是 sandbox 或 home。"

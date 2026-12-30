@@ -17,12 +17,12 @@ import { when } from "./file-row";
 const HISTORY_OF: Record<Area, string> = {
   home: "你的文件",
   sandbox: "HatchOS VM 的工作文件夹和脚本技能",
-  microvm: "Sandbox 的文件",
+  microvm: "E2B 的文件",
 };
 /** 整处退回时，正用着这些文件的机器会怎样 */
 const STOPS: Partial<Record<Area, string>> = {
   sandbox: "HatchOS VM 要是醒着，会先让它睡下，里面正在跑的会停。",
-  microvm: "Sandbox 里正在用这些文件的程序会停。",
+  microvm: "E2B 里正在用这些文件的程序会停。",
 };
 
 /** 历史版本：先看退回会改动哪些文件，确认了才退；退之前会把现在的记一版，退错了还能退回来。 */

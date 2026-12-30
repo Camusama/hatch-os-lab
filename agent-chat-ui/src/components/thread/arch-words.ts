@@ -63,7 +63,7 @@ export const CLOUD_STATE: Record<CloudState | "checking", { label: string; dot: 
   unknown: { ...VM_STATE.unknown, hint: "后台暂时查不到它的状态" },
 };
 
-/** Sandbox 的文件不在机器里，睡着、没建都不影响 */
+/** E2B 的文件不在机器里，睡着、没建都不影响 */
 export const MICROVM_HINT: Partial<Record<CloudState | "checking", string>> = {
   running: "闲置 2 分钟自动休眠",
   absent: "跑第一条命令时会开一台，文件不受影响",

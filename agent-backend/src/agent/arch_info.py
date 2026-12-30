@@ -114,14 +114,14 @@ def _ends() -> list[dict]:
     """命令能在哪几端跑。照实写：沙箱就是本机的容器，不是真的云。"""
     ready = {o["id"]: "已配置，可以选。" if o["ready"] else o["reason"].replace("：", "，") + "，所以不能选。" for o in computes.options()}
     return [
-        {"label": "Sandbox", "value": "外部服务（E2B）上的一台微型虚拟机，用到才开，闲两分钟就停。它的 /workspace 直接存在 Cloudflare R2，机器不开也能在设置的「文件和技能」里看和改；"
+        {"label": "E2B", "value": "外部服务上的一台微型虚拟机，用到才开，闲两分钟就停。它的 /workspace 直接存在 Cloudflare R2，机器不开也能在设置的「文件和技能」里看和改；"
                                       "机器坏了、删了，再开一台，文件还在。" + ready["microvm"]},
         {"label": "HatchOS VM（默认）", "value": "就是上面「计算」里的 hatch-sandbox，一台完整的 Linux。它顶的是「云端电脑」的位置，但其实就在这台 Mac 上，不是真的云。"},
         {"label": "本地电脑", "value": "经你 Mac 上的连接器跑，不在沙箱里，从 /Users/Shared/hatch-workspace 开始。用的是单独的低权限账号，看不到你的个人文件夹；"
                                    "但它毕竟在你的电脑上，所以不管审批等级多松，每条新命令都要你先批准；选了「一律拒绝」就一条都不跑。"},
         {"label": "Sprites", "value": "云端的一台机器。" + ready["cloud"]},
         {"label": "文件", "value": "几端是各自独立的环境，文件互相看不见，也不做同步。切换只决定以后的命令在哪跑，不搬文件。"},
-        {"label": "本地电脑没有", "value": "脚本型技能、留底和恢复、复制一台。其余三端各做各的，只是 Sandbox 不能复制一台。"},
+        {"label": "本地电脑没有", "value": "脚本型技能、留底和恢复、复制一台。其余三端各做各的，只是 E2B 不能复制一台。"},
         {"label": "怎么切", "value": "每条对话各选各的，新对话从 HatchOS VM开始；在哪条对话里切，就只换那一条，别的对话不变。在面板上点，或直接在对话里说。已经派出去的任务不受影响，还在派它时的那一端。"}]
 
 
@@ -202,7 +202,7 @@ def fs_info(awake: bool = True) -> dict:
             "两样都不经过沙箱，也不经过装沙箱的那台 VM。"]},
         {"title": "谁看得到它", "lines": [
             "不管对话选了在哪里跑命令，后台都读写这同一份家目录。",
-            "命令本身看不到它：Sandbox、HatchOS VM、本地电脑和 Sprites 各用各的工作文件夹。",
+            "命令本身看不到它：E2B、HatchOS VM、本地电脑和 Sprites 各用各的工作文件夹。",
             "HatchOS VM的工作文件夹和脚本技能也存在这台小 VM 里，但和家目录分开放。沙箱醒着时才挂上，睡下就放掉；它睡着时，照样能在设置的「文件和技能」里看和改。"]},
         {"title": "文件存在哪", "lines": ["家目录是一块网络盘，数据存在 Cloudflare R2。小 VM 只是读写它的门，坏了重建一台，文件还在。"]}]
     took = lifecycle.recent()

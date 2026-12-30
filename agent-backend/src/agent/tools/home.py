@@ -42,7 +42,7 @@ def list_home_skills() -> str:
 def load_skill(name: str) -> str:
     """加载一个指令型技能：直接从家目录读 skills/<name>/SKILL.md 的内容，
     读到后按里面的说明行事。name 用 list_home_skills 清单里的准确名字。这条路走文件服务的只读 API，不经过用户的 VM，
-    VM 关着也能加载。与 run_skill 的区别：那是把脚本送进 Sandbox 执行
+    VM 关着也能加载。与 run_skill 的区别：那是把脚本送进沙箱执行
     （执行型技能），这个只是把说明书读进上下文（指令型技能）。"""
     try:
         out = home_look("read", f"skills/{name}/SKILL.md")

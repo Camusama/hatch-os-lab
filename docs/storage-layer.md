@@ -18,7 +18,7 @@
 | 家目录 | `hatch-runtime` 经 NFS 挂 `lima-colima-fs.internal:/home` | 挂着活盘，唯一的挂载方（租约保证） |
 | 沙箱的文件 | 沙箱醒着时经 NFS 挂 `/workspace`、`/skills`，睡下就放掉 | 卷 `sandbox_disk` 里一块限 4 GB 的 ext4 |
 
-另有第三份：Sandbox 的文件，在 R2，接口是同一个存储服务的 `127.0.0.1:18085`，见 [microvm-sandbox.md](microvm-sandbox.md)。下面说的「沙箱」都指 HatchOS VM。
+另有第三份：E2B 的文件，在 R2，接口是同一个存储服务的 `127.0.0.1:18085`，见 [microvm-sandbox.md](microvm-sandbox.md)。下面说的「沙箱」都指 HatchOS VM。
 
 两份文件分开放，不互相看见：
 

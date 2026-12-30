@@ -1,6 +1,6 @@
 import { api, seg } from "./client";
 
-/** home = 你的文件；sandbox = HatchOS VM 自己的文件；microvm = Sandbox 的文件（在 R2）。机器睡着也能用。 */
+/** home = 你的文件；sandbox = HatchOS VM 自己的文件；microvm = E2B 的文件（在 R2）。机器睡着也能用。 */
 export type Area = "home" | "sandbox" | "microvm";
 export type FileItem = {
   name: string;
