@@ -21,6 +21,11 @@ def _record_use(env: str, op: str, detail: str) -> None:
         cells.touch(env)
 
 
+def _own_window(session: str) -> str:
+    """命令窗口按对话分开：别的对话一条慢命令，不会让这条对话碰上「窗口正忙」，cwd 和变量也不会串。"""
+    return f"{session}@{runctx.thread_id()[-8:]}"
+
+
 def _said(r: dict) -> str:
     """命令说了什么：两路分开给，分得清报错和正常输出。没分开的后端给合在一起的那份。"""
     if not r.get("stderr"):
@@ -45,7 +50,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout
     host = 用户自己的 Mac（不在沙箱里，从专用文件夹 ~/hatch-local-workspace 开始，每条新命令系统会先请用户批准；
     每条命令各自独立，cwd、变量、后台进程都不保留）；cloud = 云端机器。换端用 switch_compute。
     timeout 是最多跑几秒，默认 15，最长 120；估计要跑更久才加大，要用户批准的会写在卡上。
-    session 只对沙箱有意义，是持久会话：同一 session 里
+    session 只对沙箱有意义，是这条对话自己的持久会话：同一 session 里
     cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
     结果里 [错误输出] 后面的是标准错误，前面的是标准输出；太长会截断，沙箱里另存全文。
     env 不用填；只有要在 fork_sandbox 建的独立沙箱里跑时才填 fork-<id>。"""
@@ -53,7 +58,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout
     asleep = forks.awake(env)
     if asleep:
         return asleep
-    r = vmops.execute(env, command, session, timeout)
+    r = vmops.execute(env, command, _own_window(session), timeout)
     if "error" in r and "output" not in r:
         return f"执行失败：{r['error']}"
     _record_use(env, "exec", command)
