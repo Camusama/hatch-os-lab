@@ -8,7 +8,8 @@ services:
     container_name: dockge-hatch
     restart: unless-stopped
     ports:
-      - 127.0.0.1:5002:5001
+      # 宿主机的 5002 由平台层守着（VM 睡着时它来答话并叫醒），再转到这里
+      - 127.0.0.1:17002:5001
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # 都是虚拟机里的目录（它没有挂 Mac 的家目录）；stacks 在容器内外必须同一路径（Dockge 的要求）

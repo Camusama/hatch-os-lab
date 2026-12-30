@@ -21,14 +21,14 @@
 | 端口 | 绑定 | 容器（新 VM） |
 |---|---|---|
 | 18088 | 127.0.0.1 | 平台层 → 17088 → hatch-edge:8006（命令入口） |
-| 5002 | 127.0.0.1 | dockge-hatch:5001（只看状态和启停，见 `deploy/dockge/README.md`） |
+| 5002 | 127.0.0.1 | 平台层 → 17002 → dockge-hatch:5001（只看状态和启停，见 `deploy/dockge/README.md`） |
 | 18083 | 127.0.0.1 | 平台层 → 17083 → hatch-fileserver:8499（livedisk-r2 变体） |
 | 18082 | 127.0.0.1 | 平台层 → 17082 → hatch-loginagent:8008 |
 | 18081 | 127.0.0.1 | 平台层 → 17081 → hatch-authd:8007 |
 | 19188、19183、19181 | 127.0.0.1 | 平台层的观察口：edge、fileserver、authd。只看，不叫醒 VM |
 
 ### 平台层（2026-12-29 启用）
-整台 VM 会睡：闲够了自己停，有连接进 180xx 就叫醒。它跑在宿主机上，由 launchd 的 `com.marcus.hatch-platform` 看着。5002 不经过它，VM 睡着时打不开是正常的。见 `docs/platform-layer.md`。
+整台 VM 会睡：闲够了自己停，有连接进 180xx 就叫醒。它跑在宿主机上，由 launchd 的 `com.marcus.hatch-platform` 看着。在浏览器里打开 5002 也会叫醒它。见 `docs/platform-layer.md`。
 
 **停启 hatch 这台走平台层**（面板按钮，或 `curl -X POST --unix-socket ~/.hatch-platform/control.sock 'http://p/sleep?idle_s=0'`、`…/wake`）。直接 `colima stop` 会让家目录盘被强制断开，租约还要等 90 秒。
 

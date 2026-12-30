@@ -12,6 +12,7 @@ import time
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import server  # noqa: E402
+from door import PageDoor  # noqa: E402
 from relay import Service  # noqa: E402
 from vm import VM, Storage, VMError  # noqa: E402
 
@@ -254,8 +255,51 @@ async def storage_tests():
     check("计算那台睡下，存储那台不动", host.up and len(said) == 1 and not vm.up)
 
 
+async def door_tests():
+    """容器面板的门：人打开网页才叫醒；旧标签页重连、脚本都不叫醒；开着的页面不拦休眠。"""
+    person = b"GET / HTTP/1.1\r\nHost: x\r\nSec-Fetch-Dest: document\r\nCookie: " + SECRET + b"\r\n\r\n"
+    script = b"GET /socket.io/ HTTP/1.1\r\nHost: x\r\nSec-Fetch-Dest: empty\r\n\r\n"
+    vm, gate, lines, received, _, _ = await rig()
+    up, port = free_port(), free_port()
+
+    async def panel(reader, writer):
+        received.append(await reader.read(1 << 16))
+        writer.write(b"panel")
+        await reader.read()
+        writer.close()
+    await asyncio.start_server(panel, "127.0.0.1", up)
+    await PageDoor("dockge", port, up, gate, gate.log).start()
+
+    old_tab = await talk(port, script)
+    check("旧标签页重连：答 503，不叫醒", old_tab.startswith(b"HTTP/1.1 503") and vm.starts == 0)
+    page = await talk(port, person)
+    check("人打开网页：答「正在叫醒」的网页，并且只叫醒一次",
+          "正在叫醒计算 VM，".encode() in page and b"text/html" in page and vm.starts == 1)
+    await talk(port, person)
+    check("醒来途中来问：说正在叫醒，不重复启动", b"X-Vm-State: waking" in await talk(port, script) and vm.starts == 1)
+    check("睡着时来的请求一个都没送进 VM，日志里也没有内容", not received and SECRET.decode() not in json.dumps(lines))
+    await gate.ensure_awake("test")
+
+    gate.last_traffic = 0
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(person)
+    check("醒着时原样转给面板，并刷新活动时间", await reader.read(5) == b"panel" and received == [person] and gate.last_traffic > 0)
+    check("面板开着不拦着休眠", await gate.sleep(0) is None and not vm.up)
+    writer.close()
+
+    vm.fail = True
+    await talk(port, person)
+    await asyncio.sleep(0.5)
+    check("没叫醒：网页说得清楚", "没能叫醒".encode() in await talk(port, script))
+    vm.fail = False
+    await talk(port, person)
+    await asyncio.sleep(0.5)
+    check("刷新就再试一次", gate.is_awake())
+
+
 blind_test()
 guard_tests()
+asyncio.run(door_tests())
 asyncio.run(storage_tests())
 asyncio.run(record_tests())
 asyncio.run(relay_tests())

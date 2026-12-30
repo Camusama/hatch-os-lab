@@ -11,6 +11,7 @@ import pathlib
 import sys
 import time
 
+from door import PageDoor
 from relay import Service
 from vm import VM, Storage, VMError
 
@@ -191,6 +192,8 @@ async def main(cfg):
         await Service(name, svc["listen"], svc["upstream"], True, gate, log).start()
         if "observe" in svc:
             await Service(name + ":observe", svc["observe"], svc["upstream"], False, gate, log).start()
+    for name, svc in cfg.get("pages", {}).items():
+        await PageDoor(name, svc["listen"], svc["upstream"], gate, log).start()
     sock = state_dir / "control.sock"
     if sock.exists():
         sock.unlink()

@@ -159,7 +159,7 @@ def vm_info() -> dict:
                  f"整套东西分三类：服务、状态、计算。面板上的「HatchOS VM」指的只是计算这一块，也就是 {name}；它那行的「休眠」停的只有它。",
                  f"「整台 VM」是装着这些容器的那台虚拟机。它也会睡：里面都睡了、又闲满 {machine.idle_minutes():g} 分钟，或你点了那行的「休眠」。文件服务不在里面，它睡下时文件照样能读写。",
                  "有活要找它时，守在外面的平台层先接住，叫醒整台再送进去，要等一会儿，不会丢，也不会送两遍。",
-                 "整台睡着时，容器面板（localhost:5002）打不开是正常的，它也住在里面。"]},
+                 "容器面板（localhost:5002）也住在里面。整台睡着时打开它，会先叫醒整台，等十几秒自动进入。"]},
              {"title": "一句话进来，走哪条路", "lines": direct},
              {"title": "要跑命令时，走这几步（默认在沙箱里跑）", "ordered": True, "lines": road}]
     trust = {"title": "架构图上那个虚线框", "lines": [
@@ -216,7 +216,7 @@ def info() -> dict:
     out = {}
     for key, fn in (("vm", vm_info), ("fs", lambda: fs_info(awake))):
         if key == "vm" and not awake:   # 看说明不值得叫醒整台
-            out[key] = {"error": "整台 VM 没醒着，里面的容器现在查不到，等它醒来再看。这时容器面板（localhost:5002）打不开也是正常的。"}
+            out[key] = {"error": "整台 VM 没醒着，里面的容器现在查不到，等它醒来再看。想现在看，可以打开容器面板（localhost:5002），会顺便叫醒它。"}
             continue
         try:
             out[key] = fn()
