@@ -1,0 +1,20 @@
+睡眠组（B9、B10、B13、B16–B18），2026-12-29 太平洋时间
+16:44:58 开跑前  exited  StartedAt=2026-12-30T00:41:03.099Z
+16:46 / 16:47:39 睡眠组跑完  exited  StartedAt=2026-12-30T00:41:03.099Z（没变），当时查 docker events 没有 start
+16:48:25 B14 发问后  start（StartedAt=2026-12-30T00:48:25.460Z）
+-- B14 采样
+16:48:10.62 VM sleeping FS connected
+16:48:25.85 VM waking FS connected
+16:48:26.78 VM running FS connected
+-- B15 采样
+17:02:00.64 VM running FS connected
+17:02:04.04 VM going_to_sleep FS connected
+17:02:14.31 VM sleeping FS connected
+17:02:21.15 VM waking FS connected
+17:02:22.00 VM running FS connected
+-- B11 采样
+17:04:58.55 VM running FS connected
+17:05:18.52 VM going_to_sleep FS connected
+17:05:28.90 VM sleeping FS connected
+17:05:48.77 VM waking FS connected
+17:05:51.13 VM running FS connected
