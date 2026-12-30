@@ -1,5 +1,7 @@
 # Skill 是怎么执行的：要进 Box 吗？要先启动 VM 吗？
 
+> 2026-12-30 补：脚本型技能的文件也搬到了常开的存储 VM：沙箱睡着时能看、能改、能新建，**跑**的时候才叫醒它。工具 `read_home_file` / `write_home_file` 换成了 `read_file` / `write_file` / `edit_file` / `list_files` / `delete_file`，写入立刻落盘。检查点见 [storage-layer.md](storage-layer.md)。
+
 > 结论先行：**两种 skill、两条执行路，都不需要「先启动 VM」。**
 > 指令型 skill 由编排层（VM 外）直接读进上下文执行；脚本型 skill
 > 在独立的 sandbox box 里执行。VM（runtime cell）不是 skill 的

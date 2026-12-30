@@ -1,5 +1,7 @@
 # Super Agent 派子对话：这一要素我们有没有
 
+> 2026-12-30 补：`read_home_file` / `write_home_file` 已换成 `read_file` / `write_file` / `edit_file` / `list_files` / `delete_file`，下文的旧名字是当时的记录。写入立刻落盘，只有存文件的盘没挂上时才排队。
+
 > **状态更新（2026-12-25 晚）：已按本文第三节的设计实现并实测
 > 通过**——主对话可并行派多个子对话、可用 Custom Agent 人格、
 > 子对话独立多步执行后回报登记表、主对话收回报汇总。实测记录

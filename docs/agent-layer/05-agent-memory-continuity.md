@@ -1,5 +1,7 @@
 # 05 · Agent 记忆与连续性：每个 agent 有自己的地盘和一生
 
+> 2026-12-30 补：`read_home_file` / `write_home_file` 已换成 `read_file` / `write_file` / `edit_file` / `list_files` / `delete_file`，下文的旧名字是当时的记录。写入立刻落盘，只有存文件的盘没挂上时才排队。
+
 > 2026-12-28 补：`graph.py` 已拆开，只剩装配。下文写的 `graph.py` 函数是当时的位置，现在在哪看 `agent-backend/README.md` 的文件表。
 
 ## OpenMausBot 是怎么做的

@@ -77,7 +77,7 @@
 | 11 | 5 分钟准入票（只拒不授） | authd 签发 HMAC 票据，TTL 300 秒，握手必须出示 | ● | M4 落地；票据校验失败即沉默（见 #8） |
 | 12 | Sentinel 审查（scope/哈希绑定/内核身份） | `hatch-sentinel`：每 caller 一份 scope（读托管 PG，`policy.json` 只作引导）；`POST /human-decision` 审批绑内容哈希；全量审计链；沙箱伪造 caller 被拒 | ◐ | scope、哈希绑定、审计都是真的；**调用方身份靠各自的口令（`X-Caller-Token`）+ 网络位置，不是 cgroup 钉死 + 内核打戳——这是全工程最大的简化** |
 | 13 | 控制面只存元数据 | 宿主机 `controlplane/server.py`（:19090）：注册表只有连接元数据；同伴关系走「邀请 → 双方核对确认 → 激活 → 结束」，每段有代次（[docs/peer-lifecycle.md](docs/peer-lifecycle.md)） | ● | 用测试载荷 grep 验证注册表零内容命中；注册/签票/隔离/恢复四件事可操作，隔离 alice 后其实测发信失败（M5） |
-| 14 | 存储三隔间 | 10 个 Docker 卷分工：home_data / pg_data / authd_secrets / state_data / bob_share / alice_share / bob_mail / alice_mail / sandbox_ws / sandbox_skills | ● | 凭据卷只有 authd 挂载；状态卷在盒子外；家目录卷跨容器重建保留 |
+| 14 | 存储三隔间 | 10 个 Docker 卷分工：home_data / pg_data / authd_secrets / state_data / bob_share / alice_share / bob_mail / alice_mail / 沙箱的文件（2026-12-30 起在存储 VM 的 `sandbox_disk`，见 [docs/storage-layer.md](docs/storage-layer.md)） | ● | 凭据卷只有 authd 挂载；状态卷在盒子外；家目录卷跨容器重建保留 |
 | 15 | 外置账本 + 换机续跑 | 宿主机 `teaching-orchestrator/orchestrator.py`（账本 `teaching-orchestrator/state.json`）+ LangGraph SQLite checkpointer | ● | M2 换代演练实测：先拆掉整套「VM」，编排层 6 次等待重试后恢复，3/3 载荷恰好送达一次；已知边界：杀掉瞬间正飞行的那一发（SendUnknown）未在真容器上构造出来，代码路径在，靠假故障测试覆盖 |
 | — | 审批卡（用户在主聊天里批） | LangGraph `interrupt` + edge `/human-decision` + 主 agent 令牌 | ● | M1 四用例实测：普通消息直达、敏感消息触发审批卡、批准才送达、拒绝不送达 |
 | — | Sandbox（agent 的执行场地） | `hatch-sandbox` 容器（M6） | ● | 唯一邻居是 sentinel；只读根 + tmpfs、cap_drop ALL、512MB/1CPU；持久 shell 会话、技能存取、文件区；每次执行过 sentinel 审计；主 agent 经 `sandbox_exec` 工具调用。结论：不需要接 E2B 云——它的核心（隔离执行+会话+技能）本地已等价实现，它多出的 Firecracker/快照/云规模正是本工程已声明的简化项 |

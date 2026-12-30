@@ -1,5 +1,7 @@
 # Human Loop 全景与长任务换机恢复
 
+> 2026-12-30 补：`read_home_file` / `write_home_file` 已换成 `read_file` / `write_file` / `edit_file` / `list_files` / `delete_file`，下文的旧名字是当时的记录。写入立刻落盘，只有存文件的盘没挂上时才排队。
+
 > 本文记录本项目（Muse 云形态复刻）当前的真实实现：人在回路的几种
 > 做法、checkpoint 的实际数据结构、以及「任务跑了 10 小时、VM 坏了
 > 换台机器」时的恢复流程。凡未做的，文末单列，不混在已做里说。

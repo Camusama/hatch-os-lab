@@ -1,5 +1,7 @@
 # Agent Loop Spec（v0.1，2026-12-26 立）
 
+> 2026-12-30 补：`read_home_file` / `write_home_file` 已换成 `read_file` / `write_file` / `edit_file` / `list_files` / `delete_file`，下文的旧名字是当时的记录。写入立刻落盘，只有存文件的盘没挂上时才排队。
+
 loop 层的契约。先立规，再让实现对着规走：本文件用规范语言写死 loop 的
 状态机、单步解剖、终止与上限、上下文组装、上下层边界和事件日志格式；
 机器可读的同一份契约在 `agent-backend/src/agent/loop.spec.yaml`
