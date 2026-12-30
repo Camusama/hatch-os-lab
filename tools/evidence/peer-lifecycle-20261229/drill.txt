@@ -1,0 +1,29 @@
+过    邀请  第 1 代，invited
+过    短码：两边各自算出的一样  288 746 / 288 746
+过    填错短码：不许激活  {'error': 'code_mismatch'}
+过    同一封邀请用第二次：拒绝  denied_token
+过    只有一方确认：还没激活  ['invitee']
+过    双方都确认：激活  第 1 代
+过    加密问答  {'carol_reply': '[模拟推理] 关于「生命周期演练：在吗」：这是 host services 返回的假推理结果，真系统里这里是大模型。', 'via': 'peer-transport(encrypted) -> sentinel -> hostsvc'}
+过    carol 发一条消息给 alice，收件记录里多出一条  审查 approved，{'delivered': True, 'queued': False, 'message_id': '0ec10d91-d98b-4241-ba46-96790c5c7d82', 'receipt': {'receipt': 'delivered-with-valid-proof', 'proof': 'ae8e1d26a77f2e1b…'}}
+过    另握一条会话，第一代里能用  
+过    结束前票有效  票面代次 1
+过    旧版本号结束不了  
+过    被邀方结束  ended_by_invitee
+过    旧票据被拒  离到期还有 300 秒
+过    结束后问不了  {'error': 'denied_revoked'}
+过    邀请  第 2 代，invited
+过    短码：两边各自算出的一样  606 693 / 606 693
+过    只有一方确认：还没激活  ['invitee']
+过    双方都确认：激活  第 2 代
+过    重新邀请代次 +1  1 → 2
+过    上一代的票在新一代里仍被拒  离到期还有 300 秒
+过    迟到的旧「断开」断不掉新关系  {'error': 'stale_generation'}
+过    新一代问答  {'carol_reply': '[模拟推理] 关于「生命周期演练：在吗」：这是 host services 返回的假推理结果，真系统里这里是大模型。', 'via': 'peer-transport(encrypted) -> sentinel -> hostsvc'}
+过    上一代的会话在新一代里：peer 不回应  没有回应 RemoteDisconnected
+过    第二代结束  
+过    过期的邀请：接受被拒  denied_token
+过    过期的邀请：算已结束  第 3 代
+过    错 3 次：这次邀请作废  ['code_mismatch', 'code_mismatch', 'code_mismatch_ended']
+过    作废之后再填对的也没用  {'error': 'not_pending'}
+失败 0

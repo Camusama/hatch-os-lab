@@ -160,12 +160,17 @@ def connect(wrong_first=False):
     return after["generation"]
 
 
+def received(text):
+    return sum(m["payload"] == text for m in http(EDGE + "/received-alice")[1].get("received", []))
+
+
 def send_to_alice():
-    text = f"生命周期演练 {int(time.time())}"
+    text = "周末天气不错，要不要一起去公园走走？"   # 平常话：带一串数字会被审查当成验证码扣下
+    before = received(text)
     _, prop = http(EDGE + "/propose-carol", {"payload": text, "to": "alice"})
     code, sent = http(EDGE + "/send-carol", {"payload": text, "to": "alice", "approval_hash": prop.get("hash")})
-    got = http(EDGE + "/received-alice")[1].get("received", [])
-    step("carol 发一条消息给 alice，收件记录里有", code == 200 and any(m["payload"] == text for m in got), sent)
+    step("carol 发一条消息给 alice，收件记录里多出一条", code == 200 and received(text) == before + 1,
+         f"审查 {prop.get('decision')}，{sent}")
 
 
 def main():

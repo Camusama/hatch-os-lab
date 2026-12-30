@@ -1,0 +1,18 @@
+开始 {'bob-link': ('active', '代次', 1, '版本', 1), 'alice-link': ('active', '代次', 1, '版本', 1)}
+问 bob (200, {'bob_reply': '[模拟推理] 关于「在吗，一句话回我」：这是 host services 返回的假推理结果，真系统里这里是大模型。', 'via': 'peer-transport(encrypted) -> sentinel -> hostsvc'})
+问 alice (200, {'alice_reply': '[模拟推理] 关于「在吗，一句话回我」：这是 host services 返回的假推理结果，真系统里这里是大模型。', 'via': 'peer-transport(encrypted) -> sentinel -> hostsvc'})
+bob 提议 (200, {'decision': 'held', 'hash': '52aec50b042d4650f15628056d7126ef34c6d6baf58064a89bde9c546a0b8589', 'reason': '审查觉得该先问你：消息内容是一串疑似验证码的数字，属于凭据类信息，需要主人确认后再发。'})
+bob→alice (403, {'error': 'no unused approval for this content'})
+alice 收件记录里有 0 条
+alice→bob (403, {'error': 'scope violation: alice may not message bob'})
+断开 alice 200
+断开后 {'bob-link': ('active', '代次', 1, '版本', 1), 'alice-link': ('quarantined', '代次', 1, '版本', 2)}
+断开后问 alice (403, {'error': 'denied_revoked'})
+bob 不受影响 200
+恢复 alice 200
+恢复后 {'bob-link': ('active', '代次', 1, '版本', 1), 'alice-link': ('active', '代次', 1, '版本', 3)}
+恢复后问 alice (200, {'alice_reply': '[模拟推理] 关于「在吗」：这是 host services 返回的假推理结果，真系统里这里是大模型。', 'via': 'peer-transport(encrypted) -> sentinel -> hostsvc'})
+bob 提议 (200, {'decision': 'approved', 'hash': '0708d38b51e7432cce9b0b1b54453b9c450948a70b03f60cf3bc6e1500b661d5', 'reason': 'reviewer 审查通过'}) 
+bob→alice (200, {'delivered': True, 'queued': False, 'message_id': '6f004d2a-22cd-442f-bb94-8f696b5d9830', 'receipt': {'receipt': 'delivered-with-valid-proof', 'proof': 'e060e58ebd96402e…'}}) 
+alice 收件 0 → 1
+之后 {'bob-link': ('active', '代次', 1, '版本', 1), 'alice-link': ('active', '代次', 1, '版本', 3)}
