@@ -6,8 +6,9 @@
 """
 import datetime as dt
 import logging
+import time
 
-from agent import cells, db, edge_client, lg_client, platform_client
+from agent import cells, db, edge_client, lg_client, lifecycle, platform_client
 from agent.env import env_float
 
 _log = logging.getLogger(__name__)
@@ -47,9 +48,17 @@ def _blocked() -> str | None:
     return busy()
 
 
+def _sleep(idle_s: float) -> str | None:
+    t0 = time.monotonic()
+    why = platform_client.sleep(idle_s)
+    if not why:
+        lifecycle.record("release", "vm", time.monotonic() - t0)
+    return why
+
+
 def sleep_now() -> str | None:
     """主人手动点的：不看闲置时间，别的照查。成功是 None，否则是没睡的原因。"""
-    return _blocked() or platform_client.sleep(0)
+    return _blocked() or _sleep(0)
 
 
 def sleep_if_idle() -> None:
@@ -61,7 +70,7 @@ def sleep_if_idle() -> None:
     with db.connect() as c:
         if c.execute("select 1 from cell_activity where state='running' limit 1").fetchone():
             return
-    why = _blocked() or platform_client.sleep(limit)
+    why = _blocked() or _sleep(limit)
     if why:
         _log.warning("整台 VM 闲够了但没有睡：%s", why)
     else:

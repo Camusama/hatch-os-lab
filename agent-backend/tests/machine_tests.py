@@ -228,11 +228,15 @@ check("整台睡着：登记里写着醒着的 cell 不催协调器空转", ward
 
 # ---- 动手前：登记醒着但整台刚醒，要等里面能接话
 started = []
-P = type("P", (), {"start": lambda _s, c: started.append(c), "probe": lambda _s, c: {}, "wake_host": lambda _s, c: host.pop()})
+P = type("P", (), {"start": lambda _s, c: started.append(c), "probe": lambda _s, c: {}, "wake_host": lambda _s, c: host.pop(), "read_files": lambda _s, c: unread[0]})
 cells.vmprovider.provider_for = lambda c: P()
 cells.db.connect = lambda *a, **k: type("R", (Db,), {"fetchone": lambda _s: (1,)})()
-host = [True]
+host, unread, timed = [True], [None], []
+cells.lifecycle.record = lambda what, scope, seconds: timed.append((what, scope, seconds >= 0))
 check("整台刚醒：再确认沙箱能接话才放行", (cells.ensure_awake("sandbox"), started), (None, ["sandbox"]))
+check("记下从要用到读到文件花了多久", timed, [("attach", "vm", True)])
+host, unread = [True], ["没挂上"]
+check("醒了但文件没挂好：不放行，也不记成功的耗时", ("文件没有挂好" in cells.ensure_awake("sandbox"), len(timed)), (True, 1))
 started.clear()
 host = [False]
 check("整台本来就醒着：直接放行", (cells.ensure_awake("sandbox"), started), (None, []))

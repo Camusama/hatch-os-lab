@@ -11,7 +11,7 @@ import logging
 import os
 import time
 
-from agent import db, pace, vmprovider
+from agent import db, lifecycle, pace, vmprovider
 
 _log = logging.getLogger(__name__)
 CELL_WAKE_TIMEOUT = 30
@@ -70,6 +70,10 @@ def _start_and_wait_ready(cell: str) -> str | None:
             _log.warning("cell %s 唤醒超时", cell)
             return f"cell 唤醒超时：{cell} 在 {CELL_WAKE_TIMEOUT} 秒内没有就绪，本次操作没有执行。"
         time.sleep(0.5)
+    err = vmprovider.provider_for(cell).read_files(cell)
+    if err:
+        _log.warning("cell %s 醒了但读不到文件：%s", cell, err)
+        return f"{cell} 醒了，但它的文件没有挂好（{err}），本次操作没有执行。"
     return None
 
 
@@ -78,6 +82,7 @@ def ensure_awake(cell: str) -> str | None:
     running 时顺手刷活动时间：这条 update 与停机抢同一把行锁，
     所以不会出现「刚查到 running、转眼就被停」。
     查不到登记就不放行，和审批一样：不知道它醒没醒，也没占住那把锁，可能正打在停机途中。"""
+    t0 = time.monotonic()
     try:
         host_was_asleep = vmprovider.provider_for(cell).wake_host(cell)
     except RuntimeError as exc:
@@ -88,7 +93,10 @@ def ensure_awake(cell: str) -> str | None:
             if c.execute("update cell_activity set last_activity_at=now(), updated_at=now() "
                          "where cell=%s and state='running' returning 1", (cell,)).fetchone():
                 # 登记醒着、整台刚醒：容器跟着回来了，但里面的程序不一定已经能接话
-                return _start_and_wait_ready(cell) if host_was_asleep else None
+                failed = _start_and_wait_ready(cell) if host_was_asleep else None
+                if host_was_asleep and not failed:
+                    _attached(cell, "vm", t0)
+                return failed
             row = c.execute("select state from cell_activity where cell=%s",
                             (cell,)).fetchone()
     except Exception as exc:
@@ -99,7 +107,6 @@ def ensure_awake(cell: str) -> str | None:
         return f"{cell} 没有睡醒登记，不知道它能不能用，为安全起见，本次操作没有执行。"
     if row[0] == "running":   # 刚才还睡着，这一瞬间被别的调用叫醒了
         return None
-    t0 = time.monotonic()
     _mark_waking(cell)
     failed = _start_and_wait_ready(cell)
     if failed:
@@ -113,8 +120,15 @@ def ensure_awake(cell: str) -> str | None:
         # cell 确实醒了，放行；state 仍是 sleeping，下次调用再走一遍幂等唤醒
         _log.warning("cell %s 已唤醒但状态没写回：%s", cell, exc)
     _log.warning("cell %s 已唤醒，用时 %.1f 秒", cell, time.monotonic() - t0)
+    _attached(cell, "vm" if host_was_asleep else "cell", t0)
     pace.wake("cell_woken")   # 新醒的 cell 要进休眠判定，协调器按它重算下次检查时间
     return None
+
+
+def _attached(cell: str, scope: str, t0: float) -> None:
+    """从要用它到读到文件花了多久。只记主沙箱：同伴的那几间不挂这份文件。"""
+    if cell == VM:
+        lifecycle.record("attach", scope, time.monotonic() - t0)
 
 
 def correct_record_to_running(cell: str) -> None:
@@ -192,12 +206,16 @@ def sleep_cell(cell: str, idle_s: float) -> tuple[bool, str | None]:
             if not c.execute(f"select 1 from cell_activity where {due} "
                              "for update skip locked", args).fetchone():
                 return False, None
+            t0 = time.monotonic()
             err = vmprovider.provider_for(cell).stop(cell)
             if err:
                 return False, err
+            took = time.monotonic() - t0
             c.execute("update cell_activity set state='sleeping', transition=null, transition_at=null, "
                       "updated_at=now() where cell=%s", (cell,))
         slept = True
+        if cell == VM:
+            lifecycle.record("release", "cell", took)
         return True, None
     finally:
         if not slept:

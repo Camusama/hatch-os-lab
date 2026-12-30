@@ -169,7 +169,10 @@ class Db:
 
 
 started = []
-Provider = type("Provider", (), {"wake_host": lambda _s, c: False, "start": lambda _s, c: started.append(c), "probe": lambda _s, c: {}})
+Provider = type("Provider", (), {"wake_host": lambda _s, c: False, "start": lambda _s, c: started.append(c), "probe": lambda _s, c: {},
+                                "read_files": lambda _s, c: None})
+timed = []
+cells.lifecycle.record = lambda what, scope, seconds: timed.append((what, scope))
 _provider_for, cells.vmprovider.provider_for = cells.vmprovider.provider_for, lambda c: Provider()
 # 云端 provider 一装配就要找它的命令行工具，CI 上没有；这里只需要知道占不占本机资源
 _by_handle = cells.vmprovider.by_handle
@@ -187,11 +190,13 @@ def wake(fn, name, db):
 check("醒着：放行，不重复启动", wake(cells.ensure_awake, "sandbox", Db({"sandbox": "running"})), (True, []))
 _db = Db({"sandbox": "sleeping"})
 check("睡着：先叫醒再放行", (wake(cells.ensure_awake, "sandbox", _db), _db.cells["sandbox"]), ((True, ["sandbox"]), "running"))
+check("只叫醒沙箱：耗时记在沙箱名下", timed, [("attach", "cell")])
 check("库连不上：不放行，也不启动", wake(cells.ensure_awake, "sandbox", None), (False, []))
 check("没有登记：不放行", wake(cells.ensure_awake, "peer-bob", Db()), (False, []))
 check("副本，库连不上：不放行", wake(forks.awake, "fork-1", None), (False, []))
 check("本机副本没有登记：不放行", wake(forks.awake, "fork-1", Db({}, {"fork-1": "hatch-sandbox-fork-1"})), (False, []))
 check("本机副本睡着：叫醒", wake(forks.awake, "fork-1", Db({"fork-1": "sleeping"}, {"fork-1": "hatch-sandbox-fork-1"})), (True, ["fork-1"]))
+check("副本不挂这份文件，不记耗时", len(timed), 1)
 check("云端副本自己管睡醒，本来就没有登记：照常放行", wake(forks.awake, "fork-2", Db({}, {"fork-2": "cloud-machine"})), (True, []))
 check("已删除的副本：交给后面说「不存在」", wake(forks.awake, "fork-3", Db()), (True, []))
 cells.db.connect, cells.vmprovider.provider_for = _real, _provider_for

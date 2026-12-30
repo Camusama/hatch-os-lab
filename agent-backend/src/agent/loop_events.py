@@ -31,6 +31,7 @@ kind 全集（EVENT_KINDS）：
   touched          真的动过 VM 或文件层（target: vm|host|cloud|fs / op / detail）；执行成功后才写，
                    给界面「架构状态」用，不算任务步骤
   compute_switched 这条对话的命令换到哪一端跑（to: sandbox|host|cloud）
+  lifecycle        开关机耗时（what: attach 要用到读到文件 | release 决定停到文件放掉 / scope: cell|vm / ms；thread_id 固定为 "-"）
   pace_switch      协调器切档（from / to / reason / conditions；thread_id 固定为 "-"）
   routine          例行任务跑完一次（outcome: succeeded|failed / trigger: schedule|manual|retry / attempt / wrote 写没写简报 /
                    summary / gave_up / error；thread_id 固定为 "-"）
@@ -51,7 +52,7 @@ EVENT_KINDS = (
     "run_started", "message", "step", "tool_proposed", "tool_gated",
     "tool_executed", "interrupted", "resumed", "compaction",
     "child_spawned", "child_finished", "parent_woken", "amended", "question_asked", "question_answered", "dispatch_required", "step_limit", "run_finished",
-    "pace_switch", "touched", "routine", "compute_switched",
+    "pace_switch", "touched", "routine", "compute_switched", "lifecycle",
 )
 
 _FILE = Path(os.environ.get(

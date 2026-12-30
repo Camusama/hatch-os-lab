@@ -34,6 +34,10 @@ class VMProvider:
         """机器此刻开着没有，只看不动、不进 cell。None = 查不到。"""
         raise NotImplementedError
 
+    def read_files(self, cell: str) -> str | None:
+        """刚醒来时真的去读一次它的文件。读得到是 None；文件跟着机器走的没有「挂没挂上」这回事，也是 None。"""
+        return None
+
     def wake_host(self, cell: str) -> bool:
         """cell 所在的整台机器要是睡着，先叫醒；返回刚才是不是真的睡着。叫不醒抛 RuntimeError。"""
         return False

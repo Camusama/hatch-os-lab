@@ -60,6 +60,15 @@ class LocalProvider(VMProvider):
         except RuntimeError:
             return None
 
+    def read_files(self, cell: str) -> str | None:
+        if not self.files_apart(cell):
+            return None
+        try:
+            docker_cli.run("exec", f"hatch-{cell}", "ls", "/workspace", "/skills", timeout=10)
+            return None
+        except RuntimeError as exc:
+            return str(exc)
+
     def probe(self, cell: str) -> dict:
         """经 edge 探一个 cell，返回里没有 error 就是通了。只看不动，不叫醒整台 VM。"""
         if cell == "sandbox" or cell.startswith(("fork-", self._HANDLE)):

@@ -12,7 +12,7 @@ import logging
 import os
 import urllib.parse
 
-from agent import cells, computes, containers, edge_client, machine, platform_client, vmprovider
+from agent import cells, computes, containers, edge_client, lifecycle, machine, platform_client, vmprovider
 
 _log = logging.getLogger(__name__)
 
@@ -200,8 +200,12 @@ def fs_info(awake: bool = True) -> dict:
             "两样都不经过沙箱，也不经过装沙箱的那台 VM。"]},
         {"title": "谁看得到它", "lines": [
             "不管对话选了在哪里跑命令，后台都读写这同一份家目录。",
-            "命令本身看不到它：HatchOS 沙箱、本地电脑和 Sprites 各用各的工作文件夹。"]},
+            "命令本身看不到它：HatchOS 沙箱、本地电脑和 Sprites 各用各的工作文件夹。",
+            "HatchOS 沙箱的工作文件夹和脚本技能也存在这台小 VM 里，但和家目录分开放。沙箱醒着时才挂上，睡下就放掉；它睡着时，照样能在设置的「文件和技能」里看和改。"]},
         {"title": "文件存在哪", "lines": ["家目录是一块网络盘，数据存在 Cloudflare R2。小 VM 只是读写它的门，坏了重建一台，文件还在。"]}]
+    took = lifecycle.recent()
+    if took:
+        parts.append({"title": "开关机要多久", "lines": [*took, "看文件、改文件不用开机，不花这些时间。"]})
     return {"parts": parts, "groups": [_group("管家目录的服务", cs, ["fileserver"])], "ports": ports, "paths": paths}
 
 
