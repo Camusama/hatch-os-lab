@@ -30,6 +30,7 @@ eq(p.paceReason("刚有活动（run_started，3s 前，余温 30s）"),"3 秒前
 eq(p.auditVerdict("DENY-sandbox-initiated"),"拦下");
 eq(p.plainToolResult("$ skill weather.py X\n9°C\n[exit=0 · 887ms · env=main]"),"$ weather.py X\n9°C");
 eq(p.plainToolResult("$ ls\nno\n[exit=2 · 8ms · env=main]"),"$ ls\nno\n（出错，代码 2）");
+eq(p.plainToolResult("（用户点了停止，这次调用没有拿到结果。命令可能已经发出，做没做完不知道：不要说已经做完，也不要自己重做，要用到就先查看。）"),"你点了停止，没有等到结果。命令可能已经发出，做没做完不知道。");
 eq(p.plainToolResult('{"a": 1}'),'{"a": 1}');
 eq(p.plainToolResult("已派出子对话 sub-05a5de90（agent：x）。"),"任务已经派出去了，做完会把结果发回来。");
 eq(p.plainToolResult("hi\n[exit=0 · ?ms · session=main · env=fork-1]"),"hi");
