@@ -50,11 +50,11 @@ class PG:
             if R["due"] > NOW[0] or (R["claimed"] or -1) >= NOW[0]:
                 return Rows()
             R.update(attempts=R["attempts"] + 1, claimed=NOW[0] + a[0], due=NOW[0] + a[1])
-            return Rows([(R["tid"], 24, R["attempts"])])
+            return Rows([(R["tid"], 24, R["attempts"], R["trigger"])])
         elif "last_ok_at" in q:
-            R.update(attempts=0, claimed=None, due=NOW[0] + a[0] * 60)
+            R.update(attempts=0, claimed=None, due=NOW[0] + a[0] * 60, trigger="schedule")
         elif "last_error" in q:
-            R.update(attempts=a[0], claimed=None, err=a[1], due=NOW[0] + a[2])
+            R.update(attempts=a[0], claimed=None, err=a[1], due=NOW[0] + a[2], trigger=a[3])
         elif "brief_thread_id=%s" in q:
             R["tid"] = a[0]
         else:
@@ -80,7 +80,7 @@ runctx.record_event_to = lambda tid, kind, **p: EVENTS.append((tid, kind, p))
 
 def reset(**kw):
     R.clear(), STATE.clear(), TOUCHED.clear(), EVENTS.clear(), CALLS.clear()
-    R.update(tid="old", attempts=0, claimed=None, due=0, err=None, **kw)
+    R.update(tid="old", attempts=0, claimed=None, due=0, err=None, trigger="schedule", **kw)
     STATE.update(inbox="0", subs="0")
     NOW[0] = 0
     HOME["raw"], RUN["out"] = LINE, {"messages": [{"type": "ai", "content": "简报"}]}
@@ -93,6 +93,7 @@ check("用原 id 补登记", (CALLS[0][1]["thread_id"], CALLS[0][1]["if_exists"]
 check("写进原对话", CALLS[1][0], "/threads/old/runs/wait")
 check("行内特殊换行符不拆行，游标到 1", STATE["inbox"], "1")
 check("文件层记一笔", len(TOUCHED), 1)
+check("运行记录带结果摘要", (EVENTS[-1][2]["summary"], EVENTS[-1][2]["wrote"]), ("简报", True))
 check("成功后排到 24 小时后", (R["due"], R["attempts"]), (1440, 0))
 NOW[0] = 1440
 g.run("daily-brief")
@@ -105,6 +106,7 @@ for t in range(0, 1440):
     g.run("daily-brief")
 check("24 小时内一直失败：只试 3 次", len(EVENTS), 3)
 check("第 3 次标明放弃", [e[2]["gave_up"] for e in EVENTS], [False, False, True])
+check("运行记录写明为什么跑：到点、之后是重试，放弃后又从到点算起", ([e[2]["trigger"] for e in EVENTS], R["trigger"]), (["schedule", "retry", "retry"], "schedule"))
 check("失败原因留在表里", "404" in R["err"], True)
 check("同一批内容重试只记一笔", len(TOUCHED), 1)
 check("失败不推进游标", STATE["inbox"], "0")
@@ -123,7 +125,7 @@ for name, out in (("run 出错但回 200", {"__error__": {"error": "X"}}),
 reset()
 HOME["raw"] = '{"error": "not a file"}'
 g.run("daily-brief")
-check("文件还没有：不是失败", (EVENTS, R["due"]), ([], 1440))
+check("文件还没有：不是失败，记一笔「没有新内容」", ([(e[2]["outcome"], e[2]["wrote"]) for e in EVENTS], R["due"]), ([("succeeded", False)], 1440))
 reset()
 HOME["raw"] = "家目录 API 出错：timed out"
 g.run("daily-brief")

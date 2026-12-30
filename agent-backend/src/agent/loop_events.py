@@ -32,7 +32,8 @@ kind 全集（EVENT_KINDS）：
                    给界面「架构状态」用，不算任务步骤
   compute_switched 这条对话的命令换到哪一端跑（to: sandbox|host|cloud）
   pace_switch      协调器切档（from / to / reason / conditions；thread_id 固定为 "-"）
-  routine          例行任务跑完一次（outcome: succeeded|failed / attempt / gave_up / error；thread_id 固定为 "-"）
+  routine          例行任务跑完一次（outcome: succeeded|failed / trigger: schedule|manual|retry / attempt / wrote 写没写简报 /
+                   summary / gave_up / error；thread_id 固定为 "-"）
   run_finished     终止（outcome: succeeded|failed|interrupted|cancelled|step_limit，带原因）
 """
 from __future__ import annotations

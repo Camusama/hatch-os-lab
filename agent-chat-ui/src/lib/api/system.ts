@@ -46,6 +46,29 @@ export const loadApprovals = async () =>
 export const revokeApproval = (id: number) =>
   api(`hub/approvals/${id}/revoke`, { method: "POST" });
 
+export type RoutineRun = {
+  at: string;
+  outcome: "succeeded" | "failed";
+  trigger: "schedule" | "manual" | "retry" | null;
+  wrote: boolean | null;
+  summary: string | null;
+  error: string | null;
+};
+export type Routine = {
+  name: string;
+  title: string;
+  interval_hours: number;
+  enabled: boolean;
+  next_due: string | null;
+  running: boolean;
+  runs: RoutineRun[];
+};
+export type RoutineAction = "run" | "pause" | "resume";
+export const loadRoutines = async () =>
+  (await api<{ routines: Routine[] }>("hub/routines")).routines;
+export const manageRoutine = (name: string, action: RoutineAction) =>
+  api(`hub/routines/${seg(name)}/${action}`, { method: "POST" });
+
 export const loadEngine = () => api<any>("hub/engine");
 export const loadPace = () => api<any>("hub/pace");
 /** tid 是当前打开的对话：命令在哪一端跑是按对话选的 */

@@ -11,7 +11,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from agent import (approval_levels, arch_info, arch_status, computes, conversations, debug_view, deny_ledger, dispatch_info,
-                   engines, grants, message_queue, pace, stopping, system_view, task_progress, tasks)
+                   engines, grants, message_queue, pace, routines, stopping, system_view, task_progress, tasks)
 
 STREAM_POLL_S = 1.0
 STREAM_PING_EVERY = 15   # 连续这么多轮没变化就发一次心跳，免得中间的代理断开连接
@@ -177,6 +177,14 @@ async def approval_level(req: Request):
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
 
+async def list_routines(req: Request):
+    return JSONResponse({"routines": await asyncio.to_thread(routines.listing)})
+
+
+async def manage_routine(req: Request):
+    return await _json_with_status(routines.manage, req.path_params["name"], req.path_params["action"])
+
+
 async def list_approvals(req: Request):
     return JSONResponse({"approvals": await asyncio.to_thread(grants.listing)})
 
@@ -246,6 +254,9 @@ ROUTES = [
     Route("/hub/connections/{id}/{action}", switch_connection, methods=["POST"]),
     # 审批等级 {subject, level}，level 为 null = 跟随默认
     Route("/hub/approval-levels", approval_level, methods=["GET", "POST"]),
+    # 定时任务：开着没有、下次什么时候、最近几次；action 是 run / pause / resume
+    Route("/hub/routines", list_routines, methods=["GET"]),
+    Route("/hub/routines/{name}/{action}", manage_routine, methods=["POST"]),
     # 长期有效的批准（本对话内、以后都允许），撤销马上生效
     Route("/hub/approvals", list_approvals, methods=["GET"]),
     Route("/hub/approvals/{id:int}/revoke", revoke_approval, methods=["POST"]),

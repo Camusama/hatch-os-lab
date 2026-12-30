@@ -49,7 +49,7 @@ def run_routine_now(name: str = "daily-brief") -> str:
     """立刻触发一次例行任务（routine），不用等它的定时。
     协调器会被立刻唤醒接手（忙时约 2 秒内），简报写进该 routine 的常驻简报对话。"""
     if not routines.make_due_now(name):
-        return f"没有名为 {name} 的 routine。"
+        return f"没有运行：没有名为 {name} 的定时任务，或者它暂停着（用户可以在「设置 → 通用 → 定时任务」里恢复）。"
     pace.wake(f"run_routine_now:{name}")
     return f"已把 routine {name} 设为立即运行，协调器会被立刻唤醒接手（忙时约 2 秒内）。"
 

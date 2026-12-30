@@ -46,7 +46,7 @@ def _reregister_thread(conv: dict):
         _log.warning("线程 %s 没补上登记：%s", conv["thread_id"], exc)
 
 
-_ROUTINE_TITLES = {"daily-brief": "每日简报"}
+ROUTINE_TITLES = {"daily-brief": "每日简报"}   # 左栏和设置页共用
 
 
 def routine_conversations() -> list[dict]:
@@ -56,20 +56,20 @@ def routine_conversations() -> list[dict]:
         rows = c.execute("select brief_thread_id, name from routines "
                          "where brief_thread_id is not null order by name").fetchall()
     return [{"thread_id": tid, "kind": "routine", "parent_thread_id": None,
-             "title": _ROUTINE_TITLES.get(name, name), "created_at": None}
+             "title": ROUTINE_TITLES.get(name, name), "created_at": None}
             for tid, name in rows]
 
 
 def list_conversations() -> dict:
     main = ensure_main()
-    routines = routine_conversations()
+    briefs = routine_conversations()
     with db.connect(autocommit=True) as c:
         rows = c.execute(f"select {_CONV_COLS} from conversations "
                          "where kind='side' order by created_at").fetchall()
     sides = [_conv_row(r) for r in rows]
-    for conv in [main, *routines, *sides]:
+    for conv in [main, *briefs, *sides]:
         _reregister_thread(conv)
-    return {"main": main, "routines": routines, "sides": sides}
+    return {"main": main, "routines": briefs, "sides": sides}
 
 
 def ensure_conversation(tid: str) -> dict | None:
