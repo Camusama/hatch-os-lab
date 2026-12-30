@@ -52,6 +52,18 @@ const HubContext = createContext<HubState | undefined>(undefined);
 const threadIdInUrl = () =>
   new URLSearchParams(window.location.search).get("threadId");
 
+/** 没改成只提示一声；改没改成都由调用方重读列表 */
+async function rename(id: string, title: string) {
+  try {
+    await renameConversation(id, title);
+  } catch (e) {
+    toast.error("没有改成名字", {
+      description: (e as Error).message,
+      richColors: true,
+    });
+  }
+}
+
 export function HubProvider({ children }: { children: ReactNode }) {
   const [threadId, setThreadId] = useQueryState("threadId");
   const openMainByDefault = useCallback(
@@ -96,18 +108,6 @@ export function HubProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
-  const renameSide = async (id: string, title: string) => {
-    try {
-      await renameConversation(id, title);
-    } catch (e) {
-      toast.error("没有改成名字", {
-        description: (e as Error).message,
-        richColors: true,
-      });
-    }
-    await list.refresh();
-  };
-
   // 当前打开的对话已不在列表里（别处删了/清库）→ 回到主对话，不停在 404 的空白页
   useEffect(() => {
     if (!threadId || !main || pendingSideId) return;
@@ -131,7 +131,7 @@ export function HubProvider({ children }: { children: ReactNode }) {
         pendingSideId,
         createSide,
         deleteSide,
-        renameSide,
+        renameSide: (id, title) => rename(id, title).then(list.refresh),
         refreshConversations: list.refresh,
       }}
     >

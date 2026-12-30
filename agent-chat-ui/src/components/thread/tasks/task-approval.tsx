@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { decideTask } from "@/lib/api/hub";
-import { approvalContent, approvalReason, toolLabel } from "@/lib/plain-words";
+import { approvalContent, approvalReason } from "@/lib/approval-words";
+import { toolLabel } from "@/lib/plain-words";
 import {
   type ApprovalScope,
   type ApprovalTerms,
   EXPIRED_HINT,
   ScopePicker,
+  TermLines,
   termRows,
   useExpiry,
 } from "../approval-terms";
@@ -58,15 +60,7 @@ export function TaskApproval({
           {approvalReason(request.reason)}
         </div>
       )}
-      {termRows(terms, left).map(([label, text]) => (
-        <div
-          key={label}
-          className="flex gap-2"
-        >
-          <span className="text-ink-tertiary shrink-0">{label}</span>
-          <span className="break-all">{text}</span>
-        </div>
-      ))}
+      <TermLines rows={termRows(terms, left)} />
       {expired ? (
         <div className="text-danger">{EXPIRED_HINT}</div>
       ) : (

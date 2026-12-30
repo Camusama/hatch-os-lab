@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { placeLabel } from "@/lib/plain-words";
+import { placeLabel } from "@/lib/approval-words";
 
 export type ApprovalScope = "once" | "thread" | "always";
 
@@ -121,6 +121,19 @@ export function ScopePicker({
       </div>
     </fieldset>
   );
+}
+
+/** 面板里的窄版：每项一行 */
+export function TermLines({ rows }: { rows: [string, string][] }) {
+  return rows.map(([label, text]) => (
+    <div
+      key={label}
+      className="flex gap-2"
+    >
+      <span className="text-ink-tertiary shrink-0">{label}</span>
+      <span className="break-all">{text}</span>
+    </div>
+  ));
 }
 
 export const EXPIRED_HINT =

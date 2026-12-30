@@ -135,15 +135,10 @@ function SideChats({ onNavigate }: { onNavigate: () => void }) {
                 deletable={deletable}
               />
               {deletable && confirmingId !== id && (
-                <button
-                  data-testid={`rail-rename-${id}`}
-                  title="给这条侧聊改名"
-                  aria-label="给这条侧聊改名"
+                <RenameButton
+                  id={id}
                   onClick={() => setRenamingId(id)}
-                  className={cn(ROW_BUTTON, "right-9 xl:[@media(hover:hover)]:right-8")}
-                >
-                  <Pencil className="size-3.5" />
-                </button>
+                />
               )}
               {deletable && (
                 <DeleteSideControl
@@ -228,6 +223,20 @@ function ActivityMark({ threadId }: { threadId: string }) {
       aria-label="有未读"
       className="bg-brand size-2 shrink-0 rounded-full"
     />
+  );
+}
+
+function RenameButton({ id, onClick }: { id: string; onClick: () => void }) {
+  return (
+    <button
+      data-testid={`rail-rename-${id}`}
+      title="给这条侧聊改名"
+      aria-label="给这条侧聊改名"
+      onClick={onClick}
+      className={cn(ROW_BUTTON, "right-9 xl:[@media(hover:hover)]:right-8")}
+    >
+      <Pencil className="size-3.5" />
+    </button>
   );
 }
 

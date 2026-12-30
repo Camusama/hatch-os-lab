@@ -9,7 +9,8 @@ import {
   type StandingApproval,
   type Sys,
 } from "@/lib/api/system";
-import { approvalContent, placeLabel, toolLabel } from "@/lib/plain-words";
+import { approvalContent, placeLabel } from "@/lib/approval-words";
+import { toolLabel } from "@/lib/plain-words";
 import { Card } from "./parts";
 
 /** 你批过「以后都允许」「本对话内」、现在还有效的，可以撤销。 */

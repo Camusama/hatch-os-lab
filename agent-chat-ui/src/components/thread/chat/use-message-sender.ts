@@ -84,18 +84,7 @@ export function useMessageSender(threadId: string | null) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stream.error]);
 
-  // 排着的轮到了：接上那一轮
-  const turn = queue.find((item) => item.run_id)?.run_id;
-  const joined = useRef<string | null>(null);
-  useEffect(() => {
-    if (!threadId || !turn || joined.current === turn || isLoading) return;
-    if (stream.loadedThreadId !== threadId) return;
-    joined.current = turn;
-    rememberRun(threadId, turn);
-    expectReply();
-    void stream.joinStream(turn);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [turn, isLoading, stream.loadedThreadId, threadId]);
+  useJoinTurn(threadId, queue.find((item) => item.run_id)?.run_id, expectReply);
 
   return {
     send,
@@ -110,6 +99,26 @@ export function useMessageSender(threadId: string | null) {
     /** 发出去了，助手还没吐第一个字 */
     waitingForReply: isLoading && !replyStarted,
   };
+}
+
+/** 排着的那条轮到了（turn 是它那一轮）：接上，流式输出照常显示。 */
+function useJoinTurn(
+  threadId: string | null,
+  turn: string | null | undefined,
+  expectReply: () => void,
+) {
+  const stream = useStreamContext();
+  const busy = stream.isLoading || stream.stopping;
+  const joined = useRef<string | null>(null);
+  useEffect(() => {
+    if (!threadId || !turn || joined.current === turn || busy) return;
+    if (stream.loadedThreadId !== threadId) return;
+    joined.current = turn;
+    rememberRun(threadId, turn);
+    expectReply();
+    void stream.joinStream(turn);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turn, busy, stream.loadedThreadId, threadId]);
 }
 
 /** 还没轮到的消息：后端那一份，加上刚交出去、快照里还没出现的。 */

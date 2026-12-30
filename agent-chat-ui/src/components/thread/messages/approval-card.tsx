@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { approvalContent, approvalReason, toolLabel } from "@/lib/plain-words";
+import { approvalContent, approvalReason } from "@/lib/approval-words";
+import { toolLabel } from "@/lib/plain-words";
 import { RUN_OPTIONS } from "@/lib/run-options";
 import { useStreamContext } from "@/providers/stream";
 import {
