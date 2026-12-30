@@ -223,7 +223,8 @@ def t6_provider_boundary():
     run = next(t for t in TOOLS if t.name == "sandbox_exec")
     out = run.invoke({"command": "echo hi"})
     check("T6 INV-05 换 provider 不改上层：先授权审计，再经 provider.exec，结果形状合规",
-          seen == [(fake.name, "sandbox_exec", "main")] and fake.exec_calls == [("sandbox", "echo hi", "main")]
+          seen == [(fake.name, "sandbox_exec", "main")] and fake.exec_calls == [("sandbox", "echo hi", "main@")]   # 窗口按对话分开，这里没有对话
+         
           and "fake-output" in out and "[exit=0 · 7ms · session=main · env=main]" in out,
           out.replace("\n", " ")[:120])
     vmops._authorize = lambda *a: "没有得到批准"

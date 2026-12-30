@@ -194,6 +194,64 @@ q("insert into agent_tasks (id, kind, conversation_id, title) values ('kid','sub
 k = Turn("甲的任务", "pwd", sub="kid").cards()[0].value
 check("任务的卡写明是哪个任务；期限和它最长等的时间一样", (k["origin"], life(v), life(k)), ({"kind": "task", "id": "kid", "title": "查时间"}, 24, 72))
 
+# ---- 整条链走 HTTP：编排层 → 真的 edge → 真的 sentinel → 沙箱（替身）。批文编号要一路带到
+import importlib.util  # noqa: E402
+import time  # noqa: E402
+from http.server import ThreadingHTTPServer  # noqa: E402
+
+from agent import edge_client  # noqa: E402
+
+
+def load(service):
+    for name in ("httpjson", "transport", "upstream", "peer_session"):
+        sys.modules.pop(name, None)
+    sys.path.insert(0, str(ROOT / "services" / service))
+    found = importlib.util.spec_from_file_location(f"{service}_app", ROOT / "services" / service / "app.py")
+    module = importlib.util.module_from_spec(found)
+    found.loader.exec_module(module)
+    sys.path.pop(0)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), module.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return module, f"http://127.0.0.1:{server.server_port}"
+
+
+os.environ.update(SENTINEL_TOKEN_EDGE="e", MAIN_AGENT_TOKEN="m")
+sentinel, sentinel_url = load("sentinel")
+edge, os.environ["EDGE_URL"] = load("edge")
+trail = []
+sentinel.audit, sentinel.from_sandbox = trail.append, lambda ip: False
+sentinel.policy_store.refresh()
+boxed = []
+sentinel.forward.call_sandbox = lambda url, p: boxed.append(p["cmd"]) or (200, {"exit": 0, "output": "ok", "ms": 1})
+sys.modules[edge.ask_sentinel.__module__].SENTINEL = edge.ask_sentinel.__globals__["SENTINEL"] = sentinel_url
+
+
+class Chain(VM):
+    def exec(self, cell, cmd, session=None, timeout=15):
+        r = edge_client.request("/sandbox/exec", {"cmd": cmd, "timeout": timeout}, main_agent=True)
+        if "error" not in r:
+            ran.append(("chain", cmd))
+        return r
+
+
+vmprovider.get_provider = lambda: Chain("local")
+check("这时 sentinel 自己也按「都先问」", sentinel.policy_store.caller_level("main-agent"), "ask")
+t = Turn("乙", "hostname")
+check("全链路只这一次：批了就跑一次，三处都过", (t.approve().ran(), boxed, trail[-1]["verdict"]), (["hostname"], ["hostname"], "ALLOW"))
+check("两道关各核销一次", sorted(q("select spent from approved_commands where content like '%%hostname' order by id desc limit 1")[0][0]), ["executor", "sentinel"])
+used = q("select id from approved_commands where content like '%%hostname' order by id desc limit 1")[0][0]
+runctx.use_approval(used)
+r = edge_client.request("/sandbox/exec", {"cmd": "hostname"}, main_agent=True)
+check("拿用过的编号再来：sentinel 拦下，没有执行", ("level_ask_unapproved" in r["error"], boxed), (True, ["hostname"]))
+runctx.use_approval(None)
+check("不带编号：拦下", "level_ask_unapproved" in edge_client.request("/sandbox/exec", {"cmd": "hostname"}, main_agent=True)["error"])
+Turn("乙", "uptime").approve("thread")
+check("全链路本对话内：第二次不问，照样过 sentinel", (Turn("乙", "uptime").ran(), boxed[-2:]), (["uptime"], ["uptime", "uptime"]))
+standing = next(x for x in grants.listing() if x["content"].endswith("uptime"))
+runctx.use_approval(standing["id"]), grants.revoke(standing["id"])
+check("撤销之后 sentinel 马上不认", "level_ask_unapproved" in edge_client.request("/sandbox/exec", {"cmd": "uptime"}, main_agent=True)["error"])
+runctx.use_approval(None)
+
 # ---- 旧数据、删对话
 q("delete from schema_migrations where name='0008_approval_scope.sql'")
 Turn("乙", "arch").approve("thread")
