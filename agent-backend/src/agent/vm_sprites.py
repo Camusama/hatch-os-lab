@@ -49,11 +49,11 @@ def _cut(text: str) -> tuple[str, bool]:
     return text[:MAX_OUTPUT], len(text) > MAX_OUTPUT
 
 
-def _drain(events, want: str = "") -> dict | None:
-    """把一个操作的进度流读完，返回最后一条（或指定类型的那条）。报错在 stream 里就抛了。"""
+def _drain(events, *want: str) -> dict | None:
+    """把一个操作的进度流读完，返回最后一条（或指定类型里的那条）。报错在 stream 里就抛了。"""
     last = None
     for event in events:
-        if not want or event.get("type") == want:
+        if not want or event.get("type") in want:
             last = event
     if want and last is None:
         raise RuntimeError("云端没有说完就断了，结果不明")
@@ -172,7 +172,7 @@ class SpritesProvider(VMProvider):
         try:
             if self.info(cell) is None:
                 self.create(cell)
-            _drain(api.stream("POST", api.sprite(self.resolve(cell), "/start"), {}, timeout=120))
+            _drain(api.stream("POST", api.sprite(self.resolve(cell), "/start"), {}, timeout=120), "sprite_resumed", "vm")
         except RuntimeError as exc:
             return None if getattr(exc, "code", "") == "already_running" else str(exc)
         return None

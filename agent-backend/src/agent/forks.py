@@ -57,6 +57,8 @@ def awake(env: str) -> str | None:
     fork 醒来要占内存，所以受同时运行上限约束：已有别的醒着就拒绝，不硬起。"""
     if env == "main":
         return cells.ensure_awake(cells.VM)
+    if env == "cloud":
+        return cells.wake_cloud()
     if not env.startswith("fork-"):
         return None
     try:

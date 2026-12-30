@@ -4,7 +4,9 @@
 启停与探测的机器活一律经 agent.vmprovider。
 cell_activity.state 只有 running / sleeping；正在切换时另记 transition（waking / sleeping），只供显示，
 不参与任何放行判断。
+云端那台机器（CLOUD）的睡醒归平台，这里只在我们发出睡 / 醒命令、平台还没确认到位的那段记 transition。
 """
+import contextlib
 import logging
 import os
 import time
@@ -14,6 +16,7 @@ from agent import db, pace, vmprovider
 _log = logging.getLogger(__name__)
 CELL_WAKE_TIMEOUT = 30
 VM = "sandbox"            # 界面上说的「VM」：主沙箱 cell，命令都在它里面跑
+CLOUD = "cloud"           # 云端主机器那一行，只用来记 transition
 TRANSITION_MAX_S = 100    # 启停各最多等 60 秒，唤醒再探活 30 秒；更老的切换标记当残留
 
 
@@ -112,6 +115,44 @@ def correct_record_to_running(cell: str) -> None:
     with db.connect() as c:
         c.execute("update cell_activity set state='running' where cell=%s and state='sleeping' "
                   "and transition is null", (cell,))
+
+
+@contextlib.contextmanager
+def _cloud_switching(kind: str):
+    """从发出命令到平台确认到位（或失败）为止，标着正在切换。记在库里：几个副本轮流答面板，都要看得到。"""
+    try:
+        with db.connect() as c:
+            c.execute("update cell_activity set transition=%s, transition_at=now(), updated_at=now() "
+                      "where cell=%s", (kind, CLOUD))
+    except Exception as exc:   # 只影响界面显示
+        _log.warning("云端机器的切换标记没写上：%s", exc)
+    try:
+        yield
+    finally:
+        try:
+            with db.connect() as c:   # updated_at 告诉各副本：在这之前看到的状态不算数了
+                c.execute("update cell_activity set transition=null, transition_at=null, updated_at=now() "
+                          "where cell=%s and transition=%s", (CLOUD, kind))
+        except Exception as exc:   # 过 TRANSITION_MAX_S 秒自动不算数
+            _log.warning("云端机器的切换标记没清掉：%s", exc)
+
+
+def wake_cloud() -> str | None:
+    """在云端动手之前：睡着就先叫醒，等平台说醒好了再放行。没配好、还没建的不在这里管，执行时会说清楚。"""
+    if vmprovider.missing("cloud") or vmprovider.cloud_state(max_age_s=0) != "sleeping":
+        return None
+    with _cloud_switching("waking"):
+        err = vmprovider.cloud_start()
+    if err:
+        _log.warning("云端机器唤醒失败：%s", err)
+        return f"云端机器没有叫醒（{err}），本次操作没有执行。"
+    return None
+
+
+def sleep_cloud() -> str | None:
+    """让云端机器现在就睡，等平台说睡下了才返回。成功是 None，否则是原因。"""
+    with _cloud_switching("sleeping"):
+        return vmprovider.cloud_sleep()
 
 
 def sleep_cell(cell: str, idle_s: float) -> tuple[bool, str | None]:

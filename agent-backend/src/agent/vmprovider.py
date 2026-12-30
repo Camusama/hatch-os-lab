@@ -142,19 +142,23 @@ def missing(compute: str) -> str:
     return why
 
 
-def cloud_state() -> str:
-    """云端主机器：running / sleeping / absent / unknown。只看，不会叫醒它；面板每秒都来问，记几秒。"""
+def cloud_state(max_age_s: float = CLOUD_LOOK_S) -> str:
+    """云端主机器：running / sleeping / absent / unknown。只看，不会叫醒它；面板每秒都来问，记几秒。
+    max_age_s：最多用多久以前看到的，0 = 现在就去看。"""
     global _cloud_seen
     at, state = _cloud_seen
-    if not at or time.monotonic() - at > CLOUD_LOOK_S:
+    asked = time.monotonic()
+    if not at or asked - at >= min(max_age_s, CLOUD_LOOK_S):
         state = sprites_provider().state("sandbox")
-        _cloud_seen = (time.monotonic(), state)
+        _cloud_seen = (asked, state)   # 记发问的时刻：问的途中变了，不算新的
     return state
 
 
+def cloud_start() -> str | None:
+    return sprites_provider().start("sandbox")
+
+
 def cloud_sleep() -> str | None:
-    global _cloud_seen
-    _cloud_seen = (0.0, "")
     return sprites_provider().stop("sandbox")
 
 

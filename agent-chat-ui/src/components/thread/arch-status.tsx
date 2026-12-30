@@ -37,6 +37,7 @@ const FS_STATE = {
 };
 
 const POLL_MS = 1000;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const NOTICE_MS = 8000;
 
 const timeAgo = (iso: string) => {
@@ -142,6 +143,7 @@ function useArch(threadId: string | null) {
   const [arch, setArch] = useState<Arch | null>(null);
   const [failed, setFailed] = useState(false);
   const latestRequest = useRef(0);
+  const hurry = useRef(false);
 
   const refresh = useCallback(async () => {
     const request = ++latestRequest.current; // 慢的旧请求回来得晚，不许盖掉新的
@@ -155,27 +157,40 @@ function useArch(threadId: string | null) {
     }
   }, [threadId]);
 
-  // 唤醒通常只有一两秒，所以 1 秒看一次；页面不可见时不问
+  // 切换状态通常只有一两秒，所以每秒准点看一次（答得慢就答完马上再看，不另外歇一秒）；
+  // 用户刚点了休眠时连着看，本地容器常常不到一秒就停好了。页面不可见时不问
   useEffect(() => {
     let off = false;
-    let timer: ReturnType<typeof setTimeout>;
     const loop = async () => {
-      if (!document.hidden) await refresh();
-      if (!off) timer = setTimeout(loop, POLL_MS);
+      while (!off) {
+        const asked = Date.now();
+        if (!document.hidden) await refresh();
+        do await pause(50);
+        while (!off && !hurry.current && Date.now() - asked < POLL_MS);
+      }
     };
     void loop();
     return () => {
       off = true;
-      clearTimeout(timer);
     };
   }, [refresh]);
 
-  return { arch: failed ? null : arch, loading: !arch && !failed, refresh };
+  /** 发一个会改变状态的请求；没回来之前连着看，过程才看得到 */
+  const follow = useCallback(async (request: () => Promise<unknown>) => {
+    hurry.current = true;
+    try {
+      await request();
+    } finally {
+      hurry.current = false;
+    }
+  }, []);
+
+  return { arch: failed ? null : arch, loading: !arch && !failed, refresh, follow };
 }
 
 /** 架构状态：VM 睡醒与文件层连接，全部来自后端 /hub/arch 的实况。 */
 export function ArchStatus({ threadId }: { threadId: string | null }) {
-  const { arch, loading, refresh } = useArch(threadId);
+  const { arch, loading, refresh, follow } = useArch(threadId);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -190,7 +205,7 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
     setBusy(true);
     setNotice("");
     try {
-      await sleepVm();
+      await follow(sleepVm);
     } catch (e) {
       setNotice((e as Error).message);
     }
@@ -225,7 +240,7 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
         </button>
       </Row>
       {notice && <div role="alert" className="text-danger text-xs">{notice}</div>}
-      <ComputeSwitch threadId={threadId} compute={arch?.compute} stale={stale} onSwitched={refresh} />
+      <ComputeSwitch threadId={threadId} compute={arch?.compute} stale={stale} follow={follow} onSwitched={refresh} />
       {!loading && !stale && <RecentList id={end.id} title={arch ? end.title : undefined} items={end.items} empty="还没有记录" />}
       <Row
         id="fs"

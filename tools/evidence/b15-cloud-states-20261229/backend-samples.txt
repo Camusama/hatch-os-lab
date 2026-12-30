@@ -1,0 +1,86 @@
+22:10:38.0 平台原始状态 suspended
+22:10:38.0 云端标记 platform/None
+22:10:38.0 沙箱登记 sleeping/None
+22:10:38.0 沙箱容器 exited 2026-12-30T05:06:38.221890578Z
+22:11:00.3 平台原始状态 running
+22:11:00.3 云端标记 platform/waking
+22:11:01.9 云端标记 platform/None
+22:11:11.4 云端标记 platform/sleeping
+22:11:12.0 平台原始状态 cold
+22:11:13.9 平台原始状态 suspended
+22:11:13.9 云端标记 platform/None
+22:13:34.6 云端标记 platform/waking
+22:13:35.1 平台原始状态 running
+22:13:36.2 云端标记 platform/None
+22:13:39.4 平台原始状态 cold
+22:13:39.4 云端标记 platform/sleeping
+22:13:41.0 平台原始状态 suspended
+22:13:41.6 云端标记 platform/None
+22:13:52.5 云端标记 platform/waking
+22:13:53.0 平台原始状态 running
+22:13:54.1 云端标记 platform/None
+22:16:00.2 平台原始状态 cold
+22:16:01.3 平台原始状态 suspended
+22:16:18.8 云端标记 platform/waking
+22:16:19.4 平台原始状态 running
+22:16:20.5 云端标记 platform/None
+22:16:41.7 沙箱登记 sleeping/waking
+22:16:41.7 沙箱容器 running 2026-12-30T06:16:41.860661963Z
+22:16:42.7 沙箱登记 running/None
+22:16:45.4 沙箱登记 running/sleeping
+22:16:45.9 沙箱登记 sleeping/None
+22:16:45.9 沙箱容器 exited 2026-12-30T06:16:41.860661963Z
+22:16:51.0 平台原始状态 cold
+22:16:52.4 平台原始状态 suspended
+22:16:58.8 沙箱登记 sleeping/waking
+22:16:58.8 沙箱容器 running 2026-12-30T06:16:59.002744378Z
+22:16:59.9 沙箱登记 running/None
+22:18:56.2 沙箱登记 running/sleeping
+22:18:57.3 沙箱登记 sleeping/None
+22:18:57.3 沙箱容器 exited 2026-12-30T06:16:59.002744378Z
+22:19:12.2 沙箱登记 sleeping/waking
+22:19:12.8 沙箱容器 running 2026-12-30T06:19:12.599034207Z
+22:19:13.3 沙箱登记 running/None
+22:20:52.2 云端标记 platform/waking
+22:20:52.7 平台原始状态 running
+22:20:53.8 云端标记 platform/None
+22:20:57.0 云端标记 platform/sleeping
+22:20:57.5 平台原始状态 cold
+22:20:58.5 平台原始状态 suspended
+22:20:59.0 云端标记 platform/None
+22:21:08.1 云端标记 platform/waking
+22:21:08.7 平台原始状态 running
+22:21:09.7 云端标记 platform/None
+22:22:32.6 平台原始状态 cold
+22:22:32.6 云端标记 platform/sleeping
+22:22:34.2 平台原始状态 suspended
+22:22:35.1 云端标记 platform/None
+22:22:43.4 云端标记 platform/waking
+22:22:44.0 平台原始状态 running
+22:22:45.8 云端标记 platform/None
+22:22:48.5 云端标记 platform/sleeping
+22:22:49.0 平台原始状态 cold
+22:22:50.1 平台原始状态 suspended
+22:22:50.6 云端标记 platform/None
+22:22:57.0 云端标记 platform/waking
+22:22:57.6 平台原始状态 running
+22:22:59.7 云端标记 platform/None
+22:23:05.0 云端标记 platform/sleeping
+22:23:05.6 平台原始状态 cold
+22:23:06.7 平台原始状态 suspended
+22:23:06.7 云端标记 platform/None
+22:23:09.3 沙箱登记 running/sleeping
+22:23:09.9 沙箱登记 sleeping/None
+22:23:09.9 沙箱容器 exited 2026-12-30T06:19:12.599034207Z
+22:23:14.8 沙箱登记 sleeping/waking
+22:23:15.4 沙箱容器 running 2026-12-30T06:23:15.116223897Z
+22:23:16.2 沙箱登记 running/None
+22:23:21.7 沙箱登记 running/sleeping
+22:23:22.2 沙箱登记 sleeping/None
+22:23:22.2 沙箱容器 exited 2026-12-30T06:23:15.116223897Z
+22:23:27.1 沙箱登记 sleeping/waking
+22:23:27.1 沙箱容器 running 2026-12-30T06:23:27.054515678Z
+22:23:28.1 沙箱登记 running/None
+22:23:31.9 沙箱登记 running/sleeping
+22:23:32.4 沙箱登记 sleeping/None
+22:23:32.4 沙箱容器 exited 2026-12-30T06:23:27.054515678Z

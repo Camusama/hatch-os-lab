@@ -84,7 +84,8 @@ cells.sleep_cell = lambda cell, idle: calls.append((cell, idle)) or (True, None)
 
 def hib(state, busy=None):
     calls.clear()
-    arch_status._vm = lambda: {"state": state}
+    arch_status._records = dict
+    arch_status._vm = lambda _records: {"state": state}
     arch_status._busy = lambda: busy
     return arch_status.hibernate()[1], list(calls)
 

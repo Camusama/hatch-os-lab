@@ -195,6 +195,73 @@ P.state("sandbox")
 check("看状态不叫醒它", [c[2] for c in calls], [""])
 check("睡着时来命令：自动醒，文件还在", (P.exec("sandbox", "cat keep || echo no; echo 1 > keep")["stdout"], P.stop("sandbox"), P.exec("sandbox", "cat keep")["stdout"]), ("no\n", None, "1\n"))
 
+# 面板上的「正在休眠…」「唤醒中…」：从发出命令标到平台确认到位，成不成都要清掉
+from agent import arch_status, cells  # noqa: E402
+
+
+class Row:
+    """cell_activity 里 cloud 那一行的替身。"""
+    transition, marks = None, []
+
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def fetchall(self): return [("cloud", "platform", self.transition, 0.5 if self.transition else None, 0.0, None, None)]
+
+    def execute(self, q, args=()):
+        if q.startswith("update") and "transition=null" in q:
+            if args == ("cloud", self.transition):
+                self.transition = None
+        elif q.startswith("update"):
+            self.transition = args[0]
+        self.marks.append(self.transition) if q.startswith("update") else None
+        return self
+
+
+row, seen = Row(), []
+real_connect, cells.db.connect = cells.db.connect, lambda *a, **k: row
+real_stream = sprites_client.stream
+
+
+def watched(method, path, *a, **k):
+    """平台每报一步就看一眼面板会显示什么。"""
+    for event in real_stream(method, path, *a, **k):
+        seen.append((path.rsplit("/", 1)[1], event["type"], arch_status._cloud(arch_status._records())))
+        yield event
+
+
+sprites_client.stream = watched
+vmprovider._cloud_checked = (0.0, "")
+check("让它睡：平台确认之前一直是正在休眠", (cells.sleep_cloud(), seen, arch_status._cloud(arch_status._records())),
+      (None, [("suspend", "sprite_status", "going_to_sleep"), ("suspend", "sprite_stopped", "going_to_sleep")], "sleeping"))
+seen.clear()
+check("动手前叫醒：平台确认之前一直是唤醒中", (forks.awake("cloud"), seen, arch_status._cloud(arch_status._records())),
+      (None, [("start", "sprite_resumed", "waking")], "running"))
+seen.clear()
+row.marks.clear()
+check("本来就醒着：不再启动，也不标", (forks.awake("cloud"), seen, row.marks), (None, [], []))
+P.stop("sandbox")
+faults["start"] = (200, {"type": "sprite_status", "status": "resuming"})
+check("平台没说醒好就断了：不放行，标记清掉", ("没有叫醒" in (forks.awake("cloud") or ""), row.transition, arch_status._cloud(arch_status._records())), (True, None, "sleeping"))
+faults["start"] = (503, {"error": "down", "code": "control_plane_unavailable"})
+check("叫不醒：不放行，标记清掉", ("没有执行" in (forks.awake("cloud") or ""), row.transition), (True, None))
+faults.clear()
+P.start("sandbox")
+faults["suspend"] = (503, {"error": "down", "code": "control_plane_unavailable"})
+check("睡不下：说原因，标记清掉", ("control_plane_unavailable" in (cells.sleep_cloud() or ""), row.transition, arch_status._cloud(arch_status._records())), (True, None, "running"))
+faults.clear()
+real_busy, arch_status._busy = arch_status._busy, lambda: "有任务正在进行，等它结束再休眠。"
+row.marks.clear()
+check("有任务时点休眠：拦下，从头到尾不标正在休眠", (arch_status.sleep_cloud("t")[1], row.marks, box["status"]), (409, [], "running"))
+arch_status._busy = real_busy
+row.transition = "sleeping"
+check("正在切换时再点：不重复发", arch_status.sleep_cloud("t")[1], 409)
+row.transition = None
+sprites_client.stream = real_stream
+cells.db.connect = lambda *a, **k: (_ for _ in ()).throw(OSError("db down"))
+P.stop("sandbox")
+check("标记写不上只影响显示，照样叫醒", (forks.awake("cloud"), P.state("sandbox")), (None, "running"))
+cells.db.connect = real_connect
+
 # ---- 4 机器是沙箱的家：不搬文件，不管它什么时候睡
 calls.clear()
 P.exec("sandbox", "echo v1 > a.txt")

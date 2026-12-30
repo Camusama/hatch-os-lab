@@ -11,7 +11,7 @@ export type Compute = {
   options: { id: string; label: string; ready: boolean; reason: string }[];
   recent: { host: RecentActions; cloud: RecentActions };
   /** 云端机器的实况，只有这条对话在用云端时才有 */
-  machine?: "running" | "sleeping" | "absent" | "unknown" | null;
+  machine?: "running" | "sleeping" | "waking" | "going_to_sleep" | "absent" | "unknown" | null;
 };
 
 const HINT: Record<string, string> = {
@@ -22,6 +22,8 @@ const HINT: Record<string, string> = {
 const MACHINE = {
   running: "运行中，闲置 30 秒自动休眠",
   sleeping: "休眠，需要跑东西时会自动唤醒",
+  waking: "唤醒中…",
+  going_to_sleep: "正在休眠…",
   absent: "还没建，跑第一条命令时会建",
   unknown: "状态不明，后台暂时查不到",
 };
@@ -31,11 +33,13 @@ const unready = (o: { id: string; reason: string }) =>
 const NOTICE_MS = 8000;
 
 /** 这条对话的命令在哪一端跑：看得见，点着切。没配好的那一端如实标出来，点不了。 */
-export function ComputeSwitch({ threadId, compute, stale, onSwitched }: {
+export function ComputeSwitch({ threadId, compute, stale, follow, onSwitched }: {
   threadId: string | null;
   compute?: Compute;
   /** 刚换了对话、新的还没读回来：不拿上一条对话的选择冒充 */
   stale: boolean;
+  /** 发请求，没回来之前面板连着刷新 */
+  follow: (request: () => Promise<unknown>) => Promise<void>;
   onSwitched: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -51,7 +55,7 @@ export function ComputeSwitch({ threadId, compute, stale, onSwitched }: {
     setBusy(true);
     setNotice("");
     try {
-      await request();
+      await follow(request);
     } catch (e) {
       setNotice((e as Error).message);
     }

@@ -60,17 +60,31 @@ def _activity(tid: str) -> dict:
         return dict.fromkeys(("compute", "vm", "host", "cloud", "fs"))
 
 
-def _vm() -> dict:
-    out = {"cell": cells.VM, "last_activity_at": None, "changed_at": None,
-           "idle_sleep_minutes": cells.idle_minutes()}
-    up = vmprovider.provider_for(cells.VM).is_up(cells.VM)
+def _records() -> dict[str, tuple]:
+    """沙箱和云端机器两行登记一次读齐：面板每秒都来问，少开一次库连接就少漏看一次短暂的切换。
+    每行是 (登记的状态, 正在切换, 切换了几秒, 登记改过几秒了, 最近活动, 改动时间)。"""
     with db.connect() as c:
-        r = c.execute("select state, transition, extract(epoch from now() - transition_at)::float8, "
-                      "last_activity_at, updated_at from cell_activity where cell=%s", (cells.VM,)).fetchone()
-    if not r:
-        return {**out, "state": vm_state(None, None, None, up)}
-    return {**out, "state": vm_state(r[0], r[1], r[2], up),
-            "last_activity_at": r[3] and r[3].isoformat(), "changed_at": r[4] and r[4].isoformat()}
+        rows = c.execute("select cell, state, transition, extract(epoch from now() - transition_at)::float8, "
+                         "extract(epoch from now() - updated_at)::float8, last_activity_at, updated_at "
+                         "from cell_activity where cell = any(%s)", ([cells.VM, cells.CLOUD],)).fetchall()
+    return {r[0]: r[1:] for r in rows}
+
+
+def _vm(records: dict[str, tuple]) -> dict:
+    up = vmprovider.provider_for(cells.VM).is_up(cells.VM)
+    state, transition, age, _, used, changed = records.get(cells.VM) or (None,) * 6
+    return {"cell": cells.VM, "idle_sleep_minutes": cells.idle_minutes(), "state": vm_state(state, transition, age, up),
+            "last_activity_at": used and used.isoformat(), "changed_at": changed and changed.isoformat()}
+
+
+def _cloud(records: dict[str, tuple]) -> str:
+    """云端机器：我们发了睡 / 醒命令、平台还没确认到位时报正在切换，其余问平台。
+    平台的状态查询没有中间状态：刚开始醒就报 running，刚开始睡就报 cold。"""
+    _, transition, age, since_change, *_ = records.get(cells.CLOUD) or (None,) * 6
+    if transition and age is not None and age < cells.TRANSITION_MAX_S:
+        return vm_state(None, transition, age, None)
+    # 切换完之前看到的不算数。登记读不到就按平常的记几秒
+    return vmprovider.cloud_state() if since_change is None else vmprovider.cloud_state(max_age_s=since_change)
 
 
 def _home_get(path: str) -> dict:
@@ -96,15 +110,17 @@ def _fs() -> dict:
 
 def arch_status(tid: str = "") -> dict:
     """tid 是界面上打开的对话：选哪个算力端、最近跑过哪些命令是按对话的，其余是全局实况。"""
+    records = {}
     try:
-        vm = _vm()
+        records = _records()
+        vm = _vm(records)
     except Exception as exc:
         _log.warning("读 VM 状态失败：%s", exc)
         vm = {"cell": cells.VM, "state": "unknown"}
     act = _activity(tid)
     return {"vm": {**vm, "recent": act["vm"]},
             "compute": {"current": act["compute"], "options": computes.options(),
-                        "machine": vmprovider.cloud_state() if act["compute"] == "cloud" else None,
+                        "machine": _cloud(records) if act["compute"] == "cloud" else None,
                         "recent": {"host": act["host"], "cloud": act["cloud"]}},
             "fs": {**_fs(), "recent": act["fs"]}}
 
@@ -124,10 +140,22 @@ def _busy() -> str | None:
 def sleep_cloud(tid: str) -> tuple[dict, int]:
     """界面上让云端机器睡下。平台闲置 30 秒自己也会停，这只是提前。"""
     try:
-        why = vmprovider.missing("cloud") or _busy()
+        why = vmprovider.missing("cloud")
         if why:
             return {"error": why}, 409
-        err = vmprovider.cloud_sleep()
+        now = _cloud(_records())
+        if now in ("sleeping", "absent"):
+            return arch_status(tid), 200
+        if now != "running":
+            return {"error": "云端机器正在切换状态或状态不明，稍后再试。"}, 409
+        why = _busy()
+        if why:
+            return {"error": why}, 409
+        owner = db.current_uid.set(None)   # 鉴权中间件已确认是主人；cell_activity 只许后台身份写
+        try:
+            err = cells.sleep_cloud()
+        finally:
+            db.current_uid.reset(owner)
     except Exception as exc:
         _log.warning("让云端机器休眠失败：%s: %s", type(exc).__name__, exc)
         return {"error": "休眠没有成功：后台暂时连不上。"}, 503
@@ -139,7 +167,7 @@ def hibernate() -> tuple[dict, int]:
     # 鉴权中间件已确认是主人；cell_activity 只许后台身份写。只影响本次调用所在的上下文副本
     db.current_uid.set(None)
     try:
-        now = _vm()["state"]
+        now = _vm(_records())["state"]
         if now == "sleeping":
             return arch_status(), 200
         if now != "running":

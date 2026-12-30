@@ -1,0 +1,13 @@
+云端工作文件夹剩： ''
+已删侧聊 cloud-b15
+已删侧聊 cloud-b11
+已删侧聊 local-b15
+已删侧聊 cloud-b15-final
+休眠： 成功
+备忘与测前一致 True
+对话与测前一致 True 8
+审批等级与测前一致 True
+批准记录与测前一致 True
+副本登记新增 0
+登记 [('cloud', 'platform', None), ('peer-alice', 'sleeping', None), ('peer-bob', 'sleeping', None), ('sandbox', 'sleeping', None)]
+云端全部机器 [('hatch-sbx-main', 'suspended', '2026-12-30T04:52:13.841651Z')] 测前 [['hatch-sbx-main', 'suspended', '2026-12-30T04:52:13.841651Z']]
