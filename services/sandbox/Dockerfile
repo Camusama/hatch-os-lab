@@ -6,4 +6,7 @@ WORKDIR /app
 # （要跑真推理得换 glibc 镜像或走推理 API）——如实标注，不冒充。
 RUN pip install --no-cache-dir --target /opt/pylibs transformers tokenizers
 COPY . /app
+# 停容器时发 SIGINT：Python 收到就正常退出。默认的 SIGTERM 对 1 号进程无效，会等满 10 秒被强杀（137）。
+# 不改成响应 SIGTERM：那样在沙箱里跑一句 pkill python3 就会把守护进程一起带走。
+STOPSIGNAL SIGINT
 CMD ["python3", "app.py"]

@@ -223,4 +223,7 @@ if __name__ == "__main__":
     os.makedirs(runner.WORKSPACE, exist_ok=True)
     os.makedirs(SKILLS_DIR, exist_ok=True)
     print("sandbox up", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", 8009), Handler).serve_forever()
+    try:
+        ThreadingHTTPServer(("0.0.0.0", 8009), Handler).serve_forever()
+    except KeyboardInterrupt:   # 停容器发的就是它，见 Dockerfile 的 STOPSIGNAL
+        print("sandbox down", flush=True)
