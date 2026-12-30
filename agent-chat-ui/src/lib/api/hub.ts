@@ -83,13 +83,20 @@ export async function deleteConversation(tid: string): Promise<boolean> {
   }
 }
 
-/** 打开前确保编排服务里有这条线程。返回 false = 对话已被删。 */
-export async function ensureConversation(tid: string): Promise<boolean> {
+/** 打开前确保编排服务里有这条线程。exists=false 是对话已被删；activeRuns 是还在跑的那几轮，查不到是 null。 */
+export async function ensureConversation(
+  tid: string,
+): Promise<{ exists: boolean; activeRuns: string[] | null }> {
   try {
-    await api(`hub/conversations/${seg(tid)}/ensure`, { method: "POST" });
-    return true;
+    const { active_runs } = await api<{ active_runs?: string[] | null }>(
+      `hub/conversations/${seg(tid)}/ensure`,
+      { method: "POST" },
+    );
+    return { exists: true, activeRuns: active_runs ?? null };
   } catch (e) {
-    return !(e instanceof ApiError && e.status === 404); // 后端暂不可达：照常尝试
+    // 后端暂不可达：照常尝试
+    const gone = e instanceof ApiError && e.status === 404;
+    return { exists: !gone, activeRuns: null };
   }
 }
 

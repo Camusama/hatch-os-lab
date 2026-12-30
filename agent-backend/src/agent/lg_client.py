@@ -50,6 +50,11 @@ def create_thread(metadata: dict, timeout: float = 600) -> str:
     return post("/threads", {"metadata": {"graph_id": ASSISTANT, **metadata}}, timeout)["thread_id"]
 
 
+def active_runs(tid: str) -> list[str]:
+    """还没结束的那几轮的编号。"""
+    return [r["run_id"] for r in get(f"/threads/{tid}/runs?limit=10") if r.get("status") in ACTIVE_RUN]
+
+
 def has_active_run(tid: str) -> bool:
     return any(r.get("status") in ACTIVE_RUN for r in get(f"/threads/{tid}/runs?limit=10"))
 

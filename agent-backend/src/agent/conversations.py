@@ -74,15 +74,21 @@ def list_conversations() -> dict:
 
 def ensure_conversation(tid: str) -> dict | None:
     """打开一条对话前调用：确保编排服务里有这条线程（线程登记会因副本重启/清库丢失，
-    而对话行与 checkpoint 在 PG 里）。返回对话行；对话已不存在返回 None。"""
+    而对话行与 checkpoint 在 PG 里）。返回对话行，外加还在跑的那几轮（active_runs，查不到是 None）：
+    页面据此决定要不要接回，已经结束的再接一次，画面会停在那一轮结束时的样子。对话已不存在返回 None。"""
     with db.connect(autocommit=True) as c:
         row = c.execute(f"select {_CONV_COLS} from conversations where thread_id=%s",
                         (tid,)).fetchone()
     conv = _conv_row(row) if row else next(
         (r for r in routine_conversations() if r["thread_id"] == tid), None)
-    if conv:
-        _reregister_thread(conv)
-    return conv
+    if not conv:
+        return None
+    _reregister_thread(conv)
+    try:
+        return {**conv, "active_runs": lg_client.active_runs(tid)}
+    except Exception as exc:
+        _log.warning("线程 %s 有没有在跑的暂时查不到：%s", tid, exc)
+        return {**conv, "active_runs": None}
 
 
 def exists(tid: str) -> bool:

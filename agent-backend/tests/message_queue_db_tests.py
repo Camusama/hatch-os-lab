@@ -133,6 +133,14 @@ threads = [threading.Thread(target=Q.after_run, args=(t,)) for _ in range(6)]
 until(lambda: "答 二" in talk(t))
 check("六处同时推：每条只发一次", talk(t), ["慢 一", "答 慢 一", "二", "答 二"])
 
+# ---- 打开对话时告诉页面哪几轮还在跑：已经结束的就别接回去
+go.clear()
+running = say(t, "慢 三")["run_id"]
+check("在跑的列出来", conversations.ensure_conversation(t)["active_runs"], [running])
+go.set()
+idle(t)
+check("结束了就没有；已删的对话是 None", (conversations.ensure_conversation(t)["active_runs"], conversations.ensure_conversation("没有")), ([], None))
+
 # ---- 后台重启过：起了 run 却没了
 t = new("重启")
 lost = str(uuid.uuid4())
