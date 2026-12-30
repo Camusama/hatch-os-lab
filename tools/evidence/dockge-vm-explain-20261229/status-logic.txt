@@ -1,0 +1,13 @@
+临时 Dockge（打过补丁）+ 两个容器的假栈；3=在跑 4=已退出
+[全开]
+hatchtest-fake 3 [["a","running"],["b","running"]]
+dockge-hatch 3 [["dockge","healthy"]]
+hatch-os-lab 3 [["authd","running"],["edge","running"],["egress-gate","running"],["fileserver","running"],["hostsvc","running"],["loginagent","running"],["peer-alice","running"],["peer-bob","running"],["postgres","healthy"],["runtime-cell","running"],["sandbox","running"],["sentinel","running"]]
+[b停]
+hatchtest-fake 3 [["a","running"],["b","exited"]]
+dockge-hatch 3 [["dockge","healthy"]]
+hatch-os-lab 3 [["authd","running"],["edge","running"],["egress-gate","running"],["fileserver","running"],["hostsvc","running"],["loginagent","running"],["peer-alice","running"],["peer-bob","running"],["postgres","healthy"],["runtime-cell","running"],["sandbox","running"],["sentinel","running"]]
+[全停]
+hatchtest-fake 4 [["a","exited"],["b","exited"]]
+dockge-hatch 3 [["dockge","healthy"]]
+hatch-os-lab 3 [["authd","running"],["edge","running"],["egress-gate","running"],["fileserver","running"],["hostsvc","running"],["loginagent","running"],["peer-alice","running"],["peer-bob","running"],["postgres","healthy"],["runtime-cell","running"],["sandbox","running"],["sentinel","running"]]
