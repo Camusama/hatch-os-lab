@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.marcus.hatch-platform</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/marcusyang/hatch-os-lab/platform-layer/server.py</string>
+    <string>/Users/marcusyang/hatch-os-lab/platform-layer/hatch.json</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <!-- VM 的进程是它启动的。不写这一条，launchd 重启它时会把整台 VM 一起杀掉 -->
+  <key>AbandonProcessGroup</key><true/>
+  <key>StandardOutPath</key><string>/tmp/hatch-platform.log</string>
+  <key>StandardErrorPath</key><string>/tmp/hatch-platform.log</string>
+</dict>
+</plist>

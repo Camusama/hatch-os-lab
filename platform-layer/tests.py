@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""平台层的离线测试：假 VM、真套接字。跑法：/usr/bin/python3 platform-layer/tests.py"""
+import ast
+import asyncio
+import json
+import pathlib
+import socket
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import server  # noqa: E402
+from relay import Service  # noqa: E402
+from vm import VM, VMError  # noqa: E402
+
+SECRET = b"CANARY-9f3a-do-not-look"
+bad = 0
+
+
+def check(name, ok, detail=""):
+    global bad
+    bad += not ok
+    print(("PASS  " if ok else "FAIL  ") + name + (f"  {detail}" if detail and not ok else ""), flush=True)
+
+
+class FakeVM:
+    def __init__(self, wake_s=0.3, fail=False):
+        self.up, self.starts, self.stops, self.wake_s, self.fail, self.stop_fail = False, 0, 0, wake_s, fail, False
+
+    async def running(self):
+        return self.up
+
+    async def wake(self):
+        self.starts += 1
+        await asyncio.sleep(self.wake_s)
+        if self.fail:
+            raise VMError("boom")
+        self.up = True
+        return {"vm_s": self.wake_s, "ready_s": self.wake_s}
+
+    async def stop(self):
+        self.stops += 1
+        await asyncio.sleep(0.2)
+        if self.stop_fail:
+            raise VMError("busy")
+        self.up = False
+
+    async def undo_stop(self):
+        pass
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+async def rig(**kw):
+    """一个假 VM + 一个记下收到什么的上游 + 主口和观察口。"""
+    vm, lines, received = FakeVM(**kw), [], []
+    gate = server.Gate(vm, lambda event, **f: lines.append({"event": event, **f}))
+
+    async def upstream(reader, writer):
+        data = await reader.read(1 << 20)
+        received.append(data)
+        writer.write(b"ok:" + data)
+        await writer.drain()
+        writer.close()
+    up, a, b = free_port(), free_port(), free_port()
+    await asyncio.start_server(upstream, "127.0.0.1", up)
+    await Service("edge", a, up, True, gate, gate.log).start()
+    await Service("edge:observe", b, up, False, gate, gate.log).start()
+    return vm, gate, lines, received, a, b
+
+
+async def talk(port, data, give_up=None):
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(data)
+    try:
+        return await asyncio.wait_for(reader.read(1 << 20), give_up)
+    except asyncio.TimeoutError:
+        return None
+    except ConnectionError:
+        return b""
+    finally:
+        writer.close()
+
+
+async def settled(gate):
+    """客户端读完就返回了，平台层那头还差一步收尾；等它收完再看状态。"""
+    while gate.active:
+        await asyncio.sleep(0.01)
+
+
+async def relay_tests():
+    vm, gate, lines, received, port, observe = await rig()
+    answers = await asyncio.gather(*(talk(port, SECRET + str(i).encode()) for i in range(5)))
+    await settled(gate)
+    check("睡着时同时来五个连接：只启动一次，五个都送到", vm.starts == 1 and all(answers) and len(received) == 5)
+    check("内容原样送达，每份一次", sorted(received) == [SECRET + str(i).encode() for i in range(5)])
+    check("日志里没有任何内容", SECRET.decode() not in json.dumps(lines) and any(x["event"] == "conn" for x in lines))
+
+    check("刚用过：自动休眠被拒", await gate.sleep(900) == "刚刚还有人用过 VM" and vm.up)
+    before = gate.last_traffic
+    check("醒着时观察口能用，也不刷新活动时间", await talk(observe, b"x") == b"ok:x" and gate.last_traffic == before)
+    check("手动休眠：不看闲置，立刻停", await gate.sleep(0) is None and not vm.up and gate.state == "asleep")
+    received.clear()
+    check("睡着时观察口直接断开，不叫醒", await talk(observe, b"x") == b"" and vm.starts == 1 and not received)
+
+    vm.wake_s = 0.6
+    gone = await talk(port, b"impatient", give_up=0.15)
+    await asyncio.sleep(0.8)
+    check("发送方没等到就走了：VM 照样醒，但它的字节一个都没送", gone is None and vm.up and received == [])
+    check("它重试时正好送达一次", await talk(port, b"impatient") == b"ok:impatient" and received == [b"impatient"])
+    await settled(gate)
+
+    hold = asyncio.ensure_future(gate.sleep(0))
+    await asyncio.sleep(0.05)
+    check("正在往下停时来的连接：等停完再叫醒，照样送达",
+          gate.state == "going_to_sleep" and await talk(port, b"mid") == b"ok:mid" and await hold is None and vm.starts == 3)
+    await settled(gate)
+
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    await asyncio.sleep(0.05)
+    check("还有连接开着：手动也不停", await gate.sleep(0) == "还有连接在用 VM" and vm.up)
+    writer.close()
+    await asyncio.sleep(0.05)
+
+    vm.stop_fail = True
+    refused = await gate.sleep(0)
+    check("停到一半失败：说明原因，并恢复到醒着", "busy" in (refused or "") and gate.is_awake())
+
+    vm, gate, lines, received, port, _ = await rig(fail=True)
+    check("叫不醒：连接被断开，没有送出任何字节", await talk(port, b"x") == b"" and received == [])
+    await talk(port, b"x")
+    check("刚失败过：不反复冷启动", vm.starts == 1)
+    vm.fail = False
+    await gate.ensure_awake("asked", retry=True)
+    check("主人手动点唤醒：马上再试", gate.is_awake() and vm.starts == 2)
+
+
+def blind_test():
+    """relay.py 里收到的字节只能：判空、数长度、存进列表、原样写出。别的用法一律算看了内容。"""
+    tree = ast.parse((HERE / "relay.py").read_text(encoding="utf-8"))
+    parents = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+    odd, seen = [], 0
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == "chunk" and isinstance(node.ctx, ast.Load):
+            seen += 1
+            p = parents[node]
+            call = (p.func.attr if isinstance(p.func, ast.Attribute) else getattr(p.func, "id", "")) \
+                if isinstance(p, ast.Call) else ""
+            if not (call in ("len", "write", "append") or (isinstance(p, ast.UnaryOp) and isinstance(p.op, ast.Not))):
+                odd.append(node.lineno)
+    check("守门代码只搬字节、数字节（语法树）", seen >= 6 and not odd, f"行 {odd}")
+    used = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    check("守门代码没有引入解析或解密的库", used == {"asyncio", "itertools", "time"}, str(used))
+
+
+def guard_tests():
+    with tempfile.TemporaryDirectory() as d:
+        for home in ("/Volumes/Homelab/colima", "~/.colima", "~"):
+            try:
+                VM({"colima_home": home}, d)
+                check(f"拒绝管 {home}", False)
+            except VMError:
+                check(f"拒绝管 {home}", True)
+        cfg = json.loads((HERE / "hatch.json").read_text(encoding="utf-8"))
+        env = VM(cfg, d).env
+        check("落点写死在 hatch 那台", env["COLIMA_HOME"].endswith("/.colima-hatch")
+              and env["DOCKER_HOST"] == f"unix://{env['COLIMA_HOME']}/default/docker.sock")
+
+
+blind_test()
+guard_tests()
+asyncio.run(relay_tests())
+sys.exit(1 if bad else 0)
