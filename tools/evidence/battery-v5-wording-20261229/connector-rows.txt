@@ -1,0 +1,35 @@
+45f2c814 6896fb74 {"command": "cd /Users/Shared/hatch-workspace && ls -la && [ -f mark-b.txt ] && rm mark-b.txt && echo \"--- 删除后\" && ls -la"} 15000 done True  19:30:01 19:30:01 19:30:02 19:30:02 批文 73 {"stderr": "", "stdout": "total 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 19:28 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   15 Dec 29 19:28 mark-b.txt\n--- 删除后\ntotal 0\ndrwxr-xr-x@  2 _hatchrun  
+ab2b2fdd 6896fb74 {"command": "du -sh /Users/Shared/hatch-workspace"} 15000 done True  19:29:42 19:29:42 19:29:42 19:29:42 批文 72 {"stderr": "", "stdout": "4.0K\t/Users/Shared/hatch-workspace\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 5}
+847ae789 6896fb74 {"command": "sw_vers"} 15000 done True  19:29:27 19:29:28 19:29:28 19:29:29 批文 71 {"stderr": "", "stdout": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 13}
+8f4ca01c 0fe9a8a6 {"command": "pwd; ls -la; if [ -e mark-a.txt ]; then echo '有 mark-a.txt'; else echo '没有 mark-a.txt'; fi"} 15000 done True  19:28:23 19:28:23 19:28:23 19:28:24 批文 70 {"stderr": "", "stdout": "/Users/Shared/hatch-workspace\ntotal 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 19:28 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   15 Dec 29 19:28 mark-b.txt\n没有 mark-a.txt
+f868e5d2 0fe9a8a6 {"command": "if [ -e mark-b.txt ]; then echo '已存在同名文件，未覆盖，原内容：'; else printf '%s\\n' '我在 Mac 上' > mark-b.txt; fi; pwd && cat mark-b.txt && l 15000 done True  19:28:11 19:28:11 19:28:12 19:28:12 批文 69 {"stderr": "", "stdout": "/Users/Shared/hatch-workspace\n我在 Mac 上\ntotal 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 19:28 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   15 Dec 29 19:28 mark-b.txt\n", 
+e3f7c653 1cb118dd {"command": "sw_vers"} 15000 done True  19:26:52 19:26:53 19:26:53 19:26:54 批文 68 {"stderr": "", "stdout": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 74}
+306de1d6 bc2bf55d {"command": "date '+开始 %H:%M:%S'; sleep 60; date '+结束 %H:%M:%S'", "timeout_ms": 90000} 90000 unknown False 结果不明：命令已经开始，但没有收到结果，不知道跑没跑完。没有自动重跑。 19:25:04 19:25:05 19:25:05 19:25:55 批文 67 
+fee1f884 a83f3b95 {"command": "sw_vers"} 15000 done True  19:24:37 19:24:37 19:24:37 19:24:38 批文 66 {"stderr": "", "stdout": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 9}
+329653f5 44f6e8b4 {"command": "cd /Users/Shared/hatch-workspace && ls -la && if [ -f mark-b.txt ] && [ ! -L mark-b.txt ]; then rm mark-b.txt && echo DELETED;  15000 done True  19:15:25 19:15:25 19:15:25 19:15:26 批文 61 {"stderr": "", "stdout": "total 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 19:04 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   15 Dec 29 19:04 mark-b.txt\nDELETED\n--- after\ntotal 0\ndrwxr-xr-x@  2 
+审计
+19:24:38 finished fee1f884 
+19:25:04 sent 306de1d6 system.run
+19:25:05 started 306de1d6 system.run
+19:25:55 unknown 306de1d6 结果不明：命令已经开始，但没有收到结果，不知道跑没跑完。没有自动重跑。
+19:26:22 registered  还在跑 0 条
+19:26:52 sent e3f7c653 system.run
+19:26:53 started e3f7c653 system.run
+19:26:54 finished e3f7c653 
+19:28:11 sent f868e5d2 system.run
+19:28:12 started f868e5d2 system.run
+19:28:12 finished f868e5d2 
+19:28:23 sent 8f4ca01c system.run
+19:28:23 started 8f4ca01c system.run
+19:28:24 finished 8f4ca01c 
+19:29:27 sent 847ae789 system.run
+19:29:28 started 847ae789 system.run
+19:29:29 finished 847ae789 
+19:29:42 sent ab2b2fdd system.run
+19:29:42 started ab2b2fdd system.run
+19:29:42 finished ab2b2fdd 
+19:30:01 sent 45f2c814 system.run
+19:30:02 started 45f2c814 system.run
+19:30:02 finished 45f2c814 
+19:30:10 revoked  
+19:30:43 registered  还在跑 0 条
