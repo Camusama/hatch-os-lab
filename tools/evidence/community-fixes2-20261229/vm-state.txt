@@ -1,0 +1,11 @@
+17:24:29.08 VM sleeping FS connected
+17:26:15.07 VM waking FS connected
+17:26:16.84 VM running FS connected
+17:26:34.80 VM going_to_sleep FS connected
+17:26:45.60 VM sleeping FS connected
+17:26:51.00 VM waking FS connected
+17:26:51.85 VM running FS connected
+exited started=2026-12-30T01:11:54.814254126Z finished=2026-12-30T01:24:27.314559658Z
+17:29:32 pace=idle，用时 0s；开始按 10s 阈值走正式休眠流程
+cell sandbox 闲置超过 0.166667 分钟，已休眠
+17:29:43 已睡下 state=sleeping 探活=不通 共 11s
