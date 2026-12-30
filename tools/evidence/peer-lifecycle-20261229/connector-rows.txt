@@ -1,0 +1,51 @@
+节点 [('mac-15fed017e866', 'revoked', '17:52:11', '17:56:43', '17:56:43', None, True), ('mac-1996894dec9e', 'revoked', '17:57:39', '19:02:01', '19:02:02', None, True), ('mac-21c1147b5899', 'revoked', '19:02:11', '19:08:52', '19:08:52', None, True), ('mac-df24a598b1bc', 'paired', '19:09:21', None, None, None, True)]
+配对码 [('17:52:02', '17:57:02', '17:52:11'), ('17:57:12', '18:02:12', '17:57:39'), ('19:02:07', '19:07:07', '19:02:11'), ('19:09:16', '19:14:16', '19:09:21')]
+1d3161c4 44f6e8b4 {"command": "du -sh /Users/Shared/hatch-workspace", "timeout_ms": 60000} 60000 done True  19:08:31 19:08:31 19:08:31 19:08:32 批文 59 {"stderr": "", "stdout": "4.0K\t/Users/Shared/hatch-workspace\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 11}
+9add6f9c 61ef2940 {"command": "pwd"} 15000 done True  19:07:33 19:07:34 19:07:34 19:07:34 批文 58 {"stderr": "", "stdout": "/Users/Shared/hatch-workspace\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 3}
+3b1826ed 922ae328 {"command": "id -un; id; if head -c 1 '/Users/marcusyang/hatch-os-lab/agent-backend/.env' >/dev/null; then echo CAN_OPEN; else echo CANNOT_O 15000 done True  19:06:07 19:06:08 19:06:08 19:06:08 批文 57 {"stderr": "head: /Users/marcusyang/hatch-os-lab/agent-backend/.env: Permission denied\n", "stdout": "_hatchrun\nuid=450(_hatchrun) gid=450(_hatchrun) groups=450(_hatchrun),12(everyone),61(localaccounts),701(com.apple.sharepoint.group.1),100(_lpoperator)\nCANN
+8693e510 922ae328 {"command": "sw_vers"} 15000 done True  19:05:51 19:05:52 19:05:52 19:05:52 批文 56 {"stderr": "", "stdout": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 62}
+a2bdbef2 7e560173 {"command": "pwd; ls -la mark-a.txt; ls -la"} 15000 done True  19:04:49 19:04:49 19:04:49 19:04:50 批文 55 {"stderr": "ls: mark-a.txt: No such file or directory\n", "stdout": "/Users/Shared/hatch-workspace\ntotal 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 19:04 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun 
+83d39e14 7e560173 {"command": "if [ -e mark-b.txt ]; then echo '已存在,未改动:'; else printf '%s\\n' '我在 Mac 上' > mark-b.txt; fi; cat mark-b.txt && pwd && ls -la"} 15000 done True  19:04:36 19:04:36 19:04:37 19:04:37 批文 54 {"stderr": "", "stdout": "我在 Mac 上\n/Users/Shared/hatch-workspace\ntotal 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 19:04 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   15 Dec 29 19:04 mark-b.txt\n", 
+3b759540 8de45d5c {"command": "date '+开始 %H:%M:%S'; sleep 60; date '+结束 %H:%M:%S'", "timeout_ms": 90000} 90000 unknown False 结果不明：命令已经开始，但没有收到结果，不知道跑没跑完。没有自动重跑。 19:02:54 19:02:54 19:02:55 19:03:45 批文 53 
+e179927b 0aa495be {"command": "sw_vers"} 15000 done True  19:02:32 19:02:32 19:02:32 19:02:33 批文 52 {"stderr": "", "stdout": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 12}
+54d4c379 54ae0a18 {"command": "pwd; ls -la; if [ -e mark-a.txt ]; then echo \"有 mark-a.txt\"; cat mark-a.txt; else echo \"没有 mark-a.txt\"; fi"} 15000 done True  17:58:38 17:58:38 17:58:39 17:58:39 批文 41 {"stderr": "", "stdout": "/Users/Shared/hatch-workspace\ntotal 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 17:58 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   15 Dec 29 17:58 mark-b.txt\n没有 mark-a.txt
+52ead88f 56b211e8 {"command": "pwd; du -sh /Users/Shared/hatch-workspace; ls -lah /Users/Shared/hatch-workspace", "timeout_ms": 60000} 60000 done True  17:58:37 17:58:37 17:58:37 17:58:38 批文 40 {"stderr": "", "stdout": "/Users/Shared/hatch-workspace\n4.0K\t/Users/Shared/hatch-workspace\ntotal 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun    96B Dec 29 17:58 .\ndrwxrwxrwt  11 root       wheel       352B Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   
+9d286f82 2ec15df8 {"command": "pwd"} 15000 done True  17:58:34 17:58:34 17:58:34 17:58:35 批文 39 {"stderr": "", "stdout": "/Users/Shared/hatch-workspace\n", "exit_code": 0, "timed_out": false, "truncated": false, "duration_ms": 5}
+3951bc20 54ae0a18 {"command": "pwd; if [ -e mark-b.txt ]; then echo \"已存在,未改动,原内容:\"; else printf '%s\\n' '我在 Mac 上' > mark-b.txt; fi; cat mark-b.txt; echo '- 15000 done True  17:58:25 17:58:25 17:58:26 17:58:26 批文 38 {"stderr": "", "stdout": "/Users/Shared/hatch-workspace\n我在 Mac 上\n---\ntotal 8\ndrwxr-xr-x@  3 _hatchrun  _hatchrun   96 Dec 29 17:58 .\ndrwxrwxrwt  11 root       wheel      352 Dec 29 17:28 ..\n-rw-r--r--@  1 _hatchrun  _hatchrun   15 Dec 29 17:58 mark-b.txt
+审计
+17:58:39 started 54d4c379 system.run
+17:58:39 finished 54d4c379 
+18:51:12 registered  还在跑 0 条
+19:02:02 revoked  
+19:02:07 code_created  
+19:02:11 pair_refused  配对码不对、用过或过期
+19:02:11 paired  MarcusdeMacBook-Air.local（macOS 26.7.3）
+19:02:11 registered  还在跑 0 条
+19:02:32 sent e179927b system.run
+19:02:32 started e179927b system.run
+19:02:33 finished e179927b 
+19:02:54 sent 3b759540 system.run
+19:02:55 started 3b759540 system.run
+19:03:45 unknown 3b759540 结果不明：命令已经开始，但没有收到结果，不知道跑没跑完。没有自动重跑。
+19:03:47 registered  还在跑 0 条
+19:04:36 sent 83d39e14 system.run
+19:04:37 started 83d39e14 system.run
+19:04:37 finished 83d39e14 
+19:04:49 sent a2bdbef2 system.run
+19:04:49 started a2bdbef2 system.run
+19:04:50 finished a2bdbef2 
+19:05:51 sent 8693e510 system.run
+19:05:52 started 8693e510 system.run
+19:05:52 finished 8693e510 
+19:06:07 sent 3b1826ed system.run
+19:06:08 started 3b1826ed system.run
+19:06:08 finished 3b1826ed 
+19:07:33 sent 9add6f9c system.run
+19:07:34 started 9add6f9c system.run
+19:07:34 finished 9add6f9c 
+19:08:31 sent 1d3161c4 system.run
+19:08:31 started 1d3161c4 system.run
+19:08:32 finished 1d3161c4 
+19:08:52 revoked  
+19:09:16 code_created  
+19:09:21 paired  MarcusdeMacBook-Air.local（macOS 26.7.3）

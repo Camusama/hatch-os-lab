@@ -1,0 +1,37 @@
+# VM 与 FS 状态采样（每 0.5 秒，只记变化）
+19:11:24.53 VM sleeping FS connected
+19:11:43.61 VM waking FS connected
+19:11:44.55 VM running FS connected
+19:13:34.90 VM going_to_sleep FS connected
+19:13:45.48 VM sleeping FS connected
+19:13:50.05 VM waking FS connected
+19:13:50.97 VM running FS connected
+
+# 睡下时与 B13–B18 跑完时
+/hatch-sandbox exited started=2026-12-30T02:55:48.446966567Z
+19:11:20 到这里 VM 没醒过
+
+# docker events（hatch-sandbox，19:09:34 起）
+1798600303 start
+1798600414 kill
+1798600424 kill
+1798600424 stop
+1798600424 die
+1798600429 start
+1798600461 kill
+1798600471 kill
+1798600471 stop
+1798600471 die
+1798600494 start
+1798600530 exec_create: sh -c ls -la --time-sort=yes /workspace 2>/dev/null || ls -lat /workspace; ls -lat /skills /home 2>/dev/null | head -12
+1798600530 exec_start: sh -c ls -la --time-sort=yes /workspace 2>/dev/null || ls -lat /workspace; ls -lat /skills /home 2>/dev/null | head -12
+1798600530 exec_die
+1798600538 exec_create: rm /workspace/count_primes.py /workspace/mark-a.txt /workspace/todo.txt /workspace/购物清单.txt
+1798600538 exec_start: rm /workspace/count_primes.py /workspace/mark-a.txt /workspace/todo.txt /workspace/购物清单.txt
+1798600538 exec_die
+
+# B11 快速版
+19:14:20 pace=idle，用时 21s；开始按 10s 阈值走正式休眠流程
+cell sandbox 闲置超过 0.166667 分钟，已休眠
+19:14:32 已睡下 state=sleeping 探活=不通 共 32s
+退出码 0
