@@ -1,0 +1,20 @@
+{"ts": 1798604473.961, "event": "up", "pid": 52064}
+{"ts": 1798604474.479, "event": "state", "before": "asleep", "now": "waking", "reason": "found running"}
+{"ts": 1798604475.179, "event": "state", "before": "waking", "now": "awake", "reason": "found running", "vm_s": 0.6, "ready_s": 0.7}
+{"ts": 1798604475.442, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798604489.83, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 14.4}
+{"ts": 1798604490.055, "event": "conn", "id": 1, "service": "edge:observe", "bytes_in": 0, "bytes_out": 0, "held_ms": 0, "ms": 0, "end": "asleep"}
+{"ts": 1798604490.057, "event": "state", "before": "asleep", "now": "waking", "reason": "traffic:edge"}
+{"ts": 1798604493.059, "event": "conn", "id": 2, "service": "edge", "bytes_in": 0, "bytes_out": 0, "held_ms": 0, "ms": 3003, "end": "sender left while waiting"}
+{"ts": 1798604505.063, "event": "conn", "id": 3, "service": "edge", "bytes_in": 0, "bytes_out": 0, "held_ms": 0, "ms": 12003, "end": "sender left while waiting"}
+{"ts": 1798604509.73, "event": "state", "before": "waking", "now": "awake", "reason": "traffic:edge", "vm_s": 19.6, "ready_s": 19.7}
+{"ts": 1798604509.732, "event": "conn", "id": 4, "service": "edge", "bytes_in": 136, "bytes_out": 151, "held_ms": 3659, "ms": 3661, "end": "closed"}
+{"ts": 1798604509.776, "event": "conn", "id": 5, "service": "edge", "bytes_in": 76, "bytes_out": 169, "held_ms": 0, "ms": 1, "end": "closed"}
+{"ts": 1798604509.806, "event": "state", "before": "awake", "now": "going_to_sleep", "manual": true}
+{"ts": 1798604524.166, "event": "state", "before": "going_to_sleep", "now": "asleep", "took_s": 14.4}
+{"ts": 1798604524.171, "event": "state", "before": "asleep", "now": "waking", "reason": "traffic:edge"}
+{"ts": 1798604534.822, "event": "state", "before": "waking", "now": "awake", "reason": "traffic:edge", "vm_s": 10.5, "ready_s": 10.7}
+{"ts": 1798604534.826, "event": "conn", "id": 6, "service": "edge", "bytes_in": 122, "bytes_out": 151, "held_ms": 10651, "ms": 10655, "end": "closed"}
+{"ts": 1798604534.92, "event": "up", "pid": 52722}
+{"ts": 1798604535.541, "event": "state", "before": "asleep", "now": "waking", "reason": "found running"}
+{"ts": 1798604536.184, "event": "state", "before": "waking", "now": "awake", "reason": "found running", "vm_s": 0.6, "ready_s": 0.6}

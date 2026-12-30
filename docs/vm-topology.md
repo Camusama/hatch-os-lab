@@ -26,6 +26,11 @@
 | 18082 | 127.0.0.1 | hatch-loginagent:8008 |
 | 18081 | 127.0.0.1 | hatch-authd:8007 |
 
+### 平台层（代码已有，还没启用）
+启用后上表的 180xx 改由宿主机上的平台层监听，容器改映射到 17088、17081、17082、17083；面板轮询走 19188、19183，不叫醒 VM。5002 不变，VM 睡着时打不开是正常的。**在那之前以上表为准。** 见 `docs/platform-layer.md`。
+
+`COLIMA_HOME` 指向的目录必须已经存在：不存在时 colima 不报错，会改用 `~/.colima` 另起一台空 VM（2026-12-29 演练时撞上）。
+
 ## 约定：所有 hatch 命令必须显式指向 ~/.colima-hatch
 裸 `docker` / `colima` 命令作用于「当前 docker context / 默认 COLIMA_HOME」，默认 docker context 现为 `homelab`（指向 VM-B），裸 `colima start` 会拉起 VM-A——这就是 2026-12-26/27 撕裂事故的根源。因此：
 

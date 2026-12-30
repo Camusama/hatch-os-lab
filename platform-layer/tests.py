@@ -160,14 +160,17 @@ def blind_test():
 
 def guard_tests():
     with tempfile.TemporaryDirectory() as d:
-        for home in ("/Volumes/Homelab/colima", "~/.colima", "~"):
+        for home in ("/Volumes/Homelab/colima", "~/.colima", "~", "~/.colima-not-there"):
             try:
                 VM({"colima_home": home}, d)
                 check(f"拒绝管 {home}", False)
             except VMError:
                 check(f"拒绝管 {home}", True)
         cfg = json.loads((HERE / "hatch.json").read_text(encoding="utf-8"))
-        env = VM(cfg, d).env
+        home = pathlib.Path(d) / ".colima-hatch"   # 不依赖本机真有那台 VM
+        (home / "default").mkdir(parents=True)
+        (home / "default" / "colima.yaml").touch()
+        env = VM({**cfg, "colima_home": str(home)}, d).env
         check("落点写死在 hatch 那台", env["COLIMA_HOME"].endswith("/.colima-hatch")
               and env["DOCKER_HOST"] == f"unix://{env['COLIMA_HOME']}/default/docker.sock")
 

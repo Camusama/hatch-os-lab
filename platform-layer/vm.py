@@ -22,9 +22,18 @@ class VM:
         if not home.name.startswith(".colima-"):
             raise VMError(f"{home} 不像专用 VM 的目录，拒绝启动")
         self.home, self.cfg = home, cfg
+        self._home_is_there()
         self.record = pathlib.Path(state_dir) / "running-before-sleep.json"
         self.env = {"HOME": str(pathlib.Path.home()), "PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-                    "COLIMA_HOME": str(home), "DOCKER_HOST": f"unix://{home}/default/docker.sock"}
+                    "COLIMA_HOME": str(home), "DOCKER_HOST": f"unix://{home}/default/docker.sock",
+                    # colima 每次启动都会改写一个叫 colima 的 docker context；给它一份自己的，不碰主人那份
+                    "DOCKER_CONFIG": str(pathlib.Path(state_dir) / "docker")}
+
+    def _home_is_there(self):
+        """COLIMA_HOME 指向的目录不在时，colima 不报错，而是悄悄改用 ~/.colima，等于另起一台空 VM
+        （2026-12-29 演练时撞上的）。所以每次动它之前都要看目录还在不在。"""
+        if not (self.home / "default" / "colima.yaml").is_file():
+            raise VMError(f"{self.home} 里没有这台 VM 的配置，不敢动 colima")
 
     async def _run(self, *argv, timeout):
         p = await asyncio.create_subprocess_exec(
@@ -45,7 +54,10 @@ class VM:
         return out
 
     async def running(self):
-        code, _ = await self._run("colima", "status", timeout=20)
+        self._home_is_there()
+        code, out = await self._run("colima", "status", timeout=20)
+        if code == 0 and self.env["DOCKER_HOST"] not in out:
+            raise VMError("colima 答的是另一台 VM，不动它")
         return code == 0
 
     async def _containers(self):
@@ -64,6 +76,7 @@ class VM:
         tmp.replace(self.record)
         for step in self.cfg.get("before_stop", []):
             await self._must("docker", *step, timeout=90)
+        self._home_is_there()
         await self._must("colima", "stop", timeout=180)
         if await self.running():
             raise VMError("colima stop 说成功了，但 VM 还在跑")
