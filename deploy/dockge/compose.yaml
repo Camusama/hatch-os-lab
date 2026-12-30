@@ -1,0 +1,18 @@
+# http://localhost:5002：hatch 这台 Colima 虚拟机的 Dockge，只用来看状态、日志、终端和启停。
+# 部署办法见 README.md。项目名固定，免得换个目录跑就多出一份。
+name: dockge-hatch
+services:
+  dockge:
+    build: .
+    image: hatchos/dockge:1.5.0
+    container_name: dockge-hatch
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:5002:5001
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # 都是虚拟机里的目录（它没有挂 Mac 的家目录）；stacks 在容器内外必须同一路径（Dockge 的要求）
+      - /srv/dockge-hatch/data:/app/data
+      - /srv/dockge-hatch/stacks:/srv/dockge-hatch/stacks
+    environment:
+      - DOCKGE_STACKS_DIR=/srv/dockge-hatch/stacks
