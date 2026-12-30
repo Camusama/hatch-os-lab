@@ -30,10 +30,10 @@ def check(name, got, want=True):
     print(("PASS  " if got == want else f"FAIL  {got!r} != {want!r}  ") + name, flush=True)
 
 
-level, approved, calls = "ask", set(), []
+level, approved, calls, scope = "ask", set(), [], "once"
 gate.effective_level = lambda: level
-gate.is_approved = lambda sha: sha in approved
-gate.remember_approval = lambda sha, action: approved.add(sha)
+gate.standing_approval = lambda sha: sha in approved
+gate.remember_approval = lambda sha, action, content, scope: (scope != "once" and approved.add(sha)) or 1   # 一次性的不留给下次
 runctx.record_event = lambda *a, **k: None
 tasks.task_start, tasks.task_update = lambda *a, **k: "", lambda *a, **k: None   # 任务面板的登记要连库，这里不测
 peers.cells.ensure_awake = peers.cells.touch = lambda name: None
@@ -91,14 +91,14 @@ class Chat:
 
     def click(self, decision, card=None, **over):
         card = card or self.cards()[0]
-        self.app.invoke(Command(resume={card.id: {"decision": decision, "hash": card.value["hash"], **over}}), self.cfg)
+        self.app.invoke(Command(resume={card.id: {"decision": decision, "hash": card.value["hash"], "scope": scope, **over}}), self.cfg)
 
     def results(self):
         return [m.content for m in self.app.get_state(self.cfg).values["messages"] if m.type == "tool"]
 
 
 SECRET = ("密码是 1", "bob")
-for name, build in (("langgraph：", react), ("toolcall：", toolcall)):
+for name, build, scope in ((f"{n}·{said}：", b, s) for n, b in (("langgraph", react), ("toolcall", toolcall)) for said, s in (("只这一次", "once"), ("本对话内", "thread"))):
     c = Chat(build, SECRET)
     first = c.cards()[0]
     c.click("approve")

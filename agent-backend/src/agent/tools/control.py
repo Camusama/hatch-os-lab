@@ -14,7 +14,7 @@ _log = logging.getLogger(__name__)
 @spec.declare("internal")
 def set_thread_level(level: str) -> str:
     """把当前对话的审批等级改严。由松到严：full 全放行（在用户自己电脑上跑的新命令除外，那些不管哪一档都要先批）；approve-for-me 只读与安全动作自动过、
-    敏感的扣卡（默认）；ask 一切执行/对外动作都要主人批准（批过的内容下次免问）；
+    敏感的扣卡（默认）；ask 一切执行/对外动作都要主人批准（主人在卡上选批到什么范围）；
     sealed 一切执行/对外动作一律拒绝。只能往更严改；要放宽，请用户自己到
     「设置 → 权限 → 审批等级」改。子对话会继承派出时父对话的等级。"""
     if level not in approval.LEVELS:

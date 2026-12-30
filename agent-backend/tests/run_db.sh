@@ -1,6 +1,6 @@
 #!/bin/bash
 # 要真库的测试：在 hatch 的 Docker 里起一个一次性 Postgres（只绑本机回环，用完即删），
-# 用正式的迁移建表，再跑 db_tests、auth_tests、card_decisions_db_tests、dialog_db_tests。不碰任何在用的库。
+# 用正式的迁移建表，再跑 db_tests、auth_tests、card_decisions_db_tests、dialog_db_tests、approval_scope_db_tests。不碰任何在用的库。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
@@ -30,6 +30,7 @@ docker exec "$N" psql -qU postgres -d template1 -c "create database postgres_rea
 run t_db tests/db_tests.py
 run t_auth tests/auth_tests.py
 run t_cards tests/card_decisions_db_tests.py
+run t_scope tests/approval_scope_db_tests.py
 run t_dialog1 tests/dialog_db_tests.py langgraph
 run t_dialog2 tests/dialog_db_tests.py toolcall
 wait

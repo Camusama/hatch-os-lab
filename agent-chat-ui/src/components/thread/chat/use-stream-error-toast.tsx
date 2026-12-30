@@ -4,8 +4,8 @@ import { refusalOf } from "@/lib/refusal";
 import { runIsGone, wasStopped } from "@/lib/running-run";
 import { useStreamContext } from "@/providers/stream";
 
-/** 点了审批卡但没有执行：已经决定过、卡已经不在了、暂时查不到卡。 */
-const REREAD = new Set(["already_decided", "card_gone", "card_not_checked"]);
+/** 点了审批卡但没有执行：已经决定过、卡已经不在了、过期了、暂时查不到卡。 */
+const REREAD = new Set(["already_decided", "card_gone", "card_not_checked", "card_expired", "scope_not_offered"]);
 
 /**
  * 这一轮出错时弹一次提示；同一句错误在恢复之前不重复弹。

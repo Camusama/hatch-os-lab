@@ -91,10 +91,11 @@ export const decideTask = (
   id: string,
   interruptId: string,
   decision: "approve" | "reject",
+  scope: string,
 ) =>
   api(`hub/tasks/${seg(id)}/approval`, {
     method: "POST",
-    body: { interrupt_id: interruptId, decision },
+    body: { interrupt_id: interruptId, decision, scope },
   });
 
 /** 任务登记表的实时流，断线自动重连。返回关闭函数。 */

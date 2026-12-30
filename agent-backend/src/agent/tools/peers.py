@@ -3,7 +3,7 @@ import re
 
 from langchain_core.tools import tool
 
-from agent import cells, edge_client
+from agent import approval_cards, cells, edge_client
 from agent.policy import approval
 from agent.tools import spec
 
@@ -70,7 +70,8 @@ def _owner_approves(peer: str, to: str, content: str, prop: dict) -> bool:
     code = _card_code(peer, to, prop["hash"])
     while True:
         answer = interrupt({"type": "approval_request", "peer": peer, "to": to, "content": content,
-                            "hash": code, "reason": prop.get("reason", "")})
+                            "hash": code, "reason": prop.get("reason", ""),
+                            **approval_cards.facts(None, ("once",))})   # 批文绑着这条内容、只能发一次，没有更长的范围
         if not isinstance(answer, dict) or answer.get("decision") != "approve":
             return False
         if answer.get("hash") == code:

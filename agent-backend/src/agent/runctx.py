@@ -1,4 +1,5 @@
 """当前这次 run 的上下文（线程、派单登记、轮次）和统一事件日志的写入口。"""
+import contextvars
 import logging
 import uuid
 
@@ -22,6 +23,25 @@ def thread_id() -> str:
 def sub_id() -> str:
     """本次 run 对应的登记行 id；不是被派出的 run 则为空。"""
     return _configurable().get("subconversation_id", "")
+
+
+# 眼下这次工具调用凭哪条批文放行的（grants.py）。闸门写，执行层和 edge_client 读
+_approval: contextvars.ContextVar[int | None] = contextvars.ContextVar("approval_id", default=None)
+
+
+def approval_id() -> int | None:
+    return _approval.get()
+
+
+def use_approval(grant_id: int | None) -> None:
+    _approval.set(grant_id)
+
+
+def ask_key(sha: str) -> str:
+    """这次询问的编号：同一次工具调用从头重跑时不变，再调一次就不同。"""
+    conf = _configurable()
+    where = conf.get("checkpoint_ns") or uuid.uuid4().hex
+    return f"{conf.get('thread_id', '')}|{where}|{sha}"
 
 
 def turn_ref() -> tuple[str, int]:

@@ -109,7 +109,7 @@ def level_for_message(caller, action):
     return level
 
 
-def authorize_call(caller, action, env, payload):
+def authorize_call(caller, action, env, payload, grant_id=None):
     """/call 的裁决：等级与范围 → 目标沙箱 → 批文。放行返回 (等级, 沙箱地址)，
     否则抛 Refused。与沙箱无关的动作，沙箱地址是 None。"""
     level = policy_store.caller_level(caller)
@@ -124,7 +124,7 @@ def authorize_call(caller, action, env, payload):
 
     sandbox = locate_sandbox(action, env) if action.startswith("sandbox_") else None
     if verdict == "ask":
-        require_approved(caller, level, allowed, action, env, payload)
+        require_approved(caller, level, allowed, action, env, payload, grant_id)
     return level, sandbox
 
 
@@ -140,11 +140,11 @@ def locate_sandbox(action, env):
     return sandbox
 
 
-def require_approved(caller, level, allowed, action, env, payload):
-    """该问主人的动作：sentinel 自己弹不了卡，没批过就是拒绝。"""
+def require_approved(caller, level, allowed, action, env, payload, grant_id):
+    """该问主人的动作：sentinel 自己弹不了卡，拿不出有效批文就是拒绝。"""
     digest = approval.digest(approval.action_content(action, payload, env))
     try:
-        verdict, _ = approval.decide_call(level, allowed, action, approval_store.command_approved(digest))
+        verdict, _ = approval.decide_call(level, allowed, action, approval_store.spend_command(grant_id, digest))
     except Exception as e:
         raise store_unavailable(action, e) from e
     if verdict != "allow":
@@ -202,7 +202,7 @@ class Handler(JsonHandler):
     def _call(self, caller, subject, data):
         """通用受控调用：裁决 -> 记审计 -> 转发给上游。"""
         action, payload = subject["action"], data.get("payload", {})
-        level, sandbox = authorize_call(caller, action, data.get("env", "main"), payload)
+        level, sandbox = authorize_call(caller, action, data.get("env", "main"), payload, data.get("approval"))
         audit({**subject, "level": level, "verdict": "ALLOW"})
         try:
             if "_checkpoint_" in action:

@@ -241,8 +241,17 @@ export function approvalContent(action: unknown, content: unknown): string {
 
 export const approvalReason = (reason: unknown) =>
   /^当前审批等级 ask：/.test(String(reason ?? ""))
-    ? "审批等级是「动手前都先问你」。批准过一次后，同样的内容不再问。"
-    : String(reason ?? "");
+    ? "审批等级是「动手前都先问你」。"
+    : String(reason ?? "").replace(/（批过一次后[^）]*）$/, "");
+
+const PLACE_LABEL: Record<string, string> = {
+  sandbox: "沙箱（它那边的电脑）",
+  host: "本地电脑（直接在你的 Mac 上）",
+  cloud: "云端",
+};
+/** 审批卡、批准清单上的「在哪跑」；空 = 写你的文件、发消息这类，不是在哪台电脑上跑命令 */
+export const placeLabel = (place?: string | null) =>
+  place ? (PLACE_LABEL[place] ?? place) : "不在电脑上跑命令，由助手后台直接办";
 
 /* ---------------------------------------------------------------- 设置页 */
 

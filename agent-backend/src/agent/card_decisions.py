@@ -19,6 +19,7 @@ import re
 import time
 
 from agent import db, lg_client
+from agent.policy import card_rules
 
 _log = logging.getLogger(__name__)
 _RUNS = re.compile(r"/threads/([^/]+)/runs(?:/stream|/wait)?/?")
@@ -51,11 +52,18 @@ def claim(thread_id: str, answers: dict) -> None:
     with db.connect() as c:
         for card_id, answer in sorted(answers.items()):
             decision = str(answer.get("decision") or "answer") if isinstance(answer, dict) else "answer"
-            if not c.execute("insert into card_decisions (thread_id, card_id, decision) values (%s, %s, %s) "
-                             "on conflict do nothing returning 1", (thread_id, card_id, decision[:20])).fetchone():
+            if not c.execute("insert into card_decisions (thread_id, card_id, decision, scope) values (%s, %s, %s, %s) "
+                             "on conflict do nothing returning 1",
+                             (thread_id, card_id, decision[:20], _known_scope(answer))).fetchone():
                 raise AlreadyDecided(c.execute(
                     "select decision from card_decisions where thread_id=%s and card_id=%s",
                     (thread_id, card_id)).fetchone()[0])
+
+
+def _known_scope(answer) -> str | None:
+    """批到什么范围，和决定写在同一行。乱写的范围先不记，随后核对卡面时会被退回。"""
+    scope = card_rules.chosen_scope(answer)
+    return scope if scope in card_rules.SCOPES else None
 
 
 def release(thread_id: str, card_ids: list[str]) -> None:
@@ -69,17 +77,34 @@ def forget(c, thread_ids: list[str]) -> None:
     c.execute("delete from card_decisions where thread_id = any(%s)", (thread_ids,))
 
 
-def _hanging(thread_id: str, card_ids) -> bool:
-    """这些卡现在是不是都挂在线程的最新位置上。先看在不在跑、再看卡：反过来会漏掉两次查询之间刚落库的。"""
+def _hanging(thread_id: str, card_ids) -> dict | None:
+    """这些卡现在都挂在线程的最新位置上，就给 {编号: 卡上的内容}，否则 None。先看在不在跑、再看卡：反过来会漏掉两次查询之间刚落库的。"""
     until = time.monotonic() + _SETTLE_S
     while True:
         running = lg_client.has_active_run(thread_id)
         cards = lg_client.pending_interrupts(lg_client.get(f"/threads/{thread_id}/state", timeout=5))
-        if set(card_ids) <= {c.get("id") or c.get("interrupt_id") for c in cards}:
-            return True
+        shown = {c.get("id") or c.get("interrupt_id"): c.get("value") for c in cards}
+        if set(card_ids) <= set(shown):
+            return shown
         if not running or time.monotonic() > until:
-            return False
+            return None
         time.sleep(0.2)
+
+
+def _check_cards(thread_id: str, answers: dict) -> tuple[int, str, str] | None:
+    """放行前对着眼前的卡再核一遍：还挂着、没过期、选的范围是卡上给的。收下返回 None，否则 (HTTP 码, 代码, 给人看的话)。"""
+    try:
+        shown = _hanging(thread_id, answers)
+    except Exception as exc:
+        _log.warning("卡还在不在查不到，不放行：%s", exc)
+        return 503, "card_not_checked", "暂时查不到这张卡，这次没有执行，请再点一次"
+    if shown is None:
+        return 409, "card_gone", "这张卡已经不在了，这次没有执行。请看最新的对话"
+    for card_id, answer in answers.items():
+        why = card_rules.refusal(shown[card_id], answer)
+        if why:
+            return 409, *why
+    return None
 
 
 def _surely_not_started(thread_id: str, status: int | None, since: dt.datetime) -> bool:
@@ -150,16 +175,10 @@ class DecideOnce:
         except Exception as exc:
             _log.warning("决定没有落库，不放行：%s", exc)
             return await _refuse(send, 503, "decision_not_saved", "你的决定没有存下，这次没有执行，请再点一次")
-        try:
-            hanging = await asyncio.to_thread(_hanging, thread_id, resume)
-        except Exception as exc:
-            _log.warning("卡还在不在查不到，不放行：%s", exc)
-            hanging = None
-        if not hanging:
+        refused = await asyncio.to_thread(_check_cards, thread_id, resume)
+        if refused:
             await asyncio.to_thread(release, thread_id, list(resume))
-            if hanging is None:
-                return await _refuse(send, 503, "card_not_checked", "暂时查不到这张卡，这次没有执行，请再点一次")
-            return await _refuse(send, 409, "card_gone", "这张卡已经不在了，这次没有执行。请看最新的对话")
+            return await _refuse(send, *refused)
         status = None
 
         async def watch(message):

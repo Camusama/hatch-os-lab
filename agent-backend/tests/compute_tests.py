@@ -82,8 +82,8 @@ check("后端不在 Mac 上就没有这一端", bool(vm_host.HostProvider().miss
 vmprovider._host.missing = lambda: ""   # CI 在 Linux 上跑，下面照样当它可用
 computes.current = lambda: state["compute"]
 gate.effective_level = lambda: state["level"]
-gate.is_approved = lambda sha: sha in approved
-gate.remember_approval = lambda sha, action: approved.add(sha)
+gate.standing_approval = lambda sha: sha in approved
+gate.remember_approval = lambda sha, action, content, scope: (scope != "once" and approved.add(sha)) or 1
 vmops._authorize = lambda backend, action, env, payload: authed.append((backend, action, env))
 vmprovider.get_provider = lambda: type("Box", (), {"name": "local", "exec": lambda s, c, cmd, session=None: {"exit": 0, "output": "BOX", "ms": 1}})()
 forks.awake = cells.touch = lambda *_a: None
@@ -109,11 +109,11 @@ def start(tid, cmd, **args):
 
 card, _, resume = start("t1", "echo hi > mark; cat mark")
 check("默认档也先弹卡，卡上写明在哪跑，批之前没动", (card["content"][:10], "Mac" in card["reason"], (WS / "mark").exists()), ("[env=host]", True, False))
-out = resume(decision="approve", hash=card["hash"])
+out = resume(decision="approve", hash=card["hash"], scope="thread")
 check("批准后才跑，真落在专用文件夹", ("hi" in out, "env=host" in out, (WS / "mark").read_text()), (True, True, "hi\n"))
 check("授权与最近命令都记在本地电脑这一端", (authed[-1], touched[-1][0]), (("host", "host_exec", "host"), "host"))
 card, out, _ = start("t2", "echo hi > mark; cat mark")
-check("同一条命令批过一次不再问", (card, "hi" in out), (None, True))
+check("同一条命令批到「本对话内」就不再问", (card, "hi" in out), (None, True))
 card, _, resume = start("t3", "echo no > nope")
 check("拒绝就不跑", ("owner_denied" in resume(decision="reject", hash=card["hash"]), (WS / "nope").exists()), (True, False))
 card, _, resume = start("t4", "echo no > nope")

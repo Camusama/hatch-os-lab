@@ -107,8 +107,8 @@ check("被拒的请求没有往上游走", asked, [])
 check("主 agent 的口令不能拿来投递", status("POST", "/deliver", {"X-Main-Agent-Token": "main"}), 403)
 main = {"X-Main-Agent-Token": "main"}
 check("带口令放行，并按路径换成受审的动作名",
-      (status("POST", "/sandbox/exec?env=fork-1", main, {"cmd": "ls", "timeout": 30}), asked.pop()),
-      (200, ("/call", {"action": "sandbox_exec", "env": "fork-1", "payload": {"cmd": "ls", "timeout": 30}}, 40)))
+      (status("POST", "/sandbox/exec?env=fork-1", {**main, "X-Approval-Id": "7"}, {"cmd": "ls", "timeout": 30}), asked.pop()),
+      (200, ("/call", {"action": "sandbox_exec", "env": "fork-1", "payload": {"cmd": "ls", "timeout": 30}, "approval": "7"}, 40)))
 
 check("策略、审计、收件箱：带口令照常", [status("GET", p, main) for p in ("/policy", "/audit", "/inbox")], [200] * 3)
 asked.clear()

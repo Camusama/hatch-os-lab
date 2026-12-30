@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from agent import (approval_levels, arch_info, arch_status, computes, conversations, debug_view, deny_ledger, dispatch_info,
-                   engines, pace, stopping, system_view, task_progress, tasks)
+                   engines, grants, pace, stopping, system_view, task_progress, tasks)
 
 STREAM_POLL_S = 1.0
 STREAM_PING_EVERY = 15   # 连续这么多轮没变化就发一次心跳，免得中间的代理断开连接
@@ -90,7 +90,8 @@ async def list_task_events(req: Request):
 async def decide_approval(req: Request):
     body = await req.json()
     return await _json_with_status(tasks.decide_task, req.path_params["id"],
-                                   str(body.get("interrupt_id", "")), body.get("decision", ""))
+                                   str(body.get("interrupt_id", "")), body.get("decision", ""),
+                                   str(body.get("scope") or "once"))
 
 
 def _task_snapshot() -> tuple[str, dict]:
@@ -154,6 +155,15 @@ async def approval_level(req: Request):
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
 
+async def list_approvals(req: Request):
+    return JSONResponse({"approvals": await asyncio.to_thread(grants.listing)})
+
+
+async def revoke_approval(req: Request):
+    revoked = await asyncio.to_thread(grants.revoke, req.path_params["id"])
+    return JSONResponse({"revoked": revoked}, status_code=200 if revoked else 404)
+
+
 async def get_arch(req: Request):
     return await _json(arch_status.arch_status, req.query_params.get("thread", ""))
 
@@ -191,7 +201,7 @@ ROUTES = [
     Route("/hub/conversations/{tid}", delete_conversation, methods=["DELETE"]),
     # SSE：登记表一有变化就推完整快照
     Route("/hub/tasks/stream", stream_tasks, methods=["GET"]),
-    # 批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision}
+    # 批准 / 拒绝子对话挂着的审批卡 {interrupt_id, decision, scope}
     Route("/hub/tasks/{id}/approval", decide_approval, methods=["POST"]),
     # 该任务的状态流转
     Route("/hub/tasks/{id}/events", list_task_events, methods=["GET"]),
@@ -211,6 +221,9 @@ ROUTES = [
     Route("/hub/connections/{id}/{action}", switch_connection, methods=["POST"]),
     # 审批等级 {subject, level}，level 为 null = 跟随默认
     Route("/hub/approval-levels", approval_level, methods=["GET", "POST"]),
+    # 长期有效的批准（本对话内、以后都允许），撤销马上生效
+    Route("/hub/approvals", list_approvals, methods=["GET"]),
+    Route("/hub/approvals/{id:int}/revoke", revoke_approval, methods=["POST"]),
     # 这条对话的命令换到哪一端跑 {compute}；正在回复或等批准时 409
     Route("/hub/conversations/{tid}/compute", switch_compute, methods=["POST"]),
     # 架构状态：VM 睡醒 + 文件层连着没有（实况）+ ?thread= 那条对话用哪个算力端

@@ -7,7 +7,7 @@
 """
 import logging
 
-from agent import db, runctx, vmprovider
+from agent import db, grants, runctx, vmprovider
 from agent.policy import approval
 
 _log = logging.getLogger(__name__)
@@ -39,8 +39,8 @@ def _authorize(backend: str, action: str, env: str, payload: dict) -> str | None
             level = levels.get(f"caller:{CALLER}", levels.get("default", approval.DEFAULT_LEVEL))
             verdict, reason = approval.decide_call(level, allowed, action)
             if verdict == "ask":
-                ok = c.execute("select 1 from approved_commands where cmd_sha256=%s", (sha,)).fetchone()
-                verdict, reason = approval.decide_call(level, allowed, action, bool(ok))
+                ok = grants.spend(c, runctx.approval_id(), sha, "executor")
+                verdict, reason = approval.decide_call(level, allowed, action, ok)
             c.execute("insert into vm_audit (caller, action, env, backend, level, verdict, reason, content_sha256, "
                       "thread_id) values (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                       (CALLER, action, env, backend, level, verdict, reason, sha, runctx.thread_id() or None))

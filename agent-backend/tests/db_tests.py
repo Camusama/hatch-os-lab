@@ -14,7 +14,7 @@ DSN = os.environ["TEST_DATABASE_URL"]
 assert "127.0.0.1" in DSN, "只许对着本地一次性库跑"
 os.environ.update(DATABASE_URL=DSN, SUBAGENT_BASE_URL="http://127.0.0.1:9", AGENT_LOOP_EVENTS_FILE=os.devnull)
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import arch_status, child_reports, computes, conversations, db, forks, lg_client, mailbox, maintenance, runctx, schema, subconversations, tasks, vmops, vmprovider  # noqa: E402
+from agent import arch_status, child_reports, computes, conversations, db, forks, grants, lg_client, mailbox, maintenance, runctx, schema, subconversations, tasks, vmops, vmprovider  # noqa: E402
 from agent.policy import approval  # noqa: E402
 
 BAD = 0
@@ -198,7 +198,15 @@ last = lambda: q("select action, backend, level, verdict, reason from vm_audit o
 check("默认等级放行，并留下审计", (vmops.execute("main", "ls", None)["output"], last()), ("ok", ("sandbox_exec", "fake", "approve-for-me", "allow", "level")))
 q("update approval_levels set level='ask' where subject='default'")
 check("ask 没批过：不执行，审计记下", ("error" in vmops.execute("main", "rm x", None), last()[2:], len(ran)), (True, ("ask", "ask", "needs_approval"), 1))
-q("insert into approved_commands (cmd_sha256) values (%s)", approval.digest("[env=main] rm x"))
+
+
+def approve(content, place="sandbox"):
+    """当作主人批过「本对话内」，闸门已经放行，批文编号交到了 runctx。"""
+    with db.connect() as c:
+        runctx.use_approval(grants.give(c, approval.digest(content), action="x", content=content, scope="thread", conversation="s", place=place, ask_key="k"))
+
+
+approve("[env=main] rm x")
 check("批过：执行", vmops.execute("main", "rm x", None).get("output"), "ok")
 q("insert into approval_levels values ('caller:main-agent','sealed')")
 check("封住：只读的也不许", "error" in vmops.skills() and last()[4] == "sealed")
@@ -245,9 +253,9 @@ for lvl in ("full", "approve-for-me", "ask"):
     q("update approval_levels set level=%s where subject='default'", lvl)
     check(f"本地电脑，{lvl} 档没批过：执行层自己也不执行，审计写明端", ("error" in vmops.execute("host", "echo hi", None), last()),
           (True, ("host_exec", "host", lvl, "ask", "needs_approval")))
-q("insert into approved_commands (cmd_sha256) values (%s)", approval.digest("[env=main] echo hi"))
+approve("[env=main] echo hi")
 check("沙箱那边批过的不算", "error" in vmops.execute("host", "echo hi", None))
-q("insert into approved_commands (cmd_sha256) values (%s)", approval.digest("[env=host] echo hi"))
+approve("[env=host] echo hi", "host")
 check("批过才跑，审计写明端", (vmops.execute("host", "echo hi", None)["output"], last(), q("select env from vm_audit order by id desc limit 1")),
       ("hi\n", ("host_exec", "host", "ask", "allow", "exempt"), [("host",)]))
 q("update approval_levels set level='sealed' where subject='default'")

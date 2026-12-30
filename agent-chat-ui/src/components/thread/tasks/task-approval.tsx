@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { decideTask } from "@/lib/api/hub";
 import { approvalContent, approvalReason, toolLabel } from "@/lib/plain-words";
+import {
+  type ApprovalScope,
+  type ApprovalTerms,
+  EXPIRED_HINT,
+  ScopePicker,
+  termRows,
+  useExpiry,
+} from "../approval-terms";
 
 export type TaskApprovalRequest = {
   interrupt_id: string;
@@ -19,11 +27,14 @@ export function TaskApproval({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [scope, setScope] = useState<ApprovalScope>("once");
+  const terms = (approval.value ?? {}) as ApprovalTerms;
+  const { left, expired } = useExpiry(terms);
   const decide = async (decision: "approve" | "reject") => {
     setBusy(true);
     setError("");
     try {
-      await decideTask(taskId, approval.interrupt_id, decision);
+      await decideTask(taskId, approval.interrupt_id, decision, scope);
     } catch (e) {
       setError(String((e as Error).message));
       setBusy(false);
@@ -47,10 +58,30 @@ export function TaskApproval({
           {approvalReason(request.reason)}
         </div>
       )}
+      {termRows(terms, left).map(([label, text]) => (
+        <div
+          key={label}
+          className="flex gap-2"
+        >
+          <span className="text-ink-tertiary shrink-0">{label}</span>
+          <span className="break-all">{text}</span>
+        </div>
+      ))}
+      {expired ? (
+        <div className="text-danger">{EXPIRED_HINT}</div>
+      ) : (
+        <ScopePicker
+          name={approval.interrupt_id}
+          terms={terms}
+          value={scope}
+          onChange={setScope}
+          disabled={busy}
+        />
+      )}
       {error && <div className="text-danger">{error}</div>}
       <div className="flex gap-2 pt-0.5">
         <button
-          disabled={busy}
+          disabled={busy || expired}
           onClick={() => void decide("approve")}
           className="bg-ink text-app rounded-md px-2.5 py-1 disabled:opacity-40"
         >

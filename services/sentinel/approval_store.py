@@ -5,6 +5,7 @@ PG 不可用时这里的函数都会抛出，调用方必须拒绝（fail-closed
 import json
 import os
 
+import approval
 from storage import STATE_DIR, pg
 
 LEGACY_PATH = os.path.join(STATE_DIR, "approvals.json")
@@ -45,11 +46,13 @@ def spend(digest, caller, to):
         return "binding" if live else "none"
 
 
-def command_approved(digest):
-    """主人批过这条命令没有。现查不走快照：编排层刚写进去的批准，下一毫秒就要认得。"""
+def spend_command(grant_id, digest):
+    """编排层说这条命令凭 grant_id 那条批文放行：内容对得上、没过期没撤销才算；「只这一次」的在这里只过一次。
+    现查不走快照：刚写进去的批准、刚点的撤销，下一毫秒就要算数。"""
+    if not str(grant_id or "").isdigit():
+        return False
     with pg() as c:
-        return c.execute("select 1 from approved_commands where cmd_sha256 = %s",
-                         (digest,)).fetchone() is not None
+        return c.execute(approval.SPEND_GRANT, approval.spend_args(int(grant_id), digest, "sentinel")).fetchone() is not None
 
 
 _legacy_done = False

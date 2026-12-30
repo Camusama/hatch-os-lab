@@ -27,10 +27,11 @@
 - **续跑只从最新位置走**：页面点卡时会带上它手里的历史位置，而新卡是从流里先到的，那一刻位置还是上一张卡的；
   照它续跑，上一张批过的命令会再执行一遍（点拒绝也一样）。所以后端把请求里的历史位置去掉，再核对这张卡确实
   挂在最新位置上，不在就回 409 `card_gone`、不执行；查不到就回 503，也不执行。
+- **过期的、范围不是卡上给的，不放行**：409 `card_expired` / `scope_not_offered`，决定不留下。拒绝随时都收，好让对话接着走。
 - 平台另外的续跑口子（事件流协议）由 `thread_owner.py` 拦下。
 
 **一次动作弹两张卡时，各认各的**：「动手前都先问你」档下让同伴发消息、内容又被扣下，会先问「要不要做」，
-再问「内容敏感，发不发」。续跑时工具从头重跑，LangGraph 按「第几次停」给答案，而闸门那张批过就不再停，
+再问「内容敏感，发不发」。续跑时工具从头重跑，LangGraph 按「第几次停」给答案，而闸门那张要是批到「本对话内」以上就不再停，
 次序会错开一位。所以第二张卡有自己的核对码（同伴 + 收件人 + 内容哈希算出来的，不等于内容哈希），
 批的不是这张就不算，会把这张弹出来；任何一张点了拒绝都立即停（`tools/peers.py` 的 `_owner_approves`）。
 
@@ -93,8 +94,8 @@ pending / applied / conflict 的哪一态。
 | `messages` | payload(UNIQUE), delivered_at——投递台账，payload 唯一约束就是恰好一次的最后一道闸 |
 | `approvals` | hash(主键), payload, decision(approve/reject), used, caller, to_target, decided_by, created_at, used_at——批文：哈希绑定内容、单次核销 |
 | `approval_levels` | subject, level——审批等级：`thread:<id>` 归编排层读，`caller:<name>` 归 sentinel 读，`default` 两层共用 |
-| `card_decisions` | thread_id + card_id(主键), decision, decided_at——每张卡的那一次决定，删对话时一起清 |
-| `approved_commands` | cmd_sha256, action, created_at——ask 档下批过的动作内容哈希 |
+| `card_decisions` | thread_id + card_id(主键), decision, scope, decided_at——每张卡的那一次决定和批的范围，删对话时一起清 |
+| `approved_commands` | id(主键), cmd_sha256, action, content, scope(once/thread/always), thread_id, place, spent, expires_at, revoked_at——批过的动作，范围见 agent-layer/04 |
 
 其余状态载体：sentinel 的 `/state/policy-cache.json`
 （grants 与等级的快照，PG 不可达时兜底；旧的 `approvals.json`

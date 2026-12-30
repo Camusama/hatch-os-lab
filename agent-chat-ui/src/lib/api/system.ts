@@ -31,6 +31,21 @@ export const loadLevels = () => api<Levels>("approval-levels");
 export const saveLevel = (subject: string, level: string | null) =>
   api<Levels>("approval-levels", { method: "POST", body: { subject, level } });
 
+export type StandingApproval = {
+  id: number;
+  scope: "thread" | "always";
+  action: string;
+  place: string | null;
+  content: string;
+  created_at: string;
+  conversation: string | null;
+};
+/** 批过、现在还有效、不会再问的那些 */
+export const loadApprovals = async () =>
+  (await api<{ approvals: StandingApproval[] }>("hub/approvals")).approvals;
+export const revokeApproval = (id: number) =>
+  api(`hub/approvals/${id}/revoke`, { method: "POST" });
+
 export const loadEngine = () => api<any>("hub/engine");
 export const loadPace = () => api<any>("hub/pace");
 /** tid 是当前打开的对话：命令在哪一端跑是按对话选的 */

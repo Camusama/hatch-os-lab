@@ -116,7 +116,7 @@ check("会起线程的只有这几处", sorted(m for m in files if "threading.Th
 # ---- 每张表谁能写。加新的写入方之前先想想能不能调已有的那个
 WRITERS = {
     "agent_tasks": "conversations maintenance tasks", "agent_task_events": "conversations maintenance tasks",
-    "approval_levels": "approval_levels conversations policy.gate", "approved_commands": "policy.gate",
+    "approval_levels": "approval_levels conversations policy.gate", "approved_commands": "grants policy.approval",
     "card_decisions": "card_decisions",
     "cell_activity": "cells forks warden", "conversations": "conversations", "decide_log": "decide", "dispatch_mail": "mailbox", "forks": "forks",
     "loop_events": "conversations loop_events", "pace_state": "pace", "routine_state": "routines", "routines": "routines",

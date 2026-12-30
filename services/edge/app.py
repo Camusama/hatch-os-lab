@@ -142,7 +142,8 @@ class Handler(JsonHandler):
 
     def _ask_to_act(self, action, payload, timeout=10):
         """请 sentinel 裁决并执行一个动作。"""
-        return ask_sentinel("/call", {"action": action, "env": self.env, "payload": payload}, timeout)
+        return ask_sentinel("/call", {"action": action, "env": self.env, "payload": payload,
+                                       "approval": self.headers.get("X-Approval-Id")}, timeout)
 
     # ---------- 各路由 ----------
 
