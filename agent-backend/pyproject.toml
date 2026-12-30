@@ -27,3 +27,7 @@ dependencies = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.uv]
+# langgraph dev 自带的 opentelemetry-sdk 是 1.45，api 要同一版，不然后台起不来；它是另外装的，锁文件里看不到
+constraint-dependencies = ["opentelemetry-api<1.46"]

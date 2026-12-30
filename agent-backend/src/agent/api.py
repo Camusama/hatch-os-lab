@@ -225,7 +225,7 @@ async def sleep_machine(req: Request):
 
 
 async def sleep_cloud(req: Request):
-    return await _json_with_status(arch_status.sleep_cloud, req.query_params.get("thread", ""))
+    return await _json_with_status(arch_status.sleep_cloud, req.path_params["compute"], req.query_params.get("thread", ""))
 
 
 # 顺序有含义：/hub/tasks/stream 这类固定路径要排在同前缀的带参数路径之前
@@ -287,7 +287,8 @@ ROUTES = [
     Route("/hub/arch/vm/sleep", sleep_vm, methods=["POST"]),
     Route("/hub/arch/machine/wake", wake_machine, methods=["POST"]),
     Route("/hub/arch/machine/sleep", sleep_machine, methods=["POST"]),
-    Route("/hub/arch/cloud/sleep", sleep_cloud, methods=["POST"]),
+    # 外部服务上的机器，compute = cloud | microvm
+    Route("/hub/arch/ends/{compute}/sleep", sleep_cloud, methods=["POST"]),
 ]
 
 

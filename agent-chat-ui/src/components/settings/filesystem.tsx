@@ -13,11 +13,11 @@ const VOLUME_INFO: Record<string, [string, string]> = {
   alice_share: ["分享给 alice 的文件", "alice 只能看，不能改"],
   bob_mail: ["bob 的信箱", "只有 bob 自己用"],
   alice_mail: ["alice 的信箱", "只有 alice 自己用"],
-  sandbox_files_ws: ["沙箱的工作文件夹", "存在常开的那台，沙箱醒着时才挂上"],
-  sandbox_files_skills: ["沙箱的脚本技能", "同上"],
-  sandbox_ws: ["沙箱旧的工作文件夹", "搬走之前的那份，没人用了"],
-  sandbox_skills: ["沙箱旧的脚本技能", "搬走之前的那份，没人用了"],
-  checkpoints_data: ["沙箱旧的留底", "搬走之前的那份，没人用了"],
+  sandbox_files_ws: ["HatchOS VM 的工作文件夹", "存在常开的那台，它醒着时才挂上"],
+  sandbox_files_skills: ["HatchOS VM 的脚本技能", "同上"],
+  sandbox_ws: ["HatchOS VM 旧的工作文件夹", "搬走之前的那份，没人用了"],
+  sandbox_skills: ["HatchOS VM 旧的脚本技能", "搬走之前的那份，没人用了"],
+  checkpoints_data: ["HatchOS VM 旧的留底", "搬走之前的那份，没人用了"],
   pg_data: ["本机数据库", "备用的一份"],
 };
 

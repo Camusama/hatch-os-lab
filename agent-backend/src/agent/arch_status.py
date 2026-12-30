@@ -13,7 +13,7 @@ from agent import cells, computes, db, home_client, machine, platform_client, su
 
 _log = logging.getLogger(__name__)
 RECENT_MAX = 3
-PLACES = ("vm", "host", "cloud", "fs")   # 动作记在哪一处
+PLACES = ("vm", "host", "cloud", "microvm", "fs")   # 动作记在哪一处
 _pool = concurrent.futures.ThreadPoolExecutor(12, "arch")
 
 
@@ -31,7 +31,7 @@ def vm_state(state: str | None, transition: str | None, age_s: float | None, up:
 def _recents(c, tid: str, subs: list[str]) -> dict[str, list[dict]]:
     """各处最近真的发生过的动作，新的在前。来自 loop_events 的 touched 记录（执行成功后才写）。
     各端的命令只要这条对话自己跑的，和它派出去的任务（subs）跑的；文件（fs）是大家共用的，不分对话。
-    一句查完四处：面板每秒来问，每多一句就多两趟来回。"""
+    一句查完：面板每秒来问，每多一句就多两趟来回。"""
     rows = c.execute("select t.target, e.* from unnest(%s::text[]) as t(target) cross join lateral ("
                      "select id, ts, payload->>'op', payload->>'detail' from loop_events "
                      "where kind='touched' and payload->>'target'=t.target "
@@ -57,12 +57,12 @@ def _activity(tid: str) -> dict:
 
 
 def _records() -> dict[str, tuple]:
-    """沙箱和云端机器两行登记一次读齐：面板每秒都来问，少开一次库连接就少漏看一次短暂的切换。
+    """HatchOS VM 和外部服务那两端的登记一次读齐：面板每秒都来问，少开一次库连接就少漏看一次短暂的切换。
     每行是 (登记的状态, 正在切换, 切换了几秒, 登记改过几秒了, 最近活动, 改动时间)。"""
     with db.connect() as c:
         rows = c.execute("select cell, state, transition, extract(epoch from now() - transition_at)::float8, "
                          "extract(epoch from now() - updated_at)::float8, last_activity_at, updated_at "
-                         "from cell_activity where cell = any(%s)", ([cells.VM, cells.CLOUD],)).fetchall()
+                         "from cell_activity where cell = any(%s)", ([cells.VM, *vmprovider.CLOUD],)).fetchall()
     return {r[0]: r[1:] for r in rows}
 
 
@@ -75,14 +75,14 @@ def _vm(records: dict[str, tuple]) -> dict:
             "last_activity_at": used and used.isoformat(), "changed_at": changed and changed.isoformat()}
 
 
-def _cloud(records: dict[str, tuple]) -> str:
-    """云端机器：我们发了睡 / 醒命令、平台还没确认到位时报正在切换，其余问平台。
+def _cloud(records: dict[str, tuple], compute: str) -> str:
+    """外部服务那一端的机器：我们发了睡 / 醒命令、平台还没确认到位时报正在切换，其余问平台。
     平台的状态查询没有中间状态：刚开始醒就报 running，刚开始睡就报 cold。"""
-    _, transition, age, since_change, *_ = records.get(cells.CLOUD) or (None,) * 6
+    _, transition, age, since_change, *_ = records.get(compute) or (None,) * 6
     if transition and age is not None and age < cells.TRANSITION_MAX_S:
         return vm_state(None, transition, age, None)
     # 切换完之前看到的不算数。登记读不到就按平常的记几秒
-    return vmprovider.cloud_state() if since_change is None else vmprovider.cloud_state(max_age_s=since_change)
+    return vmprovider.cloud_state(compute) if since_change is None else vmprovider.cloud_state(compute, max_age_s=since_change)
 
 
 def _home_get(path: str) -> dict:
@@ -139,8 +139,8 @@ def arch_status(tid: str = "") -> dict:
         _records_and_vm, lambda: _activity(tid), _fs, machine.view, computes.options)
     return {"machine": whole, "vm": {**vm, "recent": act["vm"]},
             "compute": {"current": act["compute"], "options": ends,
-                        "machine": _cloud(records) if act["compute"] == "cloud" else None,
-                        "recent": {"host": act["host"], "cloud": act["cloud"]}},
+                        "machine": _cloud(records, act["compute"]) if act["compute"] in vmprovider.CLOUD else None,
+                        "recent": {end: act[end] for end in ("host", *vmprovider.CLOUD)}},
             "fs": {**fs, "recent": act["fs"]}}
 
 
@@ -166,27 +166,29 @@ def switch_machine(up: bool) -> tuple[dict, int]:
     return arch_status(), 200
 
 
-def sleep_cloud(tid: str) -> tuple[dict, int]:
-    """界面上让云端机器睡下。平台闲置 30 秒自己也会停，这只是提前。"""
+def sleep_cloud(compute: str, tid: str) -> tuple[dict, int]:
+    """界面上让外部服务那一端的机器睡下。平台闲置一会儿自己也会停，这只是提前。"""
+    if compute not in vmprovider.CLOUD:
+        return {"error": "没有这一端。"}, 404
     try:
-        why = vmprovider.missing("cloud")
+        why = vmprovider.missing(compute)
         if why:
             return {"error": why}, 409
-        now = _cloud(_records())
+        now = _cloud(_records(), compute)
         if now in ("sleeping", "absent"):
             return arch_status(tid), 200
         if now != "running":
-            return {"error": "Sprites 正在切换状态或状态不明，稍后再试。"}, 409
+            return {"error": f"{computes.LABEL[compute]} 正在切换状态或状态不明，稍后再试。"}, 409
         why = _busy()
         if why:
             return {"error": why}, 409
         owner = db.current_uid.set(None)   # 鉴权中间件已确认是主人；cell_activity 只许后台身份写
         try:
-            err = cells.sleep_cloud()
+            err = cells.sleep_cloud(compute)
         finally:
             db.current_uid.reset(owner)
     except Exception as exc:
-        _log.warning("让云端机器休眠失败：%s: %s", type(exc).__name__, exc)
+        _log.warning("让 %s 的机器休眠失败：%s: %s", compute, type(exc).__name__, exc)
         return {"error": "休眠没有成功：后台暂时连不上。"}, 503
     return ({"error": f"休眠没有成功：{err}"}, 502) if err else (arch_status(tid), 200)
 

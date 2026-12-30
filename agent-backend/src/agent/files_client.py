@@ -1,5 +1,5 @@
-"""两处文件的增删改查：你的文件（home）和 HatchOS 沙箱的文件（sandbox）。都在常开的存储服务里
-（services/fileserver），不经过沙箱，沙箱和装它的那台 VM 睡着也照样用，不会叫醒它们。
+"""三处文件的增删改查：你的文件（home）、HatchOS VM 的文件（sandbox）和 Sandbox 的文件（microvm，数据在 R2）。
+都经常开的存储服务（services/fileserver），不经过机器，机器睡着也照样用，不会叫醒它们。
 
 改动要带「我看到的是哪一版」（expected）或「我以为还没有」（new）；对不上就不动，抛 Conflict。
 """
@@ -124,10 +124,23 @@ class Area:
             return r.read()
 
 
+class MountedArea(Area):
+    """Sandbox 的用户目录：机器自己凭一份临时凭证挂上它。"""
+
+    def mount(self, ttl_s: int) -> dict:
+        """只能读写这个目录、到点作废的凭证。正在整个换版本时要等换完。"""
+        return self.call("/mount", {"ttl_s": ttl_s}, timeout=60)
+
+    def changed_ago(self) -> float:
+        """页面或助手上次直接改这个目录是几秒前。"""
+        return self.call("/changed", timeout=5)["seconds_ago"]
+
+
 def _id(raw: str) -> str:
     return urllib.parse.quote(raw, safe="")
 
 
 home = Area(home_client.url)
 sandbox = Area(lambda: os.environ.get("SANDBOX_FILES_URL", "http://localhost:18084"))
-AREAS = {"home": home, "sandbox": sandbox}
+microvm = MountedArea(lambda: os.environ.get("MICROVM_FILES_URL", "http://localhost:18085"))
+AREAS = {"home": home, "sandbox": sandbox, "microvm": microvm}

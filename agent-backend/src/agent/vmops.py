@@ -16,7 +16,7 @@ CALLER = "main-agent"
 
 
 def locate(env: str):
-    """env（main、fork-<id>，或算力端 host / cloud）→ (provider, 该 provider 认得的 cell 句柄)。句柄不透明，只原样传回去。"""
+    """env（main、fork-<id>，或算力端 host / cloud / microvm）→ (provider, 该 provider 认得的 cell 句柄)。句柄不透明，只原样传回去。"""
     if env == "main":
         return vmprovider.get_provider(), "sandbox"
     if not env.startswith("fork-"):
@@ -29,10 +29,10 @@ def locate(env: str):
 
 
 def content_of(action: str, payload: dict, env: str = "main") -> str:
-    """送审和核对批文用的原文。云端的一律写明在云端：沙箱里批过的复制、恢复，到云端要重新批。
-    （approval.py 与 sentinel 是同一份，云端不经过 sentinel，所以这一条加在这里。）"""
+    """送审和核对批文用的原文。不在 HatchOS VM 里做的一律写明在哪一端：那边批过的复制、恢复，到别的端要重新批。
+    （approval.py 与 sentinel 是同一份，外部服务不经过 sentinel，所以这一条加在这里。）"""
     text = approval.action_content(action, payload, env)
-    return text if env != "cloud" or text.startswith("[env=") else f"[env=cloud] {text}"
+    return text if env not in vmprovider.CLOUD or text.startswith("[env=") else f"[env={env}] {text}"
 
 
 def _authorize(backend: str, action: str, env: str, payload: dict) -> str | None:
@@ -80,7 +80,7 @@ def _call(action: str, env: str, payload: dict, fn, changes_files: bool = False)
     if refused:
         return {"error": refused, "refused": True}
     if changes_files and provider.files_apart(cell):
-        file_points.before_change("sandbox")
+        file_points.before_change(provider.files_area(cell))
     try:
         return fn(provider, cell)
     except Exception as exc:
@@ -119,7 +119,7 @@ def checkpoint(name: str, env: str = "main") -> dict:
 
 def restore(checkpoint_id: str, env: str = "main") -> dict:
     def swap(p, c):
-        with cells.held_asleep(c) if p.files_apart(c) else contextlib.nullcontext():
+        with cells.held_asleep(c) if p.files_apart(c) and p.local_resources else contextlib.nullcontext():
             return p.restore(c, checkpoint_id)
     return _call("sandbox_checkpoint_restore", env, {"checkpoint_id": checkpoint_id}, swap, changes_files=True)
 
@@ -137,7 +137,7 @@ def restore_home(checkpoint_id: str) -> dict:
 
 
 def fork(handle: str, name: str, from_checkpoint: str, env: str = "main") -> dict:
-    """按事先登记好的句柄把 env 那台机器（main 沙箱 / cloud 云端）复制一台。"""
+    """按事先登记好的句柄把 env 那台机器（main 是 HatchOS VM，cloud / microvm 是那一端的）复制一台。"""
     return _call("vm_fork", env, {"name": name, "checkpoint": from_checkpoint},
                  lambda p, c: {"forked": p.fork(c, handle, from_checkpoint)})
 

@@ -57,7 +57,7 @@ def run_routine_now(name: str = "daily-brief") -> str:
 @tool
 @spec.declare("internal")
 def switch_compute(target: str = "") -> str:
-    """看或换这条对话的命令在哪跑。target：sandbox HatchOS 沙箱（默认）、host 用户自己的 Mac、cloud Sprites（云端）；留空只查看。
+    """看或换这条对话的命令在哪跑。target：sandbox HatchOS VM（默认，完整的 Linux）、microvm Sandbox（用完就停的微型虚拟机，文件存在 R2）、host 用户自己的 Mac、cloud Sprites（云端整机）；留空只查看。
     只在用户明确要求时才切，不要因为一端办不成就自己换到另一端。立刻生效，下一条命令就在新的那端跑。
     各端是独立的环境，文件互相看不见、也不同步，切换不搬任何文件。"""
     try:
@@ -76,6 +76,7 @@ def switch_compute(target: str = "") -> str:
         return "没有切换：后台暂时连不上。"
     if target == now:
         return f"没有变化：本来就在 {computes.LABEL[now]}。"
-    extra = "从用户 Mac 上的专用文件夹 /Users/Shared/hatch-workspace 开始，每条新命令系统会先请用户批准。" if target == "host" else \
-        f"从 Sprites 机器 {computes.cloud_name()} 的 /workspace 开始，文件一直留在那台机器上。" if target == "cloud" else ""
+    extra = {"host": "从用户 Mac 上的专用文件夹 /Users/Shared/hatch-workspace 开始，每条新命令系统会先请用户批准。",
+             "cloud": f"从 Sprites 机器 {computes.cloud_name()} 的 /workspace 开始，文件一直留在那台机器上。" if target == "cloud" else "",
+             "microvm": "从 /workspace 开始，里面的文件存在 R2，机器停了、换了都在；装过的包跟着机器走，换了机器要重装。"}.get(target, "")
     return f"已切到 {computes.LABEL[target]}（原来是 {computes.LABEL[now]}）。{extra}两边的文件互相看不见，也没有搬动任何文件。"

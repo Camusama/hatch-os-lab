@@ -134,6 +134,7 @@ until(lambda: "答 二" in talk(t))
 check("六处同时推：每条只发一次", talk(t), ["慢 一", "答 慢 一", "二", "答 二"])
 
 # ---- 打开对话时告诉页面哪几轮还在跑：已经结束的就别接回去
+idle(t)   # 上一轮写完答复到真正收尾还有一小段，不等会把它也数进来
 go.clear()
 running = say(t, "慢 三")["run_id"]
 check("在跑的列出来", conversations.ensure_conversation(t)["active_runs"], [running])

@@ -65,7 +65,8 @@ def make_handler(s3, bucket: str):
 
         def post(self, path, data):
             if path == "/mount":
-                return 200, temporary_credential(FILES, max(900, min(int(data.get("ttl_s") or 0), TTL_MAX)))
+                with self.files.lock:   # 正在整个换版本时，换完才给
+                    return 200, temporary_credential(FILES, max(900, min(int(data.get("ttl_s") or 0), TTL_MAX)))
             if path == "/checkpoints":
                 with self.files.lock:
                     return 200, _checkpoint(self.versions.capture(data.get("name") or "", keep=True))

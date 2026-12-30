@@ -127,7 +127,7 @@ for name, args in (("run_skill", {"name": "a"}), ("save_skill", {"name": "a", "c
 for path, runs in (("/workspace/a", False), ("memory/a", True)):
     out = next(t for t in TOOLS if t.name == "read_file").invoke({"path": path})
     check(f"在本地电脑端读 {path}：沙箱的不许冒充，家目录照旧", "在它自己那边" not in out, runs)
-check("点名沙箱那边的副本：不跑", "先切回 HatchOS 沙箱" in start("t9", "ls", env="fork-12345678")[1])
+check("点名沙箱那边的副本：不跑", "先切回 HatchOS VM" in start("t9", "ls", env="fork-12345678")[1])
 
 
 def down():
@@ -138,7 +138,8 @@ computes.current = down
 check("查不到该在哪跑：不猜，不跑", "没有执行" in start("t10", "ls")[1])
 
 # ---- 4 云端没配好就不许选、不许跑，也不落到别的端
-vmprovider._cloud_checked = (time.monotonic(), "未配置：云端还没有建机器")
+vmprovider._checked["cloud"] = (time.monotonic(), "未配置：云端还没有建机器")
+vmprovider._checked["microvm"] = (time.monotonic(), "未配置：还没有填 E2B 的 API key")
 check("云端如实标未配置", [(o["id"], o["ready"], o["reason"]) for o in computes.options() if o["id"] == "cloud"], [("cloud", False, "未配置：云端还没有建机器")])
 check("云端没配好：执行层直接报错", "未配置" in vmops.execute("cloud", "ls", None)["error"])
 check("面板也选不了", computes.switch_by_owner.__name__ and (setattr(lg_client, "has_active_run", lambda t: False), setattr(lg_client, "get", lambda *a, **k: {}),

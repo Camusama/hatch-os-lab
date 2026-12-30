@@ -9,6 +9,7 @@ export function approvalContent(action: unknown, content: unknown): string {
   if ((action === "sandbox_exec" || action === "run_skill") && (m = /^\[env=([^\]\s]*)[^\]]*\] ([\s\S]*)$/.exec(s))) {
     const body = action === "run_skill" ? m[2].replace(/^skill /, "") : m[2];
     if (m[1] === "host") return `（直接在你的 Mac 上跑）${body}`;
+    if (m[1] === "microvm") return `（在 Sandbox 里）${body}`;
     if (m[1] === "cloud") return `（在 Sprites 上）${body}`;
     return m[1] === "main" ? body : `（在复制出来的那台上，编号 ${m[1]}）${body}`;
   }
@@ -21,7 +22,8 @@ export const approvalReason = (reason: unknown) =>
     : String(reason ?? "").replace(/（批过一次后[^）]*）$/, "");
 
 const PLACE_LABEL: Record<string, string> = {
-  sandbox: "HatchOS 沙箱（它那边的电脑）",
+  microvm: "Sandbox",
+  sandbox: "HatchOS VM（它那边的电脑）",
   host: "本地电脑（直接在你的 Mac 上）",
   cloud: "Sprites",
 };

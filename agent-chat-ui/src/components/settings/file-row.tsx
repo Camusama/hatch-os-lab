@@ -65,8 +65,8 @@ export function FileRow({
           {item.name}
         </button>
         <span className="text-muted-foreground shrink-0 text-xs">
-          {!isDir && `${size(item.size)} · `}
-          {when(item.modified_at)}
+          {/* R2 上的文件夹没有时间 */}
+          {[!isDir && size(item.size), item.modified_at && when(item.modified_at)].filter(Boolean).join(" · ")}
         </span>
         <Actions
           name={item.name}

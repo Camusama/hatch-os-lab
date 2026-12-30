@@ -94,6 +94,13 @@ class VMProvider:
         """文件不在机器里、在常开的存储服务那边：看和改都不用叫醒它，恢复前要让它先睡下。"""
         return False
 
+    def files_area(self, cell: str) -> str:
+        """files_apart 的，文件在哪一处（files_client.AREAS 的名字）。"""
+        return "sandbox"
+
+    def release_files(self, cell: str) -> None:
+        """整个文件夹要换成另一版之前，先让机器放开它。睡醒由 cells.py 管的不用：那边已经先让它睡下了。"""
+
     def checkpoint(self, cell: str, name: str = "") -> dict:
         raise NotImplementedError
 

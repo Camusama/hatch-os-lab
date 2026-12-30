@@ -225,36 +225,36 @@ real_stream = sprites_client.stream
 def watched(method, path, *a, **k):
     """平台每报一步就看一眼面板会显示什么。"""
     for event in real_stream(method, path, *a, **k):
-        seen.append((path.rsplit("/", 1)[1], event["type"], arch_status._cloud(arch_status._records())))
+        seen.append((path.rsplit("/", 1)[1], event["type"], arch_status._cloud(arch_status._records(), "cloud")))
         yield event
 
 
 sprites_client.stream = watched
-vmprovider._cloud_checked = (0.0, "")
-check("让它睡：平台确认之前一直是正在休眠", (cells.sleep_cloud(), seen, arch_status._cloud(arch_status._records())),
+vmprovider._checked.clear()
+check("让它睡：平台确认之前一直是正在休眠", (cells.sleep_cloud("cloud"), seen, arch_status._cloud(arch_status._records(), "cloud")),
       (None, [("suspend", "sprite_status", "going_to_sleep"), ("suspend", "sprite_stopped", "going_to_sleep")], "sleeping"))
 seen.clear()
-check("动手前叫醒：平台确认之前一直是唤醒中", (forks.awake("cloud"), seen, arch_status._cloud(arch_status._records())),
+check("动手前叫醒：平台确认之前一直是唤醒中", (forks.awake("cloud"), seen, arch_status._cloud(arch_status._records(), "cloud")),
       (None, [("start", "sprite_resumed", "waking")], "running"))
 seen.clear()
 row.marks.clear()
 check("本来就醒着：不再启动，也不标", (forks.awake("cloud"), seen, row.marks), (None, [], []))
 P.stop("sandbox")
 faults["start"] = (200, {"type": "sprite_status", "status": "resuming"})
-check("平台没说醒好就断了：不放行，标记清掉", ("没有叫醒" in (forks.awake("cloud") or ""), row.transition, arch_status._cloud(arch_status._records())), (True, None, "sleeping"))
+check("平台没说醒好就断了：不放行，标记清掉", ("没有叫醒" in (forks.awake("cloud") or ""), row.transition, arch_status._cloud(arch_status._records(), "cloud")), (True, None, "sleeping"))
 faults["start"] = (503, {"error": "down", "code": "control_plane_unavailable"})
 check("叫不醒：不放行，标记清掉", ("没有执行" in (forks.awake("cloud") or ""), row.transition), (True, None))
 faults.clear()
 P.start("sandbox")
 faults["suspend"] = (503, {"error": "down", "code": "control_plane_unavailable"})
-check("睡不下：说原因，标记清掉", ("control_plane_unavailable" in (cells.sleep_cloud() or ""), row.transition, arch_status._cloud(arch_status._records())), (True, None, "running"))
+check("睡不下：说原因，标记清掉", ("control_plane_unavailable" in (cells.sleep_cloud("cloud") or ""), row.transition, arch_status._cloud(arch_status._records(), "cloud")), (True, None, "running"))
 faults.clear()
 real_busy, arch_status._busy = arch_status._busy, lambda: "有任务正在进行，等它结束再休眠。"
 row.marks.clear()
-check("有任务时点休眠：拦下，从头到尾不标正在休眠", (arch_status.sleep_cloud("t")[1], row.marks, box["status"]), (409, [], "running"))
+check("有任务时点休眠：拦下，从头到尾不标正在休眠", (arch_status.sleep_cloud("cloud", "t")[1], row.marks, box["status"]), (409, [], "running"))
 arch_status._busy = real_busy
 row.transition = "sleeping"
-check("正在切换时再点：不重复发", arch_status.sleep_cloud("t")[1], 409)
+check("正在切换时再点：不重复发", arch_status.sleep_cloud("cloud", "t")[1], 409)
 row.transition = None
 sprites_client.stream = real_stream
 cells.db.connect = lambda *a, **k: (_ for _ in ()).throw(OSError("db down"))
@@ -311,11 +311,11 @@ for action, body in (("vm_fork", {"name": "a", "checkpoint": "v1"}), ("sandbox_c
     check(f"{action}：沙箱的原文没变", vmops.content_of(action, body), approval.action_content(action, body))
 check("只有跑命令的卡写时限", [card_rules.timeout_of(vmops.content_of(*a, "cloud")) for a in (("sandbox_exec", {"cmd": "ls"}), ("vm_fork", {"name": "a"}))], [15, None])
 computes.current = lambda: "cloud"
-vmprovider._cloud_checked = (0.0, "")   # 前面没填令牌时查的那次不算数了
+vmprovider._checked.clear()   # 前面没填令牌时查的那次不算数了
 check("留底、技能、复制定在云端", computes.pin_machine(), {"env": "cloud"})
 check("复制前的预查按云端的编号格式", (forks.precheck("v3", "cloud"), "格式不对" in forks.precheck("20261228-101010-abcdef", "cloud")), (None, True))
 computes._home_of = lambda env: "sandbox"
-check("沙箱那边复制的，云端不能用", "切回 HatchOS 沙箱" in computes.pin_env("fork-1"))
+check("沙箱那边复制的，云端不能用", "切回 HatchOS VM" in computes.pin_env("fork-1"))
 computes._home_of = lambda env: "cloud"
 check("云端自己复制的能用", computes.pin_env("fork-1"), {"env": "fork-1"})
 computes.current = lambda: "sandbox"

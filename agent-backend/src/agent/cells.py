@@ -17,7 +17,6 @@ _log = logging.getLogger(__name__)
 CELL_WAKE_TIMEOUT = 30
 VM = "sandbox"            # 界面上说的「VM」：主沙箱 cell，命令都在它里面跑
 ASLEEP = "sleeping"
-CLOUD = "cloud"           # 云端主机器那一行，只用来记 transition
 TRANSITION_MAX_S = 100    # 启停各最多等 60 秒，唤醒再探活 30 秒；更老的切换标记当残留
 
 
@@ -152,42 +151,51 @@ def held_asleep(cell: str):
         yield
 
 
+def files_let_go(area: str):
+    """这处文件要整个换成另一版：挂着它的那台机器先睡下或放手。家目录没有机器挂着。"""
+    if area == "sandbox":
+        return held_asleep(VM)
+    vmprovider.release_files(area)
+    return contextlib.nullcontext()
+
+
 @contextlib.contextmanager
-def _cloud_switching(kind: str):
+def _cloud_switching(compute: str, kind: str):
     """从发出命令到平台确认到位（或失败）为止，标着正在切换。记在库里：几个副本轮流答面板，都要看得到。"""
     try:
         with db.connect() as c:
             c.execute("update cell_activity set transition=%s, transition_at=now(), updated_at=now() "
-                      "where cell=%s", (kind, CLOUD))
+                      "where cell=%s", (kind, compute))
     except Exception as exc:   # 只影响界面显示
-        _log.warning("云端机器的切换标记没写上：%s", exc)
+        _log.warning("%s 的切换标记没写上：%s", compute, exc)
     try:
         yield
     finally:
         try:
             with db.connect() as c:   # updated_at 告诉各副本：在这之前看到的状态不算数了
                 c.execute("update cell_activity set transition=null, transition_at=null, updated_at=now() "
-                          "where cell=%s and transition=%s", (CLOUD, kind))
+                          "where cell=%s and transition=%s", (compute, kind))
         except Exception as exc:   # 过 TRANSITION_MAX_S 秒自动不算数
-            _log.warning("云端机器的切换标记没清掉：%s", exc)
+            _log.warning("%s 的切换标记没清掉：%s", compute, exc)
 
 
-def wake_cloud() -> str | None:
-    """在云端动手之前：睡着就先叫醒，等平台说醒好了再放行。没配好、还没建的不在这里管，执行时会说清楚。"""
-    if vmprovider.missing("cloud") or vmprovider.cloud_state(max_age_s=0) != "sleeping":
+def wake_cloud(compute: str) -> str | None:
+    """在外部服务的机器上动手之前：睡着就先叫醒，等平台说醒好了再放行。没配好、还没建的不在这里管，执行时会说清楚。
+    compute 是端名（vmprovider.CLOUD），也是 cell_activity 里只记 transition 的那一行。"""
+    if vmprovider.missing(compute) or vmprovider.cloud_state(compute, max_age_s=0) != "sleeping":
         return None
-    with _cloud_switching("waking"):
-        err = vmprovider.cloud_start()
+    with _cloud_switching(compute, "waking"):
+        err = vmprovider.cloud_start(compute)
     if err:
-        _log.warning("云端机器唤醒失败：%s", err)
-        return f"Sprites 没有叫醒（{err}），本次操作没有执行。"
+        _log.warning("%s 的机器唤醒失败：%s", compute, err)
+        return f"要用的那台机器没有叫醒（{err}），本次操作没有执行。"
     return None
 
 
-def sleep_cloud() -> str | None:
-    """让云端机器现在就睡，等平台说睡下了才返回。成功是 None，否则是原因。"""
-    with _cloud_switching("sleeping"):
-        return vmprovider.cloud_sleep()
+def sleep_cloud(compute: str) -> str | None:
+    """让那台机器现在就睡，等平台说睡下了才返回。成功是 None，否则是原因。"""
+    with _cloud_switching(compute, "sleeping"):
+        return vmprovider.cloud_sleep(compute)
 
 
 def sleep_cell(cell: str, idle_s: float) -> tuple[bool, str | None]:

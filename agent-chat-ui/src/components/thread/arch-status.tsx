@@ -1,10 +1,10 @@
 "use client";
 
-import { loadArch, sleepCloud, sleepVm, switchMachine } from "@/lib/api/system";
+import { type CloudEnd, loadArch, sleepCloud, sleepVm, switchMachine } from "@/lib/api/system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ArchInfo } from "./arch-info";
-import { type Arch, CLOUD_STATE, type CloudState, FS_STATE, fsHint, MACHINE_STATE, machineHint, timeAgo, VM_STATE, vmHint } from "./arch-words";
+import { type Arch, CLOUD_STATE, type CloudState, FS_STATE, fsHint, MACHINE_STATE, MICROVM_HINT, machineHint, timeAgo, VM_STATE, vmHint } from "./arch-words";
 import { type Compute, ComputeSwitch, type RecentActions } from "./compute-switch";
 
 const POLL_MS = 1000;
@@ -13,7 +13,7 @@ const NOTICE_MS = 8000;
 
 /** 一层一行：名字、说明图标、状态灯、状态；右边可以放按钮 */
 function Row({ id, name, state, dot, label, hint, children }: {
-  id: "machine" | "vm" | "fs" | "host" | "cloud";
+  id: "machine" | "vm" | "fs" | "host" | "r2" | CloudEnd;
   name: string;
   state: string;
   dot: string;
@@ -65,15 +65,17 @@ function RecentList({ id, title, items, empty }: { id: string; title?: string; i
   );
 }
 
-/** 只看这条对话（含它派出去的任务）在当前选中那一端的最近命令；没得选的对话按默认端（HatchOS 沙箱）。 */
+/** 只看这条对话（含它派出去的任务）在当前选中那一端的最近命令；没得选的对话按默认端（HatchOS VM）。 */
 function recentOf(arch: Arch | null): { id: string; title: string; items?: RecentActions } {
   switch (arch?.compute?.current) {
     case "host":
       return { id: "host", title: "这条对话在本地电脑上最近的命令", items: arch.compute.recent.host };
+    case "microvm":
+      return { id: "microvm", title: "这条对话在 Sandbox 里最近的命令", items: arch.compute.recent.microvm };
     case "cloud":
       return { id: "cloud", title: "这条对话在 Sprites 上最近的命令", items: arch.compute.recent.cloud };
     default:
-      return { id: "vm", title: "这条对话在 HatchOS 沙箱里最近的命令", items: arch?.vm?.recent };
+      return { id: "vm", title: "这条对话在 HatchOS VM 里最近的命令", items: arch?.vm?.recent };
   }
 }
 
@@ -193,7 +195,7 @@ function HatchEnd({ arch, busy, act, follow, children }: {
           )}
         </Row>
       )}
-      <Row id="vm" name="HatchOS 沙箱" state={vm.state} dot={VM_STATE[vm.state].dot} label={VM_STATE[vm.state].label} hint={vmHint(vm)}>
+      <Row id="vm" name="HatchOS VM" state={vm.state} dot={VM_STATE[vm.state].dot} label={VM_STATE[vm.state].label} hint={vmHint(vm)}>
         <RowButton id="vm-sleep" disabled={busy || vm.state !== "running"} onClick={() => act(() => follow(sleepVm))}>
           休眠
         </RowButton>
@@ -212,16 +214,24 @@ function HostEnd({ compute }: { compute: Compute }) {
   return <Row id="host" name="本地电脑" state={host?.ready ? "connected" : "disconnected"} dot={state.dot} label={state.label} hint={host?.reason ?? ""} />;
 }
 
-/** Sprites 这一端：那台云端机器的睡醒 */
-function SpritesEnd({ machine, busy, onSleep }: { machine: CloudState | "checking"; busy: boolean; onSleep: () => void }) {
+/** 外部服务上的一端：那台机器的睡醒 */
+function CloudRow({ end, machine, busy, onSleep }: { end: CloudEnd; machine: CloudState | "checking"; busy: boolean; onSleep: () => void }) {
   const { dot, label, hint } = CLOUD_STATE[machine];
+  const own = end === "microvm" ? MICROVM_HINT[machine] : undefined;
   return (
-    <Row id="cloud" name="Sprites" state={machine} dot={dot} label={label} hint={hint}>
-      <RowButton id="cloud-sleep" disabled={busy || machine !== "running"} onClick={onSleep}>
+    <Row id={end} name={end === "microvm" ? "Sandbox" : "Sprites"} state={machine} dot={dot} label={label} hint={own ?? hint}>
+      <RowButton id={`${end}-sleep`} disabled={busy || machine !== "running"} onClick={onSleep}>
         休眠
       </RowButton>
     </Row>
   );
+}
+
+/** Sandbox 的文件：存在 R2，经常开的文件服务看和改，和机器开没开无关 */
+function R2Row({ option }: { option?: Compute["options"][number] }) {
+  const state = option?.ready ? "connected" : "disconnected";
+  const { dot, label } = FS_STATE[state];
+  return <Row id="r2" name="文件（R2）" state={state} dot={dot} label={label} hint={option?.ready ? "不随机器休眠，在设置的「文件和技能」里能直接看和改" : (option?.reason ?? "")} />;
 }
 
 /** 架构状态：上面选这条对话的命令在哪跑，下面只列选中那一端的实况，全部来自后端 /hub/arch。 */
@@ -268,10 +278,16 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
           <HostEnd compute={compute} />
           {recent}
         </>
-      ) : compute?.current === "cloud" ? (
+      ) : compute?.current === "cloud" || compute?.current === "microvm" ? (
         <>
-          <SpritesEnd machine={compute.machine ?? "checking"} busy={busy} onSleep={() => act(() => follow(() => sleepCloud(threadId)))} />
+          <CloudRow
+            end={compute.current}
+            machine={compute.machine ?? "checking"}
+            busy={busy}
+            onSleep={() => act(() => follow(() => sleepCloud(compute.current as CloudEnd, threadId)))}
+          />
           {recent}
+          {compute.current === "microvm" && <R2Row option={compute.options.find((o) => o.id === "microvm")} />}
         </>
       ) : (
         <HatchEnd arch={arch} busy={busy} act={act} follow={follow}>

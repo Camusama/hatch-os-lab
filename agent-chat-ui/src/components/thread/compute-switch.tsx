@@ -9,13 +9,14 @@ export type Compute = {
   /** 当前对话选的端；不是能切的对话时为 null */
   current: string | null;
   options: { id: string; label: string; ready: boolean; reason: string }[];
-  recent: { host: RecentActions; cloud: RecentActions };
-  /** Sprites 机器的实况，只有这条对话在用它时才有 */
+  recent: { host: RecentActions; cloud: RecentActions; microvm: RecentActions };
+  /** Sandbox 或 Sprites 那台机器的实况，只有这条对话在用它时才有 */
   machine?: "running" | "sleeping" | "waking" | "going_to_sleep" | "absent" | "unknown" | null;
 };
 
 const HINT: Record<string, string> = {
-  sandbox: "命令在 HatchOS 沙箱里跑，碰不到你的 Mac",
+  microvm: "命令在一台用完就停的微型虚拟机里跑，碰不到你的 Mac；文件存在 R2，机器不开也能看和改",
+  sandbox: "命令在 HatchOS VM 里跑，一台完整的 Linux，碰不到你的 Mac",
   host: "命令在你的 Mac 上跑、不在沙箱里，用单独的低权限账号，每条新命令都要你先批准",
   cloud: "命令在 Sprites 的云端机器上跑，碰不到你的 Mac；文件一直留在那台机器上",
 };
@@ -58,7 +59,7 @@ export function ComputeSwitch({ threadId, compute, stale, onSwitched }: {
   return (
     <div data-testid="compute-switch" data-current={current ?? ""} className="space-y-1">
       <div className="text-[13px] leading-5 font-medium">这条对话的命令在哪跑</div>
-      <div role="radiogroup" aria-label="命令在哪跑" className="ring-ink/20 flex rounded-md p-0.5 ring-[0.5px]">
+      <div role="radiogroup" aria-label="命令在哪跑" className="ring-ink/20 grid grid-cols-2 gap-0.5 rounded-md p-0.5 ring-[0.5px]">
         {compute.options.map((o) => (
           <button
             key={o.id}
@@ -70,7 +71,7 @@ export function ComputeSwitch({ threadId, compute, stale, onSwitched }: {
             title={o.reason || HINT[o.id]}
             onClick={() => void choose(o.id)}
             className={cn(
-              "min-h-7 flex-1 rounded-[5px] px-1.5 py-1 text-xs",
+              "min-h-7 rounded-[5px] px-1.5 py-1 text-xs",
               o.id === current ? "bg-ink text-app" : "enabled:hover:bg-ink/[0.05] disabled:opacity-50",
             )}
           >

@@ -30,8 +30,8 @@ LangGraph 后端：agent-chat-ui 的另一半，兼安全盒（hatch-os-lab）�
 | 工具 | `tools/`：`dispatching.py`、`sandbox.py`、`forks.py`、`home.py`、`files.py`、`peers.py`、`orders.py`、`voice.py`、`control.py`；性质用 `spec.py` 的 `@spec.declare` 声明，`registry.py` 统一套闸门。工具只管说明和措辞，不写库；`mcp_tools.py` 接外部工具，`home_skills.py` 认说明书 |
 | 策略 | 纯函数：`policy/approval.py`（与 sentinel 同一份）、`policy/decisions.py`，同类的还有 `dispatch.batch_ready`、`pace.decide`、`arch_status.vm_state`；`policy/card_rules.py`（卡能批到什么范围、收不收）；`policy/gate.py` 查库与弹卡，`approval_cards.py` 卡上的在哪跑 / 谁发起 / 期限，`grants.py` 批文的范围、核销与撤销，`message_queue.py` 忙时发的消息排队，`card_decisions.py` 一张卡只决定一次，`deny_ledger.py` 拒收账本，`dispatch.py` 派单护栏 |
 | 协调器 | `warden.py`、`warden_lease.py`、`pace.py`、`routines.py` 例行任务 |
-| 动 VM | `vmops.py`（授权 + 审计，必经）→ `vmprovider.py` 注册表 → `vm_base.py` / `vm_local.py` / `vm_sprites.py` / `vm_connector.py`（本地电脑）；`computes.py` 按对话选算力端；`forks.py` 复制与上限、`cells.py` 沙箱与同伴的睡与醒、`lifecycle.py` 记开关机各花多久、`machine.py` 整台 VM 的睡与醒 |
-| 客户端 | `lg_client.py` 编排服务、`edge_client.py`、`home_client.py`、`files_client.py` 你的文件和沙箱文件的增删改查、`voice_client.py`、`loginagent_client.py`、`controlplane_client.py`、`fetch.py` 取网址、`sprites_client.py` 云端机器的接口、`docker_cli.py`、`containers.py`、`platform_client.py` 平台层的控制口（要办事的先叫醒整台，只看的走观察口） |
+| 动 VM | `vmops.py`（授权 + 审计，必经）→ `vmprovider.py` 注册表 → `vm_base.py` / `vm_local.py` / `vm_sprites.py` / `vm_connector.py`（本地电脑）/ `vm_microvm.py`（Sandbox：E2B 微型虚拟机，文件在 R2）；`computes.py` 按对话选算力端；`forks.py` 复制与上限、`cells.py` 沙箱与同伴的睡与醒、`lifecycle.py` 记开关机各花多久、`machine.py` 整台 VM 的睡与醒 |
+| 客户端 | `lg_client.py` 编排服务、`edge_client.py`、`home_client.py`、`files_client.py` 你的文件、HatchOS VM 和 Sandbox 文件的增删改查、`voice_client.py`、`loginagent_client.py`、`controlplane_client.py`、`fetch.py` 取网址、`sprites_client.py` 云端机器的接口、`docker_cli.py`、`containers.py`、`platform_client.py` 平台层的控制口（要办事的先叫醒整台，只看的走观察口） |
 | 底座 | `db.py`、`lg_store.py`（LangGraph 内部表只在这里碰）、`schema.py` 版本核对、`loop_events.py` 事件日志、`runctx.py` 当前 run、`env.py` |
 
 依赖只能从上往下。每个文件都要在上表里有归属，每张表只有固定几个文件能写；这些连同函数长度、不许吞异常等规矩都由 `tests/layers_tests.py` 守着。测试：`tests/run_all.sh`（离线，约 12 秒）、`tests/run_db.sh`（一次性本地库）。

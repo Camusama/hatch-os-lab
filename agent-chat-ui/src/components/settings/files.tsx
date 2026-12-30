@@ -37,19 +37,28 @@ const PLACES: Place[] = [
   },
   {
     id: "workspace",
-    label: "沙箱的工作文件夹",
+    label: "HatchOS VM 的文件",
     area: "sandbox",
     root: "workspace",
-    about: "HatchOS 沙箱里的 /workspace，和这里是同一份。",
+    about: "HatchOS VM 里的 /workspace，和这里是同一份。",
     create: ["file", "folder"],
   },
   {
     id: "scripts",
-    label: "沙箱的脚本技能",
+    label: "HatchOS VM 的脚本",
     area: "sandbox",
     root: "skills",
-    about: "能直接跑的脚本。在这里看和改不用叫醒沙箱，要跑的时候才用到它。",
+    about: "能直接跑的脚本。在这里看和改不用叫醒它，要跑的时候才用到它。",
     create: ["script"],
+  },
+  {
+    id: "microvm",
+    label: "Sandbox 的文件",
+    area: "microvm",
+    root: "",
+    about:
+      "Sandbox 里的 /workspace，存在 R2。不用开机器就能看和改，它下一条命令就看得到。脚本技能在 .hatch-skills 里。",
+    create: ["file", "folder"],
   },
 ];
 

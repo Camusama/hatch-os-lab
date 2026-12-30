@@ -62,8 +62,8 @@ def awake(env: str) -> str | None:
     fork 醒来要占内存，所以受同时运行上限约束：已有别的醒着就拒绝，不硬起。"""
     if env == "main":
         return cells.ensure_awake(cells.VM)
-    if env == "cloud":
-        return cells.wake_cloud()
+    if env in vmprovider.CLOUD:
+        return cells.wake_cloud(env)
     if not env.startswith("fork-"):
         return None
     try:
@@ -172,7 +172,7 @@ def create(name: str, from_checkpoint: str, env: str = "main") -> str:
         left = _remove(fork_id, "failed", vmops.destroy)
         return f"fork 失败：{exc}。" + (left or "已清理。")
     return (f"已建好独立沙箱 {fork_id}（{name}），来源："
-            f"{'检查点 ' + checkpoint if checkpoint else '这台机器现在的样子' if env == 'cloud' else '主沙箱当前状态'}，"
+            f"{'检查点 ' + checkpoint if checkpoint else '这台机器现在的样子' if env in vmprovider.CLOUD else '主沙箱当前状态'}，"
             f"用时 {time.monotonic() - t0:.1f} 秒。调用 sandbox_exec / run_skill 时传 "
             f"env=\"{fork_id}\"；用完 drop_fork。")
 

@@ -10,10 +10,10 @@ _ON_VM = re.compile(r"(?:fork_sandbox|drop_fork|sandbox) ")   # 复制电脑、�
 
 
 def place_of(content: str) -> str | None:
-    """这个动作在哪一端跑：sandbox / host / cloud；和在哪跑无关的（写你的文件、对外发消息）是 None。"""
+    """这个动作在哪一端跑：sandbox / host / cloud / microvm；和在哪跑无关的（写你的文件、对外发消息）是 None。"""
     env = _ENV.match(content)
     if env:
-        return env[1] if env[1] in ("host", "cloud") else "sandbox"
+        return env[1] if env[1] in ("host", "cloud", "microvm") else "sandbox"
     return "sandbox" if _ON_VM.match(content) else None
 
 

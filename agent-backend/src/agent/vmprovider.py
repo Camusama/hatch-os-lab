@@ -18,8 +18,8 @@
                                      云端整机（整机文件检查点、fork、
                                      闲置停转与按需唤醒都是平台原生能力）。
 
-按对话选端（computes.py）时另有两个去处，与 VM_BACKEND 无关：host 是本地电脑（vm_connector.py，经用户 Mac 上的连接器），
-cloud 是云端那台主机器。compute_target() 把端名翻成 (provider, cell)。
+按对话选端（computes.py）时另有三个去处，与 VM_BACKEND 无关：host 是本地电脑（vm_connector.py，经用户 Mac 上的连接器），
+cloud 是 Sprites 那台主机器，microvm 是 E2B 的微型虚拟机（vm_microvm.py，文件在 R2）。compute_target() 把端名翻成 (provider, cell)。
 
 provider 内部细节（接口路径、docker 参数、compose 服务名、检查点编号
 格式、Sprites 的 v1/v2 版本号）不得漏到接口以上：runtime 只拿不透明的
@@ -65,17 +65,20 @@ import time
 from agent.vm_base import VMProvider
 from agent.vm_connector import ConnectorProvider
 from agent.vm_local import LocalProvider, VpsProvider
+from agent.vm_microvm import MicrovmProvider
 from agent.vm_sprites import SpritesProvider
 
 _local: LocalProvider | None = None
 _sprites: SpritesProvider | None = None
 _selected: VMProvider | None = None
 _host = ConnectorProvider()
-_cloud_checked: tuple[float, str] = (0.0, "")   # (什么时候查的, 不能用的原因)
+_microvm: MicrovmProvider | None = None
+CLOUD = ("cloud", "microvm")   # 外部服务上的两端：都要走网络去问，各有一台主机器
+_checked: dict[str, tuple[float, str]] = {}   # 端 → (什么时候查的, 不能用的原因)
 CLOUD_CHECK_S = 300        # 能用时多久再问一次
-_cloud_seen: tuple[float, str] = (0.0, "")   # (什么时候看的, 云端机器的状态)
-CLOUD_LOOK_S = 3
 CLOUD_RETRY_S = 20         # 不能用时多久再问一次
+_seen: dict[str, tuple[float, str]] = {}      # 端 → (什么时候看的, 主机器的状态)
+CLOUD_LOOK_S = 3
 
 
 def _backend() -> str:
@@ -122,23 +125,34 @@ def by_handle(handle: str) -> VMProvider:
     return local_provider() if LocalProvider.owns_handle(LocalProvider, handle) else sprites_provider()
 
 
+def cloud_provider(compute: str) -> VMProvider:
+    """外部服务上那一端的 provider。"""
+    global _microvm
+    if compute == "cloud":
+        return sprites_provider()
+    if _microvm is None:
+        _microvm = MicrovmProvider()
+    return _microvm
+
+
 def compute_target(compute: str) -> tuple[VMProvider, str]:
-    """算力端（computes.py 的 host / cloud）→ (provider, 该 provider 认得的 cell)。没配好就抛异常，绝不落到别的端。"""
+    """算力端（computes.py 的 host / cloud / microvm）→ (provider, 该 provider 认得的 cell)。没配好就抛异常，绝不落到别的端。"""
+    if compute not in ("host", *CLOUD):
+        raise RuntimeError(f"没有执行：没有 {compute} 这一端")
     why = missing(compute)
     if why:
         raise RuntimeError(f"没有执行：{why}")
-    return (_host, "host") if compute == "host" else (sprites_provider(), "sandbox")
+    return (_host, "host") if compute == "host" else (cloud_provider(compute), "sandbox")
 
 
 def missing(compute: str) -> str:
-    """这个端没配好的原因，空 = 可以选。云端要走网络，结果记几分钟。"""
-    global _cloud_checked
-    if compute != "cloud":
+    """这个端没配好的原因，空 = 可以选。外部服务要走网络，结果记几分钟。"""
+    if compute not in CLOUD:
         return _host.missing() if compute == "host" else ""
-    at, why = _cloud_checked
+    at, why = _checked.get(compute, (0.0, ""))
     if not at or time.monotonic() - at > (CLOUD_RETRY_S if why else CLOUD_CHECK_S):
-        why = sprites_provider().missing()
-        _cloud_checked = (time.monotonic(), why)
+        why = cloud_provider(compute).missing()
+        _checked[compute] = (time.monotonic(), why)
     return why
 
 
@@ -147,34 +161,40 @@ def host_refusal(cmd: str, timeout: int) -> str:
     return _host.refusal(cmd, timeout)
 
 
-def cloud_state(max_age_s: float = CLOUD_LOOK_S) -> str:
-    """云端主机器：running / sleeping / absent / unknown。只看，不会叫醒它；面板每秒都来问，记几秒。
+def cloud_state(compute: str, max_age_s: float = CLOUD_LOOK_S) -> str:
+    """那一端的主机器：running / sleeping / absent / unknown。只看，不会叫醒它；面板每秒都来问，记几秒。
     max_age_s：最多用多久以前看到的，0 = 现在就去看。"""
-    global _cloud_seen
-    at, state = _cloud_seen
+    at, state = _seen.get(compute, (0.0, ""))
     asked = time.monotonic()
     if not at or asked - at >= min(max_age_s, CLOUD_LOOK_S):
-        state = sprites_provider().state("sandbox")
-        _cloud_seen = (asked, state)   # 记发问的时刻：问的途中变了，不算新的
+        state = cloud_provider(compute).state("sandbox")
+        _seen[compute] = (asked, state)   # 记发问的时刻：问的途中变了，不算新的
     return state
 
 
 def cloud_name() -> str:
-    """云端主机器的名字，命令里 hostname 答的就是它。"""
+    """Sprites 主机器的名字，命令里 hostname 答的就是它。"""
     return sprites_provider().resolve("sandbox")
 
 
-def cloud_start() -> str | None:
-    return sprites_provider().start("sandbox")
+def cloud_start(compute: str) -> str | None:
+    return cloud_provider(compute).start("sandbox")
 
 
-def cloud_sleep() -> str | None:
-    return sprites_provider().stop("sandbox")
+def cloud_sleep(compute: str) -> str | None:
+    return cloud_provider(compute).stop("sandbox")
+
+
+def release_files(area: str) -> None:
+    """这处文件要整个换成另一版：挂着它的那台机器先放开。"""
+    provider = cloud_provider("microvm")
+    if provider.files_area("sandbox") == area:
+        provider.release_files("sandbox")
 
 
 def machine_of(env: str) -> tuple[VMProvider, str]:
-    """能留底、复制、存技能的那台机器：main 是沙箱，cloud 是云端。"""
-    return compute_target("cloud") if env == "cloud" else (get_provider(), "sandbox")
+    """能留底、复制、存技能的那台机器：main 是 HatchOS VM，cloud / microvm 是那一端的主机器。"""
+    return compute_target(env) if env in CLOUD else (get_provider(), "sandbox")
 
 
 def compute_of_handle(handle: str) -> str:

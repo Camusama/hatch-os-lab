@@ -1,6 +1,6 @@
-"""文件页面的 HTTP 接口：/hub/files/{area}/*。area = home（你的文件）| sandbox（HatchOS 沙箱的工作文件夹和脚本技能）。
+"""文件页面的 HTTP 接口：/hub/files/{area}/*。area = home（你的文件）| sandbox（HatchOS VM 的工作文件夹和脚本技能）| microvm（Sandbox 的用户目录）。
 
-全程只找存储服务，不叫醒沙箱，也不叫醒装它的那台 VM。改动都带着页面看到的那一版，对不上回 409，不覆盖。
+全程只找存储服务，不叫醒机器；只有退回 Sandbox 的旧版本时，要让开着它的那台先放手。改动都带着页面看到的那一版，对不上回 409，不覆盖。
 """
 import asyncio
 import json
@@ -60,11 +60,9 @@ def _delete(area, d: dict, _id):
 
 
 def restore(area, version_id: str) -> dict:
-    """整棵退回那一版。沙箱要先睡下：不能在它跑着的时候把脚下的文件换掉。"""
-    if area is not files_client.sandbox:
-        return area.restore_version(version_id)
+    """整棵退回那一版。用着它的机器要先睡下或放手：不能在它跑着的时候把脚下的文件换掉。"""
     db.current_uid.set(None)   # 鉴权中间件已确认是主人；睡醒登记只许后台身份写。只影响本次调用所在的上下文副本
-    with cells.held_asleep(cells.VM):
+    with cells.files_let_go(next(name for name, a in files_client.AREAS.items() if a is area)):
         return area.restore_version(version_id)
 
 

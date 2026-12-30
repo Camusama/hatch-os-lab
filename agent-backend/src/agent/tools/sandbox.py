@@ -120,7 +120,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
 @spec.declare("read", pin=computes.pin_machine)
 def list_skills(env: Where = "main") -> str:
     """列出技能库里已保存的脚本型技能（<名>.py），要用 run_skill 才跑得起来。
-    HatchOS 沙箱的技能库不用叫醒沙箱就能看；Sprites 的在它自己机器上，会叫醒它。
+    HatchOS VM 和 Sandbox 的技能库不用叫醒机器就能看；Sprites 的在它自己机器上，会叫醒它。
     找技能先用 list_home_skills，那里没有对得上的、又确实要跑脚本时才用这个。"""
     asleep = forks.awake_for_files(env)
     if asleep:
@@ -136,7 +136,7 @@ CHECKPOINT_TARGETS = ("sandbox", "home")
 
 
 def _pin_target(target: str, **_) -> dict | str:
-    """家目录的存档与算力端无关；sandbox 指这条对话用的那台机器（沙箱或云端）。"""
+    """家目录的存档与算力端无关；sandbox 指这条对话用的那台机器（按这条对话选的那一端）。"""
     return computes.pin_machine() if target == "sandbox" else {}
 
 
@@ -158,7 +158,7 @@ def _awake_then(env: str, fn, *args) -> dict:
 @spec.declare("additive", content=lambda target, name, **_: f"{target} 建存档 {name}".strip(), pin=_pin_target)
 def create_checkpoint(target: str, name: str = "", env: Where = "main") -> str:
     """给一个环境建检查点（存档），以后可用 restore_checkpoint 回到这个时间点。
-    target=sandbox：这条对话用的那台机器（沙箱是 /workspace 与技能库 /skills，云端是整台机器的文件）；target=home：家目录。
+    target=sandbox：这条对话用的那台机器（HatchOS VM 和 Sandbox 是 /workspace 与技能库，Sprites 是整台机器的文件）；target=home：家目录。
     只存文件，不存运行中的进程。name 是可选的说明。做有风险的改动（删文件、批量改、升级或卸载包）前先建一个。"""
     if target not in CHECKPOINT_TARGETS:
         return "target 只能是 sandbox 或 home。"

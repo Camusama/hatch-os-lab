@@ -135,7 +135,7 @@ def _down(*a, **k):
 
 
 cells.db.connect = _down
-check("读不到就说读不到", arch_status._activity("t"), dict.fromkeys(("compute", "vm", "host", "cloud", "fs")))
+check("读不到就说读不到", arch_status._activity("t"), dict.fromkeys(("compute", "vm", "host", "cloud", "microvm", "fs")))
 cells.db.connect = _real
 
 # ---- 动手前的唤醒：查不到睡醒登记就不放行，和审批的「查不到就拒绝」同向
