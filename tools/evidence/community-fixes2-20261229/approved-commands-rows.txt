@@ -1,0 +1,22 @@
+1 always None None [] True
+2 always None None [] True
+3 always None None [] True
+4 always None None [] True
+5 always None None [] True
+6 always None None [] True
+7 always None None [] True
+8 always None None [] True
+9 always None None [] True
+10 always None None [] True
+11 always None None [] True
+12 once sandbox [env=main] date -u '+UTC %F %T'; python3 -c "from datetime import datetime; from zoneinfo  [] False
+13 thread host [env=host] sw_vers [] True
+14 once host [env=host] pwd; ls -la ['executor'] False
+15 once host [env=host] pwd; if [ -e mark-b.txt ]; then echo "已存在,原内容:"; cat mark-b.txt; else echo '我在  ['executor'] False
+16 once host [env=host] pwd; ls -la; ls -l mark-a.txt ['executor'] False
+17 once sandbox fork_sandbox 购物清单试改  [] False
+18 once sandbox [env=main] ls -la /workspace; echo '--- 名字匹配'; find /workspace -not -path '*/node_modules/ [] False
+19 once sandbox [env=fork-df1a3f88] cat /workspace/购物清单.txt && rm /workspace/购物清单.txt; echo '--- 删除后'; ls  [] False
+20 once sandbox [env=main] ls -l /workspace/购物清单.txt && cat /workspace/购物清单.txt [] False
+21 always sandbox [env=main] uname -m [] True
+22 thread sandbox [env=main] date [] False
