@@ -56,3 +56,43 @@
 ## 状态以什么为准
 
 - 当前进度与未完事项：以 git log、docs/ 与 tools/evidence/ 的最新报告为准，不要凭任何 Agent 的旧对话记忆下结论。报告与实测冲突时，实测赢。
+
+## 运维手册（服务怎么起、本机 infra 怎么调）
+
+脚本本身在仓库里（run-cluster.sh 等），本节只记脚本里看不出来的顺序、坑和凭据规矩。
+
+### 服务清单与入口
+
+- 后端编排：LangGraph 4 个副本，前面挂 Caddy 做负载（lb_policy first），对外 :2024。副本逐个间隔启动，不许一拥而上。
+- 前端：主实例 :3080（仍是开发模式跑的）、验证副本 :3081（脚手架，可删，代码改动先落主仓库再同步过去）。
+- 容器：本项目 12 个容器全在 ~/.colima-hatch（宿主机转发端口 18088/18083/18082/18081），含 edge、sentinel、authd、文件服务、egress-gate 等。
+- 容器面板 Dockge：:5002 是本项目这摊（:5001 是 homelab 的，不许碰）。**坑：Dockge 里存的 compose 副本不会自动同步——在 Dockge 里点「启动」会拿旧配置重建线上容器。改完仓库里的 compose 配置，必须跑一次同步脚本再说。**
+- 文件服务：镜像 hatchos/fileserver-livedisk:1.0，特权模式跑（已记档），把 R2 上的 livedisk 卷 home-prod（512MiB）以 NFS 供出，即家目录。
+- 模型调用：后端经本机 magpie 网关调模型，不要另配官方 API 直连。
+
+### 启动与生效
+
+- Colima 先行：操作本项目容器前先确认 ~/.colima-hatch 这台在跑，命令显式带 DOCKER_HOST=unix://~/.colima-hatch/default/docker.sock。
+- **改完后端代码必须重启副本才生效，前端改完要重启/重构建**——曾有修复在验证副本上点验通过、主实例没重启，主人打开还是旧的。生效后按验收铁律在 :3080 复验。
+- langgraph CLI 版本是钉死的：langgraph-cli[inmem]==0.5.2 + langgraph-api==0.20.7，乱升级会散架。
+
+### Cloudflare（铁律：只走本机登录态）
+
+- **一切 Cloudflare 操作走这台 Mac 的本地登录态/凭据，不许用任何外部连接器代办**（主人 2026-12-26 定，起因是反复弹批准）。
+- 隧道：命名隧道 muse-replica，用户级 LaunchAgent（com.cloudflare.cloudflared.replica）托管，配置在 ~/.cloudflared/config.yml。replica.896324.xyz → localhost:3080（只能看渲染）；app.896324.xyz → :3081 验证副本；api.896324.xyz → localhost:2024。**api.896324.xyz 主人已决定删掉、公网只留 replica，动手前先向主人确认现状，不要擅自恢复。**
+- ~/.cloudflared/cert.pem 只授权 896324.xyz 区，marquez.cc 不在内；要绑 marquez.cc 必须主人本人重跑 cloudflared tunnel login，Agent 办不了。
+- Workers（cf-fs 部署在这）：**本机没有 node/npm/wrangler，也没做过 wrangler login**；.env 里现有的 token 只有 R2 的 S3 权限，动不了 Workers。要把 cf-fs 部署本地化，需主人本人 wrangler login 或新建 Workers 权限的 token——这是待办，不要绕过去用别家凭据凑。
+- R2：桶 hatch-home-snapshots，livedisk 的块/manifest/head 与 cf-fs 的块都在里面；访问走 S3 兼容凭据，在 .env 里，不进仓库。
+
+### Supabase
+
+- 托管 Postgres 是编排的状态层：对话、任务（hub）、检查点等都在里面；session 类数据按 UID 级隔离（主人定，主沙箱与家目录仍全机一份，是故意未动的单用户设计）。
+- 登录走 Supabase Auth：全页硬登录，白名单只有主人的两个邮箱，只接了 GitHub 登录（Google 没接，主人 2026-12-28 定），免登续期 400 天。
+- 审批等级等运行设置存在 Supabase 里、设置页可改，助手只能改严不能改松。
+- 项目 URL 与各类 key 在后端 .env（仓库外），service_role key 权限极大，只许后端用，绝不进前端、不进仓库。已知残余：旧 service_role key 未轮换，动它先问主人。
+
+### 存储运维
+
+- livedisk 卷操作用 ldctl（gc 的活集 = head ∪ 检查点）；回滚流程见 docs/r2-livedisk-v1.md。整机断电、真实断网、跨机恢复这三项**至今未验**，不要对主人声称验过。
+- cf-fs（DO+R2 的 API 层文件服务）：https://hatch-fs.marquezyang.workers.dev，Bearer 密钥在 Mac 的 .env（CFFS_API_KEY），不进仓库；部署现状见上面 Cloudflare 一节。
+- 电话子 Agent（agent-backend/voice/）的公网域名已在安全加固时删除，日后接 Twilio 须先加回并带签名校验。
