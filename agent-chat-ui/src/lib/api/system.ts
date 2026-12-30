@@ -101,7 +101,7 @@ export const loadPace = () => api<any>("hub/pace");
 export const loadArch = <T>(tid: string | null) =>
   api<T>(`hub/arch${tid ? `?thread=${seg(tid)}` : ""}`, { timeoutMs: 15000 });
 export const switchCompute = (tid: string, compute: string) =>
-  api(`hub/conversations/${seg(tid)}/compute`, {
+  api<{ compute: string }>(`hub/conversations/${seg(tid)}/compute`, {
     method: "POST",
     body: { compute },
   });

@@ -81,18 +81,21 @@ function recentOf(arch: Arch | null): { id: string; title: string; items?: Recen
 function useArch(threadId: string | null) {
   const [arch, setArch] = useState<Arch | null>(null);
   const [failed, setFailed] = useState(false);
-  const latestRequest = useRef(0);
+  const issued = useRef(0);
+  const shown = useRef(0);
   const hurry = useRef(false);
 
   const refresh = useCallback(async () => {
-    const request = ++latestRequest.current; // 慢的旧请求回来得晚，不许盖掉新的
+    // 慢的旧请求回来得晚，不许盖掉新的；但只要比画面上的新就用，不等后面那次
+    const request = ++issued.current;
     try {
       const next = await loadArch<Arch>(threadId);
-      if (request !== latestRequest.current) return;
+      if (request < shown.current) return;
+      shown.current = request;
       setArch({ ...next, forThread: threadId });
       setFailed(false);
     } catch {
-      if (request === latestRequest.current) setFailed(true);
+      if (request === issued.current) setFailed(true);
     }
   }, [threadId]);
 
@@ -124,7 +127,16 @@ function useArch(threadId: string | null) {
     }
   }, []);
 
-  return { arch: failed ? null : arch, loading: !arch && !failed, refresh, follow };
+  /** 后台已经答应换好了：马上照它说的显示，不等下一次实况。换之前发出的查询一律作废 */
+  const chosen = useCallback(
+    (compute: string) => {
+      shown.current = ++issued.current;
+      setArch((a) => a?.forThread === threadId && a.compute ? { ...a, compute: { ...a.compute, current: compute, machine: null } } : a);
+    },
+    [threadId],
+  );
+
+  return { arch: failed ? null : arch, loading: !arch && !failed, refresh, follow, chosen };
 }
 
 /** 行尾的小按钮 */
@@ -201,7 +213,7 @@ function HostEnd({ compute }: { compute: Compute }) {
 }
 
 /** Sprites 这一端：那台云端机器的睡醒 */
-function SpritesEnd({ machine, busy, onSleep }: { machine: CloudState; busy: boolean; onSleep: () => void }) {
+function SpritesEnd({ machine, busy, onSleep }: { machine: CloudState | "checking"; busy: boolean; onSleep: () => void }) {
   const { dot, label, hint } = CLOUD_STATE[machine];
   return (
     <Row id="cloud" name="Sprites" state={machine} dot={dot} label={label} hint={hint}>
@@ -214,7 +226,7 @@ function SpritesEnd({ machine, busy, onSleep }: { machine: CloudState; busy: boo
 
 /** 架构状态：上面选这条对话的命令在哪跑，下面只列选中那一端的实况，全部来自后端 /hub/arch。 */
 export function ArchStatus({ threadId }: { threadId: string | null }) {
-  const { arch, loading, refresh, follow } = useArch(threadId);
+  const { arch, loading, refresh, follow, chosen } = useArch(threadId);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -246,7 +258,7 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
   return (
     <section data-testid="arch-status" className="border-edge shrink-0 space-y-2.5 border-b-[0.5px] px-4 pt-4 pb-3.5">
       <h2 className="text-[15px] font-medium">架构状态</h2>
-      <ComputeSwitch threadId={threadId} compute={compute} stale={stale} follow={follow} onSwitched={refresh} />
+      <ComputeSwitch threadId={threadId} compute={compute} stale={stale} onSwitched={chosen} />
       {!arch || stale ? (
         <div data-testid="arch-pending" className="text-ink-tertiary text-[11px] leading-4">
           {loading || stale ? "读取中…" : "后台暂时查不到状态"}
@@ -258,7 +270,7 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
         </>
       ) : compute?.current === "cloud" ? (
         <>
-          <SpritesEnd machine={compute.machine ?? "unknown"} busy={busy} onSleep={() => act(() => follow(() => sleepCloud(threadId)))} />
+          <SpritesEnd machine={compute.machine ?? "checking"} busy={busy} onSleep={() => act(() => follow(() => sleepCloud(threadId)))} />
           {recent}
         </>
       ) : (

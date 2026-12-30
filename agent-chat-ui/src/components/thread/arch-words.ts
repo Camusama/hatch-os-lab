@@ -52,11 +52,13 @@ export const FS_STATE = {
 };
 
 export type CloudState = NonNullable<Compute["machine"]>;
-export const CLOUD_STATE: Record<CloudState, { label: string; dot: string; hint: string }> = {
+/** checking：刚换到这一端，实况还没回来 */
+export const CLOUD_STATE: Record<CloudState | "checking", { label: string; dot: string; hint: string }> = {
   running: { ...VM_STATE.running, hint: "闲置 30 秒自动休眠" },
   sleeping: { ...VM_STATE.sleeping, hint: "需要跑东西时会自动唤醒" },
   waking: { ...VM_STATE.waking, hint: "" },
   going_to_sleep: { ...VM_STATE.going_to_sleep, hint: "" },
+  checking: { label: "查看中…", dot: "bg-ink-tertiary/50", hint: "" },
   absent: { label: "还没建", dot: "bg-ink-tertiary/50", hint: "跑第一条命令时会建" },
   unknown: { ...VM_STATE.unknown, hint: "后台暂时查不到它的状态" },
 };

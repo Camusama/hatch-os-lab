@@ -25,14 +25,13 @@ const unready = (o: { id: string; reason: string }) =>
 const NOTICE_MS = 8000;
 
 /** 这条对话的命令在哪一端跑：看得见，点着切。没配好的那一端如实标出来，点不了。 */
-export function ComputeSwitch({ threadId, compute, stale, follow, onSwitched }: {
+export function ComputeSwitch({ threadId, compute, stale, onSwitched }: {
   threadId: string | null;
   compute?: Compute;
   /** 刚换了对话、新的还没读回来：不拿上一条对话的选择冒充 */
   stale: boolean;
-  /** 发请求，没回来之前面板连着刷新 */
-  follow: (request: () => Promise<unknown>) => Promise<void>;
-  onSwitched: () => Promise<void>;
+  /** 后台确认换到了哪一端 */
+  onSwitched: (compute: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -43,19 +42,16 @@ export function ComputeSwitch({ threadId, compute, stale, follow, onSwitched }: 
   }, [notice]);
 
   const current = stale ? null : (compute?.current ?? null);
-  const act = async (request: () => Promise<unknown>) => {
+  const choose = async (id: string) => {
+    if (!threadId || id === current) return;
     setBusy(true);
     setNotice("");
     try {
-      await follow(request);
+      onSwitched((await switchCompute(threadId, id)).compute);
     } catch (e) {
       setNotice((e as Error).message);
     }
-    await onSwitched();
     setBusy(false);
-  };
-  const choose = (id: string) => {
-    if (threadId && id !== current) void act(() => switchCompute(threadId, id));
   };
 
   if (!compute) return null;
@@ -72,7 +68,7 @@ export function ComputeSwitch({ threadId, compute, stale, follow, onSwitched }: 
             data-testid={`compute-${o.id}`}
             disabled={busy || !current || !o.ready}
             title={o.reason || HINT[o.id]}
-            onClick={() => choose(o.id)}
+            onClick={() => void choose(o.id)}
             className={cn(
               "min-h-7 flex-1 rounded-[5px] px-1.5 py-1 text-xs",
               o.id === current ? "bg-ink text-app" : "enabled:hover:bg-ink/[0.05] disabled:opacity-50",

@@ -2,6 +2,8 @@
 
 全部现查，读不到就说读不到。各容器的镜像、端口、路径在 arch_info.py。
 """
+import concurrent.futures
+import contextvars
 import json
 import logging
 import time
@@ -11,6 +13,8 @@ from agent import cells, computes, db, home_client, machine, platform_client, su
 
 _log = logging.getLogger(__name__)
 RECENT_MAX = 3
+PLACES = ("vm", "host", "cloud", "fs")   # 动作记在哪一处
+_pool = concurrent.futures.ThreadPoolExecutor(12, "arch")
 
 
 def vm_state(state: str | None, transition: str | None, age_s: float | None, up: bool | None) -> str:
@@ -24,25 +28,19 @@ def vm_state(state: str | None, transition: str | None, age_s: float | None, up:
     return "sleeping" if state == "sleeping" else "stopped"   # stopped：没走休眠流程就停了
 
 
-def _recent(c, target: str) -> list[dict]:
-    """最近真的发生过的动作，新的在前。来自 loop_events 的 touched 记录（执行成功后才写）。"""
-    rows = c.execute("select id, ts, payload->>'op', payload->>'detail' from loop_events "
-                     "where kind='touched' and payload->>'target'=%s order by id desc limit %s",
-                     (target, RECENT_MAX)).fetchall()
-    return _shown(rows)
-
-
-def _recent_of(c, target: str, tid: str, subs: list[str]) -> list[dict]:
-    """同上，只要这条对话自己跑的，和它派出去的任务（subs）跑的。"""
-    rows = c.execute("select id, ts, payload->>'op', payload->>'detail' from loop_events "
-                     "where kind='touched' and payload->>'target'=%s "
-                     "and (thread_id=%s or payload->>'sub_id' = any(%s)) order by id desc limit %s",
-                     (target, tid, subs, RECENT_MAX)).fetchall()
-    return _shown(rows)
-
-
-def _shown(rows: list[tuple]) -> list[dict]:
-    return [{"id": r[0], "at": r[1].isoformat(), "op": r[2], "detail": r[3]} for r in rows]
+def _recents(c, tid: str, subs: list[str]) -> dict[str, list[dict]]:
+    """各处最近真的发生过的动作，新的在前。来自 loop_events 的 touched 记录（执行成功后才写）。
+    各端的命令只要这条对话自己跑的，和它派出去的任务（subs）跑的；文件（fs）是大家共用的，不分对话。
+    一句查完四处：面板每秒来问，每多一句就多两趟来回。"""
+    rows = c.execute("select t.target, e.* from unnest(%s::text[]) as t(target) cross join lateral ("
+                     "select id, ts, payload->>'op', payload->>'detail' from loop_events "
+                     "where kind='touched' and payload->>'target'=t.target "
+                     "and (t.target='fs' or thread_id=%s or payload->>'sub_id' = any(%s)) order by id desc limit %s) e",
+                     (list(PLACES), tid, subs, RECENT_MAX)).fetchall()
+    out = {place: [] for place in PLACES}
+    for place, id_, at, op, detail in rows:
+        out[place].append({"id": id_, "at": at.isoformat(), "op": op, "detail": detail})
+    return {place: sorted(found, key=lambda r: -r["id"]) for place, found in out.items()}
 
 
 def _activity(tid: str) -> dict:
@@ -52,10 +50,10 @@ def _activity(tid: str) -> dict:
         with db.connect() as c:
             subs = subconversations.ids_of(c, tid) if tid else []
             return {"compute": computes.of_thread(c, tid) if tid else None,
-                    **{t: _recent_of(c, t, tid, subs) for t in ("vm", "host", "cloud")}, "fs": _recent(c, "fs")}
+                    **_recents(c, tid, subs)}
     except Exception as exc:
         _log.warning("读最近动作失败：%s", exc)
-        return dict.fromkeys(("compute", "vm", "host", "cloud", "fs"))
+        return dict.fromkeys(("compute", *PLACES))
 
 
 def _records() -> dict[str, tuple]:
@@ -119,21 +117,31 @@ def _look_at_home() -> dict:
         return {"state": "disconnected", "reason": "文件服务没有响应"}
 
 
-def arch_status(tid: str = "") -> dict:
-    """tid 是界面上打开的对话：选哪个算力端、最近跑过哪些命令是按对话的，其余是全局实况。"""
+def _records_and_vm() -> tuple[dict, dict]:
     records = {}
     try:
         records = _records()
-        vm = _vm(records)
+        return records, _vm(records)
     except Exception as exc:
         _log.warning("读 VM 状态失败：%s", exc)
-        vm = {"cell": cells.VM, "state": "unknown"}
-    act = _activity(tid)
-    return {"machine": machine.view(), "vm": {**vm, "recent": act["vm"]},
-            "compute": {"current": act["compute"], "options": computes.options(),
+        return records, {"cell": cells.VM, "state": "unknown"}
+
+
+def _at_once(*fns) -> list:
+    """几件互不相干的查询同时做，总时间是最慢的那件，不是加起来。登录者身份一起带过去。"""
+    waiting = [_pool.submit(contextvars.copy_context().run, fn) for fn in fns]
+    return [w.result() for w in waiting]
+
+
+def arch_status(tid: str = "") -> dict:
+    """tid 是界面上打开的对话：选哪个算力端、最近跑过哪些命令是按对话的，其余是全局实况。"""
+    (records, vm), act, fs, whole, ends = _at_once(
+        _records_and_vm, lambda: _activity(tid), _fs, machine.view, computes.options)
+    return {"machine": whole, "vm": {**vm, "recent": act["vm"]},
+            "compute": {"current": act["compute"], "options": ends,
                         "machine": _cloud(records) if act["compute"] == "cloud" else None,
                         "recent": {"host": act["host"], "cloud": act["cloud"]}},
-            "fs": {**_fs(), "recent": act["fs"]}}
+            "fs": {**fs, "recent": act["fs"]}}
 
 
 def _busy() -> str | None:

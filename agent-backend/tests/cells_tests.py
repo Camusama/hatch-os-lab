@@ -113,8 +113,10 @@ class _Rows:
             return type("R", (), {"fetchall": lambda _s: [("kid",)]})()
         if "thread_compute" in q:
             return type("R", (), {"fetchone": lambda _s: ("host",)})()
-        got = [r for r in reversed(self.rows) if r[4] == a[0] and (len(a) == 2 or r[5] in (a[1], *a[2]))][:a[-1]]
-        return type("R", (), {"fetchall": lambda _s: [r[:4] for r in got]})()
+        targets, tid, subs, most = a
+        got = [(t, *r[:4]) for t in targets
+               for r in [r for r in reversed(self.rows) if r[4] == t and (t == "fs" or r[5] in (tid, *subs))][:most]]
+        return type("R", (), {"fetchall": lambda _s: got})()
 
 
 _t = _dt.datetime(2026, 12, 28, tzinfo=_dt.timezone.utc)
