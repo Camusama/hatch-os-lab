@@ -1,4 +1,4 @@
-"""整套栈的容器现状，只读：界面的架构弹窗、设置页的设备 / 存储 / 日志用。
+"""整套栈的容器现状，只读，也不会叫醒整台 VM：界面的架构弹窗、设置页的设备 / 存储 / 日志用。
 
 与 vmprovider 分开：那边是「怎么用一台 VM」的通用接口，这里只回答「本机（或 VPS）上
 这一份 compose 现在长什么样」，换成云端 VM 时没有对应物。
@@ -14,8 +14,8 @@ _ENV_SHOWN = ("DEV", "VOL", "HTTP_PROXY")
 
 def inspect_all() -> dict[str, dict]:
     """按服务名索引。项目名取主沙箱所在的那个，别的 compose 项目不混进来。"""
-    ids = docker_cli.run("ps", "-aq", "--filter", f"label={_LABEL}service", timeout=8).split()
-    raw = json.loads(docker_cli.run("inspect", *ids, timeout=8)) if ids else []
+    ids = docker_cli.run("ps", "-aq", "--filter", f"label={_LABEL}service", timeout=8, look=True).split()
+    raw = json.loads(docker_cli.run("inspect", *ids, timeout=8, look=True)) if ids else []
     project = next((c["Config"]["Labels"][_LABEL + "project"] for c in raw
                     if c["Name"] == "/hatch-sandbox"), None)
     out = {}
@@ -39,7 +39,7 @@ def inspect_all() -> dict[str, dict]:
 
 
 def _rows(*args: str) -> list[dict]:
-    out = docker_cli.run(*args, "--format", "{{json .}}", timeout=8)
+    out = docker_cli.run(*args, "--format", "{{json .}}", timeout=8, look=True)
     return [json.loads(ln) for ln in out.splitlines() if ln.strip()]
 
 
@@ -60,12 +60,12 @@ def logs(name: str, lines: int) -> list[str]:
     """只认本栈里真实存在的容器名，杜绝任意参数。"""
     if name not in {c["name"] for c in listing()}:
         raise LookupError(name)
-    return docker_cli.run("logs", "--tail", str(lines), name, timeout=8, merge=True).splitlines()
+    return docker_cli.run("logs", "--tail", str(lines), name, timeout=8, merge=True, look=True).splitlines()
 
 
 def read_live(name: str, sh: str) -> str:
     """在运行中的容器里跑一条只读命令。"""
-    return docker_cli.run("exec", name, "sh", "-c", sh, timeout=8)
+    return docker_cli.run("exec", name, "sh", "-c", sh, timeout=8, look=True)
 
 
 def host() -> str:

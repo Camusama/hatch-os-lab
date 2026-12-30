@@ -60,7 +60,7 @@ check("没有 import 环", sorted(m for m in graph if m in reach(m)), [])
 LOW = ("db", "env", "lg_client", "lg_store", "edge_client", "home_client", "voice_client", "loginagent_client",
        "controlplane_client", "docker_cli", "containers", "schema", "vmprovider", "loop_events", "loop_settings",
        "policy.approval", "policy.decisions", "vmops", "cells", "conversations", "tasks", "subconversations", "teammates",
-       "custom_agents", "home_skills", "mailbox", "links", "link_rules")
+       "custom_agents", "home_skills", "mailbox", "links", "link_rules", "platform_client", "machine")
 HIGH = {f"agent.{m}" for m in ("api", "graph", "server", "auth", "warden", "subagents", "spawning", "child_reports",
                                "tools.registry")}
 check("底层模块不碰接口层与装配层",

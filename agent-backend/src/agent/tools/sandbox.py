@@ -142,7 +142,7 @@ def _pin_target(target: str, **_) -> dict | str:
 
 
 def _home_checkpoints(suffix: str = "", obj: dict | None = None) -> dict:
-    """家目录的存档归 fileserver 管，它不休眠。打包可能较久，超时放宽。"""
+    """家目录的存档归 fileserver 管，沙箱睡着也能做。打包可能较久，超时放宽。"""
     return edge_client.request(f"/home/checkpoints{suffix}", obj, main_agent=True,
                                method="GET" if obj is None else "POST", timeout=CHECKPOINT_TIMEOUT_S)
 

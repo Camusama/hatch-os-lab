@@ -16,6 +16,7 @@ from agent import db, pace, vmprovider
 _log = logging.getLogger(__name__)
 CELL_WAKE_TIMEOUT = 30
 VM = "sandbox"            # 界面上说的「VM」：主沙箱 cell，命令都在它里面跑
+ASLEEP = "sleeping"
 CLOUD = "cloud"           # 云端主机器那一行，只用来记 transition
 TRANSITION_MAX_S = 100    # 启停各最多等 60 秒，唤醒再探活 30 秒；更老的切换标记当残留
 
@@ -78,10 +79,16 @@ def ensure_awake(cell: str) -> str | None:
     所以不会出现「刚查到 running、转眼就被停」。
     查不到登记就不放行，和审批一样：不知道它醒没醒，也没占住那把锁，可能正打在停机途中。"""
     try:
+        host_was_asleep = vmprovider.provider_for(cell).wake_host(cell)
+    except RuntimeError as exc:
+        _log.warning("cell %s 所在的机器没叫醒：%s", cell, exc)
+        return f"{exc}，本次操作没有执行。"
+    try:
         with db.connect() as c:
             if c.execute("update cell_activity set last_activity_at=now(), updated_at=now() "
                          "where cell=%s and state='running' returning 1", (cell,)).fetchone():
-                return None
+                # 登记醒着、整台刚醒：容器跟着回来了，但里面的程序不一定已经能接话
+                return _start_and_wait_ready(cell) if host_was_asleep else None
             row = c.execute("select state from cell_activity where cell=%s",
                             (cell,)).fetchone()
     except Exception as exc:

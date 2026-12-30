@@ -8,6 +8,8 @@ import os
 import pathlib
 import subprocess
 
+from agent import platform_client
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 DEFAULT_HOST = "unix://" + str(pathlib.Path.home() / ".colima-hatch/default/docker.sock")
 
@@ -26,8 +28,11 @@ def env() -> dict:
     return out
 
 
-def run(*args: str, timeout: float = 60, merge: bool = False) -> str:
-    """跑一条 docker 命令，返回 stdout（merge 时连 stderr 一起）；失败抛 RuntimeError。"""
+def run(*args: str, timeout: float = 60, merge: bool = False, look: bool = False) -> str:
+    """跑一条 docker 命令，返回 stdout（merge 时连 stderr 一起）；失败抛 RuntimeError。
+    整台 VM 睡着时先等它醒；look=True 是只看一眼的，不叫醒它，睡着就直接失败。"""
+    if not look and env()["DOCKER_HOST"] == DEFAULT_HOST:
+        platform_client.ensure_awake()
     try:
         p = subprocess.run(["docker", *args], cwd=REPO_ROOT, env=env(), text=True, timeout=timeout,
                            errors="replace", stdout=subprocess.PIPE,

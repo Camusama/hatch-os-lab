@@ -75,6 +75,11 @@ export function VaultSection({ active }: { active: boolean }) {
         </Card>
       )}
       {error && <p className="text-danger mb-3 text-sm">{error}</p>}
+      {!entries && !error && (
+        <p className="text-muted-foreground text-sm">
+          正在打开安全盒…整台 VM 睡着时要先叫醒它，可能要等半分钟左右。
+        </p>
+      )}
       {entries?.length === 0 && (
         <p className="text-muted-foreground text-sm">还没有条目。</p>
       )}

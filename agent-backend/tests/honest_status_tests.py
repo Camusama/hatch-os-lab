@@ -76,7 +76,7 @@ check("不转述「VM 在线后」", "在线" not in out, out)
 out = write("conflict")
 check("被作废 → 没有写成", out.startswith("没有写成"), out)
 out = write("pending", wait=1)
-check("迟迟没写进去 → 还没写好，且不赖 VM", out.startswith("还没写好") and "和 VM 是否休眠无关" in out, out)
+check("迟迟没写进去 → 还没写好，且不赖 VM", out.startswith("还没写好") and "和沙箱是否休眠无关" in out, out)
 out = write("400")
 check("文件服务拒收 → 没有写成", out.startswith("没有写成") and "not allowed" in out, out)
 

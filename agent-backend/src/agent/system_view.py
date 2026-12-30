@@ -12,7 +12,7 @@ import urllib.error
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-from agent import containers, controlplane_client, db, docker_cli, edge_client, lg_client, lg_store
+from agent import containers, controlplane_client, db, docker_cli, edge_client, lg_client, lg_store, machine
 
 _log = logging.getLogger(__name__)
 LOG_LINES = 150
@@ -26,7 +26,7 @@ _STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?")
 
 def _edge(path: str, key: str | None = None, main_agent: bool = False):
     """问 edge 一条只读接口；报错给 None，key 是只取哪个字段。"""
-    r = edge_client.request(path, None, main_agent=main_agent, method="GET", timeout=5)
+    r = edge_client.request(path, None, main_agent=main_agent, method="GET", timeout=5, look=True)
     if "error" in r:
         return None
     return r.get(key) if key else r
@@ -52,6 +52,7 @@ def _ledger() -> dict:
 
 
 SOURCES = {
+    "machine": lambda: machine.view(),
     "edge": lambda: _edge("/health"),
     "policy": lambda: _edge("/policy", "policy", main_agent=True),
     "audit": lambda: _edge("/audit", "audit", main_agent=True),
@@ -102,6 +103,7 @@ def snapshot() -> dict:
     s = _read_all_sources()
     inbox, checkpoints = s["inbox"] or [], s["checkpoints"]
     return {
+        "machine": s["machine"],
         "health": {"backend": True, "edge": bool(s["edge"]), "controlPlane": s["connections"] is not None,
                    "sandbox": s["skills"] is not None, "loginagent": bool(s["loginagent"])},
         "sandboxSkills": s["skills"],

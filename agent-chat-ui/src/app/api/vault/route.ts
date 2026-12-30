@@ -11,11 +11,15 @@ import { NextRequest, NextResponse } from "next/server";
  *   它只能走 loginagent 的使用面。写和用是两条路，这里是写的那条。
  */
 const ADMIN_URL = process.env.VAULT_ADMIN_URL ?? "http://localhost:18081";
+/** 平台层的观察口：VM 睡着时直接连不上，不会叫醒它。上面那个口会先叫醒再送 */
+const LOOK_URL =
+  process.env.VAULT_LOOK_URL ??
+  ADMIN_URL.replace(/^(http:\/\/(?:localhost|127\.0\.0\.1)):18081$/, "$1:19181");
 const ADMIN_TOKEN = process.env.VAULT_ADMIN_TOKEN ?? "";
 
-async function callAdmin(path: string, init?: RequestInit) {
+async function callAdmin(path: string, init?: RequestInit, base = ADMIN_URL) {
   try {
-    const res = await fetch(ADMIN_URL + path, {
+    const res = await fetch(base + path, {
       ...init,
       headers: {
         "Content-Type": "application/json",
@@ -39,8 +43,13 @@ const post = (path: string, body: unknown) =>
 const readBody = (req: NextRequest) => req.json().catch(() => ({}));
 
 /** 查：只有标签、打码账号和绑定站点；只列有效条目。 */
-export async function GET() {
-  const res = await callAdmin("/admin/entries");
+export async function GET(req: NextRequest) {
+  const look = req.nextUrl.searchParams.has("look");
+  const res = await callAdmin(
+    "/admin/entries",
+    undefined,
+    look ? LOOK_URL : ADMIN_URL,
+  );
   if (!res.ok) return res;
   const { entries = [] } = await res.json();
   return NextResponse.json({

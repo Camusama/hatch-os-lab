@@ -2,7 +2,7 @@
 
 镜像名、容器名、开着还是停着、端口、路径每次都现查容器，查不到就报 error，不留写死的备用值。
 说明文字是固定文案，改了实现要跟着改：
-- 睡与醒：cells.py；三类里只有计算（主沙箱）会睡，同伴的隔离环境另算，也会睡（warden.cell_sleep_round）
+- 睡与醒分两层：里层是计算（主沙箱）和同伴的隔离环境，cells.py、warden.cell_sleep_round；外层是整台 VM，machine.py 和 platform-layer/
 - 后端跑在宿主机上，多副本，对话记录在托管数据库：cluster/run-cluster.sh、db.py
 - 命令通路：policy/gate.py 先问主人 → cells.ensure_awake 叫醒 → services/edge → services/sentinel 再核对 → services/sandbox
 - 三个算力端：computes.py、vm_connector.py；本地电脑每条新命令都要批：policy/approval.py 的 host
@@ -12,7 +12,7 @@ import logging
 import os
 import urllib.parse
 
-from agent import cells, computes, containers, edge_client, home_client, vmprovider
+from agent import cells, computes, containers, edge_client, home_client, machine, platform_client, vmprovider
 
 _log = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ _ROLES = {
     "fileserver": "文件服务，读写家目录都找它",
     "runtime-cell": "挂着同一份家目录；它在，写入才会落盘",
     "postgres": "本地备用数据库，平时不用",
-    cells.VM: "命令在这里面跑；面板上的「VM」和「休眠」按钮指的就是它",
+    cells.VM: "命令在这里面跑；面板上的「沙箱」那一行指的就是它",
 }
 _STATE = ("postgres",)
 
@@ -84,27 +84,29 @@ def _groups(cs: dict) -> list[dict]:
                       key=lambda s: (order.index(s) if s in order else len(order), s))
     vm = cs[cells.VM]["name"]
     out = [
-        _group("服务：一直开着", cs, services, [
-            "接话、检查、保管密钥、读写文件，都是普通的常驻服务，随时等着被叫。它们和 VM 没有关系，VM 睡不睡都照常开着。",
+        _group("服务：整台醒着就一直开着", cs, services, [
+            "接话、检查、保管密钥、读写文件，都是普通的常驻服务。沙箱睡不睡，它们都照常开着；整台 VM 睡下时才跟着一起停，醒来自己恢复。",
             "后端也是服务：听懂你的话、安排每一步。它直接跑在这台 Mac 上，不在下面的容器里，同时开着好几份，坏一份别的接着干。",
             "对话记录这类要紧的东西不留在服务里，放在下面的「状态」里；密钥由 hatch-authd 单独存一份。"]),
-        _group("状态：一直都在", cs, [s for s in _STATE if s in cs], [
+        _group("状态：睡着也不会丢", cs, [s for s in _STATE if s in cs], [
             "家目录：你的备忘、技能和文件，数据存在 Cloudflare R2。",
             "数据库：对话记录、任务、审批，用的是云上托管的数据库。",
-            "计算睡着时，这两样照样能读能写：记备忘、读技能、看文件都用不着它。"]),
+            "沙箱睡着时，这两样照样能读能写。整台睡着时，数据库照常；读写家目录要先等整台醒，后台会自动叫醒，不用你点。"]),
         _group("计算：用到才开", cs, [cells.VM], [
-            f"只有 {vm} 一个。三类里只有它会睡、会醒：点「休眠」或闲置满 {cells.idle_minutes():g} 分钟就停，有命令要跑再自动醒。",
-            "为什么只有它能睡：没有命令要跑时，它开着也是白占内存；服务要随时有人应，状态要随时能读写，都不能停。",
+            f"只有 {vm} 一个。它可以单独睡、单独醒：点「沙箱」那行的「休眠」或闲置满 {cells.idle_minutes():g} 分钟就停，有命令要跑再自动醒。",
+            "为什么它能单独睡：没有命令要跑时，它开着也是白占内存，而记备忘、读技能用不着它。",
             "睡了不丢文件：它的工作区另外存着。睡前还开着的程序会停掉。",
             "正式的做法是给它一台用完就放的小虚拟机，这里用一个容器顶替。"])]
     if peers:
         out.append(_group("同伴的隔离环境", cs, peers, [
-            f"和别人的助手往来时，每个同伴单独一间，互相看不见，也碰不到 {vm}。闲久了也会停，有消息再开，不归「休眠」按钮管。"]))
+            f"和别人的助手往来时，每个同伴单独一间，互相看不见，也碰不到 {vm}。闲久了也会停，有消息再开，不归「沙箱」那行的「休眠」按钮管。"]))
     return out
 
 
-def _mapped(p: dict) -> str:
-    return f"宿主机 {p['host_ip']}:{p['host_port']} → 容器 {p['container_port']}"
+def _mapped(p: dict, front: int | None = None) -> str:
+    """front：后端实际连的口，由平台层守着，再转给容器映射出来的那个口。"""
+    gate = f"{p['host_ip']}:{front}（平台层守着）→ " if front and front != p["host_port"] else ""
+    return f"宿主机 {gate}{p['host_ip']}:{p['host_port']} → 容器 {p['container_port']}"
 
 
 def _ends() -> list[dict]:
@@ -125,14 +127,15 @@ def vm_info() -> dict:
         raise LookupError("VM 不在本栈的容器里")
     cs = containers.inspect_all()
     box, sentinel = cs[cells.VM], cs["sentinel"]
-    edge, edge_port = _publisher(cs, _port_of("EDGE_URL", edge_client.DEFAULT_URL))
+    front = _port_of("EDGE_URL", edge_client.DEFAULT_URL)
+    edge, edge_port = _publisher(cs, platform_client.behind(front))
     # 睡着时容器里没有进程可查，端口由 sentinel 报：就是它转发命令时真正用的地址
-    port = edge_client.request("/status", None, main_agent=True, method="GET")["sandbox"]["port"]
+    port = edge_client.request("/status", None, main_agent=True, method="GET", look=True)["sandbox"]["port"]
     if box["running"]:
         now = "正在监听" if port in parse_live(containers.read_live(box["name"], _LIVE))["ports"] else "没有在监听"
     else:
         now = "睡着，暂时没在监听"
-    ports = [{"label": "命令入口", "value": _mapped(edge_port)},
+    ports = [{"label": "命令入口", "value": _mapped(edge_port, front)},
              {"label": f"{box['name']} 的端口", "value": f"容器内 {port}（{now}）"},
              {"label": f"{box['name']} 对外", "value": "、".join(map(_mapped, box["ports"])) or "没有映射宿主机端口"}]
     name, gate = box["name"], None
@@ -142,7 +145,7 @@ def vm_info() -> dict:
         ports.append({"label": "上网出口", "value": f"{gate['name']} 容器内 {proxy.port}"})
     direct = ["你说的话先到后端，由它判断要做什么。大多数事不用计算：",
               "只聊天：后端直接回答。",
-              "读写、改文件：后端直接找文件服务，不会叫醒计算那块。",
+              "读写、改文件：后端直接找文件服务，不会叫醒沙箱。",
               f"给同伴发消息：审查过了，进同伴自己的隔离环境，不进 {name}。"]
     road = ["后端先看你定的审批等级：该问你的先弹卡，你点了同意才往下走。",
             f"{name} 要是睡着，这时才叫醒它，通常几秒，电脑忙的时候会久一点。",
@@ -150,8 +153,10 @@ def vm_info() -> dict:
             f"放行后，在 {name} 里执行。" + (f"要上网的话，只能从 {gate['name']} 出去。" if gate else ""),
             "结果原路回到后端，再出现在对话里。"]
     parts = [{"title": "先说结论", "lines": [
-                 f"整套东西分三类：服务、状态、计算。面板上的「VM」指的只是计算这一块，也就是 {name}。",
-                 "「休眠」停的只有它，服务和状态都照常。"]},
+                 f"整套东西分三类：服务、状态、计算。面板上的「沙箱」指的只是计算这一块，也就是 {name}；它那行的「休眠」停的只有它。",
+                 f"「整台 VM」是装着这些容器的那台虚拟机。它也会睡：里面都睡了、又闲满 {machine.idle_minutes():g} 分钟，或你点了那行的「休眠」。睡下时文件服务也一起停。",
+                 "有活要找它时，守在外面的平台层先接住，叫醒整台再送进去，要等一会儿，不会丢，也不会送两遍。",
+                 "整台睡着时，容器面板（localhost:5002）打不开是正常的，它也住在里面。"]},
              {"title": "一句话进来，走哪条路", "lines": direct},
              {"title": "要跑命令时，走这几步（默认在沙箱里跑）", "ordered": True, "lines": road}]
     trust = {"title": "架构图上那个虚线框", "lines": [
@@ -163,14 +168,15 @@ def vm_info() -> dict:
 
 def fs_info() -> dict:
     cs = containers.inspect_all()
-    srv, api = _publisher(cs, _port_of("HOME_API_URL", home_client.DEFAULT_URL))
+    front = _port_of("HOME_API_URL", home_client.DEFAULT_URL)
+    srv, api = _publisher(cs, platform_client.behind(front))
     live = parse_live(containers.read_live(srv["name"], _LIVE))
     disk = next((m for m in live["mounts"] if m[0] == srv["env"].get("DEV")), None)
     if not disk:
         raise LookupError("家目录的盘没有挂上")
     srv_service = next(k for k, c in cs.items() if c is srv)
     services = [srv_service]
-    ports = [{"label": "读写接口", "value": _mapped(api)}]
+    ports = [{"label": "读写接口", "value": _mapped(api, front)}]
     ports += [{"label": "NFS", "value": f"容器内 {n}，不对宿主机开放"}
               for n in live["ports"] if n != api["container_port"]]
     paths = [{"label": "家目录", "value": f"{disk[1]}（{disk[2]}，{disk[0]}，卷 {srv['env'].get('VOL')}）"}]
@@ -192,14 +198,18 @@ def fs_info() -> dict:
             write,
             f"两样都不经过 {vm}，也不走跑命令的入口。"]},
         {"title": "它属于哪一类", "lines": [
-            "家目录是「状态」，一直都在；下面两个容器是管它的「服务」，一直开着。",
-            f"「休眠」只停 {vm}，那是「计算」，和这里无关。所以它睡着时照样能记备忘、读技能、看文件，也不会被叫醒。",
+            "家目录是「状态」，睡着也不会丢；下面两个容器是管它的「服务」，整台 VM 醒着时一直开着。",
+            f"「沙箱」那行的「休眠」只停 {vm}，和这里无关：它睡着时照样能记备忘、读技能、看文件，也不会被叫醒。",
+            "整台 VM 睡下时，文件服务跟着一起停。这时要读写文件，后台先把整台叫醒，沙箱仍旧不用醒。",
             "不管对话选了在哪里跑命令，后台都读写这同一份家目录。命令本身看不到它：沙箱和本地电脑各用各的工作文件夹。"]},
         {"title": "文件存在哪", "lines": ["家目录是一块网络盘，数据存在 Cloudflare R2。"]}]
     return {"parts": parts, "groups": [_group("管家目录的服务", cs, services)], "ports": ports, "paths": paths}
 
 
 def info() -> dict:
+    if machine.state() in ("asleep", "waking", "going_to_sleep"):   # 看说明不值得叫醒整台
+        why = {"error": "整台 VM 没醒着，里面的容器现在查不到，等它醒来再看。这时容器面板（localhost:5002）打不开也是正常的。"}
+        return {"vm": why, "fs": why}
     out = {}
     for key, fn in (("vm", vm_info), ("fs", fs_info)):
         try:

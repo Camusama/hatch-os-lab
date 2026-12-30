@@ -1,19 +1,28 @@
 "use client";
 
-import { loadArch, sleepVm } from "@/lib/api/system";
+import { loadArch, sleepVm, switchMachine } from "@/lib/api/system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ArchInfo } from "./arch-info";
 import { type Compute, ComputeSwitch, type RecentActions } from "./compute-switch";
 
 type VmState = "running" | "sleeping" | "waking" | "going_to_sleep" | "stopped" | "unknown";
+type MachineState = "awake" | "asleep" | "waking" | "going_to_sleep" | "unknown";
+type Machine = {
+  state: MachineState;
+  idle_sleep_minutes: number;
+  error?: string | null;
+  last_wake?: { ready_s?: number } | null;
+};
 type Arch = {
   /** 这份数据是替哪条对话读的 */
   forThread?: string | null;
+  /** 装着沙箱、文件服务这些的整台虚拟机；不归平台层管的部署没有这一行 */
+  machine?: Machine | null;
   vm: { state: VmState; last_activity_at?: string | null; idle_sleep_minutes?: number; recent?: RecentActions };
   compute?: Compute;
   fs: {
-    state: "connected" | "disconnected";
+    state: "connected" | "disconnected" | "asleep" | "waking" | "going_to_sleep";
     latency_ms?: number;
     pending_writes?: number;
     reason?: string;
@@ -30,7 +39,18 @@ const VM_STATE: Record<VmState, { label: string; dot: string }> = {
   unknown: { label: "状态不明", dot: "bg-ink-tertiary/50" },
 };
 
+const MACHINE_STATE: Record<MachineState, { label: string; dot: string }> = {
+  awake: VM_STATE.running,
+  asleep: VM_STATE.sleeping,
+  waking: VM_STATE.waking,
+  going_to_sleep: VM_STATE.going_to_sleep,
+  unknown: VM_STATE.unknown,
+};
+
 const FS_STATE = {
+  asleep: { label: "随整台休眠", dot: "bg-ink-tertiary/50" },
+  waking: VM_STATE.waking,
+  going_to_sleep: VM_STATE.going_to_sleep,
   connected: { label: "已连接", dot: "bg-success" },
   disconnected: { label: "未连接", dot: "bg-danger" },
   unknown: { label: "状态不明", dot: "bg-ink-tertiary/50" },
@@ -46,6 +66,21 @@ const timeAgo = (iso: string) => {
   if (minutes < 60) return `${minutes} 分钟前`;
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} 小时前`;
   return `${Math.floor(minutes / (24 * 60))} 天前`;
+};
+
+const machineHint = (m: Machine) => {
+  switch (m.state) {
+    case "awake":
+      return `里面都睡了、再闲满 ${m.idle_sleep_minutes} 分钟就整台休眠`;
+    case "asleep":
+      return m.error ? `上次没有叫醒：${m.error}` : "沙箱和文件都跟着睡了，用到时会自动唤醒";
+    case "waking":
+      return m.last_wake?.ready_s ? `上次用了约 ${Math.round(m.last_wake.ready_s)} 秒` : "整台冷启动，要几十秒";
+    case "going_to_sleep":
+      return "先把文件写完、交还，再停机";
+    default:
+      return "管开关的平台层没有应答";
+  }
 };
 
 const vmHint = (vm: Arch["vm"]) => {
@@ -65,16 +100,16 @@ const vmHint = (vm: Arch["vm"]) => {
   }
 };
 
-const fsHint = (fs: Arch["fs"]) =>
-  fs.state === "disconnected"
-    ? (fs.reason ?? "")
-    : fs.pending_writes
-      ? `${fs.pending_writes} 个写入正在排队`
-      : `不经过 VM · ${fs.latency_ms} ms`;
+const fsHint = (fs: Arch["fs"]) => {
+  if (fs.state === "asleep") return "要读写时会先叫醒整台 VM，沙箱不用醒";
+  if (fs.state === "disconnected") return fs.reason ?? "";
+  if (fs.state !== "connected") return "";
+  return fs.pending_writes ? `${fs.pending_writes} 个写入正在排队` : `不经过沙箱 · ${fs.latency_ms} ms`;
+};
 
 /** 一层一行：名字、说明图标、状态灯、状态；右边可以放按钮 */
 function Row({ id, name, state, dot, label, hint, children }: {
-  id: "vm" | "fs";
+  id: "machine" | "vm" | "fs";
   name: string;
   state: string;
   dot: string;
@@ -87,7 +122,7 @@ function Row({ id, name, state, dot, label, hint, children }: {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 text-[13px] leading-5">
           <span className="font-medium">{name}</span>
-          <ArchInfo id={id} name={name} />
+          {id !== "machine" && <ArchInfo id={id} name={name} />}
           <span className={cn("size-2 shrink-0 rounded-full", dot)} />
           <span aria-live="polite">{label}</span>
         </div>
@@ -188,7 +223,27 @@ function useArch(threadId: string | null) {
   return { arch: failed ? null : arch, loading: !arch && !failed, refresh, follow };
 }
 
-/** 架构状态：VM 睡醒与文件层连接，全部来自后端 /hub/arch 的实况。 */
+/** 行尾的小按钮 */
+function RowButton({ id, disabled, onClick, children }: {
+  id: string;
+  disabled: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={id}
+      disabled={disabled}
+      onClick={onClick}
+      className="ring-ink/20 hover:bg-ink/[0.05] shrink-0 rounded-md px-2.5 py-1 text-xs ring-[0.5px] disabled:opacity-40"
+    >
+      {children}
+    </button>
+  );
+}
+
+/** 架构状态：整台 VM 与沙箱的睡醒、文件层连接，全部来自后端 /hub/arch 的实况。 */
 export function ArchStatus({ threadId }: { threadId: string | null }) {
   const { arch, loading, refresh, follow } = useArch(threadId);
   const [busy, setBusy] = useState(false);
@@ -201,11 +256,11 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const sleep = async () => {
+  const act = async (request: () => Promise<unknown>) => {
     setBusy(true);
     setNotice("");
     try {
-      await follow(sleepVm);
+      await request();
     } catch (e) {
       setNotice((e as Error).message);
     }
@@ -214,6 +269,7 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
   };
 
   const vm: Arch["vm"] = arch?.vm ?? { state: "unknown" };
+  const machine = arch?.machine;
   const fs = arch?.fs;
   const fsState = fs?.state ?? "unknown";
   const stale = !!arch && arch.forThread !== threadId;
@@ -221,23 +277,37 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
   return (
     <section data-testid="arch-status" className="border-edge shrink-0 space-y-2.5 border-b-[0.5px] px-4 pt-4 pb-3.5">
       <h2 className="text-[15px] font-medium">架构状态</h2>
+      {machine && (
+        <Row
+          id="machine"
+          name="整台 VM"
+          state={machine.state}
+          dot={MACHINE_STATE[machine.state].dot}
+          label={MACHINE_STATE[machine.state].label}
+          hint={machineHint(machine)}
+        >
+          {machine.state === "asleep" || machine.state === "waking" ? (
+            <RowButton id="machine-wake" disabled={busy || machine.state !== "asleep"} onClick={() => void act(() => switchMachine("wake"))}>
+              唤醒
+            </RowButton>
+          ) : (
+            <RowButton id="machine-sleep" disabled={busy || machine.state !== "awake"} onClick={() => void act(() => switchMachine("sleep"))}>
+              休眠
+            </RowButton>
+          )}
+        </Row>
+      )}
       <Row
         id="vm"
-        name="VM"
+        name="沙箱"
         state={loading ? "loading" : vm.state}
         dot={VM_STATE[vm.state].dot}
         label={loading ? "读取中…" : VM_STATE[vm.state].label}
         hint={loading ? "" : vmHint(vm)}
       >
-        <button
-          type="button"
-          data-testid="vm-sleep"
-          disabled={busy || vm.state !== "running"}
-          onClick={() => void sleep()}
-          className="ring-ink/20 hover:bg-ink/[0.05] shrink-0 rounded-md px-2.5 py-1 text-xs ring-[0.5px] disabled:opacity-40"
-        >
+        <RowButton id="vm-sleep" disabled={busy || vm.state !== "running"} onClick={() => void act(() => follow(sleepVm))}>
           休眠
-        </button>
+        </RowButton>
       </Row>
       {notice && <div role="alert" className="text-danger text-xs">{notice}</div>}
       <ComputeSwitch threadId={threadId} compute={arch?.compute} stale={stale} follow={follow} onSwitched={refresh} />

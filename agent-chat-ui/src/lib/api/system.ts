@@ -8,7 +8,7 @@ export async function loadSystem(): Promise<Sys> {
   // 安全盒不归编排服务管，条数单独取；取不到不影响别的
   const [sys, vault] = await Promise.all([
     api<Sys>("system"),
-    listVaultEntries().catch(() => null),
+    listVaultEntries({ look: true }).catch(() => null),
   ]);
   return { ...sys, vaultEntries: vault?.length ?? null };
 }
@@ -107,6 +107,9 @@ export const switchCompute = (tid: string, compute: string) =>
   });
 export const loadArchInfo = <T>() =>
   api<T>("hub/arch/info", { timeoutMs: 20000 });
+/** 整台 VM 的睡与醒，办完才返回，要几十秒 */
+export const switchMachine = (to: "wake" | "sleep") =>
+  api(`hub/arch/machine/${to}`, { method: "POST", timeoutMs: 600000 });
 export const sleepVm = () => api("hub/arch/vm/sleep", { method: "POST" });
 /** 让云端机器现在就睡，要几秒 */
 export const sleepCloud = (tid: string | null) =>

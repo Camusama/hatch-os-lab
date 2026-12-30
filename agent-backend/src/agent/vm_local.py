@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from agent import docker_cli, edge_client
+from agent import docker_cli, edge_client, platform_client
 from agent.vm_base import VMProvider
 
 
@@ -45,20 +45,23 @@ class LocalProvider(VMProvider):
     def stop(self, cell: str) -> str | None:
         return self._compose("stop", cell)
 
+    def wake_host(self, cell: str) -> bool:
+        return platform_client.before(edge_client.url())
+
     def is_up(self, cell: str) -> bool | None:
         name = self.fork_handle(cell) if cell.startswith("fork-") else f"hatch-{cell}"
         try:
-            return docker_cli.run("inspect", "-f", "{{.State.Running}}", name, timeout=5).strip() == "true"
+            return docker_cli.run("inspect", "-f", "{{.State.Running}}", name, timeout=5, look=True).strip() == "true"
         except RuntimeError:
             return None
 
     def probe(self, cell: str) -> dict:
-        """经 edge 探一个 cell，返回里没有 error 就是通了。"""
+        """经 edge 探一个 cell，返回里没有 error 就是通了。只看不动，不叫醒整台 VM。"""
         if cell == "sandbox" or cell.startswith(("fork-", self._HANDLE)):
             return edge_client.request(edge_client.env_path("/sandbox/journal", self._env_of(cell)), None,
-                                       main_agent=True, method="GET", timeout=5)
+                                       main_agent=True, method="GET", timeout=5, look=True)
         return edge_client.request(f"/received-{cell.removeprefix('peer-')}", None,
-                                   main_agent=True, method="GET", timeout=5)
+                                   main_agent=True, method="GET", timeout=5, look=True)
 
     def create(self, cell: str) -> dict:
         """命名 cell 是 compose 服务：up -d 即建并启动（幂等）。"""

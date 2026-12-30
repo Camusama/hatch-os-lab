@@ -34,6 +34,10 @@ class VMProvider:
         """机器此刻开着没有，只看不动、不进 cell。None = 查不到。"""
         raise NotImplementedError
 
+    def wake_host(self, cell: str) -> bool:
+        """cell 所在的整台机器要是睡着，先叫醒；返回刚才是不是真的睡着。叫不醒抛 RuntimeError。"""
+        return False
+
     def create(self, cell: str) -> dict:
         raise NotImplementedError
 

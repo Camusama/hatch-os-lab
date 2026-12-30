@@ -1,4 +1,4 @@
-"""只碰文件层、不需要 VM 的工具：家目录读写、说明书型技能、取网址。"""
+"""只碰文件层、不需要沙箱的工具：家目录读写、说明书型技能、取网址。"""
 import json
 import logging
 import os
@@ -114,18 +114,18 @@ def _staged_status(rid: str) -> str:
 def _home_write_receipt(path: str, rid: str) -> str:
     """等文件服务把这次写入真正写进文件，按它登记的状态给回执。
     不转述它收件时那句「VM 在线后自动落盘」：那里的 VM 指常驻的 runtime-cell 心跳，
-    和界面上会休眠的 VM（主沙箱）无关，模型照着转述就成了假话。"""
+    和界面上会休眠的沙箱无关，模型照着转述就成了假话。"""
     t0 = time.monotonic()
     while True:
         status = _staged_status(rid)
         if status == "applied":
             runctx.record_touch("fs", "write", path)
-            return f"已写好：{path} 已经写进文件，现在就读得到。这一步没有用到 VM，它睡着也不影响。"
+            return f"已写好：{path} 已经写进文件，现在就读得到。这一步没有用到沙箱。"
         if status != "pending":
             return f"没有写成：{path} 这次写入被文件服务作废了（{status}），文件内容没有因此改变。"
         if time.monotonic() - t0 >= HOME_WRITE_WAIT_S:
             return (f"还没写好：文件服务收下了 {path}，但等了 {HOME_WRITE_WAIT_S} 秒还没写进文件。"
-                    "这是文件服务自己的排队，和 VM 是否休眠无关。"
+                    "这是文件服务自己的排队，和沙箱是否休眠无关。"
                     "照实告诉用户还没写好，稍后用 read_home_file 核对。")
         time.sleep(0.4)
 

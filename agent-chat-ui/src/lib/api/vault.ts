@@ -19,9 +19,9 @@ const ERRORS: [string, string][] = [
   ["vault_admin_unreachable", "安全盒暂时连不上"],
 ];
 
-async function call<T>(method: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, body?: unknown, path = "vault"): Promise<T> {
   try {
-    return await api<T>("vault", { method, body });
+    return await api<T>(path, { method, body });
   } catch (e) {
     const code = (e as Error).message;
     throw new Error(
@@ -37,8 +37,15 @@ type NewEntry = {
   username: string;
   password: string;
 };
-export const listVaultEntries = async () =>
-  (await call<{ entries?: VaultEntry[] }>("GET")).entries ?? [];
+/** look：只数一数，不为它叫醒 VM；睡着时会失败 */
+export const listVaultEntries = async ({ look = false } = {}) =>
+  (
+    await call<{ entries?: VaultEntry[] }>(
+      "GET",
+      undefined,
+      look ? "vault?look=1" : "vault",
+    )
+  ).entries ?? [];
 export const addVaultEntry = (e: NewEntry) => call("POST", e);
 /** 没给的字段保持不变 */
 export const editVaultEntry = (id: string, e: Partial<NewEntry>) =>

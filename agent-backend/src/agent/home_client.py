@@ -1,4 +1,5 @@
-"""家目录文件服务的 HTTP 客户端（services/fileserver）。不经过 VM，VM 睡着也能用。"""
+"""家目录文件服务的 HTTP 客户端（services/fileserver）。不经过沙箱，沙箱睡着也能用；
+它自己住在整台 VM 里，整台睡着时先等平台层把它叫醒。"""
 import json
 import logging
 import os
@@ -6,15 +7,23 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from agent import platform_client
+
 _log = logging.getLogger(__name__)
 DEFAULT_URL = "http://localhost:18083"
 _BROKEN = "家目录 API 出错"
 
 
-def request(path_qs: str, body: dict | None = None, timeout: float = 15) -> str:
-    """原样返回响应正文；HTTP 报错与连不上都抛。"""
+def url() -> str:
+    return os.environ.get("HOME_API_URL", DEFAULT_URL).rstrip("/")
+
+
+def request(path_qs: str, body: dict | None = None, timeout: float = 15, look: bool = False) -> str:
+    """原样返回响应正文；HTTP 报错与连不上都抛。look=True 是只看一眼的，走观察口，不叫醒整台 VM。"""
+    if not look:
+        platform_client.before(url())
     req = urllib.request.Request(
-        os.environ.get("HOME_API_URL", DEFAULT_URL).rstrip("/") + path_qs,
+        (platform_client.look(url()) if look else url()) + path_qs,
         data=None if body is None else json.dumps(body).encode(),
         headers={"Content-Type": "application/json",
                  "X-Home-Token": os.environ.get("HOME_API_TOKEN", "")})

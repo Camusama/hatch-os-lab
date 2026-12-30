@@ -167,7 +167,7 @@ class Db:
 
 
 started = []
-Provider = type("Provider", (), {"start": lambda _s, c: started.append(c), "probe": lambda _s, c: {}})
+Provider = type("Provider", (), {"wake_host": lambda _s, c: False, "start": lambda _s, c: started.append(c), "probe": lambda _s, c: {}})
 _provider_for, cells.vmprovider.provider_for = cells.vmprovider.provider_for, lambda c: Provider()
 # 云端 provider 一装配就要找它的命令行工具，CI 上没有；这里只需要知道占不占本机资源
 _by_handle = cells.vmprovider.by_handle
@@ -218,11 +218,11 @@ def _c(name, up=True, **kw):
 
 
 _cs = {"fileserver": _c("fileserver", env={"DEV": "/dev/nbd0", "VOL": "v"},
-                        ports=[{"host_ip": "127.0.0.1", "host_port": 18083, "container_port": 8499}]),
+                        ports=[{"host_ip": "127.0.0.1", "host_port": 17083, "container_port": 8499}]),
        "peer-bob": _c("peer-bob"), "new-thing": _c("new-thing"), "sentinel": _c("sentinel"),
        "sandbox": _c("sandbox", up=False, env={"HTTP_PROXY": "http://egress-gate:3128"}),
        "egress-gate": _c("egress"), "runtime-cell": _c("runtime", up=False),
-       "edge": _c("edge", ports=[{"host_ip": "127.0.0.1", "host_port": 18088, "container_port": 8006}])}
+       "edge": _c("edge", ports=[{"host_ip": "127.0.0.1", "host_port": 17088, "container_port": 8006}])}
 _saved = (arch_info.containers, arch_info.edge_client, arch_info._ends, arch_info._port_of)
 arch_info.containers = types.SimpleNamespace(
     inspect_all=lambda: _cs, host=lambda: "unix:///x/.colima-hatch/default/docker.sock",
@@ -243,6 +243,8 @@ check("VM 弹窗：每个容器恰好出现一次", sorted(n for g in _vm["group
 check("FS 弹窗：只列文件层的容器，状态照实况", _names(_fs["groups"][0]),
       [("hatch-fileserver", True), ("hatch-runtime", False)])
 arch_info.containers, arch_info.edge_client, arch_info._ends, arch_info._port_of = _saved
+
+check("VM 弹窗：入口写明平台层守着的口和容器真正映射的口", _vm["ports"][0]["value"], "宿主机 127.0.0.1:18088（平台层守着）→ 127.0.0.1:17088 → 容器 8006")
 
 arch_info.vm_info = lambda: 1 / 0
 arch_info.fs_info = lambda: {"containers": []}

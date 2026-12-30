@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 
-from agent import (cells, child_reports, db, edge_client, lg_client, message_queue, pace, routines, subconversations,
+from agent import (cells, child_reports, db, edge_client, lg_client, machine, message_queue, pace, routines, subconversations,
                    warden_lease)
 
 _log = logging.getLogger(__name__)
@@ -19,7 +19,7 @@ _current_lease: warden_lease.Lease | None = None   # 本副本的租约，正常
 
 def _refresh_cell_activity(names):
     """从各 cell 自己的记录里取最近活动时间，只增不减；取不到就保留旧值。"""
-    inbox = (edge_client.request("/inbox", None, main_agent=True, method="GET").get("inbox") or []
+    inbox = (edge_client.request("/inbox", None, main_agent=True, method="GET", look=True).get("inbox") or []
              if any(cell.startswith("peer-") for cell in names) else [])
     for cell in names:
         records = cells.probe(cell)
@@ -118,8 +118,11 @@ def _coordinate(lease, holder):
         if time.monotonic() >= next_cell_check:
             next_cell_check = time.monotonic() + CELL_CHECK_S
             try:
-                _wake_receivers()
-                cell_sleep_round()
+                machine.wake_for_outbox()
+                if machine.state() == "awake":   # 整台睡着时里面没有东西可看，更不许为了看一眼把它叫醒
+                    _wake_receivers()
+                    cell_sleep_round()
+                    machine.sleep_if_idle()
             except Exception as exc:
                 _log.warning("cell 休眠检查失败：%s", exc)
         coordinator.wait(coordinator.tier or "busy", deadline)
@@ -140,17 +143,19 @@ def _start_due_routines(c):
 
 
 def _seconds_to_next_event(c) -> float | None:
-    """离最近一件到点的事还有几秒：例行任务到期，或某个醒着的 cell 该判休眠了。idle 长睡不能越过它。"""
+    """离最近一件到点的事还有几秒：例行任务到期，或某个醒着的 cell 该判休眠了，或整台该睡了。idle 长睡不能越过它。"""
     routine = c.execute("select min(extract(epoch from next_due - now())) "
                         "from routines where enabled").fetchone()[0]
-    oldest_activity = c.execute("select min(extract(epoch from coalesce(last_activity_at, now()) "
+    # 整台睡着时，登记里还写着醒着的 cell 不用判
+    oldest_activity = None if machine.state() != "awake" else c.execute("select min(extract(epoch from coalesce(last_activity_at, now()) "
                                 "- now())) from cell_activity where state='running'").fetchone()[0]
     waits = []
     if routine is not None:
         waits.append(float(routine))
     if oldest_activity is not None:
         waits.append(float(oldest_activity) + cells.idle_minutes() * 60 + 1)
-    return min(waits, default=None)
+    waits.append(machine.seconds_to_check())
+    return min((w for w in waits if w is not None), default=None)
 
 
 def start() -> None:
