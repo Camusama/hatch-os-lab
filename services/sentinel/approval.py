@@ -41,7 +41,8 @@ ACTION_EFFECTS = {
 # 批文（approved_commands 的一行）还算不算数，以及过一道关怎么记账。编排层和 sentinel 各连各的库连接，语句只有这一份。
 # 「只这一次」在每道关各能过一次：两道关共用一次的话，第二道会把自己人拦下。
 GRANT_LIVE = "revoked_at is null and (expires_at is null or expires_at > now())"
-SPEND_GRANT = ("update approved_commands set spent = spent || %s::text where id = %s and cmd_sha256 = %s "
+SPEND_GRANT = ("update approved_commands set spent = case when scope = 'once' then spent || %s::text else spent end "
+               "where id = %s and cmd_sha256 = %s "
                f"and {GRANT_LIVE} and (scope <> 'once' or not (%s = any(spent))) returning 1")
 
 
