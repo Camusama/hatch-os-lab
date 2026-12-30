@@ -66,7 +66,7 @@
 |---|---|---|---|---|
 | 1 | 每用户一台 VM | Colima/Docker 宿主 + 一份 compose 工程当「一台 VM」 | ◐ | 单机单用户；用户间隔离靠真 VM 这一层未复刻（无第二台「机器」） |
 | 2 | 宿主级进程在 cell 之外 | edge / authd / sentinel / hostsvc 都是独立容器，不在 runtime/peer 容器内 | ● | 狱警不住牢房这条结构成立；差别是它们与 cell 同在一个 compose 网络命名空间体系里，靠网络分区而不是同机不同信任域 |
-| 3 | Runtime cell | `hatch-runtime` 容器：主 agent 本地端 + reviewer + mailbox | ● | mailbox 带回执；主 agent 本人（编排）在宿主机 LangGraph 后端，runtime 只是它的本地执行端，与原图三层划分一致 |
+| 3 | Runtime cell | `hatch-runtime` 容器：主 agent 本地端 + reviewer + mailbox | ● | mailbox 带回执、按消息编号去重；持久发件箱在 sentinel 那边（`outbox` 表，送到为止、最多一天）；主 agent 本人（编排）在宿主机 LangGraph 后端，runtime 只是它的本地执行端，与原图三层划分一致 |
 | 4 | Peer cell（每对话一个） | `hatch-peer-bob`、`hatch-peer-alice` 两个容器 | ● | 各自独立网络（peerzone / peerzone2）、独立 share/mail 卷、只读根等硬化；原图是「来一个对话现造一个」，这里是预置两个（控制器现造未做） |
 | 5 | Peer 的两条单行道 | peer 只能经 edge/sentinel 转发提议与发信，无直连 runtime 的路由 | ◐ | 用 HTTP 经 sentinel 转发近似 SEQPACKET socketpair 的「提议→审查→放行」语义，通道技术不同 |
 | 6 | Peer → authd 无路 | 网络分区：peer 所在网络到不了 authd，探针实测 unreachable | ● | `demo.sh` 六个负面对照实验逐项验证「没有路」 |
@@ -81,7 +81,7 @@
 | 15 | 外置账本 + 换机续跑 | 宿主机 `teaching-orchestrator/orchestrator.py`（账本 `teaching-orchestrator/state.json`）+ LangGraph SQLite checkpointer | ● | M2 换代演练实测：先拆掉整套「VM」，编排层 6 次等待重试后恢复，3/3 载荷恰好送达一次；已知边界：杀掉瞬间正飞行的那一发（SendUnknown）未在真容器上构造出来，代码路径在，靠假故障测试覆盖 |
 | — | 审批卡（用户在主聊天里批） | LangGraph `interrupt` + edge `/human-decision` + 主 agent 令牌 | ● | M1 四用例实测：普通消息直达、敏感消息触发审批卡、批准才送达、拒绝不送达 |
 | — | Sandbox（agent 的执行场地） | `hatch-sandbox` 容器（M6） | ● | 唯一邻居是 sentinel；只读根 + tmpfs、cap_drop ALL、512MB/1CPU；持久 shell 会话、技能存取、文件区；每次执行过 sentinel 审计；主 agent 经 `sandbox_exec` 工具调用。结论：不需要接 E2B 云——它的核心（隔离执行+会话+技能）本地已等价实现，它多出的 Firecracker/快照/云规模正是本工程已声明的简化项 |
-| — | host services（推理/安全桩） | `hatch-hostsvc` 容器 | ◐ | 只对 sentinel 开门；推理是桩（真模型在编排层经 magpie 接入） |
+| — | host services（推理/安全桩） | `hatch-hostsvc` 容器 | ◐ | 只对 sentinel 开门；推理是桩（真模型在编排层经 magpie 接入），安全检查是真的小模型（经 magpie，没有结论就扣下） |
 | — | postgres（系统状态） | `hatch-postgres` 容器 + 独立卷 `pg_data`（M7 进栈）：连接/授权/规则/消息四张表 | ● | 数据真在 postgres 里、独立卷持久、换机演练中被恢复核对读回；这个容器现在只用于离线播种和演练，系统状态的权威是托管 PG，sentinel 的策略与批文都读那里；sentinel 审计仍在 state 卷 |
 
 ### 安全盒（Secure Vault）：原图 authd 的凭据面，我们做成了条目化保险库 v2
@@ -176,7 +176,7 @@ hatch-os-lab/
 │  ├─ egressgate/            出口门：沙箱出网的白名单代理
 │  ├─ runtime/               Runtime cell：主 agent 本地端 + reviewer + mailbox
 │  ├─ peer/                  Peer cell：对外会话 worker（Bob、Alice 同一份代码）
-│  └─ hostsvc/               host services：推理/安全检查的桩，只对 sentinel 开门
+│  └─ hostsvc/               host services：推理的桩 + 安全检查（小模型），只对 sentinel 开门
 ├─ tools/vault_admin.py      模拟“用户本人在客户端直写”，走宿主机回环 :18081
 ├─ docs/secure-vault-spec.md 安全盒实现规格 v1.0
 ├─ demo.sh                   负面对照实验

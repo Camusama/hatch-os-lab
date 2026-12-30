@@ -39,7 +39,7 @@ tasks.task_start, tasks.task_update = lambda *a, **k: "", lambda *a, **k: None  
 peers.cells.ensure_awake = peers.cells.touch = lambda name: None
 
 
-def edge(path, obj=None, main_agent=False):
+def edge(path, obj=None, main_agent=False, timeout=15):
     """核对码和真的 sentinel 一样是内容的 sha256，所以和闸门那张卡的相同。"""
     if path.startswith("/propose"):
         return {"decision": "held" if "密码" in obj["payload"] else "approved", "reason": "敏感",

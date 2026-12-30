@@ -134,7 +134,10 @@ send = {"error": "down"}
 edge_client.request = lambda path, *a, **k: ({"decision": "approved", "hash": "h" * 64} if "propose" in path else send)
 P.message_peer.invoke({"content": "hi"})
 check("审查过了但没送达 → 失败", rows["status"] == "failed" and "没有送达" in rows["result"], rows)
-send = {"ok": True}
+send = {"delivered": False, "queued": True, "message_id": "m1"}
+P.message_peer.invoke({"content": "hi"})
+check("还在发件箱里 → 不显示完成，写明会自动重试", rows["status"] == "failed" and "还没有送达" in rows["result"] and "自动重试" in rows["result"], rows)
+send = {"delivered": True}
 P.message_peer.invoke({"content": "hi"})
 check("真送达 → 完成", rows["status"] == "done", rows)
 

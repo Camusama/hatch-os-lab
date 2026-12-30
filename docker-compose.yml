@@ -61,6 +61,11 @@ services:
     image: hatchos/hostsvc:1.0
     restart: unless-stopped
     container_name: hatch-hostsvc
+    environment:
+      # 审查同伴消息用的小模型，经宿主机上的模型网关。没配或连不上：一律扣下等主人决定，不放行
+      LLM_BASE_URL: ${HOSTSVC_LLM_BASE_URL:-http://host.docker.internal:3425/v1}
+      LLM_API_KEY: ${HOSTSVC_LLM_API_KEY:-}
+      REVIEW_MODEL: ${REVIEW_MODEL:-claude/claude-haiku-5-5}
     networks: [hostzone]
 
   fileserver:

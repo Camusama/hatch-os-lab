@@ -56,6 +56,18 @@ def cell_sleep_round():
             _log.warning("cell %s 闲置超过 %g 分钟，已休眠", cell, minutes)
 
 
+def _wake_receivers():
+    """发件箱里还有没送到的，把收件的同伴叫醒：投递由 sentinel 重试，但它启停不了别的 cell。"""
+    with db.connect() as c:
+        waiting = [r[0] for r in c.execute(
+            "select distinct to_target from outbox where delivered_at is null and failed_at is null "
+            "and to_target <> 'user'").fetchall()]
+    for name in waiting:
+        failed = cells.ensure_awake(f"peer-{name}")
+        if failed:
+            _log.warning("发件箱有给 %s 的消息，但没叫醒它：%s", name, failed)
+
+
 def _warden_loop():
     """常驻待命循环：每个副本都跑。抢到租约（见 warden_lease.py）就当主，跑 _coordinate；
     丢了租约（被别的副本接走 / 库长时间连不上）就退回待命，继续抢。
@@ -106,6 +118,7 @@ def _coordinate(lease, holder):
         if time.monotonic() >= next_cell_check:
             next_cell_check = time.monotonic() + CELL_CHECK_S
             try:
+                _wake_receivers()
                 cell_sleep_round()
             except Exception as exc:
                 _log.warning("cell 休眠检查失败：%s", exc)

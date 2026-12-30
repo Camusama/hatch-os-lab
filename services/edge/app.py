@@ -28,6 +28,7 @@ CHECKPOINT_ROUTE = re.compile(r"^/(sandbox|home)/checkpoints(?:/([A-Za-z0-9-]+)(
 # (方法, 路径带编号, 路径以 /restore 结尾) → 检查点动作
 CHECKPOINT_VERBS = {("GET", False, False): "list", ("POST", False, False): "create",
                     ("POST", True, True): "restore", ("DELETE", True, False): "delete"}
+PEER_TIMEOUT_S = 20   # 提议要等审查、发送要等投递，逐跳时限见 sentinel 的 forward.py
 CHECKPOINT_TIMEOUT_S = 130   # 比 sentinel 等上游的 120 秒长，让里层先报超时
 # 主 agent 专属的沙箱路由 → 送到 sentinel 受审的动作名
 SANDBOX_READS = {f"/sandbox/{what}": f"sandbox_{what}"
@@ -185,7 +186,7 @@ class Handler(JsonHandler):
             # 问答走 Peer Transport：握手（票+证明）后全程密文帧
             self._relay(lambda: peer_session.ask(name, data.get("text", "")))
         else:
-            self._relay(lambda: call(f"{PEERS[name]}/{action}", data))
+            self._relay(lambda: call(f"{PEERS[name]}/{action}", data, PEER_TIMEOUT_S))
 
     def _sandbox_write(self, data):
         """主 agent 专属：token 不对连 sentinel 的门都摸不到。"""
@@ -210,13 +211,15 @@ class Handler(JsonHandler):
         """先请 authd 用发送方那条连接的钥匙签名；收方（runtime 或另一个 peer）会再向 authd 验一次。
         to=user 进 runtime 的 mailbox；to=<peer> 经这里中转到那个 peer，peer 之间永远不直连。"""
         payload, sender, to = data.get("payload", ""), data["from"], data.get("to", "user")
-        connection = f"{sender}-link"
+        connection, message_id = f"{sender}-link", data.get("message_id")   # 编号原样带给收方，去重靠它
         proof = sign(payload, connection)
         if to == "user":
             call(RUNTIME + "/inbox",
-                 {"payload": payload, "proof": proof, "connection": connection, "from": sender})
+                 {"payload": payload, "proof": proof, "connection": connection, "from": sender,
+                  "message_id": message_id})
         elif to in PEERS:
-            call(PEERS[to] + "/deliver", {"payload": payload, "proof": proof, "from": sender})
+            call(PEERS[to] + "/deliver", {"payload": payload, "proof": proof, "from": sender,
+                                          "message_id": message_id})
         else:
             raise UpstreamDenied(404, {"error": f"unknown target {to}"})
         return {"receipt": "delivered-with-valid-proof", "proof": proof[:16] + "…"}
