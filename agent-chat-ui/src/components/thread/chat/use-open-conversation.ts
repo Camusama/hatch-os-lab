@@ -20,6 +20,7 @@ export function useOpenConversation(threadId: string | null) {
     : {
         title: side?.title ?? "侧聊",
         readOnly: false,
-        emptyHint: "这是一条空白侧聊，随便问点什么",
+        // 对话列表还没读回来：不能说它是空白的
+        emptyHint: main ? "这是一条空白侧聊，随便问点什么" : "加载中…",
       };
 }

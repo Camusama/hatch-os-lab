@@ -86,7 +86,7 @@ export function ConversationRail({
 
 /** 侧聊一组：标题、新建按钮、可删除的列表 */
 function SideChats({ onNavigate }: { onNavigate: () => void }) {
-  const { sides, createSide, deleteSide, renameSide, pendingSideId } = useHub();
+  const { main, sides, createSide, deleteSide, renameSide, pendingSideId } = useHub();
   /** 正在问「删除这条侧聊？」的那一条，同时只有一条 */
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   /** 正在改名的那一条，同时只有一条 */
@@ -110,7 +110,7 @@ function SideChats({ onNavigate }: { onNavigate: () => void }) {
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain">
         {sides.length === 0 && (
           <div className="text-ink-tertiary px-2.5 py-1 text-[13px]">
-            还没有侧聊，点 + 新建
+            {main ? "还没有侧聊，点 + 新建" : "加载中…"}
           </div>
         )}
         {sides.map((side) => {
