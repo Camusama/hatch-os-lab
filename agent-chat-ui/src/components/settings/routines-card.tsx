@@ -124,6 +124,10 @@ function RoutineItem({
   );
 }
 
+/** 摘要是正文的开头一段，换行记成了 ⏎，还带着排版符号 */
+const plainSummary = (text: string) =>
+  text.replace(/\s*⏎\s*/g, " ").replace(/\*\*|^#+ /g, "");
+
 function RunRow({ run }: { run: RoutineRun }) {
   const ok = run.outcome === "succeeded";
   // 早先的记录没有写明写没写，成功的都是写了的
@@ -141,7 +145,7 @@ function RunRow({ run }: { run: RoutineRun }) {
       </div>
       {(run.summary || run.error) && (
         <div className="text-muted-foreground text-xs break-words">
-          {run.error || run.summary}
+          {run.error || plainSummary(run.summary ?? "")}
         </div>
       )}
     </div>
