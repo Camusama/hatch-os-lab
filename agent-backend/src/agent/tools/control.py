@@ -76,5 +76,5 @@ def switch_compute(target: str = "") -> str:
     if target == now:
         return f"没有变化：本来就在{computes.LABEL[now]}。"
     extra = "从用户 Mac 上的专用文件夹 /Users/Shared/hatch-workspace 开始，每条新命令系统会先请用户批准。" if target == "host" else \
-        "从云端机器的 /workspace 开始；/workspace/shared 和家目录的 workspace/ 自动同步，其余互不相通。" if target == "cloud" else ""
+        "从云端机器的 /workspace 开始，文件一直留在那台机器上。" if target == "cloud" else ""
     return f"已切到{computes.LABEL[target]}（原来是{computes.LABEL[now]}）。{extra}两边的文件互相看不见，也没有搬动任何文件。"

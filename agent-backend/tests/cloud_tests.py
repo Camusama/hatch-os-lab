@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "agent-backend" / "src"))
 TMP = pathlib.Path(tempfile.mkdtemp()).resolve()
 os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://secret@127.0.0.1:9/x", SPRITES_TOKEN="")
-from agent import computes, forks, home_client, shared_files, sprites_client, vm_sprites, vmops, vmprovider  # noqa: E402
+from agent import computes, forks, sprites_client, vm_sprites, vmops, vmprovider  # noqa: E402
 from agent.policy import approval, card_rules  # noqa: E402
 
 BAD = 0
@@ -43,7 +43,7 @@ boxes, calls, faults = {}, [], {}
 (TMP / "bin").mkdir()
 (TMP / "bin" / "chown").write_text("#!/bin/sh\nexit 0\n")
 (TMP / "bin" / "chown").chmod(0o755)
-vm_sprites.WORKDIR, vm_sprites.SHARED = "/@w", "/@w/shared"
+vm_sprites.WORKDIR = "/@w"
 
 
 class Cloud(http.server.BaseHTTPRequestHandler):
@@ -104,9 +104,9 @@ class Cloud(http.server.BaseHTTPRequestHandler):
                                   {"type": "error", "error": {"code": "exec_timeout", "message": "killed", "details": {}, "request_id": None}})
             return self.reply(200, {"type": "exec_status"}, {"type": "stdout", "data": p.stdout}, {"type": "stderr", "data": p.stderr},
                               {"type": "exec", "exit_status": p.returncode, "stdout": p.stdout, "stderr": p.stderr})
-        if op == "stop":
-            box["status"] = "warm"
-            return self.reply(200, {"type": "sprite_status"}, {"type": "sprite_stopped", "status": "warm_stopped"})
+        if op == "suspend":
+            box["status"] = "suspended"
+            return self.reply(200, {"type": "sprite_status"}, {"type": "sprite_stopped", "status": "suspended", "mode": "suspend"})
         if op == "start":
             box["status"] = "running"
             return self.reply(200, {"type": "sprite_resumed"})
@@ -135,37 +135,6 @@ class Cloud(http.server.BaseHTTPRequestHandler):
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Cloud)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 sprites_client.API = f"http://127.0.0.1:{server.server_port}/v1"
-
-# ---- 假家目录：写入先排队，flush() 才落盘，和真的文件服务一样
-home, staged = {}, []
-
-
-def home_request(path_qs, body=None, timeout=15):
-    url = urllib.parse.urlparse(path_qs)
-    path = urllib.parse.parse_qs(url.query).get("path", [""])[0]
-    if url.path == "/staged":
-        return json.dumps({"staged": [{"path": r["path"], "status": r["status"]} for r in staged]})
-    if url.path == "/write":
-        staged.append({**body, "status": "pending"})
-        return json.dumps({"staged_id": "1"})
-    if url.path == "/read":
-        return home[path].decode("utf-8", "replace")
-    names = {k[len(path) + 1:].split("/")[0] + ("/" if "/" in k[len(path) + 1:] else "") for k in home if k.startswith(path + "/")}
-    if not names:
-        raise shared_files.urllib.error.HTTPError(path_qs, 404, "no", None, None)
-    return json.dumps({"entries": sorted(names)})
-
-
-def flush():
-    for r in staged:
-        if r["status"] == "pending":
-            now, want = home.get(r["path"]), r.get("expected_sha256")
-            r["status"] = "conflict" if want and (now is None or shared_files.sha(now) != want) else "applied"
-            if r["status"] == "applied":
-                home[r["path"]] = r["content"].encode()
-
-
-home_client.request = home_request
 
 # ---- 1 没配好
 P = vm_sprites.SpritesProvider()
@@ -224,36 +193,15 @@ P.state("sandbox")
 check("看状态不叫醒它", [c[2] for c in calls], [""])
 check("睡着时来命令：自动醒，文件还在", (P.exec("sandbox", "cat keep || echo no; echo 1 > keep")["stdout"], P.stop("sandbox"), P.exec("sandbox", "cat keep")["stdout"]), ("no\n", None, "1\n"))
 
-# ---- 4 共享文件夹
-P.exec("sandbox", "echo v1 > shared/a.txt; mkdir -p shared/d; echo x > shared/d/b.txt; echo private > c.txt")
-check("命令改过的交回家目录的 workspace/，别的不交", sorted(r["path"] for r in staged), ["workspace/a.txt", "workspace/d/b.txt"])
-n = len(staged)
-P.exec("sandbox", "true")
-check("还在排队的不重复交太多、也不被旧内容盖掉", (box["dir"] / "shared/a.txt").read_text(), "v1\n")
-flush()
-n = len(staged)
-P.exec("sandbox", "true")
-check("落盘之后没变就不再交", len(staged), n)
-home["workspace/a.txt"] = b"from home\n"
-check("家目录改了：下一条命令就看得到", P.exec("sandbox", "cat shared/a.txt")["stdout"], "from home\n")
-check("被盖掉的那份留着", (box["dir"] / "shared-old/a.txt").read_text(), "v1\n")
-P.exec("sandbox", "echo cloud > shared/a.txt")
-home["workspace/a.txt"] = b"home again\n"
-flush()
-check("两边都改了：记冲突，不覆盖家目录", (staged[-1]["status"], home["workspace/a.txt"]), ("conflict", b"home again\n"))
-home["memory/secret.md"] = b"private"
-P.exec("sandbox", "true")
-check("家目录别的文件夹不出去", "secret" in "".join(p.name for p in box["dir"].rglob("*")), False)
-r = P.exec("sandbox", "ln -s /etc/passwd shared/link; head -c 300000 /dev/zero > shared/big.bin")
-check("链接不跟；太大的不交并说明", ("big.bin" in r["note"], any("link" in s["path"] or "big" in s["path"] for s in staged)), (True, False))
-check("不认往外跑的路径", [shared_files.safe(p) for p in ("../x", "/etc/x", "a/../b", "a\\b", ".git/x", "a/b.txt")], [False] * 5 + [True])
-flush()
-home_client.request = lambda *_a, **_k: (_ for _ in ()).throw(OSError("文件服务没开"))
-r = P.exec("sandbox", "echo ok")
-check("文件服务不在：命令照跑，说明没同步", (r["stdout"], "没有同步" in r["note"]), ("ok\n", True))
-check("文件服务不在：不睡，免得丢改动", "先不睡" in (P.stop("sandbox") or ""))
-home_client.request = home_request
-(box["dir"] / "shared/big.bin").unlink()
+# ---- 4 机器是沙箱的家：不搬文件，不管它什么时候睡
+calls.clear()
+P.exec("sandbox", "echo v1 > a.txt")
+check("一条命令就是一次请求，没有搬运", [c[2] for c in calls], ["exec"])
+check("睡眠用平台默认的，建机时不传", sorted(box["made"]["config"]), ["max_cpus", "max_ram_gb"])
+P.stop("sandbox")
+P._ready.clear()   # 换了一个后端副本
+calls.clear()
+check("睡过、换了副本：按名字取回同一台，文件还在，没有重建", (P.exec("sandbox", "cat a.txt")["stdout"], [c for c in calls if c[:2] == ("POST", "")]), ("v1\n", []))
 
 # ---- 5 留底、恢复、复制
 P.exec("sandbox", "printf '牛奶 鸡蛋 面包' > 清单")
@@ -267,9 +215,6 @@ h = P.fork("sandbox", P.fork_handle("fork-12345678"))
 P.exec(h, "rm 清单")
 check("复制的那台删了，原来那台还在", (P.exec(h, "ls 清单")["exit"] != 0, P.exec("sandbox", "cat 清单")["stdout"]), (True, "牛奶 鸡蛋 面包"))
 check("复制的那台也有出网规则和花费上限", (boxes["hatch-sandbox-12345678"]["rules"], boxes["hatch-sandbox-12345678"]["cap"]), (vm_sprites.egress_rules(), 500))
-n = len(staged)
-P.exec(h, "echo t > shared/from-fork.txt")
-check("复制的那台不往家目录交", len(staged), n)
 check("刚复制出来是停着的，也算能用", "error" in P.probe(h), False)
 P.destroy_fork(h)
 check("删两次都算成功；没了就不会偷偷重建", (P.destroy(h), bool(raises(lambda: P.exec(h, "true"))), "hatch-sandbox-12345678" in boxes), (None, True, False))

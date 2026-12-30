@@ -100,7 +100,9 @@ def drill_sprites():
         step("stop 停机", stop_main, p)
         step("start 开机", start_main, p)
         step("停机/开机后文件在", small_file_intact, p, base)
+        step("装一个包、写一个文件", install_and_write, p)
         step("闲置自己停、来命令自己醒", idle_stop_and_wake, p)
+        step("睡过之后包和文件都还在", package_and_file_survive, p)
 
         checkpoint = step("checkpoint", p.checkpoint, MAIN, "drill baseline")["id"]
         print(f"# 检查点 id={checkpoint}")
@@ -178,6 +180,19 @@ def idle_stop_and_wake(p):
     status, t1 = p.probe(MAIN).get("status"), time.monotonic()
     alive = p.exec(MAIN, "kill -0 $(cat /workspace/pid) 2>/dev/null && echo alive || echo gone")["stdout"].strip()
     return f"闲置 {slept:.0f} 秒后停（{status}），下一条命令 {time.monotonic() - t1:.1f} 秒出结果，停之前的后台进程：{alive}"
+
+
+def install_and_write(p):
+    r = p.exec(MAIN, "python3 -m venv /workspace/venv && /workspace/venv/bin/pip install -q cowsay==6.1 "
+                     "&& echo 'home is here' > /workspace/note.txt", timeout=120)
+    expect(r["exit"] == 0, f"没装上：{r}")
+    return "cowsay 6.1 与 note.txt"
+
+
+def package_and_file_survive(p):
+    r = p.exec(MAIN, "/workspace/venv/bin/python -c 'import cowsay, importlib.metadata as m; print(m.version(\"cowsay\"))'; cat /workspace/note.txt")
+    expect(r["stdout"].split("\n")[:2] == ["6.1", "home is here"], f"不在了：{r}")
+    return "包能导入，文件内容没变"
 
 
 def timeout_kills(p):

@@ -1,25 +1,24 @@
 """Sprites provider：云端的一台整机，经官方 HTTP 接口用（sprites_client.py）。对照与实测见 docs/sprites-comparison.md。
 
-- 命令：每条独立，从 /workspace 开始；时限由云端执行，到点真停掉。
-- 睡与醒：闲置 30 秒平台自己停（只留文件，进程不留），下一条命令自动叫醒，不用先开机。
+- 机器是沙箱的家：按名字取那一台，没有才建。工作区就在它自己的盘上，睡了醒了都在，不搬进搬出。
+- 睡与醒归平台：闲置多久睡、睡时留什么，都用平台默认的；命令来了自动醒。这里没有计时、保活。
 - 留底与恢复：平台的检查点，整台机器的文件都在里面。复制：从检查点另开一台。
-- 共享文件夹：/workspace/shared ⇄ 家目录 workspace/（shared_files.py）。平台自己睡时不打招呼，
-  所以不等「睡前」，每条命令跑完就交回去。
+- 命令：每条独立，从 /workspace 开始；时限由云端执行，到点真停掉。
 - 出网：和本机出口门同一份白名单，由平台在机器外面执行。没核对过白名单的机器不跑命令。
 """
 import base64
 import contextlib
+import hashlib
 import json
 import os
 import re
 import time
 import urllib.parse
 
-from agent import shared_files, sprites_client as api
+from agent import sprites_client as api
 from agent.vm_base import VMProvider
 
 WORKDIR = "/workspace"
-SHARED = f"{WORKDIR}/shared"
 MAX_OUTPUT = 8000          # 每路最多给回多少字，与本地沙箱一致
 _KEEP_BYTES = 256 * 1024   # 收输出时每路最多留多少，免得刷屏的命令撑爆内存
 _ARG_MAX = 8000            # 接口每个参数最多 8192 字节，再长改用脚本文件
@@ -127,8 +126,7 @@ class SpritesProvider(VMProvider):
                 api.call("POST", "/sprites", {
                     "name": name, "start": False, "labels": ["hatch"], "url_settings": {"auth": "sprite"},
                     "config": {"max_cpus": int(os.environ.get("SPRITES_CPUS", "1")),
-                               "max_ram_gb": float(os.environ.get("SPRITES_RAM_GB", "1")),
-                               "auto_idle": "warm", "idle_timeout_ms": 30000}}, timeout=180)
+                               "max_ram_gb": float(os.environ.get("SPRITES_RAM_GB", "1"))}}, timeout=180)
             except api.SpritesError as exc:
                 if exc.code != "already_exists":   # 别的副本刚建好：接着往下核对
                     raise
@@ -157,7 +155,7 @@ class SpritesProvider(VMProvider):
         have = api.call("GET", api.sprite(name, "/policy/network")) or {}
         if not _same_rules(have.get("rules"), egress_rules()):
             api.call("POST", api.sprite(name, "/policy/network"), {"rules": egress_rules()}, timeout=120)
-        r = self._run(name, ["sh", "-c", f"mkdir -p {SHARED} && chown sprite {WORKDIR} {SHARED}"], 30, user="root", dir_="/")
+        r = self._run(name, ["sh", "-c", f"mkdir -p {WORKDIR} && chown sprite {WORKDIR}"], 30, user="root", dir_="/")
         if r["exit"] != 0:
             raise RuntimeError(f"云端机器的工作文件夹没建成：{r['stderr'][:200]}")
         self._ready[name] = time.monotonic()
@@ -172,15 +170,11 @@ class SpritesProvider(VMProvider):
         return None
 
     def stop(self, cell: str) -> str | None:
-        """睡下：只留文件，进程都停。睡前把共享文件夹再交一次（后台程序可能又改过）。"""
+        """让平台现在就睡，和它闲置时自己睡是同一种睡法。文件本来就在它的盘上，没有要收尾的。"""
         try:
             if self.state(cell) in ("absent", "sleeping"):
                 return None
-            shared_files.hand_back(self, self.resolve(cell), SHARED, shared_files.snapshot())
-        except Exception as exc:
-            return f"共享文件夹没有交回来，先不睡：{exc}"[:300]
-        try:
-            _drain(api.stream("POST", api.sprite(self.resolve(cell), "/stop"), {}, timeout=120), "sprite_stopped")
+            _drain(api.stream("POST", api.sprite(self.resolve(cell), "/suspend"), {}, timeout=120), "sprite_stopped")
         except RuntimeError as exc:
             return str(exc)
         return None
@@ -240,12 +234,12 @@ class SpritesProvider(VMProvider):
     def _argv(self, name: str, cmd: str) -> list[str]:
         if len(cmd.encode()) <= _ARG_MAX:
             return ["bash", "-lc", cmd]
-        path = f"/tmp/hatch-{shared_files.sha(cmd.encode())[:16]}.sh"
+        path = f"/tmp/hatch-{hashlib.sha256(cmd.encode()).hexdigest()[:16]}.sh"
         self.put(name, path, cmd.encode())
         return ["bash", "-l", path]
 
     def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15) -> dict:
-        """session 不起作用：每条命令独立，cwd 和变量不保留。返回里的 note 是要一起告诉用户的话。"""
+        """session 不起作用：每条命令独立，cwd 和变量不保留。"""
         name = self.resolve(cell)
         try:
             self._make_ready(cell)
@@ -253,26 +247,9 @@ class SpritesProvider(VMProvider):
             if exc.status != 404 or cell != "sandbox":
                 raise
             self.create(cell)   # 主机器第一次用时才建；复制出来的没了就是没了
-        notes, home = [], None
-        if cell == "sandbox":   # 复制出来的那台是拿来试的，不往家目录交东西
-            try:
-                home = shared_files.snapshot()
-                before = shared_files.bring(self, name, SHARED, home)
-                if home.skipped:
-                    notes.append("这些文件搬不到云端（不是文本或太大太多）：" + "、".join(home.skipped[:5]))
-            except Exception as exc:
-                home = None
-                notes.append(f"家目录的共享文件夹这次没有同步：{exc}"[:200])
         r = self._run(name, self._argv(name, cmd), timeout)
         r.pop("raw")
-        if home is not None:
-            try:
-                left = shared_files.hand_back(self, name, SHARED, home, before)
-                if left:
-                    notes.append("这些文件没有交回家目录（不是文本或太大太多）：" + "、".join(left[:5]))
-            except Exception as exc:
-                notes.append(f"共享文件夹里改过的文件没有交回家目录：{exc}"[:200])
-        return {**r, "note": "；".join(notes)} if notes else r
+        return r
 
     # -- 在机器里做的小活：不给用户看，出错就抛 --
     def must(self, name: str, argv: list[str], user: str = "") -> str:
@@ -322,7 +299,7 @@ class SpritesProvider(VMProvider):
                 for c in rows]
 
     def restore(self, cell: str, checkpoint_id: str) -> dict:
-        """整台退回去。共享文件夹属于家目录，不跟着退：下一条命令会按家目录的再拿一份。"""
+        """整台退回去，留底之后的改动全没了。"""
         name = self.resolve(cell)
         _drain(api.stream("POST", api.sprite(name, "/restore"), {"id": checkpoint_id}, timeout=300), "restore")
         self._ready.pop(name, None)

@@ -40,8 +40,7 @@ def _said(r: dict) -> str:
 
 def _exec_error(r: dict) -> str:
     """沙箱回了 error 又带着已有输出（超时、会话忙）时，把原因写进结果，别只剩 exit=None。"""
-    return ((f"\n[没有正常跑完：{r['error']}]" if r.get("error") else "")
-            + (f"\n[注意：{r['note']}]" if r.get("note") else ""))
+    return f"\n[没有正常跑完：{r['error']}]" if r.get("error") else ""
 
 
 @tool
@@ -54,7 +53,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout
     main = 沙箱（默认；隔离的执行面，独立网络，碰不到密钥与家目录）；
     host = 用户自己的 Mac（不在沙箱里，从专用文件夹 /Users/Shared/hatch-workspace 开始，每条新命令系统会先请用户批准；
     每条命令各自独立，cwd、变量、后台进程都不保留）；cloud = 云端机器（从 /workspace 开始，每条命令独立，cwd、变量不保留；
-    其中 /workspace/shared 就是家目录的 workspace/ 文件夹，两边自动同步，家目录的其余部分它看不见）。换端用 switch_compute。
+    文件和装好的包都在它自己的盘上，睡了醒了都在；它看不见家目录）。换端用 switch_compute。
     timeout 是最多跑几秒，默认 15，最长 120；估计要跑更久才加大，要用户批准的会写在卡上。
     session 只对沙箱有意义，是这条对话自己的持久会话：同一 session 里
     cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
@@ -158,7 +157,7 @@ def _awake_then(env: str, fn, *args) -> dict:
 def create_checkpoint(target: str, name: str = "", env: Where = "main") -> str:
     """给一个环境建检查点（存档），以后可用 restore_checkpoint 回到这个时间点。
     target=sandbox：这条对话用的那台机器（沙箱是 /workspace 与技能库 /skills，云端是整台机器的文件）；target=home：家目录。
-    只存文件，不存运行中的进程。name 是可选的说明。做有风险的改动前先建一个。"""
+    只存文件，不存运行中的进程。name 是可选的说明。做有风险的改动（删文件、批量改、升级或卸载包）前先建一个。"""
     if target not in CHECKPOINT_TARGETS:
         return "target 只能是 sandbox 或 home。"
     r = _awake_then(env, vmops.checkpoint, name) if target == "sandbox" else _home_checkpoints(obj={"name": name})
@@ -197,8 +196,9 @@ def list_checkpoints(target: str = "") -> str:
               else "target 只能是 sandbox 或 home。", pin=_pin_target)
 def restore_checkpoint(target: str, checkpoint_id: str, env: Where = "main") -> str:
     """把一个环境恢复到某个检查点。破坏性操作：检查点之后的改动全部丢失；
-    target=sandbox 时沙箱里所有会话和进程也会被停掉。只在用户明确要求回滚时用，
-    checkpoint_id 从 list_checkpoints 取。另一个环境不受影响。"""
+    target=sandbox 时沙箱里所有会话和进程也会被停掉。只在用户明确要求回滚时用；
+    唯一的例外是云端：你自己刚搞砸了、而且动手前刚留过底，可以退回那一份，再照实告诉用户退回了什么。
+        checkpoint_id 从 list_checkpoints 取。另一个环境不受影响。"""
     r = (_awake_then(env, vmops.restore, checkpoint_id) if target == "sandbox" else
          _home_checkpoints(f"/{urllib.parse.quote(checkpoint_id, safe='')}/restore", {}))
     if "error" in r:

@@ -17,7 +17,7 @@ export type Compute = {
 const HINT: Record<string, string> = {
   sandbox: "命令在沙箱里跑，碰不到你的 Mac",
   host: "命令在你的 Mac 上跑、不在沙箱里，用单独的低权限账号，每条新命令都要你先批准",
-  cloud: "命令在云端机器上跑，碰不到你的 Mac",
+  cloud: "命令在云端机器上跑，碰不到你的 Mac；文件一直留在那台机器上",
 };
 const MACHINE = {
   running: "运行中，闲置 30 秒自动休眠",
@@ -88,7 +88,7 @@ export function ComputeSwitch({ threadId, compute, stale, onSwitched }: {
         ))}
       </div>
       <div className="text-ink-tertiary text-[11px] leading-4">
-        {current ? `${HINT[current]}。各端的文件互相看不见，也不同步${current === "cloud" ? "；只有 /workspace/shared 和家目录的 workspace 文件夹相通" : ""}。` : stale ? "读取中…" : "这条对话不能切换。"}
+        {current ? `${HINT[current]}。各端的文件互相看不见，也不同步。` : stale ? "读取中…" : "这条对话不能切换。"}
       </div>
       {current === "cloud" && compute.machine && (
         <div data-testid="cloud-machine" data-state={compute.machine} className="flex items-center gap-2 text-[11px] leading-4">
