@@ -73,6 +73,8 @@ _selected: VMProvider | None = None
 _host = ConnectorProvider()
 _cloud_checked: tuple[float, str] = (0.0, "")   # (什么时候查的, 不能用的原因)
 CLOUD_CHECK_S = 300        # 能用时多久再问一次
+_cloud_seen: tuple[float, str] = (0.0, "")   # (什么时候看的, 云端机器的状态)
+CLOUD_LOOK_S = 3
 CLOUD_RETRY_S = 20         # 不能用时多久再问一次
 
 
@@ -138,6 +140,22 @@ def missing(compute: str) -> str:
         why = sprites_provider().missing()
         _cloud_checked = (time.monotonic(), why)
     return why
+
+
+def cloud_state() -> str:
+    """云端主机器：running / sleeping / absent / unknown。只看，不会叫醒它；面板每秒都来问，记几秒。"""
+    global _cloud_seen
+    at, state = _cloud_seen
+    if not at or time.monotonic() - at > CLOUD_LOOK_S:
+        state = sprites_provider().state("sandbox")
+        _cloud_seen = (time.monotonic(), state)
+    return state
+
+
+def cloud_sleep() -> str | None:
+    global _cloud_seen
+    _cloud_seen = (0.0, "")
+    return sprites_provider().stop("sandbox")
 
 
 def machine_of(env: str) -> tuple[VMProvider, str]:

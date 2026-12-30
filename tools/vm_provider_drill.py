@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """VM provider 层验收：只经 provider 接口（agent.vmprovider）操作 cell，
-不直接碰 docker / compose / fly——与上层（agent/vmops.py）调用 provider 的是同一条路径。
+不直接碰 docker / compose / 云端接口——与上层（agent/vmops.py）调用 provider 的是同一条路径。
 
 模式：
   sprites       VM_BACKEND=sprites 全流程：建机 → exec → 写/读文件 →
-                冷停/启动验持久 → 检查点/恢复验 → 冷停下恢复 →
-                fork 验独立 → 销毁零残留。每步计时。会产生云费用。
+                停机/启动验持久 → 检查点/恢复验 → 停机下恢复 →
+                fork 验独立 → 销毁零残留。每步计时。会产生云费用。要先在 agent-backend/.env 填 SPRITES_TOKEN。
   graph-sprites 经 agent/vmops.py 走主链路（授权 → 审计 → provider）：
                 执行、技能、建检查点、恢复，证明接线真的通到 provider。
   local         默认后端冒烟：probe/exec/文件分块进出/检查点建+列/
@@ -95,16 +95,19 @@ def drill_sprites():
         step("write_file", write_files, p, base, big)
         step("read_file 小文件", small_file_intact, p, base)
         step("read_file 100KB", big_file_intact, p, base, big)
-        step("stop 冷停", stop_main, p)
-        step("start 冷启", start_main, p)
-        step("冷停/启后文件在", small_file_intact, p, base)
+        step("时限到了真停", timeout_kills, p)
+        step("出网规则", egress_enforced, p)
+        step("stop 停机", stop_main, p)
+        step("start 开机", start_main, p)
+        step("停机/开机后文件在", small_file_intact, p, base)
+        step("闲置自己停、来命令自己醒", idle_stop_and_wake, p)
 
         checkpoint = step("checkpoint", p.checkpoint, MAIN, "drill baseline")["id"]
         print(f"# 检查点 id={checkpoint}")
         step("破坏", damage_files, p, base)
         step("restore", p.restore, MAIN, checkpoint)
         step("恢复验真", files_restored, p, base, big)
-        step("冷停恢复", restore_while_stopped, p, base, checkpoint)
+        step("停机恢复", restore_while_stopped, p, base, checkpoint)
 
         step("fork 自检查点", p.fork, MAIN, fork, checkpoint)
         step("fork 验真+独立", fork_is_independent, p, fork, base)
@@ -155,13 +158,42 @@ def big_file_intact(p, base, big):
 
 
 def stop_main(p):
-    expect(p.stop(MAIN) is None and "error" in p.probe(MAIN), "停后 probe 仍显示就绪")
-    return f"probe status={p.probe(MAIN).get('status')}"
+    expect(p.stop(MAIN) is None and p.state(MAIN) == "sleeping", "停后仍显示运行中")
+    return f"平台状态={p.probe(MAIN).get('status')}"
 
 
 def start_main(p):
-    expect(p.start(MAIN) is None and "error" not in p.probe(MAIN), "启动后 probe 未就绪")
-    return "probe 就绪"
+    expect(p.start(MAIN) is None and p.state(MAIN) == "running", "启动后没有在运行")
+    return "运行中"
+
+
+def idle_stop_and_wake(p):
+    """什么都不做，等平台自己停；再来一条命令，看它自己醒。"""
+    p.exec(MAIN, "nohup sleep 3000 >/dev/null 2>&1 & echo $! > /workspace/pid")
+    t0 = time.monotonic()
+    while p.state(MAIN) != "sleeping":
+        expect(time.monotonic() - t0 < 180, f"180 秒还没停，状态 {p.state(MAIN)}")
+        time.sleep(5)
+    slept = time.monotonic() - t0
+    status, t1 = p.probe(MAIN).get("status"), time.monotonic()
+    alive = p.exec(MAIN, "kill -0 $(cat /workspace/pid) 2>/dev/null && echo alive || echo gone")["stdout"].strip()
+    return f"闲置 {slept:.0f} 秒后停（{status}），下一条命令 {time.monotonic() - t1:.1f} 秒出结果，停之前的后台进程：{alive}"
+
+
+def timeout_kills(p):
+    r = p.exec(MAIN, "echo part; sleep 20; touch /workspace/late", timeout=3)
+    expect(r["timed_out"] and r["stdout"] == "part\n", f"没按时限停：{r}")
+    time.sleep(20)
+    expect(p.exec(MAIN, "test ! -e /workspace/late")["exit"] == 0, "命令没有真的停掉")
+    return "3 秒停掉，后半截没有跑"
+
+
+def egress_enforced(p):
+    r = p.exec(MAIN, "curl -sS -m 10 -o /dev/null -w '%{http_code}\\n' https://pypi.org/; "
+                     "curl -sS -m 10 https://example.org/ >/dev/null 2>&1 && echo open || echo blocked; "
+                     "timeout 8 bash -c '</dev/tcp/1.1.1.1/22' 2>/dev/null && echo open || echo blocked", timeout=60)
+    expect(r["stdout"].split() == ["200", "blocked", "blocked"], f"出网规则不对：{r}")
+    return "白名单里的通，白名单外的域名和直连 IP 都不通"
 
 
 def damage_files(p, base):
@@ -181,11 +213,11 @@ def restore_while_stopped(p, base, checkpoint):
     expect(err is None, f"stop 失败：{err}")
     try:
         p.restore(MAIN, checkpoint)
-        how = "冷停状态下直接 restore 成功"
+        how = "停机状态下直接 restore 成功"
     except Exception:
         p.start(MAIN)
         p.restore(MAIN, checkpoint)
-        how = "冷停下 restore 不行，先 start 再 restore 成功"
+        how = "停机下 restore 不行，先 start 再 restore 成功"
     expect(p.start(MAIN) is None, "start 失败")
     small_file_intact(p, base)
     return how

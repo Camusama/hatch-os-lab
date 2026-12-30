@@ -216,6 +216,10 @@ async def sleep_vm(req: Request):
     return await _json_with_status(arch_status.hibernate)
 
 
+async def sleep_cloud(req: Request):
+    return await _json_with_status(arch_status.sleep_cloud, req.query_params.get("thread", ""))
+
+
 # 顺序有含义：/hub/tasks/stream 这类固定路径要排在同前缀的带参数路径之前
 ROUTES = [
     # 主对话（没有就建）+ 定时任务的对话 + 所有侧聊
@@ -273,6 +277,7 @@ ROUTES = [
     Route("/hub/arch/info", get_arch_info, methods=["GET"]),
     # 立刻让 VM 走正式休眠流程；有活在跑时 409
     Route("/hub/arch/vm/sleep", sleep_vm, methods=["POST"]),
+    Route("/hub/arch/cloud/sleep", sleep_cloud, methods=["POST"]),
 ]
 
 

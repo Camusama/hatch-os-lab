@@ -104,6 +104,7 @@ def arch_status(tid: str = "") -> dict:
     act = _activity(tid)
     return {"vm": {**vm, "recent": act["vm"]},
             "compute": {"current": act["compute"], "options": computes.options(),
+                        "machine": vmprovider.cloud_state() if act["compute"] == "cloud" else None,
                         "recent": {"host": act["host"], "cloud": act["cloud"]}},
             "fs": {**_fs(), "recent": act["fs"]}}
 
@@ -118,6 +119,19 @@ def _busy() -> str | None:
     if any(dt.datetime.fromisoformat(r["updated_at"]) >= cutoff for r in rows):
         return "有对话正在回复，等它说完再休眠。"
     return None
+
+
+def sleep_cloud(tid: str) -> tuple[dict, int]:
+    """界面上让云端机器睡下。平台闲置 30 秒自己也会停，这只是提前。"""
+    try:
+        why = vmprovider.missing("cloud") or _busy()
+        if why:
+            return {"error": why}, 409
+        err = vmprovider.cloud_sleep()
+    except Exception as exc:
+        _log.warning("让云端机器休眠失败：%s: %s", type(exc).__name__, exc)
+        return {"error": "休眠没有成功：后台暂时连不上。"}, 503
+    return ({"error": f"休眠没有成功：{err}"}, 502) if err else (arch_status(tid), 200)
 
 
 def hibernate() -> tuple[dict, int]:

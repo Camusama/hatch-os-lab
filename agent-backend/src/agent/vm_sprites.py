@@ -203,9 +203,9 @@ class SpritesProvider(VMProvider):
                 return out
 
     # -- 命令 --
-    def _run(self, name: str, argv: list[str], timeout: int, user: str = "", dir_: str = WORKDIR) -> dict:
+    def _run(self, name: str, argv: list[str], timeout: int, user: str = "", dir_: str = "") -> dict:
         """跑一条，收输出。连接断了不重跑：可能已经跑过了。"""
-        body = {"argv": argv, "dir": dir_, "timeout_ms": timeout * 1000}
+        body = {"argv": argv, "dir": dir_ or WORKDIR, "timeout_ms": timeout * 1000}
         if user:
             body["user"] = user
         got, full = {"stdout": "", "stderr": ""}, False

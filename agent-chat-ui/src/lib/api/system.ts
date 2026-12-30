@@ -108,3 +108,6 @@ export const switchCompute = (tid: string, compute: string) =>
 export const loadArchInfo = <T>() =>
   api<T>("hub/arch/info", { timeoutMs: 20000 });
 export const sleepVm = () => api("hub/arch/vm/sleep", { method: "POST" });
+/** 云端机器停下来要几秒，睡前还要把共享文件夹交回来 */
+export const sleepCloud = (tid: string | null) =>
+  api(`hub/arch/cloud/sleep${tid ? `?thread=${seg(tid)}` : ""}`, { method: "POST", timeoutMs: 150000 });
