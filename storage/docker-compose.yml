@@ -13,6 +13,8 @@ services:
       HOME_API_TOKEN: ${HOME_API_TOKEN:?}
       HOME_API_LISTEN: 127.0.0.1:18083   # Colima 会原样转到 Mac 的 127.0.0.1:18083
       SANDBOX_API_LISTEN: 127.0.0.1:18084   # 沙箱自己的文件，同样原样转到 Mac
+      MICROVM_API_LISTEN: 127.0.0.1:18085   # Sandbox（微型虚拟机）的用户目录，数据直接在 R2
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:?}     # 签临时凭证要用
       HOME_R2_SNAPSHOT_HOURS: ${HOME_R2_SNAPSHOT_HOURS:-24}
       VOL: home-prod
       DEV: /dev/nbd0

@@ -22,6 +22,7 @@ dependencies = [
     "pypdfium2>=5.16",   # 读上传的 PDF，见 attachments.py
     "pillow>=12",
     "sse-starlette<4",  # langgraph-api 的流式响应用它，上限跟它的声明走
+    "e2b>=2.68,<3",
 ]
 
 [tool.setuptools.packages.find]
