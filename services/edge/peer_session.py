@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import threading
 import time
 
 import transport
@@ -9,43 +10,54 @@ from upstream import AUTHD, PEERS, UpstreamDenied, call, sign
 
 TICKET_SPARE_S = 20   # 准入票剩余时间不到这么多就重新领
 
-_sessions = {}  # peer 名 -> 已建立的会话 {"key", "session_id", "seq"（发）, "rseq"（收）}
+BUSY_WAIT_S = 10      # 前面的问题还没答完时最多等这么久，和单次提问的时限一样
+
+_sessions = {}  # peer 名 -> 已建立的会话 {"ask_key", "reply_key", "session_id", "seq"（发）, "rseq"（收）}
 _tickets = {}   # 连接名 -> 准入票缓存（到期前复用）
+_locks = {name: threading.Lock() for name in PEERS}
 
 
 def ask(name, text):
-    """问 peer 一句话，返回给调用方的整个对象。"""
-    if name not in _sessions:
-        _handshake(name)
+    """问 peer 一句话，返回给调用方的整个对象。同一个 peer 一次只问一句：
+    取序号、加密、发送、收回答要一口气做完，peer 只收正好下一号的帧，乱序会被当成重放。"""
+    if not _locks[name].acquire(timeout=BUSY_WAIT_S):
+        raise UpstreamDenied(503, {"error": f"{name} is still answering an earlier question"})
     try:
-        answer = _send_question(name, text)
-    except (UpstreamDenied, ConnectionResetError) as e:
-        if isinstance(e, UpstreamDenied) and e.code != 403:
-            raise
-        # peer 重启过（含休眠后被唤醒）、会话没了：重新握手再试一次。
-        # peer 对不认识的会话是静默断连，不是回 403，所以两种都要认
-        _handshake(name)
-        answer = _send_question(name, text)
-    session = _sessions[name]
-    session["seq"] += 1
-    plain = transport.aead_decrypt(session["key"], answer["frame"])
-    if int(answer["frame"]["seq"]) != session["rseq"]:
-        raise UpstreamDenied(502, {"error": "reply sequence mismatch"})
-    session["rseq"] += 1
-    return {f"{name}_reply": json.loads(plain)["reply"],
-            "via": "peer-transport(encrypted) -> sentinel -> hostsvc"}
+        if name not in _sessions:
+            _handshake(name)
+        try:
+            reply = _exchange(name, text)
+        except (UpstreamDenied, ConnectionResetError) as e:
+            if isinstance(e, UpstreamDenied) and e.code != 403:
+                raise
+            # peer 重启过（含休眠后被唤醒）、会话没了：重新握手再试一次。
+            # peer 对不认识的会话是静默断连，不是回 403，所以两种都要认
+            _handshake(name)
+            reply = _exchange(name, text)
+    finally:
+        _locks[name].release()
+    return {f"{name}_reply": reply, "via": "peer-transport(encrypted) -> sentinel -> hostsvc"}
 
 
-def _send_question(name, text):
-    session = _sessions[name]
-    frame = transport.aead_encrypt(session["key"], session["seq"],
+def _exchange(name, text):
+    """一问一答。会话先取出来，全程顺利才放回去：中途哪一步失败，都说不准对方收没收到，
+    这套密钥和序号就不再用，下次重新握手。"""
+    session = _sessions.pop(name)
+    frame = transport.aead_encrypt(session["ask_key"], session["seq"],
                                    json.dumps({"text": text}).encode())
-    return call(PEERS[name] + "/transport/msg",
-                {"session_id": session["session_id"], "frame": frame})
+    answer = call(PEERS[name] + "/transport/msg",
+                  {"session_id": session["session_id"], "frame": frame})["frame"]
+    if int(answer["seq"]) != session["rseq"]:
+        raise UpstreamDenied(502, {"error": "reply sequence mismatch"})
+    reply = json.loads(transport.aead_decrypt(session["reply_key"], answer))["reply"]
+    session["seq"] += 1
+    session["rseq"] += 1
+    _sessions[name] = session
+    return reply
 
 
 def _handshake(name):
-    """出示准入票和 authd 签的证明，换来会话密钥；对方回的 MAC 证明它也算出了同一把。"""
+    """出示准入票和 authd 签的证明，换来会话密钥；对方回的 MAC 证明它也算出了同样的两把。"""
     connection = f"{name}-link"
     priv, pub = transport.new_ephemeral()
     nonce_i = transport.new_nonce()
@@ -58,12 +70,13 @@ def _handshake(name):
     shared = transport.shared_bytes(priv, hello["e_pub"])
     transcript = transport.transcript_of(connection, pub, nonce_i,
                                          hello["e_pub"], hello["nonce_r"])
-    key = transport.hkdf(shared, transcript.encode())
-    expected = hmac.new(key, ("resp|" + hello["session_id"]).encode(),
+    ask_key, reply_key = transport.session_keys(shared, transcript)
+    expected = hmac.new(reply_key, ("resp|" + hello["session_id"]).encode(),
                         hashlib.sha256).hexdigest()
     if not hmac.compare_digest(expected, hello.get("mac", "")):
         raise UpstreamDenied(502, {"error": "transport handshake MAC mismatch"})
-    _sessions[name] = {"key": key, "session_id": hello["session_id"], "seq": 0, "rseq": 0}
+    _sessions[name] = {"ask_key": ask_key, "reply_key": reply_key,
+                       "session_id": hello["session_id"], "seq": 0, "rseq": 0}
 
 
 def _get_ticket(connection):

@@ -1,14 +1,16 @@
 """Peer Transport（生产级原语版，2026-12-25 升级）。
 
 握手与原图同构：临时密钥交换 → 转录哈希绑定连接名/双方临时公钥/
-双方 nonce → HKDF 派生会话密钥 → 逐帧 AEAD + 序号防重放；准入票
+双方 nonce → HKDF 按方向派生两把会话密钥 → 逐帧 AEAD + 序号防重放；准入票
 与 authd 的 HMAC 成绩单证明在 app 层校验（不在本模块）。
 
 算法（全部是标准生产原语，经 cryptography 库）：
 - 密钥交换：X25519（临时密钥，公钥以 base64 进线协议）
 - KDF：HKDF-SHA256（盐取转录哈希摘要，与旧版一致）
-- AEAD：AES-256-GCM，nonce = 序号的 96-bit 大端编码（每密钥下
-  序号唯一，满足 GCM 的 nonce 唯一性要求），序号同时作 AAD 绑定
+- AEAD：AES-256-GCM，nonce = 序号的 96-bit 大端编码，序号同时作 AAD 绑定。
+  同一把密钥下序号不能重复，靠三条一起保证：问和答各用一把密钥、各计各的序号
+  （两边都从 0 数，共用一把就会撞）；取序号到发出去这一段由调用方加锁；
+  发送失败就丢掉整个会话重新握手，不拿旧序号再发
 
 仍声明的教学简化：
 - 未做 ML-KEM-768 后量子混合（本容器的 cryptography 不含 ML-KEM；
@@ -49,6 +51,12 @@ def hkdf(secret, info, length=32):
         out += block
         counter += 1
     return out[:length]
+
+
+def session_keys(shared, transcript):
+    """一次握手派生两把密钥：(提问方 → 回答方, 回答方 → 提问方)。"""
+    return (hkdf(shared, f"{transcript}|i2r".encode()),
+            hkdf(shared, f"{transcript}|r2i".encode()))
 
 
 def transcript_of(connection, e_init, nonce_i, e_resp, nonce_r):

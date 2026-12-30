@@ -70,7 +70,7 @@
 | 4 | Peer cell（每对话一个） | `hatch-peer-bob`、`hatch-peer-alice` 两个容器 | ● | 各自独立网络（peerzone / peerzone2）、独立 share/mail 卷、只读根等硬化；原图是「来一个对话现造一个」，这里是预置两个（控制器现造未做） |
 | 5 | Peer 的两条单行道 | peer 只能经 edge/sentinel 转发提议与发信，无直连 runtime 的路由 | ◐ | 用 HTTP 经 sentinel 转发近似 SEQPACKET socketpair 的「提议→审查→放行」语义，通道技术不同 |
 | 6 | Peer → authd 无路 | 网络分区：peer 所在网络到不了 authd，探针实测 unreachable | ● | `demo.sh` 六个负面对照实验逐项验证「没有路」 |
-| 7 | 混合 Noise + ML-KEM + AES-GCM | edge/peer 的 `transport.py`：X25519 + HKDF-SHA256 + AES-256-GCM（cryptography 库） | ◐ | 标准原语、握手形状（票据+证明+序列）都在；没有混入 ML-KEM 后量子那一半 |
+| 7 | 混合 Noise + ML-KEM + AES-GCM | edge/peer 的 `transport.py`：X25519 + HKDF-SHA256（问、答各派生一把密钥）+ AES-256-GCM（cryptography 库） | ◐ | 标准原语、握手形状（票据+证明+序列）都在；没有混入 ML-KEM 后量子那一半 |
 | 8 | 对陌生人沉默 | 未知 connection / 坏证明 / 未知会话 → 零字节回应 | ● | M4 实测 |
 | 9 | BPF 只许 :443 | 对外只发布 edge 一个端口（:18088） | ◐ | 效果近似（对外面只有一个海关），没有真 BPF 程序 |
 | 10 | authd 按连接密钥、无读出接口 | `hatch-authd`：连接密钥按连接分开（bob-link / alice-link）；只有验签/兑换面，无任何返回明文的 API | ● | 撤销是**即时查**（比原图 2.5 分钟节奏更严，故意的不同，已在此注明） |

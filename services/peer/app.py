@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -30,7 +31,8 @@ REQUIRE_TRANSPORT = os.environ.get("PEER_REQUIRE_TRANSPORT") == "1"
 MAIL = "/mail"  # 自己的信箱卷（可写）；/share 是主人共享给它的文件，只读
 RECEIVED = os.path.join(MAIL, "received.log")
 SENTINEL_TOKEN = os.environ.get("SENTINEL_TOKEN", "")   # 本 cell 的身份口令，sentinel 凭它认人
-SESSIONS = {}  # session_id -> {"key": bytes, "expect_seq": int, "reply_seq": int}
+# session_id -> {"ask_key"（问）, "reply_key"（答）, "expect_seq", "reply_seq", "lock"（动序号时拿着）}
+SESSIONS = {}
 
 
 class UpstreamDenied(Exception):
@@ -118,10 +120,11 @@ class Handler(JsonHandler):
         shared = transport.shared_bytes(priv, data["e_pub"])
         transcript = transport.transcript_of(CONNECTION, data["e_pub"],
                                              data["nonce_i"], pub, nonce_r)
-        key = transport.hkdf(shared, transcript.encode())
+        ask_key, reply_key = transport.session_keys(shared, transcript)
         session_id = transcript[:16]
-        SESSIONS[session_id] = {"key": key, "expect_seq": 0, "reply_seq": 0}
-        mac = hmac.new(key, ("resp|" + session_id).encode(), hashlib.sha256).hexdigest()
+        SESSIONS[session_id] = {"ask_key": ask_key, "reply_key": reply_key,
+                                "expect_seq": 0, "reply_seq": 0, "lock": threading.Lock()}
+        mac = hmac.new(reply_key, ("resp|" + session_id).encode(), hashlib.sha256).hexdigest()
         self.send_json(200, {"e_pub": pub, "nonce_r": nonce_r,
                              "session_id": session_id, "mac": mac})
 
@@ -146,26 +149,35 @@ class Handler(JsonHandler):
         if session is None:
             self._silence()
             return
-        frame = data.get("frame", {})
-        if int(frame.get("seq", -1)) != session["expect_seq"]:
-            self.send_json(403, {"error": "sequence mismatch (replay?)"})
-            return
         try:
-            question = json.loads(transport.aead_decrypt(session["key"], frame))
-        except Exception:
-            self.send_json(403, {"error": "frame authentication failed"})
+            question = self._open_question(session, data.get("frame", {}))
+        except ValueError as refused:
+            self.send_json(403, {"error": str(refused)})
             return
-        session["expect_seq"] += 1
         try:
             reply = infer(question.get("text", ""))
         except Exception as e:
             self.send_json(502, {"error": f"sentinel refused or unreachable: {e}"})
             return
-        answer = transport.aead_encrypt(
-            session["key"], session["reply_seq"],
-            json.dumps({"reply": reply}, ensure_ascii=False).encode())
-        session["reply_seq"] += 1
+        with session["lock"]:
+            answer = transport.aead_encrypt(
+                session["reply_key"], session["reply_seq"],
+                json.dumps({"reply": reply}, ensure_ascii=False).encode())
+            session["reply_seq"] += 1
         self.send_json(200, {"frame": answer})
+
+    @staticmethod
+    def _open_question(session, frame):
+        """验序号、解密、序号加一是一步：同一帧同时送来两次也只收一次。"""
+        with session["lock"]:
+            if int(frame.get("seq", -1)) != session["expect_seq"]:
+                raise ValueError("sequence mismatch (replay?)")
+            try:
+                question = json.loads(transport.aead_decrypt(session["ask_key"], frame))
+            except Exception as e:
+                raise ValueError("frame authentication failed") from e
+            session["expect_seq"] += 1
+            return question
 
     def _ask(self, data):
         """有人经 edge 明文问这个 peer：要回答就得经 Sentinel 用推理服务。"""
