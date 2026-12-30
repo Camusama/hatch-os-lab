@@ -23,6 +23,10 @@ const STATUS_LABEL: Record<TaskReport["status"], string> = {
 export const taskReportOf = (message?: Message): TaskReport | undefined =>
   (message as any)?.additional_kwargs?.subconversation_report;
 
+/** 后端打的分层标记（docs/dispatch-mode.md）：commentary = 过程话；task_report = 任务回报；没有 = 正式答复 */
+export const messageKind = (message?: Message): string | undefined =>
+  (message as any)?.additional_kwargs?.message_kind;
+
 export function TaskReportCard({
   report,
   messageId,
@@ -36,7 +40,7 @@ export function TaskReportCard({
       data-testid={`sub-report-${report.sub_id}`}
       data-status={report.status}
       className={cn(
-        "bg-card ring-ink/10 mr-auto w-full max-w-[44rem] rounded-xl p-3.5 text-sm ring-[0.5px]",
+        "ring-ink/10 text-ink-secondary mr-auto w-full max-w-[40rem] rounded-xl px-3 py-2.5 text-[13px] ring-[0.5px]",
         !ok && "ring-danger/50",
       )}
     >
@@ -49,6 +53,7 @@ export function TaskReportCard({
         >
           任务{STATUS_LABEL[report.status] ?? "失败"}
         </span>
+        <span title="任务自己送回来的结果，不是主对话的答复">任务回报</span>
         {report.agent !== "默认" && <span>{report.agent}</span>}
         <span className="ml-auto" />
         <DebugButton messageId={messageId} />

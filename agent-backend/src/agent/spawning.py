@@ -173,6 +173,7 @@ def _launch(req: Request, agent: str, persona: str, decided_by: str) -> str:
         return refusal
     threading.Thread(target=subagents.run, args=(sub_id, req.parent, req.task, persona, old_thread),
                      daemon=True).start()
+    dispatch.note_dispatched(req.parent)
     pace.wake("child_spawned")
     runctx.record_event("child_spawned", sub_id=sub_id, task=req.task[:200], agent=agent or None,
                         reply=req.reply, wake=req.wake, continues=req.continues or None, level=level, decided_by=decided_by)
