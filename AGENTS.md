@@ -16,13 +16,14 @@
 
 ## 架构口径（定稿，旧讲法全作废）
 
-- **不要把 VM 当部署方式讲。** 按三类讲：**服务**（edge、sentinel、authd、文件服务、编排与 agent loop、host services——普通服务，容器/Pod 部署，无状态或状态外置，常驻是服务的常态）、**状态**（FS+DB 常驻层，存算解耦：计算不在照样读写）、**计算**（只有 sandbox 是 microVM 性质的按需计算，唯一睡/醒、用完释放；面板「VM」标签指它）。
+- **不要把 VM 当部署方式讲。** 按三类讲：**服务**（edge、sentinel、authd、文件服务、编排与 agent loop、host services——普通服务，容器/Pod 部署，无状态或状态外置，常驻是服务的常态）、**状态**（FS+DB 常驻层，存算解耦：计算不在照样读写）、**计算**（只有 sandbox 是 microVM 性质的按需计算，唯一睡/醒、用完释放；面板「沙箱」那行指它）。
+- **整台也会睡（2026-12-29 起）**：上面三类里住在 ~/.colima-hatch 的那些，闲够了由宿主机上的平台层整台停掉，有活再叫醒；面板「整台 VM」那行指它。沙箱单独睡时文件照常，整台睡下时文件层一起睡。见 docs/platform-layer.md。
 - Meta 原图里的大虚线框是**信任域**（authd 划在主人这侧，是因为密钥不出信任域、平台后端看不见消息），不是部署图，不许当部署单位讲。
 
 ## 当前优先序（2026-12-29 主人定）
 
 1. 先把整套系统按 **Sprites 新写法**跑通：按名取已有机器（没有才建）、状态活在机器自己的盘上跨睡醒留存、不搬进搬出、关键节点打 checkpoint 代替文件搬运。
-2. 跑通后再反向优化本复刻——复刻的最终目的就是复现 Sprites 这套模型。平台层启用排在其后。
+2. 跑通后再反向优化本复刻——复刻的最终目的就是复现 Sprites 这套模型。平台层已于 2026-12-29 启用。
 
 ## 环境地图（代码里看不出来的部分）
 
@@ -65,14 +66,14 @@
 
 - 后端编排：LangGraph 4 个副本，前面挂 Caddy 做负载（lb_policy first），对外 :2024。副本逐个间隔启动，不许一拥而上。
 - 前端：主实例 :3080（仍是开发模式跑的）、验证副本 :3081（脚手架，可删，代码改动先落主仓库再同步过去）。
-- 容器：本项目 12 个容器全在 ~/.colima-hatch（宿主机转发端口 18088/18083/18082/18081），含 edge、sentinel、authd、文件服务、egress-gate 等。
+- 容器：本项目 12 个容器全在 ~/.colima-hatch（宿主机的 18088/18083/18082/18081 由平台层守着，转到容器映射的 170xx），含 edge、sentinel、authd、文件服务、egress-gate 等。
 - 容器面板 Dockge：:5002 是本项目这摊（:5001 是 homelab 的，不许碰）。**坑：Dockge 里存的 compose 副本不会自动同步——在 Dockge 里点「启动」会拿旧配置重建线上容器。改完仓库里的 compose 配置，必须跑一次同步脚本再说。**
 - 文件服务：镜像 hatchos/fileserver-livedisk:1.0，特权模式跑（已记档），把 R2 上的 livedisk 卷 home-prod（512MiB）以 NFS 供出，即家目录。
 - 模型调用：后端经本机 magpie 网关调模型，不要另配官方 API 直连。
 
 ### 启动与生效
 
-- Colima 先行：操作本项目容器前先确认 ~/.colima-hatch 这台在跑，命令显式带 DOCKER_HOST=unix://~/.colima-hatch/default/docker.sock。
+- Colima 先行：操作本项目容器前先确认 ~/.colima-hatch 这台在跑（它会自己睡；停启都走平台层，不要直接 colima stop，办法见 docs/vm-topology.md），命令显式带 DOCKER_HOST=unix://~/.colima-hatch/default/docker.sock。
 - **改完后端代码必须重启副本才生效，前端改完要重启/重构建**——曾有修复在验证副本上点验通过、主实例没重启，主人打开还是旧的。生效后按验收铁律在 :3080 复验。
 - langgraph CLI 版本是钉死的：langgraph-cli[inmem]==0.5.2 + langgraph-api==0.20.7，乱升级会散架。
 
