@@ -86,6 +86,10 @@ class VMProvider:
         return base64.b64decode("".join(parts))
 
     # ---- 检查点 ----
+    def files_apart(self, cell: str) -> bool:
+        """文件不在机器里、在常开的存储服务那边：看和改都不用叫醒它，恢复前要让它先睡下。"""
+        return False
+
     def checkpoint(self, cell: str, name: str = "") -> dict:
         raise NotImplementedError
 

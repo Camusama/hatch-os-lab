@@ -38,8 +38,6 @@ os.makedirs = lambda p, *a, **k: None if str(p).startswith("/state") else _mk(p,
 sentinel = load("sentinel")
 os.makedirs = _mk
 sys.path.insert(0, str(SVC / "sandbox"))
-import checkpoints  # noqa: E402
-checkpoints.Store = lambda *a, **k: None   # 测试不碰 /checkpoints
 sys.path.pop(0)
 sandbox = load("sandbox")
 sandbox.runner.WORKSPACE = tmp

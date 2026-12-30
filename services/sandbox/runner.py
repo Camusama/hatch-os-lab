@@ -2,7 +2,6 @@
 import os
 import re
 import select
-import signal
 import subprocess
 import threading
 import time
@@ -184,28 +183,6 @@ def clip(result):
         return text if len(text) <= MAX_OUTPUT // 2 else (
             text[:3000] + f"\n...[输出过长，全文存 {path}]...\n" + text[-1000:])
     return {**result, "truncated": True, **{k: ends(result.get(k, "")) for k in ("output", "stdout", "stderr")}}
-
-
-def stop_all_processes():
-    """停掉沙箱里除守护进程以外的一切。只杀会话的 shell 不够：
-    它们起的后台进程会继续往正在恢复的目录里写。守护进程是容器的
-    1 号进程，kill(-1) 恰好覆盖其余所有进程。"""
-    if os.getpid() == 1:
-        try:
-            os.kill(-1, signal.SIGKILL)
-        except ProcessLookupError:
-            pass   # 本来就没有别的进程
-    for shell in list(_sessions.values()):
-        shell.alive = False
-        shell.proc.kill()
-
-
-def forget_sessions():
-    """等所有会话进程真正退出，再清空登记。"""
-    with _sessions_lock:
-        for shell in _sessions.values():
-            shell.proc.wait()
-        _sessions.clear()
 
 
 # ---------- 给设置页看的现状 ----------

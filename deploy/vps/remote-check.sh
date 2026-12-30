@@ -26,13 +26,14 @@ nfs_ok()     { local f=".vps-check-$$"; docker exec hatch-runtime sh -c "echo ok
 sandbox_ok() { sbx 'echo $((6*7))' | grep -q 42; }
 egress_ok()  { docker exec hatch-sandbox python3 -c "import urllib.request as u; u.urlopen('https://pypi.org/simple/pip/',timeout=10).read(1)"; }
 deny_ok()    { ! docker exec hatch-sandbox python3 -c "import urllib.request as u; u.urlopen('https://example.com/',timeout=8)" 2>/dev/null || { echo "白名单外的站点居然通了"; return 1; }; }
-noport_ok()  { ! ss -Hltn | awk '{print $4}' | grep -E ':(18081|18082|18083|18088|18432)$' | grep -v '^127\.0\.0\.1:' || { echo "有端口没绑在回环上"; return 1; }; }
+noport_ok()  { ! ss -Hltn | awk '{print $4}' | grep -E ':(18081|18082|18083|18084|18088|18432)$' | grep -v '^127\.0\.0\.1:' || { echo "有端口没绑在回环上"; return 1; }; }
 
 ck postgres   "库可读（$( [ -n "$(val COMPOSE_PROFILES)" ] && echo 自带 || echo 托管 )）" pg_ok
 ck authd      "使用面与写入面（口令有效）" authd_ok
 ck sentinel   "策略来自库" sentinel_ok
 ck loginagent "/health" get http://127.0.0.1:18082/health
 ck fileserver "家目录 API（$(val HOME_BACKEND)）" get -H "X-Home-Token: $HT" "http://127.0.0.1:18083/list?path="
+ck fileserver "沙箱的文件 API" get -H "X-Home-Token: $HT" "http://127.0.0.1:18084/list?path="
 ck runtime    "/home 是 NFS 挂载、本体在答" runtime_ok
 ck nfs        "runtime 写的文件，fileserver 读得到" nfs_ok
 ck hostsvc    "推理桩端口" docker exec hatch-sentinel python3 -c "import socket; socket.create_connection(('hostsvc',8003),5)"

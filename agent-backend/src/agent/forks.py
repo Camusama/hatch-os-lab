@@ -52,6 +52,11 @@ def _needs_record(c, env: str) -> bool:
     return bool(row) and vmprovider.by_handle(row[0]).local_resources
 
 
+def awake_for_files(env: str) -> str | None:
+    """只碰这台机器的文件、不跑命令：文件在常开的存储那边的，不叫醒它。"""
+    return None if vmops.files_apart(env) else awake(env)
+
+
 def awake(env: str) -> str | None:
     """动这个环境之前先叫醒它。返回 None 表示可以动，字符串是不能动的原因。
     fork 醒来要占内存，所以受同时运行上限约束：已有别的醒着就拒绝，不硬起。"""

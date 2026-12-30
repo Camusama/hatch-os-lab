@@ -9,71 +9,27 @@
 - 每次执行都被外面的 sentinel 审计（请求只能从 sentinel 进来）
 
 教学简化，如实标注：隔离用容器（独立网络、只读根、cap 全丢、限内存/CPU），
-不是 Firecracker microVM；没有模板快照与 pause/resume，持久性靠卷，
-回到某个时间点靠 /checkpoints（tar 快照，见 checkpoints.py）。
+不是 Firecracker microVM；没有模板快照与 pause/resume。
+/workspace 和 /skills 是从常开的存储服务挂过来的，沙箱停掉就放掉；留底、历史版本也归
+那边管（services/fileserver/sandboxapi.py），所以沙箱睡着也能看、能改、能恢复。
 本服务只在 sandboxzone 网络里：谁想执行命令，都要先过 sentinel 的
 scope 与审计（见 sentinel 的 /call 转发）。fork 出来的沙箱也在这张网上，
 所以守护进程只认 sentinel 来的连接，别的沙箱直连一律拒绝。
 
-本文件只装路由、技能库和「恢复时先停活」的门；命令怎么跑在 runner.py。
+本文件只装路由和技能库；命令怎么跑在 runner.py。
 """
 import os
 import re
 import socket
-import threading
 import time
 from http.server import ThreadingHTTPServer
 
-import checkpoints
 import runner
 from httpjson import JsonHandler
 
 SKILLS_DIR = "/skills"
 NAME_OK = re.compile(r"^[A-Za-z0-9_.-]+$")
 JOURNAL_DEFAULT, JOURNAL_MAX = 50, 200
-CHECKPOINTS = checkpoints.Store(
-    "/checkpoints", "sbx", "sandbox",
-    {"workspace": runner.WORKSPACE, "skills": SKILLS_DIR})
-
-
-class Activity:
-    """会改动环境的请求都在这里登记；恢复检查点时先关门、再清场。"""
-
-    def __init__(self):
-        self.cond = threading.Condition()
-        self.active = 0
-        self.closed = False
-
-    def enter(self):
-        with self.cond:
-            if self.closed:
-                return False
-            self.active += 1
-            return True
-
-    def leave(self):
-        with self.cond:
-            self.active -= 1
-            self.cond.notify_all()
-
-    def close_and_drain(self, stop):
-        """关门，反复调用 stop() 直到在途请求全部退出。"""
-        with self.cond:
-            if self.closed:
-                raise RuntimeError("another restore is in progress")
-            self.closed = True
-            while True:
-                stop()
-                if self.active == 0:
-                    return
-                self.cond.wait(0.2)
-
-    def reopen(self):
-        with self.cond:
-            self.closed = False
-
-
-ACTIVITY = Activity()
 
 
 def from_sentinel(ip):
@@ -87,16 +43,6 @@ def from_sentinel(ip):
         except OSError:
             time.sleep(0.3)
     return False
-
-
-def restore_checkpoint(cid):
-    CHECKPOINTS.verify(cid)   # 编号不对或归档损坏时，不白白打断正在跑的活
-    ACTIVITY.close_and_drain(runner.stop_all_processes)
-    try:
-        runner.forget_sessions()
-        return CHECKPOINTS.restore(cid)
-    finally:
-        ACTIVITY.reopen()
 
 
 def list_skills():
@@ -128,9 +74,7 @@ class Handler(JsonHandler):
         return False
 
     def do_GET(self):
-        if self.path == "/checkpoints":
-            self._checkpoints("GET")
-        elif self.path == "/health":
+        if self.path == "/health":
             self.send_json(200, {"service": "sandbox", "ok": True, "sessions": runner.alive_sessions()})
         elif self.path == "/skills":
             self.send_json(200, {"skills": list_skills()})
@@ -145,24 +89,8 @@ class Handler(JsonHandler):
         else:
             self.send_json(404, {"error": "not found"})
 
-    def do_DELETE(self):
-        self._checkpoints("DELETE")
-
     def do_POST(self):
         data = self.read_json()
-        if self.path.startswith("/checkpoints"):
-            self._checkpoints("POST", data)
-            return
-        if not ACTIVITY.enter():
-            self.send_json(409, {"error": "sandbox is being restored, retry shortly"})
-            return
-        try:
-            self._work(data)
-        finally:
-            ACTIVITY.leave()
-
-    def _work(self, data):
-        """会改动环境的请求，恢复检查点期间进不来。"""
         if self.path == "/exec":
             result = runner.run_command(data.get("cmd", ""), data.get("session"),
                                         data.get("timeout", runner.DEFAULT_TIMEOUT_S))
@@ -173,10 +101,6 @@ class Handler(JsonHandler):
             self._run_skill(data)
         else:
             self.send_json(404, {"error": "not found"})
-
-    def _checkpoints(self, method, body=None):
-        self.send_json(*checkpoints.handle(CHECKPOINTS, method, self.path,
-                                           body or {}, restore=restore_checkpoint))
 
     def _list_files(self):
         relative = self.path.split("path=", 1)[-1] if "path=" in self.path else ""

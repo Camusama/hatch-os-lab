@@ -5,9 +5,10 @@
 不能是唯一的一道：云端后端不经过它。
 返回值统一是字典，带 error 就是没成。
 """
+import contextlib
 import logging
 
-from agent import db, grants, runctx, vmprovider
+from agent import cells, db, files_client, grants, runctx, vmprovider
 from agent.policy import approval
 
 _log = logging.getLogger(__name__)
@@ -60,6 +61,16 @@ def _authorize(backend: str, action: str, env: str, payload: dict) -> str | None
         reason, f"{action} 没有得到批准")
 
 
+def files_apart(env: str) -> bool:
+    """这台机器的文件在常开的存储服务那边：只看、只改文件不用叫醒它。认不出目标的当不是。"""
+    try:
+        provider, cell = locate(env)
+        return provider.files_apart(cell)
+    except Exception as exc:
+        _log.debug("认不出 %s 归哪个后端：%s", env, exc)
+        return False
+
+
 def _call(action: str, env: str, payload: dict, fn) -> dict:
     try:
         provider, cell = locate(env)
@@ -105,8 +116,21 @@ def checkpoint(name: str, env: str = "main") -> dict:
 
 
 def restore(checkpoint_id: str, env: str = "main") -> dict:
-    return _call("sandbox_checkpoint_restore", env, {"checkpoint_id": checkpoint_id},
-                 lambda p, c: p.restore(c, checkpoint_id))
+    def swap(p, c):
+        with cells.held_asleep(c) if p.files_apart(c) else contextlib.nullcontext():
+            return p.restore(c, checkpoint_id)
+    return _call("sandbox_checkpoint_restore", env, {"checkpoint_id": checkpoint_id}, swap)
+
+
+def restore_home(checkpoint_id: str) -> dict:
+    """家目录恢复旧存档：不动任何机器，但会冲掉现有文件，所以授权和审计一样不少。"""
+    refused = _authorize("files", "home_checkpoint_restore", "main", {"checkpoint_id": checkpoint_id})
+    if refused:
+        return {"error": refused, "refused": True}
+    try:
+        return files_client.home.restore_checkpoint(checkpoint_id)
+    except files_client.FilesError as exc:
+        return {"error": str(exc)}
 
 
 def fork(handle: str, name: str, from_checkpoint: str, env: str = "main") -> dict:

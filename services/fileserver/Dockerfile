@@ -8,6 +8,6 @@ RUN apt-get update \
  && pip install --break-system-packages --no-cache-dir boto3==1.40.0
 COPY ganesha.conf /etc/ganesha/ganesha.conf
 COPY *.py /app/
-COPY start.sh /app/start.sh
-RUN mkdir -p /export/home /var/run/ganesha && chmod +x /app/start.sh
+COPY start.sh sandbox-files.sh /app/
+RUN mkdir -p /export/home /var/run/ganesha && chmod +x /app/start.sh /app/sandbox-files.sh
 CMD ["/app/start.sh"]

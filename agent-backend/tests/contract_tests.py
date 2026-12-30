@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SVC = ROOT / "services"
 sys.path.insert(0, str(ROOT / "agent-backend/src"))
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
-from agent import cells, edge_client, forks, home_client, runctx, vmops, vmprovider  # noqa: E402
+from agent import cells, edge_client, files_client, forks, home_client, runctx, vmops, vmprovider  # noqa: E402
 from agent.policy import approval as P, gate  # noqa: E402
 from agent.tools import registry as g, spec  # noqa: E402
 
@@ -35,7 +35,6 @@ def check(name, got, want=True):
 # ---- 1 服务之间各存一份的文件必须逐字相同
 for a, b in (("agent-backend/src/agent/policy/approval.py", "services/sentinel/approval.py"),
              ("services/edge/transport.py", "services/peer/transport.py"),
-             ("services/sandbox/checkpoints.py", "services/fileserver/checkpoints.py"),
              *((f"services/{s}/httpjson.py", "services/sentinel/httpjson.py") for s in (
                  "authd", "edge", "fileserver", "hostsvc", "loginagent", "peer", "runtime", "sandbox"))):
     check(f"{a} = {b}", (ROOT / a).read_bytes() == (ROOT / b).read_bytes())
@@ -90,7 +89,10 @@ authed = []
 vmops._authorize = lambda backend, action, env, payload: authed.append((action, env, payload))
 vmops.locate = lambda env: (vmprovider.LocalProvider(), "sandbox" if env == "main" else "hatch-sandbox-" + env[5:])
 home_client.archive = lambda *_a: None
-edge_client.request = lambda path, obj, **k: sent.append((path, obj)) or {"output": "", "saved": 1, "restored": "c", "files": 1}
+edge_client.request = lambda path, obj, **k: sent.append((path, obj)) or {"output": ""}
+files_client.Area.call = lambda self, path, body=None, timeout=15: sent.append((path, body)) or {"restored": "c", "files": 1}
+cells.held_asleep = lambda cell: held.append(cell) or contextlib.nullcontext()
+held = []
 for name, a, action, env in (
         ("sandbox_exec", {"command": "echo '中文'  x"}, "sandbox_exec", "main"),
         ("sandbox_exec", {"command": "ls", "env": "fork-12345678"}, "sandbox_exec", "fork-12345678"),
@@ -101,11 +103,14 @@ for name, a, action, env in (
         ("restore_checkpoint", {"target": "home", "checkpoint_id": "20261228-101010-abcdef"}, "home_checkpoint_restore", "main")):
     next(t for t in g.TOOLS if t.name == name).func(**a)
     path, body = sent[-1]
-    if "/checkpoints/" in path:   # edge 从路径里取编号
-        body = {"checkpoint_id": path.split("/")[3]}
+    if path.startswith("/checkpoints/"):
+        body = {"checkpoint_id": path.split("/")[2]}
+    if path == "/write":
+        body = {"name": body["path"].removeprefix("skills/"), "content": body["content"]}
     check(f"批文原文一致：{name} {a}", asked[-1][1], P.action_content(action, body, env))
-    if action.startswith("sandbox_"):
+    if action.startswith(("sandbox_", "home_")):
         check(f"执行层授权算的也是同一份：{name}", asked[-1][1], P.action_content(*(authed[-1][i] for i in (0, 2, 1))))
+check("恢复沙箱的留底要先让它睡下，恢复家目录不用动它", held, ["sandbox"])
 check("复制与删除副本的原文", [P.action_content("vm_fork", {"name": "a", "checkpoint": ""}),
       P.action_content("vm_fork_drop", {"fork_id": "fork-1"})], ["fork_sandbox a ", "drop_fork fork-1"])
 check("环境不同，批文不通用", P.action_content("sandbox_exec", {"cmd": "ls"}) !=

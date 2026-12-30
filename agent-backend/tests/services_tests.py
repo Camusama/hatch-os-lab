@@ -59,7 +59,7 @@ for service in sorted(p for p in SERVICES.iterdir() if p.is_dir()):
                 if isinstance(n, ast.Import) for alias in n.names}
     imported |= {n.module for f in service.glob("*.py") for n in ast.walk(sources[f])
                  if isinstance(n, ast.ImportFrom)}
-    check(f"{service.name}：没有没人用的模块", sorted(local - imported), ["homeapi" if service.name == "fileserver" else "app"])
+    check(f"{service.name}：没有没人用的模块", sorted(local - imported), ["homeapi", "sandboxapi"] if service.name == "fileserver" else ["app"])
     for dockerfile in service.glob("Dockerfile*"):
         check(f"{service.name}/{dockerfile.name}：代码整个拷进镜像",
               bool(re.search(r"^COPY (\.|\*\.py) /app", dockerfile.read_text(), re.M)))
@@ -99,9 +99,7 @@ def status(method, path, headers=None, body=None):
 GUARDED = [*(("GET", p) for p in edge.SANDBOX_READS), *(("POST", p) for p in edge.SANDBOX_WRITES),
            ("GET", "/status"), ("GET", "/policy"), ("GET", "/audit"), ("GET", "/inbox"), ("POST", "/human-decision"), ("POST", "/deliver"),
            ("POST", "/chat"), *((m, f"/{verb}-{who}") for who in ("bob", "alice", "nobody")
-                                for m, verb in (("GET", "received"), ("POST", "ask"), ("POST", "propose"), ("POST", "send"))),
-           *((m, f"/{t}/checkpoints{rest}") for t in ("sandbox", "home")
-             for m, rest in (("GET", ""), ("POST", ""), ("POST", "/c1/restore"), ("DELETE", "/c1")))]
+                                for m, verb in (("GET", "received"), ("POST", "ask"), ("POST", "propose"), ("POST", "send")))]
 check("不带口令：主 agent 专属的路由和投递一律 403", {status(*route) for route in GUARDED}, {403})
 check("被拒的请求没有往上游走", asked, [])
 check("主 agent 的口令不能拿来投递", status("POST", "/deliver", {"X-Main-Agent-Token": "main"}), 403)
@@ -135,7 +133,6 @@ forward = load("sentinel", "forward")
 os.makedirs = _makedirs
 cases = [{}, {"timeout": 0}, {"timeout": 30}, {"timeout": 999}, {"timeout": None}, {"timeout": "x"}]
 check("edge 与 sentinel 算出的命令时限一致", [edge.exec_timeout(c) for c in cases], [forward.exec_timeout(c) for c in cases])
-check("检查点时限逐跳放宽", forward.CHECKPOINT_TIMEOUT_S < edge.CHECKPOINT_TIMEOUT_S < 140)
 
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

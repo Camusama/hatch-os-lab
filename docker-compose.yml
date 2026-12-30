@@ -47,7 +47,6 @@ services:
     container_name: hatch-sentinel
     environment:
       SENTINEL_PG_DSN: ${LAB_PG_DSN:-}
-      HOME_API_TOKEN: ${HOME_API_TOKEN:?}   # 转发家目录检查点请求时出示给 fileserver
       # 每个调用方一把身份口令，sentinel 只凭它认人；最后一把是投递时出示给 edge 的
       SENTINEL_TOKEN_EDGE: ${SENTINEL_TOKEN_EDGE:?}
       SENTINEL_TOKEN_RUNTIME: ${SENTINEL_TOKEN_RUNTIME:?}
@@ -96,9 +95,16 @@ services:
       R2_SECRET_ACCESS_KEY: 
     ports:
       - "127.0.0.1:${HOME_HOST_PORT:-17083}:8499"
+      - "127.0.0.1:${SANDBOX_FILES_HOST_PORT:-17084}:8498"
     volumes:
       - home_checkpoints:/export/.checkpoints # 导出根之外，VM 看不见
       - home_staged:/export/.staged           # 写暂存队列，同样在导出根之外
+      - home_versions:/export/.versions       # 历史版本，同上
+      # 沙箱自己的文件：沙箱和这里挂的是同一份，沙箱停了这里照样读写。家目录不进沙箱
+      - sandbox_ws:/export/sandbox/workspace
+      - sandbox_skills:/export/sandbox/skills
+      - checkpoints_data:/export/sandbox/checkpoints
+      - sandbox_versions:/export/sandbox/versions
     networks: [trusted]
 
   runtime-cell:
@@ -185,7 +191,6 @@ services:
     volumes:
       - sandbox_ws:/workspace
       - sandbox_skills:/skills
-      - checkpoints_data:/checkpoints
     networks: [sandboxzone]
 
   edge:
@@ -251,6 +256,8 @@ volumes:
   sandbox_ws: {}       # sandbox 的工作区（任务产物）
   sandbox_skills: {}       # 技能库（存好的脚本，拿出来在 sandbox 里跑）
   checkpoints_data: {}   # sandbox 检查点（/workspace + /skills 的 tar 快照）
+  sandbox_versions: {}   # 上面两卷的历史版本
+  home_versions: {}      # 家目录的历史版本
   home_checkpoints: {}   # 家目录检查点（/export/home 的 tar 快照）
   home_staged: {}        # 家目录写暂存队列（未落盘的写 + 历史记录）
   pg_data: {}            # 本地 postgres（offline-seed）的数据，不是权威

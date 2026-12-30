@@ -2,7 +2,6 @@
 
 逐跳时限由内到外递增，让最里面那层自己报超时：
   命令    sandbox t < sentinel t+5 < edge t+10 < 编排层 t+15
-  检查点  sentinel 120 < edge 130 < 编排层 140
   审查    模型 10 < sentinel 等安全检查 12 < runtime 14 < sentinel 等审查 16 < peer 18 < edge 20 < 编排层 25
   投递    edge 等收方 10 < sentinel 12 < peer 18 < edge 20 < 编排层 25
 """
@@ -11,22 +10,17 @@ import os
 import socket
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 import approval
-from sandbox_zone import MAIN_SANDBOX
 
 HOSTSVC = "http://hostsvc:8003"
 AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
 EDGE = "http://edge:8006"
-HOME_API = os.environ.get("HOME_API", "http://fileserver:8499")
-HOME_API_TOKEN = os.environ.get("HOME_API_TOKEN", "")
 
 TRIES = 3
 RETRY_PAUSE_S = 0.6
-CHECKPOINT_TIMEOUT_S = 120
 SAFETY_TIMEOUT_S, REVIEW_TIMEOUT_S = 12, 16
 DELIVER_TIMEOUT_S = 12
 
@@ -58,7 +52,7 @@ def call_once(url, obj, timeout, headers=None):
 
 
 def call_host_action(action, payload):
-    """不碰沙箱和检查点的几个动作；不认识的返回 None。"""
+    """不碰沙箱的几个动作；不认识的返回 None。"""
     if action == "infer":
         return call(f"{HOSTSVC}/infer", payload)
     if action == "safety":
@@ -79,6 +73,8 @@ def call_sandbox_action(action, sandbox, payload):
     """返回 (状态码, 对象)。sandbox 是目标沙箱的地址。"""
     if action in SANDBOX_POSTS:
         return call_sandbox(sandbox + SANDBOX_POSTS[action], payload)
+    if action not in SANDBOX_GETS:
+        return 400, {"error": "unknown action"}
     with urllib.request.urlopen(sandbox + SANDBOX_GETS[action], timeout=10) as r:
         return 200, json.loads(r.read())
 
@@ -93,22 +89,6 @@ def call_sandbox(url, payload):
     return _send_once(_json_request(url, payload), exec_timeout(payload) + 5)
 
 
-def call_checkpoint(action, payload):
-    """<target>_checkpoint_<verb> 转发到对应服务，返回 (状态码, 对象)。"""
-    target, _, verb = action.split("_", 2)
-    base, headers = {
-        "sandbox": (MAIN_SANDBOX, {}),
-        "home": (HOME_API, {"X-Home-Token": HOME_API_TOKEN}),
-    }[target]
-    one = "/checkpoints/" + urllib.parse.quote(str(payload.get("checkpoint_id", "")), safe="")
-    method, path, body = {
-        "create": ("POST", "/checkpoints", {"name": payload.get("name", "")}),
-        "restore": ("POST", one + "/restore", {}),
-        "delete": ("DELETE", one, None),
-    }.get(verb, ("GET", "/checkpoints", None))
-    return _send_once(_json_request(base + path, body, method, headers), CHECKPOINT_TIMEOUT_S)
-
-
 def _json_request(url, obj, method="POST", headers=None):
     return urllib.request.Request(
         url, data=None if obj is None else json.dumps(obj).encode(), method=method,
@@ -116,7 +96,7 @@ def _json_request(url, obj, method="POST", headers=None):
 
 
 def _send_once(req, timeout):
-    """不幂等的请求用这个：命令超时重发会跑好几遍，建检查点重发会多出一份。
+    """不幂等的请求用这个：命令超时重发会跑好几遍。
     所以只重试域名解析失败（请求还没发出去）。返回 (状态码, 对象)。"""
     for attempt in range(1, TRIES + 1):
         try:

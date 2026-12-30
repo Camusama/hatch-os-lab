@@ -1,13 +1,15 @@
-"""自研 provider：Colima 容器 + compose + 沙箱守护进程；VPS 是同一套换个 docker 落点。"""
+"""自研 provider：Colima 容器 + compose + 沙箱守护进程；VPS 是同一套换个 docker 落点。
+
+主沙箱的工作文件夹、技能库和留底不在这台机器里，在常开的存储服务那边（files_client.sandbox）：
+沙箱醒来时挂上，睡下就放掉。所以看技能、存技能、留底都不用叫醒它。复制出来的那几台各带一份自己的盘。"""
 import json
 import os
 import re
 
-from agent import docker_cli, edge_client, platform_client
+from agent import docker_cli, edge_client, files_client, platform_client
 from agent.vm_base import VMProvider
 
 
-CHECKPOINT_TIMEOUT_S = 140   # 打包可能较久
 FORK_TIMEOUT_S = 120         # 起容器、灌数据
 
 
@@ -24,6 +26,7 @@ class LocalProvider(VMProvider):
     name = "local"
     local_resources = True
     _HANDLE = "hatch-sandbox-"   # fork 句柄 = 容器名
+    _SKILL_FILE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")   # 口径同 services/sandbox/app.py
     _CKPT = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}")
 
     def manages(self, cell: str) -> bool:
@@ -89,36 +92,46 @@ class LocalProvider(VMProvider):
         return edge_client.request(edge_client.env_path(path, self._env_of(cell)), obj, main_agent=True,
                                    method="GET" if obj is None else "POST", timeout=timeout + 15)
 
+    def files_apart(self, cell: str) -> bool:
+        return cell == "sandbox"
+
     def exec(self, cell: str, cmd: str, session: str | None = None,
              timeout: int = 15) -> dict:
         return self._sandbox("/sandbox/exec", cell, {"cmd": cmd, "session": session, "timeout": timeout}, timeout)
 
-    # -- 技能库由沙箱守护进程管 --
+    # -- 技能库：主沙箱的在存储服务那边，复制出来的由它自己的守护进程管 --
     def skills(self, cell: str) -> list[dict]:
+        if self.files_apart(cell):
+            return [{"name": i["name"], "bytes": i["size"]} for i in files_client.sandbox.list_dir("skills")["items"]
+                    if i["type"] == "file"]
         return _raise_if_error(self._sandbox("/sandbox/skills", cell, None)).get("skills", [])
 
     def save_skill(self, cell: str, name: str, content: str) -> dict:
+        if self.files_apart(cell):
+            if not self._SKILL_FILE.fullmatch(name):
+                raise ValueError("bad skill name")
+            files_client.sandbox.write(f"skills/{name}", content)
+            return {"saved": name}
         return self._sandbox("/sandbox/skills", cell, {"name": name, "content": content})
 
     def run_skill(self, cell: str, name: str, args: str = "", timeout: int = 15) -> dict:
         return self._sandbox("/sandbox/skills/run", cell, {"name": name, "args": args, "timeout": timeout}, timeout)
 
-    # -- 检查点：只有主沙箱有检查点存储（fork 的守护进程挂的是空 tmpfs） --
-    def _checkpoint_api(self, cell: str, suffix: str = "", obj: dict | None = None) -> dict:
-        if cell != "sandbox":
+    # -- 检查点：和文件在一起，只有主沙箱有 --
+    def _files(self, cell: str) -> files_client.Area:
+        if not self.files_apart(cell):
             raise RuntimeError("本地 provider 只有主沙箱有检查点")
-        return _raise_if_error(edge_client.request(
-            f"/sandbox/checkpoints{suffix}", obj, main_agent=True,
-            method="GET" if obj is None else "POST", timeout=CHECKPOINT_TIMEOUT_S))
+        return files_client.sandbox
 
     def checkpoint(self, cell: str, name: str = "") -> dict:
-        return self._checkpoint_api(cell, obj={"name": name})
+        return self._files(cell).checkpoint(name)
 
     def list_checkpoints(self, cell: str) -> list[dict]:
-        return self._checkpoint_api(cell).get("checkpoints", [])
+        return self._files(cell).checkpoints()
 
     def restore(self, cell: str, checkpoint_id: str) -> dict:
-        return self._checkpoint_api(cell, f"/{checkpoint_id.removeprefix('sbx-')}/restore", {})
+        """调用方先让沙箱睡下并按住它（vmops.restore）：不能在它跑着的时候把脚下的文件换掉。"""
+        return self._files(cell).restore_checkpoint(checkpoint_id.removeprefix("sbx-"))
 
     # -- fork 机器活：compose 定义翻译 + 建卷 + 灌数据 + docker run --
     def _fork_run_args(self, cfg: dict, hexid: str, ws: str, skills: str) -> list[str]:
@@ -134,9 +147,7 @@ class LocalProvider(VMProvider):
                 "--label", f"hatch.fork=fork-{hexid}",
                 "--network", cfg["networks"]["sandboxzone"]["name"],
                 "--network-alias", f"sandbox-{hexid}",
-                "-v", f"{ws}:/workspace", "-v", f"{skills}:/skills",
-                # 不挂检查点卷：里面是主沙箱的快照。守护进程启动要这个目录，给个空的
-                "--tmpfs", "/checkpoints:size=1m"]
+                "-v", f"{ws}:/workspace", "-v", f"{skills}:/skills"]
         for k, v in (svc.get("environment") or {}).items():
             args += ["-e", f"{k}={v}"]
         for t in svc.get("tmpfs") or []:
@@ -152,25 +163,23 @@ class LocalProvider(VMProvider):
 
     def _fork_fill(self, cfg: dict, checkpoint: str, ws: str, skills: str) -> None:
         """往两个新卷里灌数据：checkpoint 为空取主沙箱两个卷的当前内容，否则取归档。"""
-        vols = cfg["volumes"]
+        svc = cfg["services"]["sandbox"]
         if checkpoint:
-            # 用沙箱镜像里的 checkpoints.py，不用 alpine 的 tar：busybox 不认归档里的
-            # PAX 头，中文名和超长文件名会解错
-            docker_cli.run("run", "--rm", "--network", "none",
-                         "-v", f"{vols['checkpoints_data']['name']}:/checkpoints:ro",
-                         "-v", f"{ws}:/workspace", "-v", f"{skills}:/skills",
-                         cfg["services"]["sandbox"]["image"], "python3", "-c",
-                         "import sys, checkpoints; checkpoints.Store('/checkpoints', 'sbx', 'sandbox', "
-                         "{'workspace': '/workspace', 'skills': '/skills'}).restore(sys.argv[1])",
-                         checkpoint, timeout=FORK_TIMEOUT_S)
+            # 用沙箱镜像里的 python，不用 alpine 的 tar：busybox 不认归档里的
+            # PAX 头，中文名和超长文件名会解错。包里的顶层就叫 workspace 和 skills
+            docker_cli.run("run", "--rm", "-i", "--network", "none",
+                           "-v", f"{ws}:/workspace", "-v", f"{skills}:/skills", svc["image"], "python3", "-c",
+                           "import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode='r|gz')"
+                           ".extractall('/', filter='fully_trusted')",
+                           stdin=files_client.sandbox.checkpoint_archive(checkpoint), timeout=FORK_TIMEOUT_S)
         else:
+            source = {v["target"]: cfg["volumes"][v["source"]]["name"] for v in svc["volumes"]}
             docker_cli.run("run", "--rm", "--network", "none",
-                         "-v", f"{vols['sandbox_ws']['name']}:/from/ws:ro",
-                         "-v", f"{vols['sandbox_skills']['name']}:/from/skills:ro",
-                         "-v", f"{ws}:/to/ws", "-v", f"{skills}:/to/skills",
-                         "alpine", "sh", "-c",
-                         "set -eo pipefail; for d in ws skills; do "
-                         "tar -C /from/$d -cf - . | tar -C /to/$d -xpf -; done", timeout=FORK_TIMEOUT_S)
+                           "-v", f"{source['/workspace']}:/from/ws:ro", "-v", f"{source['/skills']}:/from/skills:ro",
+                           "-v", f"{ws}:/to/ws", "-v", f"{skills}:/to/skills",
+                           "alpine", "sh", "-c",
+                           "set -eo pipefail; for d in ws skills; do "
+                           "tar -C /from/$d -cf - . | tar -C /to/$d -xpf -; done", timeout=FORK_TIMEOUT_S)
 
     def fork_handle(self, fork_id: str) -> str:
         return self._HANDLE + fork_id.removeprefix("fork-")
@@ -207,7 +216,7 @@ class VpsProvider(LocalProvider):
     """同一套自研栈，部署在远端 VPS 上（deploy/vps/hatch-vps.sh）。
     机器动作与 LocalProvider 完全相同，差别只有 docker/compose 指向哪里：
     DOCKER_HOST 是隧道转发过来的 socket，compose 定义取部署时那份 stack.env。
-    端点（EDGE_URL、HOME_API_URL、LOGINAGENT_URL、DATABASE_URL）沿用既有变量，
+    端点（EDGE_URL、HOME_API_URL、SANDBOX_FILES_URL、LOGINAGENT_URL、DATABASE_URL）沿用既有变量，
     由 `hatch-vps.sh consume on` 一并写好。
 
     缺配置就拒绝启动，绝不回落到本机默认值：半套指 VPS、半套指本机时，
@@ -223,7 +232,7 @@ class VpsProvider(LocalProvider):
                                "用 deploy/vps/hatch-vps.sh consume <目标> on 配置")
         if not os.path.isfile(self._stack_env):
             raise RuntimeError("VM_BACKEND=vps 但 VPS_STACK_ENV 不是有效文件")
-        missing = [k for k in ("EDGE_URL", "HOME_API_URL", "LOGINAGENT_URL",
+        missing = [k for k in ("EDGE_URL", "HOME_API_URL", "SANDBOX_FILES_URL", "LOGINAGENT_URL",
                                "DATABASE_URL") if not os.environ.get(k)]
         if missing:
             raise RuntimeError(f"VM_BACKEND=vps 缺配置：{', '.join(missing)}")

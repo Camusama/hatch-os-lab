@@ -114,7 +114,7 @@ r = edge_client.request("/send-bob", {"payload": "x"})
 check("叫不醒：说明原因，一个字节都没发", ("boom" in r["error"], sent), (True, []))
 
 ran = []
-docker_cli.subprocess.run = lambda argv, **k: ran.append((argv[1], vm["state"])) or type("P", (), {"returncode": 0, "stdout": "true", "stderr": ""})()
+docker_cli.subprocess.run = lambda argv, **k: ran.append((argv[1], vm["state"])) or type("P", (), {"returncode": 0, "stdout": b"true", "stderr": b""})()
 os.environ.pop("DOCKER_HOST", None)
 given("asleep")
 docker_cli.run("inspect", "x", look=True)

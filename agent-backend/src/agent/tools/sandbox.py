@@ -1,13 +1,11 @@
 """在 VM 里动手的工具：跑命令、脚本型技能、存档与回滚。"""
 import json
 import time
-import urllib.error
-import urllib.parse
 from typing import Annotated
 
 from langchain_core.tools import InjectedToolArg, tool
 
-from agent import cells, computes, edge_client, forks, home_client, runctx, vmops
+from agent import cells, computes, files_client, forks, home_client, runctx, vmops
 from agent.policy import approval
 from agent.tools import spec
 
@@ -78,7 +76,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout
 def save_skill(name: str, content: str, env: Where = "main") -> str:
     """把一个脚本存进技能库（持久存储），以后用 run_skill 在 Sandbox 里跑。
     name 带扩展名：.py 用 python3 跑，其余按 shell 脚本跑。"""
-    asleep = forks.awake(env)
+    asleep = forks.awake_for_files(env)
     if asleep:
         return asleep
     r = vmops.save_skill(name, content, env)
@@ -121,9 +119,10 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
 @tool
 @spec.declare("read", pin=computes.pin_machine)
 def list_skills(env: Where = "main") -> str:
-    """列出 VM 技能库里已保存的脚本型技能（<名>.py）。技能库在 VM 里，这一步会叫醒 VM。
-    找技能先用 list_home_skills（不需要 VM），那里没有对得上的、又确实要跑脚本时才用这个。"""
-    asleep = forks.awake(env)
+    """列出技能库里已保存的脚本型技能（<名>.py），要用 run_skill 才跑得起来。
+    HatchOS 沙箱的技能库不用叫醒沙箱就能看；Sprites 的在它自己机器上，会叫醒它。
+    找技能先用 list_home_skills，那里没有对得上的、又确实要跑脚本时才用这个。"""
+    asleep = forks.awake_for_files(env)
     if asleep:
         return asleep
     d = vmops.skills(env)
@@ -133,7 +132,6 @@ def list_skills(env: Where = "main") -> str:
     return "技能库：" + "，".join(found) if found else "技能库是空的"
 
 
-CHECKPOINT_TIMEOUT_S = 140   # 打包可能较久
 CHECKPOINT_TARGETS = ("sandbox", "home")
 
 
@@ -142,25 +140,17 @@ def _pin_target(target: str, **_) -> dict | str:
     return computes.pin_machine() if target == "sandbox" else {}
 
 
-def _home_checkpoints(suffix: str = "", obj: dict | None = None) -> dict:
-    """家目录的存档归文件服务管。列和建直接找它，装沙箱的 VM 睡着也能做，不叫醒它。
-    恢复会冲掉现有文件，仍走 edge → sentinel：主人批没批要由 sentinel 再核对一遍，所以会先叫醒那台。"""
-    if suffix:
-        return edge_client.request(f"/home/checkpoints{suffix}", obj, main_agent=True,
-                                   method="POST", timeout=CHECKPOINT_TIMEOUT_S)
+def _home_checkpoints(do, *args) -> dict:
+    """家目录的存档归文件服务管，列和建直接找它，装沙箱的 VM 睡着也能做，不叫醒它。"""
     try:
-        return json.loads(home_client.request("/checkpoints", obj, timeout=CHECKPOINT_TIMEOUT_S))
-    except urllib.error.HTTPError as exc:
-        try:
-            return {"error": json.loads(exc.read())["error"]}
-        except (ValueError, KeyError, TypeError):
-            return {"error": f"文件服务报错 HTTP {exc.code}"}
-    except (OSError, ValueError, RuntimeError) as exc:
-        return {"error": f"文件服务没有应答：{exc}"}
+        r = do(*args)
+        return {"checkpoints": r} if isinstance(r, list) else r
+    except files_client.FilesError as exc:
+        return {"error": str(exc)}
 
 
 def _awake_then(env: str, fn, *args) -> dict:
-    asleep = forks.awake(env)
+    asleep = forks.awake_for_files(env)
     return {"error": asleep} if asleep else fn(*args, env)
 
 
@@ -172,7 +162,7 @@ def create_checkpoint(target: str, name: str = "", env: Where = "main") -> str:
     只存文件，不存运行中的进程。name 是可选的说明。做有风险的改动（删文件、批量改、升级或卸载包）前先建一个。"""
     if target not in CHECKPOINT_TARGETS:
         return "target 只能是 sandbox 或 home。"
-    r = _awake_then(env, vmops.checkpoint, name) if target == "sandbox" else _home_checkpoints(obj={"name": name})
+    r = _awake_then(env, vmops.checkpoint, name) if target == "sandbox" else _home_checkpoints(files_client.home.checkpoint, name)
     if "error" in r:
         return f"建检查点失败：{r['error']}"
     return "检查点已建：" + json.dumps(r, ensure_ascii=False)
@@ -190,7 +180,7 @@ def list_checkpoints(target: str = "") -> str:
         if isinstance(blocked, str):
             out.append(blocked)
             continue
-        r = _awake_then(blocked.get("env", "main"), vmops.checkpoints) if t == "sandbox" else _home_checkpoints()
+        r = _awake_then(blocked.get("env", "main"), vmops.checkpoints) if t == "sandbox" else _home_checkpoints(files_client.home.checkpoints)
         if "error" in r:
             out.append(f"{t}：列检查点失败：{r['error']}")
         elif not r["checkpoints"]:
@@ -212,7 +202,7 @@ def restore_checkpoint(target: str, checkpoint_id: str, env: Where = "main") -> 
     唯一的例外是云端：你自己刚搞砸了、而且动手前刚留过底，可以退回那一份，再照实告诉用户退回了什么。
         checkpoint_id 从 list_checkpoints 取。另一个环境不受影响。"""
     r = (_awake_then(env, vmops.restore, checkpoint_id) if target == "sandbox" else
-         _home_checkpoints(f"/{urllib.parse.quote(checkpoint_id, safe='')}/restore", {}))
+         vmops.restore_home(checkpoint_id))
     if "error" in r:
         return f"恢复失败：{r['error']}"
     return f"{target} 已恢复到检查点 {r['restored']}，共 {r['files']} 个文件。"

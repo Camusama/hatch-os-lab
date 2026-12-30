@@ -10,8 +10,8 @@
   "probes": [[17088, "/health"], [17081, "/health"], [17082, "/health"], [18083, "/list?path="]],
   "required": ["hatch-edge", "hatch-sentinel", "hatch-authd", "hatch-loginagent",
                "hatch-hostsvc", "hatch-egress", "hatch-runtime"],
-  "start_last": ["hatch-runtime"],
-  "before_stop": [["stop", "-t", "2", "hatch-runtime"]],
+  "start_last": ["hatch-runtime", "hatch-sandbox"],
+  "before_stop": [["stop", "-t", "2", "hatch-runtime", "hatch-sandbox"]],
   "undo_stop": [],
   "storage": {"profile": "fs", "probe": [18083, "/list?path="]}
 }

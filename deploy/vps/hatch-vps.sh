@@ -76,8 +76,8 @@ render() {
     echo "COMPOSE_FILE='docker-compose.yml:docker-compose.override.yml:deploy/vps/compose.vps.yml:deploy/vps/compose.home-$HB.yml'"
     echo "COMPOSE_PROFILES='$PROFILES'"
     echo "HOME_BACKEND='$HB'"
-    # VPS 上没有平台层，四个口直接给客户端用
-    printf "%s\n" "EDGE_HOST_PORT='18088'" "AUTHD_HOST_PORT='18081'" "LOGINAGENT_HOST_PORT='18082'" "HOME_HOST_PORT='18083'"
+    # VPS 上没有平台层，五个口直接给客户端用
+    printf "%s\n" "EDGE_HOST_PORT='18088'" "AUTHD_HOST_PORT='18081'" "LOGINAGENT_HOST_PORT='18082'" "HOME_HOST_PORT='18083'" "SANDBOX_FILES_HOST_PORT='18084'"
     echo "LAB_PG_DSN='$DSN'"
     for k in $TOKENS POSTGRES_PASSWORD \
              LIVEDISK_VOL R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY HOME_R2_SNAPSHOT_HOURS; do
@@ -92,6 +92,7 @@ endpoints() { cat <<T
   authd 写入面          127.0.0.1:18081    http://127.0.0.1:28081
   loginagent            127.0.0.1:18082    http://127.0.0.1:28082
   fileserver            127.0.0.1:18083    http://127.0.0.1:28083
+  沙箱的文件            127.0.0.1:18084    http://127.0.0.1:28084
   postgres（自带库时）  127.0.0.1:18432    127.0.0.1:28432
   docker                /var/run/docker.sock   $SOCK
 T
@@ -105,7 +106,7 @@ tunnel() { case $1 in
     # 所有口走这一条连接；任何一个转发不成就整体失败，不留半条隧道
     "${SSH[@]}" -f -N -M -S "$CTL" -o ExitOnForwardFailure=yes -o StreamLocalBindMask=0177 \
       -L 127.0.0.1:28088:127.0.0.1:18088 -L 127.0.0.1:28081:127.0.0.1:18081 \
-      -L 127.0.0.1:28082:127.0.0.1:18082 -L 127.0.0.1:28083:127.0.0.1:18083 \
+      -L 127.0.0.1:28082:127.0.0.1:18082 -L 127.0.0.1:28083:127.0.0.1:18083 -L 127.0.0.1:28084:127.0.0.1:18084 \
       -L 127.0.0.1:28432:127.0.0.1:18432 -L "$SOCK:/var/run/docker.sock" "$TARGET"
     DOCKER_HOST=unix://$SOCK docker version --format '{{.Server.Version}}' >/dev/null || die "docker 转发不通（部署用户要在 docker 组里，重连后才生效）"
     say "隧道已起" ;;
@@ -134,6 +135,7 @@ VPS_STACK_ENV=$STACK
 DOCKER_HOST=unix://$SOCK
 EDGE_URL=http://127.0.0.1:28088
 HOME_API_URL=http://127.0.0.1:28083
+SANDBOX_FILES_URL=http://127.0.0.1:28084
 LOGINAGENT_URL=http://127.0.0.1:28082
 MAIN_AGENT_TOKEN=$(sval MAIN_AGENT_TOKEN)
 HOME_API_TOKEN=$(sval HOME_API_TOKEN)

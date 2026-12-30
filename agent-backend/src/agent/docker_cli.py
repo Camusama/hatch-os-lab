@@ -30,7 +30,7 @@ def env() -> dict:
 
 
 def run(*args: str, timeout: float = 60, merge: bool = False, look: bool = False,
-        host: str = "") -> str:
+        host: str = "", stdin: bytes | None = None) -> str:
     """跑一条 docker 命令，返回 stdout（merge 时连 stderr 一起）；失败抛 RuntimeError。
     整台 VM 睡着时先等它醒；look=True 是只看一眼的，不叫醒它，睡着就直接失败。
     host：不看装沙箱的那台，改看这个落点。"""
@@ -38,11 +38,12 @@ def run(*args: str, timeout: float = 60, merge: bool = False, look: bool = False
     if not look and where["DOCKER_HOST"] == DEFAULT_HOST:
         platform_client.ensure_awake()
     try:
-        p = subprocess.run(["docker", *args], cwd=REPO_ROOT, env=where, text=True, timeout=timeout,
-                           errors="replace", stdout=subprocess.PIPE,
+        p = subprocess.run(["docker", *args], cwd=REPO_ROOT, env=where, timeout=timeout, input=stdin,
+                           stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT if merge else subprocess.PIPE)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f"docker {args[0]}：{exc}"[:300]) from exc
+    out, err = ((b or b"").decode("utf-8", "replace") for b in (p.stdout, p.stderr))
     if p.returncode:
-        raise RuntimeError(f"docker {args[0]}：{(p.stderr or p.stdout or '').strip()[-300:] or p.returncode}")
-    return p.stdout
+        raise RuntimeError(f"docker {args[0]}：{(err or out).strip()[-300:] or p.returncode}")
+    return out

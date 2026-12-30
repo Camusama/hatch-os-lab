@@ -12,7 +12,7 @@ import urllib.error
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-from agent import containers, controlplane_client, db, docker_cli, edge_client, lg_client, lg_store, machine
+from agent import containers, controlplane_client, db, docker_cli, edge_client, files_client, lg_client, lg_store, machine
 
 _log = logging.getLogger(__name__)
 LOG_LINES = 150
@@ -22,6 +22,12 @@ LOG_FILES = {"backend": [f"langgraph-rep{i}.log" for i in range(4)],
              "frontend": ["chat-ui.log"], "tunnel": ["cloudflared-replica.log"]}
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _STAMP = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?")
+
+
+def _sandbox_skills() -> list[dict]:
+    """脚本技能在存储服务那边，沙箱睡着也看得到。"""
+    return [{"name": i["name"], "bytes": i["size"]} for i in files_client.sandbox.list_dir("skills")["items"]
+            if i["type"] == "file"]
 
 
 def _edge(path: str, key: str | None = None, main_agent: bool = False):
@@ -59,7 +65,7 @@ SOURCES = {
     "inbox": lambda: _edge("/inbox", "inbox", main_agent=True),
     "bob": lambda: _edge("/received-bob", "received", main_agent=True),
     "alice": lambda: _edge("/received-alice", "received", main_agent=True),
-    "skills": lambda: _edge("/sandbox/skills", "skills", main_agent=True),
+    "skills": _sandbox_skills,
     "journal": lambda: _edge("/sandbox/journal", "entries", main_agent=True),
     "sessions": lambda: _edge("/sandbox/sessions", "sessions", main_agent=True),
     "processes": lambda: _edge("/sandbox/processes", "processes", main_agent=True),

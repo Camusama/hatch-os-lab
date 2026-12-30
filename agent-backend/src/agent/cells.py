@@ -125,6 +125,20 @@ def correct_record_to_running(cell: str) -> None:
 
 
 @contextlib.contextmanager
+def held_asleep(cell: str):
+    """让 cell 睡下，这段时间里谁也叫不醒它：要叫醒的会在 _mark_waking 等这把行锁，等完再起。"""
+    _, failed = sleep_cell(cell, 0)
+    if failed:
+        raise RuntimeError(f"没能先停下 {cell}：{failed}")
+    with db.connect() as c:
+        if not c.execute("select 1 from cell_activity where cell=%s and state='sleeping' and (transition is null "
+                         "or transition_at < now() - make_interval(secs => %s)) for update",
+                         (cell, TRANSITION_MAX_S)).fetchone():
+            raise RuntimeError(f"{cell} 正被用着或正在切换，没有动它，稍后再试")
+        yield
+
+
+@contextlib.contextmanager
 def _cloud_switching(kind: str):
     """从发出命令到平台确认到位（或失败）为止，标着正在切换。记在库里：几个副本轮流答面板，都要看得到。"""
     try:

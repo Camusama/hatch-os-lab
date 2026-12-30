@@ -9,3 +9,6 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && pip install --break-system-packages --no-cache-dir boto3==1.40.0
 COPY *.py /app/
+COPY sandbox-files.sh /app/
+RUN chmod +x /app/sandbox-files.sh
+CMD ["bash", "-c", "/app/sandbox-files.sh serve & exec /app/start-prod.sh"]

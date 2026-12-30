@@ -6,14 +6,13 @@
 - 它自己不做信任决定：投递前先请 authd 对内容签名（sign），
   收方再请 authd 验明（verify）；edge 本人不持有任何连接密钥
 - 对应用层（宿主机上的编排层）提供 /chat（进 runtime）、/ask-bob（进 peer）、
-  /sandbox/* 与 /home/checkpoints*（经 sentinel 审过才执行）等入口。除了健康检查和
+  /sandbox/*（经 sentinel 审过才执行）等入口。除了健康检查和
   sentinel 的投递，都要主 agent 口令：两个 peer 也够得着这个端口
 
 本文件只装路由；怎么调上游在 upstream.py，和 peer 的加密会话在 peer_session.py。
 """
 import hmac
 import os
-import re
 import urllib.parse
 from http.server import ThreadingHTTPServer
 
@@ -24,12 +23,7 @@ from upstream import LOGINAGENT, PEERS, RUNTIME, UpstreamDenied, ask_sentinel, c
 DELIVER_TOKEN = os.environ.get("EDGE_DELIVER_TOKEN", "")   # 只有 sentinel 持有，见 _deliver
 MAIN_AGENT_TOKEN = os.environ.get("MAIN_AGENT_TOKEN", "")
 TRANSPORT_ON = os.environ.get("EDGE_TRANSPORT") == "1"
-CHECKPOINT_ROUTE = re.compile(r"^/(sandbox|home)/checkpoints(?:/([A-Za-z0-9-]+)(/restore)?)?$")
-# (方法, 路径带编号, 路径以 /restore 结尾) → 检查点动作
-CHECKPOINT_VERBS = {("GET", False, False): "list", ("POST", False, False): "create",
-                    ("POST", True, True): "restore", ("DELETE", True, False): "delete"}
 PEER_TIMEOUT_S = 20   # 提议要等审查、发送要等投递，逐跳时限见 sentinel 的 forward.py
-CHECKPOINT_TIMEOUT_S = 130   # 比 sentinel 等上游的 120 秒长，让里层先报超时
 # 主 agent 专属的沙箱路由 → 送到 sentinel 受审的动作名
 SANDBOX_READS = {f"/sandbox/{what}": f"sandbox_{what}"
                  for what in ("skills", "journal", "sessions", "processes")}
@@ -54,8 +48,6 @@ def exec_timeout(payload):
 class Handler(JsonHandler):
     def do_GET(self):
         self._take_env()
-        if self._checkpoints("GET"):
-            return
         if self.path == "/health":
             self.send_json(200, {"service": "edge", "ok": True})
         elif self.path in SANDBOX_READS:
@@ -81,8 +73,6 @@ class Handler(JsonHandler):
     def do_POST(self):
         self._take_env()
         data = self.read_json()
-        if self._checkpoints("POST", data):
-            return
         if self.path == "/chat":
             if self._is_main_agent():
                 self._relay(lambda: call(RUNTIME + "/chat", data))
@@ -100,11 +90,6 @@ class Handler(JsonHandler):
         elif self.path == "/deliver":
             self._deliver(data)
         else:
-            self.send_json(404, {"error": "not found"})
-
-    def do_DELETE(self):
-        self._take_env()
-        if not self._checkpoints("DELETE"):
             self.send_json(404, {"error": "not found"})
 
     # ---------- 各路由共用 ----------
@@ -147,23 +132,6 @@ class Handler(JsonHandler):
                                        "approval": self.headers.get("X-Approval-Id")}, timeout)
 
     # ---------- 各路由 ----------
-
-    def _checkpoints(self, method, data=None):
-        """/sandbox/checkpoints* 与 /home/checkpoints*：主 agent 专属，经
-        sentinel 转发。不是这类路径（或方法不对）返回 False，交回原路由。"""
-        route = CHECKPOINT_ROUTE.match(self.path)
-        if not route:
-            return False
-        target, checkpoint_id, restore = route.groups()
-        verb = CHECKPOINT_VERBS.get((method, bool(checkpoint_id), bool(restore)))
-        if not verb:
-            return False
-        if self._is_main_agent():
-            payload = ({"checkpoint_id": checkpoint_id} if checkpoint_id
-                       else {"name": (data or {}).get("name", "")})
-            self._relay(lambda: self._ask_to_act(f"{target}_checkpoint_{verb}", payload,
-                                                 CHECKPOINT_TIMEOUT_S))
-        return True
 
     def _received(self, name):
         """某个 peer 的收件记录，同样主 agent 专属。"""

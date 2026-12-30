@@ -58,8 +58,7 @@ def broad_kills():
 
 check("这条检查真认得出那些写法", [bool(BROAD.search(s)) for s in ("os.kill(-1, signal.SIGKILL)", "kill -9 -1", "kill -- -1", "pkill -9 -u me", "killall x", "os.killpg(0, 9)", "os.killpg(proc.pid, 9)", "kill -0 12")], [True] * 6 + [False] * 2)
 found = broad_kills()
-check("没有按账号一把停掉进程的写法；沙箱守护进程那处只在容器里当 1 号进程时才执行", found, ["services/sandbox/runner.py"])
-check("沙箱那处的防护还在", "if os.getpid() == 1:\n        try:\n            os.kill(-1" in (ROOT / "services" / "sandbox" / "runner.py").read_text())
+check("没有按账号一把停掉进程的写法", found, [])
 if BAD:
     sys.exit("代码里有会误停别的程序的写法，后面起进程的测试不跑了")
 bystander = subprocess.Popen(["/bin/sleep", "600"])   # 同一个账号下的旁人，全部测完它必须还在

@@ -207,9 +207,7 @@ class Handler(JsonHandler):
         level, sandbox = authorize_call(caller, action, data.get("env", "main"), payload, data.get("approval"))
         audit({**subject, "level": level, "verdict": "ALLOW"})
         try:
-            if "_checkpoint_" in action:
-                self.send_json(*forward.call_checkpoint(action, payload))
-            elif sandbox:
+            if sandbox:
                 self.send_json(*forward.call_sandbox_action(action, sandbox, payload))
             else:
                 result = forward.call_host_action(action, payload)
