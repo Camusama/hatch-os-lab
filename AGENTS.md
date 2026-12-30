@@ -13,6 +13,7 @@
 2. OpenMausBot 仓库 https://github.com/milind-soni/OpenMausBot ——agent loop 的行为语义规范源、前端移植来源。实现细节拿不准时先读它的代码，再映射成云形态落地。
 3. docs/fs-as-state-guidance.md——Max Xu 存算分离文的对照成文（FS 即 State、OS 按需附着）。
 4. docs/efs-agentic-workspace-reference.md——火山引擎 EFS Agentic Workspace，Agent 存储交付的工业版实践。
+5. docs/meta-muse-internals-reference.md——Ensky Lin 整理的 Meta Muse 实测笔记，给 Meta 原文补上黑盒实测数字。
 
 ## 架构口径（定稿，旧讲法全作废）
 

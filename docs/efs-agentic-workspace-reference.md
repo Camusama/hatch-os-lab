@@ -28,3 +28,7 @@
 
 - 同：双链路访问 = 我们的「块层挂载（livedisk）+ API 层（cf-fs）」双脸；每用户一个空间 ≈ 每用户一个家目录卷；「计算不在、存储照样办事」与电池 B13–B16 的验收口径一致。
 - 异（路线分岔）：EFS 走文件层共享——文件锁之下同一目录可被万级沙箱并发挂载读写，为多 Agent 协作设计；我们与 Sprites 走块层独占——一块盘一个写者，靠检查点/fork 做并行。要不要「多个计算同时写同一份状态」，是选型时先于产品形态的决策。
+
+## 与其他参考的关系
+
+- 并列参考：docs/meta-muse-internals-reference.md（Ensky Lin《Meta Muse architecture notes》，Meta Muse 的黑盒实测数字）。
