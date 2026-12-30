@@ -2,3 +2,6 @@ teaching-orchestrator/state.json
 __pycache__/
 .env
 controlplane/state/
+
+# wrangler 的本机缓存，里面有账号信息
+.wrangler/
