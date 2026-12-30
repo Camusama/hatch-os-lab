@@ -8,7 +8,7 @@ from agent.tools import spec
 
 
 @tool
-@spec.declare("external", content=lambda site="bestbuy.com", **_: f"check_order {site}")
+@spec.declare("external", together=True, content=lambda site="bestbuy.com", **_: f"check_order {site}")
 def check_order(site: str = "bestbuy.com") -> str:
     """查某个站点的订单。site 是站点标签（如 bestbuy.com、costco.com），
     必须与安全盒里存的条目标签一致。调用前工具会先通过安全盒完成

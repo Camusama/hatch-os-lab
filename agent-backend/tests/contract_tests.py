@@ -57,14 +57,14 @@ check("放宽与改严", [P.is_loosening(*x) for x in (("ask", "full"), ("ask", 
 # ---- 3 每个工具都声明过；没声明的照样过闸
 check("没有漏声明的工具", spec.undeclared(g.TOOLS), [])
 eff = {t.name: spec.SPECS[t.name].effect for t in g.TOOLS}
-check("写文件、存技能是「写」", {eff[n] for n in ("write_home_file", "save_skill", "run_skill")}, {"write"})
+check("写文件、存技能是「写」", {eff[n] for n in ("write_file", "edit_file", "delete_file", "save_skill", "run_skill")}, {"write"})
 check("跑命令：沙箱里是「写」，在主人电脑上单独一类", [eff["sandbox_exec"](env=e) for e in ("main", "fork-1", "cloud", "host")], ["write"] * 3 + ["host"])
 check("打电话是对外，查状态是只读", [eff["voice_agent"](action=a) for a in ("call", "status")], ["external", "read"])
 asked = []
 gate.exec_gate = lambda a, c, e: asked.append((a, c, e)) or "拦下"
 args = {"path": "a", "content": "x", "name": "n", "command": "ls", "action": "call", "number": "+1", "goal": "g",
         "target": "sandbox", "checkpoint_id": "c1", "question": "q", "url": "https://api.open-meteo.com/v1/x", "site": "s"}
-for n in ("write_home_file", "save_skill", "sandbox_exec", "run_skill", "voice_agent", "restore_checkpoint",
+for n in ("write_file", "save_skill", "sandbox_exec", "run_skill", "voice_agent", "restore_checkpoint",
           "create_checkpoint", "message_peer", "ask_peer", "fetch_url", "check_order"):
     t = next(t for t in g.TOOLS if t.name == n)
     out = t.invoke({k: v for k, v in args.items() if k in t.args})

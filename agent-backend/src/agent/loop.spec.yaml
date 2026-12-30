@@ -60,7 +60,7 @@ step_anatomy: # 单步解剖（SM-02），一个「步」= 模型调用 + 其后
 policies:
   step_limit:
     rule: 每个 run 必须有显式步数上限（recursion_limit），到限以 GraphRecursionError 终止并记 failed
-    current: loop_settings.py recursion_limit，默认 60（AGENT_RECURSION_LIMIT）；剩 6 步时提示模型收尾
+    current: loop_settings.py recursion_limit，默认 150（AGENT_RECURSION_LIMIT）；剩 6 步时提示模型收尾
   timeouts: # 全部为代码实测常量，source 是定义位置
     - {name: edge_http_default_s, value: 15, source: "edge_client.py request 的 timeout 默认值"}
     - {name: checkpoint_api_s, value: 140, source: "vm_local.py / tools/sandbox.py CHECKPOINT_TIMEOUT_S"}
@@ -112,7 +112,7 @@ gates:
     read: 只读，不问（查状态、列清单、读文件）
     internal: 只动本系统自己的登记，不问（派任务、叫停、把等级改严）
     additive: 只新增一份（建存档）；ask 不问，sealed 不许
-    write: 改用户的文件或机器（sandbox_exec、run_skill、save_skill、write_home_file、restore_checkpoint、fork_sandbox、drop_fork）
+    write: 改用户的文件或机器（sandbox_exec、run_skill、save_skill、write_file、edit_file、delete_file、restore_checkpoint、fork_sandbox、drop_fork）
     external: 对外（message_peer、ask_peer、voice_agent 的打电话、fetch_url、check_order、MCP 工具）；没声明的也按这档
     # message_peer 另有 reviewer 链第二道闸；MCP 里 readOnlyHint 且非 openWorldHint 的在加载期登记免闸
   gate_semantics:

@@ -7,6 +7,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { BranchSwitcher, MessageActions } from "./message-actions";
 import { AttachmentPreview } from "@/components/thread/attachment-preview";
 import { RUN_OPTIONS } from "@/lib/run-options";
+import { FilesRollback, useFilesRollback } from "./files-rollback";
+import { toast } from "sonner";
 import { isAttachmentBlock } from "@/lib/attachments";
 
 function EditableContent({
@@ -35,14 +37,26 @@ function EditableContent({
   );
 }
 
-/** 改一条旧消息：从它之前的检查点另起一支，重新跑。 */
+/** 改一条旧消息：从它之前的检查点另起一支，重新跑。勾了一起退回文件的，先退好再跑。 */
 function useMessageEdit(message: Message) {
   const stream = useStreamContext();
   const { firstSeenState } = stream.getMessagesMetadata(message) ?? {};
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
-  const submit = () => {
+  const files = useFilesRollback(
+    firstSeenState?.checkpoint.thread_id ?? null,
+    firstSeenState?.created_at,
+    editing,
+  );
+
+  const submit = async () => {
+    try {
+      await files.apply();
+    } catch (e) {
+      toast.error(`文件没有退回，先没有重新发送：${(e as Error).message}`);
+      return;
+    }
     setEditing(false);
     const newMessage: Message = { type: "human", content: draft };
     stream.submit(
@@ -64,6 +78,7 @@ function useMessageEdit(message: Message) {
 
   return {
     editing,
+    files,
     draft,
     setDraft,
     start: () => {
@@ -101,11 +116,14 @@ export function HumanMessage({
     >
       <div className={cn("flex flex-col gap-2", edit.editing && "w-full")}>
         {edit.editing ? (
-          <EditableContent
-            value={edit.draft}
-            setValue={edit.setDraft}
-            onSubmit={edit.submit}
-          />
+          <>
+            <EditableContent
+              value={edit.draft}
+              setValue={edit.setDraft}
+              onSubmit={() => void edit.submit()}
+            />
+            <FilesRollback {...edit.files} />
+          </>
         ) : (
           <MessageBody content={message.content} />
         )}
@@ -128,7 +146,7 @@ export function HumanMessage({
             isLoading={isLoading}
             content={contentString}
             messageId={message.id}
-            edit={edit}
+            edit={{ ...edit, submit: () => void edit.submit() }}
           />
         </div>
       </div>

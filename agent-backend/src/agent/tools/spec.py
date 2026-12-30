@@ -1,7 +1,7 @@
 """工具的声明与装配。
 
-    @spec.declare("write", content=lambda path, **_: f"write_home_file {path}")
-    def write_home_file(...): ...
+    @spec.declare("write", content=lambda path, **_: f"写文件 {path}")
+    def write_file(...): ...
 
 arm() 按声明给每个工具套上（由外到内）：任务登记 → 前置检查 → 定死参数 → 审批闸门 → 工具本体。
 工具本体不许自己调闸门；没有声明的工具按 external 过闸，不会漏。
@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass
 from typing import Callable
 
-from agent import task_tracking
+from agent import call_order, task_tracking
 from agent.policy import approval, gate
 
 
@@ -33,8 +33,11 @@ class Spec:
 SPECS: dict[str, Spec] = {}
 
 
-def declare(effect, *, content=None, precheck=None, pin=None, track=None):
+def declare(effect, *, content=None, precheck=None, pin=None, track=None, together=False):
+    """together：同一次里调好几个时可以一起跑，互不影响。只读的本来就可以，不用写。"""
     def deco(fn):
+        if together or effect == "read":
+            call_order.may_run_together(fn.__name__)
         SPECS[fn.__name__] = Spec(effect, content, precheck, pin, track)
         return fn
     return deco

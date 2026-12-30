@@ -68,7 +68,7 @@ def _hint(action: str, level: str, reason: str) -> str:
                 "用大白话告诉用户后台暂时连不上、这件事没有做，请他稍后再说一次。")
     return (f"换方案：当前审批等级 {level} 不允许 {action} 这类动作。"
             "不要原样重试，也不要自行修改审批等级。"
-            "可以改用只读类工具（如 read_home_file、list_home_skills、load_skill、list_skills、check_subconversations）"
+            "可以改用只读类工具（如 read_file、list_home_skills、load_skill、list_skills、check_subconversations）"
             "完成目标中允许的部分；做不了的部分，用大白话向用户说明被拒原因，并请用户决定是否调整审批等级。")
 
 

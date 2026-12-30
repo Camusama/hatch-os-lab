@@ -8,7 +8,7 @@
 import contextlib
 import logging
 
-from agent import cells, db, files_client, grants, runctx, vmprovider
+from agent import cells, db, file_points, files_client, grants, runctx, vmprovider
 from agent.policy import approval
 
 _log = logging.getLogger(__name__)
@@ -71,7 +71,7 @@ def files_apart(env: str) -> bool:
         return False
 
 
-def _call(action: str, env: str, payload: dict, fn) -> dict:
+def _call(action: str, env: str, payload: dict, fn, changes_files: bool = False) -> dict:
     try:
         provider, cell = locate(env)
     except Exception as exc:
@@ -79,6 +79,8 @@ def _call(action: str, env: str, payload: dict, fn) -> dict:
     refused = _authorize(provider.name, action, env, payload)
     if refused:
         return {"error": refused, "refused": True}
+    if changes_files and provider.files_apart(cell):
+        file_points.before_change("sandbox")
     try:
         return fn(provider, cell)
     except Exception as exc:
@@ -90,7 +92,7 @@ def execute(env: str, cmd: str, session: str | None, timeout: int = approval.COM
     asked = {"cmd": cmd, "timeout": timeout}
     limit = approval.command_timeout(asked)
     return _call("host_exec" if env == "host" else "sandbox_exec", env, asked,
-                 lambda p, c: p.exec(c, cmd, session=session, timeout=limit))
+                 lambda p, c: p.exec(c, cmd, session=session, timeout=limit), changes_files=True)
 
 
 def skills(env: str = "main") -> dict:
@@ -99,12 +101,12 @@ def skills(env: str = "main") -> dict:
 
 def save_skill(name: str, content: str, env: str = "main") -> dict:
     return _call("sandbox_skill_save", env, {"name": name, "content": content},
-                 lambda p, c: p.save_skill(c, name, content))
+                 lambda p, c: p.save_skill(c, name, content), changes_files=True)
 
 
 def run_skill(env: str, name: str, args: str) -> dict:
     return _call("sandbox_skill_run", env, {"name": name, "args": args},
-                 lambda p, c: p.run_skill(c, name, args))
+                 lambda p, c: p.run_skill(c, name, args), changes_files=True)
 
 
 def checkpoints(env: str = "main") -> dict:
@@ -119,7 +121,7 @@ def restore(checkpoint_id: str, env: str = "main") -> dict:
     def swap(p, c):
         with cells.held_asleep(c) if p.files_apart(c) else contextlib.nullcontext():
             return p.restore(c, checkpoint_id)
-    return _call("sandbox_checkpoint_restore", env, {"checkpoint_id": checkpoint_id}, swap)
+    return _call("sandbox_checkpoint_restore", env, {"checkpoint_id": checkpoint_id}, swap, changes_files=True)
 
 
 def restore_home(checkpoint_id: str) -> dict:
@@ -127,6 +129,7 @@ def restore_home(checkpoint_id: str) -> dict:
     refused = _authorize("files", "home_checkpoint_restore", "main", {"checkpoint_id": checkpoint_id})
     if refused:
         return {"error": refused, "refused": True}
+    file_points.before_change("home")
     try:
         return files_client.home.restore_checkpoint(checkpoint_id)
     except files_client.FilesError as exc:

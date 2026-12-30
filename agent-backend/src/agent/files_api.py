@@ -5,12 +5,13 @@
 import asyncio
 import json
 import urllib.parse
+from datetime import datetime
 
 from starlette.requests import Request
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
-from agent import cells, db, files_client
+from agent import cells, db, file_points, files_client
 from agent.files_client import FilesError
 
 CHUNK = 64 * 1024
@@ -87,8 +88,20 @@ async def download(req: Request):
         "Content-Disposition": f"attachment; filename*=UTF-8''{name}", "X-Content-Type-Options": "nosniff"})
 
 
+async def points(req: Request):
+    """对话要退回到 since 那一刻：当时的文件是哪一版，退回去会改动什么。"""
+    q = req.query_params
+    try:
+        found = await asyncio.to_thread(file_points.changes_since, q["thread"], datetime.fromisoformat(q["since"]).isoformat())
+    except (KeyError, ValueError):
+        return JSONResponse({"error": "要带上 thread 和 since"}, status_code=400)
+    return JSONResponse({"points": found})
+
+
 AT = "/hub/files/{area}"
 ROUTES = [
+    # 对话退回时用：?thread=&since=
+    Route("/hub/files/points", points, methods=["GET"]),
     # 看：目录 ?path=、一个文件 ?path=（内容 + 是哪一版）、整份下载 ?path=
     Route(AT + "/list", _handler(lambda a, q, _: a.list_dir(q.get("path", ""))), methods=["GET"]),
     Route(AT + "/file", _handler(lambda a, q, _: a.read(q.get("path", ""))), methods=["GET"]),

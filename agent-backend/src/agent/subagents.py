@@ -34,7 +34,7 @@ _WHERE = {
              "照常用 sandbox_exec，不用传 env；每条新命令系统会先请用户批准，所以尽量合成少数几条。"
              "脚本型技能、沙箱存档和复制在这里用不了；沙箱里的文件这里看不见。"),
     "cloud": "\n\n本任务的命令在 Sprites（云端机器）上跑，从 /workspace 开始，照常用 sandbox_exec，不用传 env；每条命令独立，cwd 和变量不保留；"
-             "文件和装好的包一直留在那台机器上。做有风险的改动前先用 create_checkpoint 留个底。本机沙箱里的文件那里看不见，它也看不见家目录：要存进家目录的内容，用 write_home_file 写。"}
+             "文件和装好的包一直留在那台机器上。做有风险的改动前先用 create_checkpoint 留个底。本机沙箱里的文件那里看不见，它也看不见家目录：要存进家目录的内容，用 write_file 写。"}
 
 
 def _task_message(task: str, persona: str, sandbox_env: str) -> str:

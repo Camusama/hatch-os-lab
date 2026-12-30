@@ -11,6 +11,7 @@ import {
   type FileChanges,
   type FileVersion,
 } from "@/lib/api/files";
+import { describeChanges } from "@/lib/file-changes";
 import { when } from "./file-row";
 
 /** 历史版本：先看退回会改动哪些文件，确认了才退；退之前会把现在的记一版，退错了还能退回来。 */
@@ -94,8 +95,6 @@ export function FileHistory({
   );
 }
 
-const SHOWN = 20;
-
 function Restore({
   area,
   version,
@@ -114,12 +113,8 @@ function Restore({
   }, [area, version.id]);
   if (!changes)
     return <p className="text-muted-foreground text-xs">正在比对…</p>;
-  const groups: [string, string[]][] = [
-    ["改回去", changes.changed],
-    ["找回来", changes.back],
-    ["会没有", changes.gone],
-  ];
-  if (groups.every(([, names]) => !names.length))
+  const lines = describeChanges(changes);
+  if (!lines.length)
     return (
       <p className="text-muted-foreground text-xs">
         和现在一模一样，不用退回。
@@ -138,18 +133,14 @@ function Restore({
   };
   return (
     <div className="bg-muted/40 mt-1 rounded-lg p-2 text-xs">
-      {groups.map(
-        ([label, names]) =>
-          names.length > 0 && (
-            <p
-              key={label}
-              className="mb-1 break-all"
-            >
-              {label}（{names.length}）：{names.slice(0, SHOWN).join("、")}
-              {names.length > SHOWN && " 等"}
-            </p>
-          ),
-      )}
+      {lines.map((line) => (
+        <p
+          key={line}
+          className="mb-1 break-all"
+        >
+          {line}
+        </p>
+      ))}
       {area === "sandbox" && (
         <p className="mb-1">沙箱要是醒着，会先让它睡下，里面正在跑的会停。</p>
       )}

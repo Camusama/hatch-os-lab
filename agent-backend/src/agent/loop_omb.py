@@ -15,7 +15,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig, RunnableLambda
 from langgraph.prebuilt.chat_agent_executor import AgentState
 
-from agent import attachments, dispatch, loop_events, mailbox
+from agent import attachments, call_order, dispatch, loop_events, mailbox
 from agent.compaction import bound_tool_views, fold_if_needed, view_from_record
 from agent.loop_callbacks import LoopEventHandler
 from agent.loop_settings import SETTINGS, tool_error_text, wrapup_note
@@ -71,12 +71,17 @@ def build_llm(base_url: str, api_key: str, model: str):
 
 
 def marking_model(llm, tools):
-    """绑好工具的模型，后面接一步：给「已派出」这类过程话打标记。按「每次现取模型」的写法交给预制图，图的节点不变。"""
+    """绑好工具的模型，后面接两步：给「已派出」这类过程话打标记；一次要调好几个工具时按顺序放行（call_order.py），
+    还有没放行的就不问模型。按「每次现取模型」的写法交给预制图，图的节点不变。"""
     def mark(message, config: RunnableConfig):
         return dispatch.mark_commentary(message, (config.get("configurable") or {}).get("thread_id"))
 
-    marked = llm.bind_tools(tools) | RunnableLambda(mark)
-    return lambda state, runtime: marked
+    marked = llm.bind_tools(tools) | RunnableLambda(mark) | RunnableLambda(call_order.hold_back)
+
+    def pick(state, runtime):
+        waiting = None if wrapup_note(state.get("remaining_steps")) else call_order.next_batch(state["messages"])
+        return RunnableLambda(lambda _: waiting) if waiting else marked
+    return pick
 
 
 def build_agent(llm, tools, prompt, *, engine="langgraph", checkpointer=None, summary_llm="same"):

@@ -60,7 +60,7 @@ check("没有 import 环", sorted(m for m in graph if m in reach(m)), [])
 LOW = ("db", "env", "lg_client", "lg_store", "edge_client", "home_client", "voice_client", "loginagent_client",
        "controlplane_client", "docker_cli", "containers", "schema", "vmprovider", "loop_events", "loop_settings",
        "policy.approval", "policy.decisions", "vmops", "cells", "conversations", "tasks", "subconversations", "teammates",
-       "custom_agents", "home_skills", "mailbox", "links", "link_rules", "platform_client", "machine")
+       "custom_agents", "home_skills", "files_client", "file_points", "mailbox", "links", "link_rules", "platform_client", "machine")
 HIGH = {f"agent.{m}" for m in ("api", "graph", "server", "auth", "warden", "subagents", "spawning", "child_reports",
                                "tools.registry")}
 check("底层模块不碰接口层与装配层",
@@ -122,7 +122,7 @@ WRITERS = {
     "approval_levels": "approval_levels conversations policy.gate", "approved_commands": "grants policy.approval",
     "card_decisions": "card_decisions",
     "connector_audit": "links", "connector_codes": "links", "connector_invokes": "links", "connector_nodes": "links",
-    "cell_activity": "cells forks warden", "conversations": "conversations", "decide_log": "decide", "dispatch_mail": "mailbox", "forks": "forks",
+    "cell_activity": "cells forks warden", "conversations": "conversations", "decide_log": "decide", "dispatch_mail": "mailbox", "file_points": "file_points", "forks": "forks",
     "loop_events": "conversations loop_events", "pace_state": "pace", "queued_messages": "conversations message_queue", "routine_state": "routines", "routines": "routines",
     "subconversations": "child_reports conversations maintenance policy.gate subconversations", "teammates": "teammates",
     "thread_compute": "computes conversations", "vm_audit": "vmops", "warden_lease": "warden_lease"}

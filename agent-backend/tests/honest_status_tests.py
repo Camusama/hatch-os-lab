@@ -11,7 +11,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-FS = {"mode": "applied", "rid": "r1", "at": 0.0}
+FS = {"mode": "applied"}
 
 
 class FakeFS(BaseHTTPRequestHandler):
@@ -29,13 +29,10 @@ class FakeFS(BaseHTTPRequestHandler):
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if FS["mode"] == "400":
             return self._send(400, {"error": "path not allowed"})
-        FS["at"] = time.time()
-        self._send(202, {"staged_id": "r1", "status": "pending",
-                         "note": "VM 在线后自动落盘；落盘前读不到是正常的"})
+        self._send(202, {"staged_id": "r1", "status": FS["mode"]})
 
     def do_GET(self):
-        st = FS["mode"] if time.time() - FS["at"] > 0.8 else "pending"
-        self._send(200, {"staged": [{"id": "r0", "status": "applied"}, {"id": "r1", "status": st}]})
+        self._send(200, {"path": "memory/notes.md", "content": "旧", "size": 3, "sha256": "a" * 64, "truncated": False, "binary": False})
 
 
 srv = ThreadingHTTPServer(("127.0.0.1", 0), FakeFS)
@@ -48,7 +45,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from agent import cells, db, deny_ledger as L, edge_client, forks, runctx, tasks as H  # noqa: E402
 from agent.policy import decisions as D  # noqa: E402
-from agent.tools import forks as TF, home as G, peers as P, registry  # noqa: E402,F401
+from agent.tools import files as G, forks as TF, peers as P, registry  # noqa: E402,F401
 from agent.policy import gate  # noqa: E402
 
 BAD = 0
@@ -64,21 +61,25 @@ gate.exec_gate = lambda a, c, e: None
 
 
 # ---- 1 写备忘的回执
-def write(mode, wait=10):
-    FS["mode"], G.HOME_WRITE_WAIT_S = mode, wait
-    return G.write_home_file.invoke({"path": "memory/notes.md", "content": "x"})
+def write(mode, **kw):
+    FS["mode"] = mode
+    return G.write_file.invoke({"path": "memory/notes.md", "content": "x", **kw})
 
 
-t0 = time.monotonic()
 out = write("applied")
-check("真写进去才返回「已写好」", out.startswith("已写好") and time.monotonic() - t0 > 0.7, out)
-check("不转述「VM 在线后」", "在线" not in out, out)
+check("真写进去才返回「已写好」", out.startswith("已写好"), out)
 out = write("conflict")
-check("被作废 → 没有写成", out.startswith("没有写成"), out)
-out = write("pending", wait=1)
-check("迟迟没写进去 → 还没写好，且不赖 VM", out.startswith("还没写好") and "和沙箱是否休眠无关" in out, out)
+check("已经有这个文件、没说看到哪一版 → 没有写成", out.startswith("没有写成") and "已经有这个文件" in out, out)
+out = write("applied", seen="b" * 12)
+check("读过之后被改过 → 没有写成", out.startswith("没有写成") and "又被改过" in out, out)
+check("带着读到的那一版 → 写好", write("applied", seen="a" * 12).startswith("已写好"), True)
+check("读的时候给出版本", G.read_file.invoke({"path": "memory/notes.md"}) == "[版本 aaaaaaaaaaaa]\n旧", G.read_file.invoke({"path": "memory/notes.md"}))
+out = write("pending")
+check("还没写进去 → 还没写好，且不赖 VM", out.startswith("还没写好") and "和沙箱是否休眠无关" in out, out)
 out = write("400")
-check("文件服务拒收 → 没有写成", out.startswith("没有写成") and "not allowed" in out, out)
+check("文件服务拒收 → 没有写成", out.startswith("没有写成"), out)
+out = G.edit_file.invoke({"path": "memory/notes.md", "old": "没有的", "new": "x"})
+check("要换的原文找不到 → 没有改", out.startswith("没有改") and "找不到" in out, out)
 
 # ---- 2 同步任务的状态：真的走一遍 tracked
 rows = {}

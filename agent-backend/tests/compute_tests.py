@@ -57,7 +57,7 @@ gate.effective_level = lambda: state["level"]
 gate.standing_approval = lambda sha: sha in approved
 gate.remember_approval = lambda sha, action, content, scope: (scope != "once" and approved.add(sha)) or 1
 vmops._authorize = lambda backend, action, env, payload: authed.append((backend, action, env))
-vmprovider.get_provider = lambda: type("Box", (), {"name": "local", "exec": lambda s, c, cmd, session=None, timeout=15: limits.append(timeout) or {"exit": 0, "output": "BOX", "ms": 1}})()
+vmprovider.get_provider = lambda: type("Box", (), {"name": "local", "files_apart": lambda s, c: False, "exec": lambda s, c, cmd, session=None, timeout=15: limits.append(timeout) or {"exit": 0, "output": "BOX", "ms": 1}})()
 forks.awake = cells.touch = lambda *_a: None
 runctx.record_touch = lambda target, op, detail: touched.append((target, detail))
 exec_tool = next(t for t in TOOLS if t.name == "sandbox_exec")
@@ -117,6 +117,9 @@ for name, args in (("run_skill", {"name": "a"}), ("save_skill", {"name": "a", "c
                    ("restore_checkpoint", {"target": "sandbox", "checkpoint_id": "x"})):
     forks.precheck = lambda *_a: None
     check(f"本地电脑端没有 {name}，不会偷偷落到沙箱", "没有这个功能" in next(t for t in TOOLS if t.name == name).invoke(args))
+for path, runs in (("/workspace/a", False), ("memory/a", True)):
+    out = next(t for t in TOOLS if t.name == "read_file").invoke({"path": path})
+    check(f"在本地电脑端读 {path}：沙箱的不许冒充，家目录照旧", "在它自己那边" not in out, runs)
 check("点名沙箱那边的副本：不跑", "先切回 HatchOS 沙箱" in start("t9", "ls", env="fork-12345678")[1])
 
 

@@ -12,6 +12,8 @@ import re
 import threading
 from pathlib import Path
 
+from agent import call_order
+
 _log = logging.getLogger(__name__)
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -132,6 +134,8 @@ def _admit(server: str, tools: list, names: set[str], read_only: set) -> list:
                 continue
         names.add(t.name)
         admitted.append(t)
+        if _is_read_only(t):
+            call_order.may_run_together(t.name)
     return admitted
 
 

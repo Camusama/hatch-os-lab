@@ -10,7 +10,7 @@
 """
 import logging
 
-from agent import db, lg_client, runctx, vmprovider
+from agent import db, lg_client, runctx, subconversations, vmprovider
 
 _log = logging.getLogger(__name__)
 DEFAULT = "sandbox"
@@ -85,6 +85,19 @@ def pin_machine(env: str = "main", **_) -> dict | str:
         return (f"没有执行：{LABEL['host']}上没有这个功能，{LABEL['sandbox']} 和 {LABEL['cloud']} 才有。"
                 "告诉用户要先切过去；用户同意再切，不要自己切。")
     return {"env": where}
+
+
+def pin_files() -> dict | str:
+    """给不经机器、直接改沙箱文件的工具用：只有主沙箱的 /workspace 在存储服务那边。别的机器上同名的文件夹是另一份。"""
+    where, refusal = _pick("main")
+    if refusal:
+        return refusal
+    if where != "main":
+        return f"没有执行：这条对话现在用的是 {LABEL[where]}，它的文件在它自己那边，用 sandbox_exec 看和改；家目录的文件写相对路径。"
+    fork = subconversations.agent_and_env(runctx.sub_id())[1] if runctx.sub_id() else ""
+    if fork.startswith("fork-"):
+        return f"没有执行：这个任务用的是复制出来的 {fork}，它的文件用 sandbox_exec（带 env）看和改。"
+    return {}
 
 
 def machine_env() -> str:

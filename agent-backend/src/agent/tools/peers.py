@@ -9,7 +9,7 @@ from agent.tools import spec
 
 
 @tool
-@spec.declare("external", content=lambda question, peer, **_: f"ask_peer {peer}：{question}",
+@spec.declare("external", together=True, content=lambda question, peer, **_: f"ask_peer {peer}：{question}",
               track=("peer", lambda question="", peer="bob", **_: f"问 {peer}：{question}"[:200],
                      lambda out: not re.match(r"问 \S+ 出错|cell 唤醒", out)))
 def ask_peer(question: str, peer: str = "bob") -> str:

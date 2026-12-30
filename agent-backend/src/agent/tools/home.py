@@ -1,9 +1,7 @@
-"""只碰文件层、不需要沙箱的工具：家目录读写、说明书型技能、取网址。"""
-import json
+"""不需要沙箱的工具：说明书型技能、取网址。看和改文件在 files.py。"""
 import logging
 import os
 import time
-import urllib.error
 
 from langchain_core.tools import tool
 
@@ -70,7 +68,7 @@ def _fetch_precheck(url: str) -> str | None:
 
 
 @tool
-@spec.declare("external", content=lambda url, **_: url, precheck=lambda url, **_: _fetch_precheck(url))
+@spec.declare("external", together=True, content=lambda url, **_: url, precheck=lambda url, **_: _fetch_precheck(url))
 def fetch_url(url: str) -> str:
     """取一个 https 网址的内容（文本或 JSON），原样返回。由后端直接发请求，不需要 VM，也不会叫醒它。
     只能取允许名单里的网站（现在是 Open-Meteo 的天气和地名查询），只读，不能带账号或提交数据。
@@ -85,60 +83,3 @@ def fetch_url(url: str) -> str:
     _log.warning("fetch_url pid=%s host=%s ip=%s status=%s bytes=%s ms=%s", os.getpid(), host,
                  r["ip"], r["status"], len(r["body"].encode()), r["ms"])
     return f"已取到（{time.strftime('%Y-%m-%d %H:%M:%S %z')}）\n{r['body']}"
-
-
-@tool
-@spec.declare("read")
-def read_home_file(path: str) -> str:
-    """直接读家目录里的一个文件（例如 memory/notes.md）。走文件服务的
-    只读 API，不需要 VM 启动；只读，不能写。"""
-    try:
-        return home_look("read", path)
-    except Exception as e:
-        return f"读文件失败：{e}"
-
-
-HOME_WRITE_WAIT_S = 10   # 正常收下时就写进去了；盘临时没挂上才要等
-
-
-def _staged_status(rid: str) -> str:
-    """这次写入在文件服务那边的状态；暂时查不到算还在排队。"""
-    try:
-        staged = json.loads(home_client.fetch("staged"))["staged"]
-        return next((r for r in staged if r["id"] == rid), {}).get("status", "pending")
-    except Exception as exc:
-        _log.debug("写入状态暂时查不到：%s", exc)
-        return "pending"
-
-
-def _home_write_receipt(path: str, rid: str) -> str:
-    """等文件服务把这次写入真正写进文件，按它登记的状态给回执。
-    文件服务单独常开，沙箱和整台 VM 睡没睡都不影响。"""
-    t0 = time.monotonic()
-    while True:
-        status = _staged_status(rid)
-        if status == "applied":
-            runctx.record_touch("fs", "write", path)
-            return f"已写好：{path} 已经写进文件，现在就读得到。这一步没有用到沙箱。"
-        if status != "pending":
-            return f"没有写成：{path} 这次写入被文件服务作废了（{status}），文件内容没有因此改变。"
-        if time.monotonic() - t0 >= HOME_WRITE_WAIT_S:
-            return (f"还没写好：文件服务收下了 {path}，但等了 {HOME_WRITE_WAIT_S} 秒还没写进文件。"
-                    "这是文件服务自己的排队，和沙箱是否休眠无关。"
-                    "照实告诉用户还没写好，稍后用 read_home_file 核对。")
-        time.sleep(0.4)
-
-
-@tool
-@spec.declare("write", content=lambda path, content, **_: f"写文件 {path}\n{content}")
-def write_home_file(path: str, content: str) -> str:
-    """往家目录写一个文本文件（整份覆盖，要追加就先读出原文再连同新内容一起写）。
-    走文件服务，不需要 VM，也不会叫醒它。本工具等文件真正写进去才返回：
-    说「已写好」就是写好了，不用再读一遍核对；没写成或还没写进去也会明说。"""
-    try:
-        rid = home_client.write(path, content)
-    except urllib.error.HTTPError as e:
-        return f"没有写成：文件服务拒绝了（{e.read().decode('utf-8', 'replace')[:200]}）"
-    except Exception as e:
-        return f"没有写成：{e}"
-    return _home_write_receipt(path, rid)

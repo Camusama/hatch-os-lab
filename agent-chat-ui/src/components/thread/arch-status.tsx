@@ -37,7 +37,7 @@ function Row({ id, name, state, dot, label, hint, children }: {
   );
 }
 
-const ACTION_LABEL: Record<string, string> = { exec: "运行", skill: "技能", read: "读了", list: "看了目录", write: "写了" };
+const ACTION_LABEL: Record<string, string> = { exec: "运行", skill: "技能", read: "读了", list: "看了目录", write: "写了", delete: "删了" };
 
 /** 最近 3 条真实动作，新的在上；后端执行成功才记，随状态一起刷新。太长的截断，完整命令在任务卡里。 */
 function RecentList({ id, title, items, empty }: { id: string; title?: string; items?: RecentActions; empty: string }) {

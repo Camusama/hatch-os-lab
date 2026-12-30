@@ -21,13 +21,13 @@ LangGraph 后端：agent-chat-ui 的另一半，兼安全盒（hatch-os-lab）�
 | 层 | 文件 |
 |---|---|
 | 进程入口（唯一会起协调器的地方） | `server.py`；`auth.py` 登录门、`thread_owner.py` 线程归属、`checkpointer.py` 检查点存哪 |
-| 接口 `/hub/*` | `api.py` 只做 HTTP 转换，接口表是文件末尾的 `ROUTES`；`files_api.py` 文件页面的 `/hub/files/*`，只找存储服务，不叫醒沙箱 |
+| 接口 `/hub/*` | `api.py` 只做 HTTP 转换，接口表是文件末尾的 `ROUTES`；`file_points.py` 每轮对话动文件之前记一版；`files_api.py` 文件页面的 `/hub/files/*`，只找存储服务，不叫醒沙箱 |
 | 本机连接器 | `links.py` 配对、撤销、审计、命令编号与状态；`link_rules.py` 协议的上限与判断（纯函数）；`link_api.py` 连接器连进来的 `/link/*` 与设置页的 `/hub/connector*`。连接器本体在仓库根的 `connector/`，见 `docs/local-connector.md` |
 | 对话与任务 | `conversations.py` 对话、`stopping.py` 停下正在跑的一轮、`tasks.py` 任务登记、`task_tracking.py` 工具自动登记、`task_progress.py` 进度时间线、`dispatch_info.py` 通信说明弹窗、`maintenance.py` 孤儿清理 |
 | 派出去的子对话 | `spawning.py` 派出 → `subconversations.py` 登记 → `subagents.py` 跑和盯 → `child_questions.py` 提问与答复、`child_reports.py` 送回并唤醒；`mailbox.py` 两边的信箱；`teammates.py` 常驻队友、`custom_agents.py` 人格、`decide.py` 选帮手 |
 | 给界面看的现状 | `system_view.py` 设置页、`arch_status.py` 架构面板与休眠、唤醒按钮、`arch_info.py` 架构弹窗、`debug_view.py` 单条消息、`approval_levels.py` 审批等级 |
-| 装配与循环 | `graph.py` 只装配；`prompts.py`；`engines.py` 选引擎 → `loop_omb.py` / `toolcall_loop.py`；`loop_settings.py` 开关与上限、`compaction.py` 历史压缩、`attachments.py` 上传的图片和 PDF 转成模型认得的内容、`loop_callbacks.py` 事件采集 |
-| 工具 | `tools/`：`dispatching.py`、`sandbox.py`、`forks.py`、`home.py`、`peers.py`、`orders.py`、`voice.py`、`control.py`；性质用 `spec.py` 的 `@spec.declare` 声明，`registry.py` 统一套闸门。工具只管说明和措辞，不写库；`mcp_tools.py` 接外部工具，`home_skills.py` 认说明书 |
+| 装配与循环 | `graph.py` 只装配；`prompts.py`；`engines.py` 选引擎 → `loop_omb.py` / `toolcall_loop.py`；`loop_settings.py` 开关与上限、`call_order.py` 一次调好几个工具时的先后、`compaction.py` 历史压缩、`attachments.py` 上传的图片和 PDF 转成模型认得的内容、`loop_callbacks.py` 事件采集 |
+| 工具 | `tools/`：`dispatching.py`、`sandbox.py`、`forks.py`、`home.py`、`files.py`、`peers.py`、`orders.py`、`voice.py`、`control.py`；性质用 `spec.py` 的 `@spec.declare` 声明，`registry.py` 统一套闸门。工具只管说明和措辞，不写库；`mcp_tools.py` 接外部工具，`home_skills.py` 认说明书 |
 | 策略 | 纯函数：`policy/approval.py`（与 sentinel 同一份）、`policy/decisions.py`，同类的还有 `dispatch.batch_ready`、`pace.decide`、`arch_status.vm_state`；`policy/card_rules.py`（卡能批到什么范围、收不收）；`policy/gate.py` 查库与弹卡，`approval_cards.py` 卡上的在哪跑 / 谁发起 / 期限，`grants.py` 批文的范围、核销与撤销，`message_queue.py` 忙时发的消息排队，`card_decisions.py` 一张卡只决定一次，`deny_ledger.py` 拒收账本，`dispatch.py` 派单护栏 |
 | 协调器 | `warden.py`、`warden_lease.py`、`pace.py`、`routines.py` 例行任务 |
 | 动 VM | `vmops.py`（授权 + 审计，必经）→ `vmprovider.py` 注册表 → `vm_base.py` / `vm_local.py` / `vm_sprites.py` / `vm_connector.py`（本地电脑）；`computes.py` 按对话选算力端；`forks.py` 复制与上限、`cells.py` 沙箱与同伴的睡与醒、`machine.py` 整台 VM 的睡与醒 |

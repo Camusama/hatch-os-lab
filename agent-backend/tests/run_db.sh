@@ -32,6 +32,7 @@ run t_auth tests/auth_tests.py
 run t_cards tests/card_decisions_db_tests.py
 run t_conn tests/connection_db_tests.py
 run t_scope tests/approval_scope_db_tests.py
+run t_points tests/file_points_db_tests.py
 run t_queue tests/message_queue_db_tests.py
 run t_outbox tests/outbox_db_tests.py
 run t_connector tests/connector_db_tests.py

@@ -30,6 +30,13 @@ export type FileVersion = {
 /** 退回那一版：改回去的、找回来的、会没有的 */
 export type FileChanges = { changed: string[]; back: string[]; gone: string[] };
 
+/** 对话退回时：那一刻的文件是哪一版，退回去会改动什么 */
+export type FilePoint = FileChanges & {
+  area: Area;
+  version: string;
+  error?: string;
+};
+
 const at = (area: Area, what: string) => `hub/files/${area}/${what}`;
 const post = <T>(area: Area, what: string, body: unknown, timeoutMs = 60000) =>
   api<T>(at(area, what), { method: "POST", body, timeoutMs });
@@ -65,3 +72,12 @@ export const compareVersion = (area: Area, id: string) =>
   api<FileChanges>(at(area, `versions/${seg(id)}`), { timeoutMs: 60000 });
 export const restoreVersion = (area: Area, id: string) =>
   post<FileChanges>(area, `versions/${seg(id)}/restore`, {}, 180000);
+
+/** 从 since 那一刻起，这条对话第一次动文件之前的样子；和现在一样的不列 */
+export const filesBefore = async (threadId: string, since: string) =>
+  (
+    await api<{ points: FilePoint[] }>(
+      `hub/files/points?thread=${seg(threadId)}&since=${seg(since)}`,
+      { timeoutMs: 60000 },
+    )
+  ).points;

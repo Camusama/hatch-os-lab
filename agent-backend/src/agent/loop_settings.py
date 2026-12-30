@@ -15,8 +15,8 @@ def agent_loop() -> str:
 
 class LoopSettings:
     @property
-    def recursion_limit(self) -> int:          # langgraph superstep 数；一次“模型+工具”约 2 步
-        return env_int("AGENT_RECURSION_LIMIT", 60)
+    def recursion_limit(self) -> int:          # langgraph superstep 数；一次“模型+工具”约 3 步，按顺序放行的每一批也算一次
+        return env_int("AGENT_RECURSION_LIMIT", 150)
 
     @property
     def wrapup_remaining(self) -> int:         # 剩余步数 ≤ 此值时让模型收尾

@@ -1,5 +1,5 @@
 """主 agent 的全部工具。每个的性质写在它自己的 @spec.declare 里；没声明的按「对外」过闸。"""
-from agent.tools import control, dispatching, forks, home, orders, peers, sandbox, spec, voice
+from agent.tools import control, dispatching, files, forks, home, orders, peers, sandbox, spec, voice
 
 TOOLS = spec.arm([
     orders.check_order, peers.ask_peer, peers.message_peer,
@@ -7,7 +7,8 @@ TOOLS = spec.arm([
     voice.voice_agent,
     sandbox.create_checkpoint, sandbox.list_checkpoints, sandbox.restore_checkpoint,
     forks.fork_sandbox, forks.list_forks, forks.drop_fork,
-    home.list_home_skills, home.load_skill, home.fetch_url, home.read_home_file, home.write_home_file,
+    home.list_home_skills, home.load_skill, home.fetch_url,
+    files.list_files, files.read_file, files.write_file, files.edit_file, files.delete_file,
     dispatching.spawn_subconversation, dispatching.check_subconversations,
     dispatching.message_subconversation, dispatching.continue_subconversation,
     dispatching.answer_subconversation, dispatching.ask_requester,

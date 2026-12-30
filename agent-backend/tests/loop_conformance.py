@@ -202,6 +202,7 @@ def t5_message_pairing(state):
 class FakeProvider:
     """假 VM provider：只实现 loop 实际调到的面（name + exec）。"""
     name = "sprites"
+    files_apart = staticmethod(lambda cell: False)
 
     def __init__(self):
         self.exec_calls = []

@@ -11,7 +11,7 @@ STALE_HINT_S = 90   # 这么久没有心跳就在进度里提一句
 
 
 @tool
-@spec.declare("internal")
+@spec.declare("internal", together=True)
 def spawn_subconversation(task: str, agent: str = "", wake: bool = True,
                           sandbox_env: str = "", title: str = "", reply: str = "resume") -> str:
     """派出一个子对话去独立、异步地完成一个子任务，子对话有自己
