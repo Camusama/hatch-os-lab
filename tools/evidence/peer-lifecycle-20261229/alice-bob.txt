@@ -16,3 +16,16 @@ bob 提议 (200, {'decision': 'approved', 'hash': '0708d38b51e7432cce9b0b1b54453
 bob→alice (200, {'delivered': True, 'queued': False, 'message_id': '6f004d2a-22cd-442f-bb94-8f696b5d9830', 'receipt': {'receipt': 'delivered-with-valid-proof', 'proof': 'e060e58ebd96402e…'}}) 
 alice 收件 0 → 1
 之后 {'bob-link': ('active', '代次', 1, '版本', 1), 'alice-link': ('active', '代次', 1, '版本', 3)}
+领 bob 那一侧的口令 200 拿到了
+再领一次 (409, {'error': 'side_token_exists_or_not_active'})
+领完 {'bob-link': ('active', '代次', 1, '版本', 2), 'alice-link': ('active', '代次', 1, '版本', 3)}
+用它查看：{"id": "bob-link", "status": "active", "generation": 1, "version": 2, "confirmed": ["inviter", "invitee"]}
+== 清掉 carol、重启 authd 与控制面之后
+开始 {'bob-link': ('active', '代次', 1, '版本', 2), 'alice-link': ('active', '代次', 1, '版本', 3)}
+问 bob (200, {'bob_reply': '[模拟推理] 关于「在吗，一句话回我」：这是 host services 返回的假推理结果，真系统里这里是大模型。', 'via': 'peer-transport(encrypted) -> sentinel -> hostsvc'})
+问 alice (200, {'alice_reply': '[模拟推理] 关于「在吗，一句话回我」：这是 host services 返回的假推理结果，真系统里这里是大模型。', 'via': 'peer-transport(encrypted) -> sentinel -> hostsvc'})
+peer-link active 第 1 代 密文指纹 d9658ec84b74173f
+alice-link active 第 1 代 密文指纹 d2adf5bc71fe8e31
+上线前
+peer-link d9658ec84b74173f
+alice-link d2adf5bc71fe8e31
