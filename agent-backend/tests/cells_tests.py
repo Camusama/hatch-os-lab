@@ -211,7 +211,7 @@ check("只算对外监听的端口，回环和已建立的连接不算", _live["
 check("挂载与套接字", (_live["mounts"], _live["sockets"]),
       ([("/dev/nbd0", "/export/home", "ext4")], ["/run/livedisk.sock"]))
 
-# ---- info 弹窗：会睡的和一直开着的分开列，状态照容器实况
+# ---- info 弹窗：按服务、状态、计算分开列，状态照容器实况
 def _c(name, up=True, **kw):
     return {"name": f"hatch-{name}", "image": f"i/{name}", "running": up, "ports": [], "mounts": [], "env": {}, **kw}
 
@@ -231,13 +231,14 @@ arch_info._ends = lambda: []
 arch_info._port_of = lambda env, _d: {"EDGE_URL": 18088, "HOME_API_URL": 18083}[env]
 _vm, _fs = arch_info.vm_info(), arch_info.fs_info()
 _names = lambda g: [(c["name"], c["running"]) for c in g["containers"]]  # noqa: E731
-check("VM 弹窗：会休眠的只有主沙箱和同伴，主沙箱排头", (_vm["groups"][0]["title"], _names(_vm["groups"][0])),
-      ("会休眠的", [("hatch-sandbox", False), ("hatch-peer-bob", True)]))
-check("VM 弹窗：其余全在「一直开着的」，没写说明的新服务也列", _names(_vm["groups"][1]),
+check("VM 弹窗：服务、状态、计算、同伴，依次四组", [g["title"].split("：")[0] for g in _vm["groups"]],
+      ["服务", "状态", "计算", "同伴的隔离环境"])
+check("VM 弹窗：计算只有主沙箱，状态照实况", _names(_vm["groups"][2]), [("hatch-sandbox", False)])
+check("VM 弹窗：没写说明的新服务也列进服务", _names(_vm["groups"][0]),
       [("hatch-edge", True), ("hatch-sentinel", True), ("hatch-egress", True), ("hatch-fileserver", True),
        ("hatch-runtime", False), ("hatch-new-thing", True)])
-check("VM 弹窗：此刻谁停着照实说", _vm["parts"][-1]["lines"][-1],
-      "现在停着的是 hatch-runtime、hatch-sandbox，其余 6 个开着。")
+check("VM 弹窗：每个容器恰好出现一次", sorted(n for g in _vm["groups"] for n, _ in _names(g)),
+      sorted(c["name"] for c in _cs.values()))
 check("FS 弹窗：只列文件层的容器，状态照实况", _names(_fs["groups"][0]),
       [("hatch-fileserver", True), ("hatch-runtime", False)])
 arch_info.containers, arch_info.edge_client, arch_info._ends, arch_info._port_of = _saved

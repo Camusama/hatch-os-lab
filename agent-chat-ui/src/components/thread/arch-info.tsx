@@ -5,10 +5,12 @@ import { cn } from "@/lib/utils";
 import { InfoDialog, InfoPart, useLiveInfo } from "./info-dialog";
 
 type Fact = { label: string; value: string };
+type Part = { title: string; ordered?: boolean; lines: string[] };
 type Info = {
   error?: string;
-  parts?: { title: string; ordered?: boolean; lines: string[] }[];
-  groups?: { title: string; containers: { name: string; image: string; running: boolean; role: string }[] }[];
+  parts?: Part[];
+  groups?: { title: string; lines: string[]; containers: { name: string; image: string; running: boolean; role: string }[] }[];
+  after?: Part[];
   ports?: Fact[];
   paths?: Fact[];
   ends?: Fact[];
@@ -33,18 +35,10 @@ function InfoBody({ id }: { id: "vm" | "fs" }) {
   if (info.error) return <div className="text-danger">{info.error}</div>;
   return (
     <div className="space-y-4">
-      {info.parts?.map((p) => (
-        <InfoPart key={p.title} title={p.title}>
-          {p.lines.map((t, i) => (
-            <li key={t} className="flex gap-2">
-              {p.ordered && <span className="text-ink-tertiary w-4 shrink-0 text-right tabular-nums">{i + 1}</span>}
-              <span className="min-w-0 break-words">{t}</span>
-            </li>
-          ))}
-        </InfoPart>
-      ))}
+      {info.parts?.map(textPart)}
       {info.groups?.map((g) => (
-        <InfoPart key={g.title} title={`${g.title}（${g.containers.length} 个容器）`}>
+        <InfoPart key={g.title} title={g.title}>
+          {g.lines.map((t) => <li key={t}>{t}</li>)}
           {g.containers.map((c) => (
             <li key={c.name}>
               <div className="flex flex-wrap items-center gap-x-1.5">
@@ -58,6 +52,7 @@ function InfoBody({ id }: { id: "vm" | "fs" }) {
           ))}
         </InfoPart>
       ))}
+      {info.after?.map(textPart)}
       {info.ends && (
         <InfoPart title="命令能在哪几端跑">
           {info.ends.map((e) => (
@@ -72,6 +67,17 @@ function InfoBody({ id }: { id: "vm" | "fs" }) {
     </div>
   );
 }
+
+const textPart = (p: Part) => (
+  <InfoPart key={p.title} title={p.title}>
+    {p.lines.map((t, i) => (
+      <li key={t} className="flex gap-2">
+        {p.ordered && <span className="text-ink-tertiary w-4 shrink-0 text-right tabular-nums">{i + 1}</span>}
+        <span className="min-w-0 break-words">{t}</span>
+      </li>
+    ))}
+  </InfoPart>
+);
 
 const fact = (f: Fact) => (
   <li key={f.label + f.value} className="flex flex-col sm:flex-row sm:gap-3">

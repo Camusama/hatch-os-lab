@@ -1,8 +1,9 @@
-"""「架构状态」面板 info 弹窗的内容：一条命令怎么走、休眠停的是什么、有哪些容器、端口、路径。
+"""「架构状态」面板 info 弹窗的内容：按服务、状态、计算三类讲，一句话怎么走，有哪些容器、端口、路径。
 
 镜像名、容器名、开着还是停着、端口、路径每次都现查容器，查不到就报 error，不留写死的备用值。
 说明文字是固定文案，改了实现要跟着改：
-- 睡与醒：cells.py；会睡的只有主沙箱和同伴（warden.cell_sleep_round）
+- 睡与醒：cells.py；三类里只有计算（主沙箱）会睡，同伴的隔离环境另算，也会睡（warden.cell_sleep_round）
+- 后端跑在宿主机上，多副本，对话记录在托管数据库：cluster/run-cluster.sh、db.py
 - 命令通路：policy/gate.py 先问主人 → cells.ensure_awake 叫醒 → services/edge → services/sentinel 再核对 → services/sandbox
 - 三个算力端：computes.py、vm_connector.py；本地电脑每条新命令都要批：policy/approval.py 的 host
 - 写入先暂存再落盘、要看 runtime-cell 心跳：services/fileserver/staging.py 的 apply_pending
@@ -49,46 +50,57 @@ def _publisher(cs: dict, host_port: int) -> tuple[dict, dict]:
     raise LookupError(f"没有容器映射宿主机端口 {host_port}")
 
 
-# 每个容器一句大白话；compose 里新加的服务没写在这里，照样会列出来，只是没有说明
+# 每个容器一句大白话；compose 里新加的服务没写在这里，照样会列在「服务」里，只是没有说明
 _ROLES = {
-    cells.VM: "命令在这里面跑；面板上的「休眠」停的就是它",
     "edge": "入口，接后端发来的命令",
     "sentinel": "检查每条命令，合规矩才放行",
-    "egress-gate": "跑命令时上网的唯一出口，按白名单放行",
-    "fileserver": "文件服务，家目录在这里",
-    "runtime-cell": "挂着同一份家目录；它在，写入才会落盘",
-    "authd": "保管密码和密钥",
+    "authd": "保管密码和连接密钥",
     "loginagent": "要登录网站时，由它取用密码",
     "hostsvc": "审查要发给同伴的消息",
+    "egress-gate": "跑命令时上网的唯一出口，按白名单放行",
+    "fileserver": "文件服务，读写家目录都找它",
+    "runtime-cell": "挂着同一份家目录；它在，写入才会落盘",
     "postgres": "本地备用数据库，平时不用",
+    cells.VM: "命令在这里面跑；面板上的「VM」和「休眠」按钮指的就是它",
 }
-
-
-def _sleeps(service: str) -> bool:
-    return service == cells.VM or service.startswith("peer-")
+_STATE = ("postgres",)
 
 
 def _box(service: str, c: dict) -> dict:
     role = _ROLES.get(service, "")
     if service.startswith("peer-"):
-        role = f"同伴 {service.removeprefix('peer-')}；闲久了也会自己停，有它的消息再叫醒，不归「休眠」按钮管"
+        role = f"和 {service.removeprefix('peer-')} 往来的消息在这里处理"
     return {"name": c["name"], "image": c["image"], "running": c["running"], "role": role}
 
 
-def _group(title: str, cs: dict, services: list[str]) -> dict:
-    return {"title": title, "containers": [_box(s, cs[s]) for s in services]}
+def _group(title: str, cs: dict, services: list[str], lines: list[str] | None = None) -> dict:
+    return {"title": title, "lines": lines or [], "containers": [_box(s, cs[s]) for s in services]}
 
 
-def _machine() -> str:
-    return "这台 Mac 上的同一台 Colima 虚拟机" if "colima" in containers.host() else "同一台服务器"
-
-
-def _now(cs: dict) -> str:
-    """此刻谁停着，照容器实况说。"""
-    off = [c["name"] for c in cs.values() if not c["running"]]
-    if not off:
-        return f"现在 {len(cs)} 个容器都开着。"
-    return f"现在停着的是 {'、'.join(sorted(off))}，其余 {len(cs) - len(off)} 个开着。"
+def _groups(cs: dict) -> list[dict]:
+    order = list(_ROLES)
+    peers = sorted(s for s in cs if s.startswith("peer-"))
+    services = sorted((s for s in cs if s not in (cells.VM, *_STATE, *peers)),
+                      key=lambda s: (order.index(s) if s in order else len(order), s))
+    vm = cs[cells.VM]["name"]
+    out = [
+        _group("服务：一直开着", cs, services, [
+            "接话、检查、保管密钥、读写文件，都是普通的常驻服务，随时等着被叫。它们和 VM 没有关系，VM 睡不睡都照常开着。",
+            "后端也是服务：听懂你的话、安排每一步。它直接跑在这台 Mac 上，不在下面的容器里，同时开着好几份，坏一份别的接着干。",
+            "对话记录这类要紧的东西不留在服务里，放在下面的「状态」里；密钥由 hatch-authd 单独存一份。"]),
+        _group("状态：一直都在", cs, [s for s in _STATE if s in cs], [
+            "家目录：你的备忘、技能和文件，数据存在 Cloudflare R2。",
+            "数据库：对话记录、任务、审批，用的是云上托管的数据库。",
+            "计算睡着时，这两样照样能读能写：记备忘、读技能、看文件都用不着它。"]),
+        _group("计算：用到才开", cs, [cells.VM], [
+            f"只有 {vm} 一个。三类里只有它会睡、会醒：点「休眠」或闲置满 {cells.idle_minutes():g} 分钟就停，有命令要跑再自动醒。",
+            "为什么只有它能睡：没有命令要跑时，它开着也是白占内存；服务要随时有人应，状态要随时能读写，都不能停。",
+            "睡了不丢文件：它的工作区另外存着。睡前还开着的程序会停掉。",
+            "正式的做法是给它一台用完就放的小虚拟机，这里用一个容器顶替。"])]
+    if peers:
+        out.append(_group("同伴的隔离环境", cs, peers, [
+            f"和别人的助手往来时，每个同伴单独一间，互相看不见，也碰不到 {vm}。闲久了也会停，有消息再开，不归「休眠」按钮管。"]))
+    return out
 
 
 def _mapped(p: dict) -> str:
@@ -99,7 +111,7 @@ def _ends() -> list[dict]:
     """命令能在哪几端跑。照实写：沙箱就是本机的容器，不是真的云。"""
     cloud = next(o for o in computes.options() if o["id"] == "cloud")
     return [
-        {"label": "沙箱（默认）", "value": "就是上面说的 hatch-sandbox。它顶的是「云端沙箱」的位置，但其实就在这台 Mac 上，不是真的云。"},
+        {"label": "沙箱（默认）", "value": "就是上面「计算」里的 hatch-sandbox。它顶的是「云端沙箱」的位置，但其实就在这台 Mac 上，不是真的云。"},
         {"label": "本地电脑", "value": "经你 Mac 上的连接器跑，不在沙箱里，从 /Users/Shared/hatch-workspace 开始。用的是单独的低权限账号，看不到你的个人文件夹；"
                                    "但它毕竟在你的电脑上，所以不管审批等级多松，每条新命令都要你先批准；选了「一律拒绝」就一条都不跑。"},
         {"label": "云端", "value": "已配置，可以选。" if cloud["ready"] else cloud["reason"].replace("：", "，") + "，所以不能选。"},
@@ -119,41 +131,34 @@ def vm_info() -> dict:
     if box["running"]:
         now = "正在监听" if port in parse_live(containers.read_live(box["name"], _LIVE))["ports"] else "没有在监听"
     else:
-        now = "VM 睡着，暂时没在监听"
+        now = "睡着，暂时没在监听"
     ports = [{"label": "命令入口", "value": _mapped(edge_port)},
-             {"label": "VM 服务", "value": f"容器内 {port}（{now}）"},
-             {"label": "VM 对外", "value": "、".join(map(_mapped, box["ports"])) or "没有映射宿主机端口"}]
+             {"label": f"{box['name']} 的端口", "value": f"容器内 {port}（{now}）"},
+             {"label": f"{box['name']} 对外", "value": "、".join(map(_mapped, box["ports"])) or "没有映射宿主机端口"}]
     name, gate = box["name"], None
     proxy = urllib.parse.urlparse(box["env"].get("HTTP_PROXY", ""))
     if proxy.hostname in cs:
         gate = cs[proxy.hostname]
         ports.append({"label": "上网出口", "value": f"{gate['name']} 容器内 {proxy.port}"})
-    road = ["你在对话里说一句话。",
-            "后端判断要不要跑命令。不用跑的，直接回答你，下面几步都不走。",
-            "要跑，就先看你定的审批等级：该问你的，先弹卡，你点了同意才往下走。",
-            f"{name} 要是睡着，先叫醒它，通常几秒，电脑忙的时候会久一点。",
-            f"命令送到入口 {edge['name']}。",
-            f"{sentinel['name']} 再对一遍审批规矩，没批过的在这里拦下。",
-            f"放行后，命令进 {name} 里执行。" + (f"要上网的话，只能从 {gate['name']} 出去。" if gate else ""),
+    direct = ["你说的话先到后端，由它判断要做什么。大多数事不用计算：",
+              "只聊天：后端直接回答。",
+              "读写、改文件：后端直接找文件服务，不会叫醒计算那块。",
+              f"给同伴发消息：审查过了，进同伴自己的隔离环境，不进 {name}。"]
+    road = ["后端先看你定的审批等级：该问你的先弹卡，你点了同意才往下走。",
+            f"{name} 要是睡着，这时才叫醒它，通常几秒，电脑忙的时候会久一点。",
+            f"命令经入口 {edge['name']} 到 {sentinel['name']}，再对一遍审批规矩，没批过的在这里拦下。",
+            f"放行后，在 {name} 里执行。" + (f"要上网的话，只能从 {gate['name']} 出去。" if gate else ""),
             "结果原路回到后端，再出现在对话里。"]
-    parts = [{"title": "一条命令的路（默认在沙箱里跑）", "ordered": True, "lines": road}]
-    if not any(m["path"].startswith(("/home", "/export")) for m in box["mounts"]):
-        parts.append({"title": "另一条路：读写文件", "lines": [
-            f"记备忘、查技能这类事只读写家目录里的文件，不经过 {name}：后端直接找文件服务。",
-            "所以 VM 睡着时照样能记、能查，也不会把它叫醒。"]})
-    parts.append({"title": "「休眠」停的是什么", "lines": [
-        f"下面这些都是 Docker 容器，都在{_machine()}里。",
-        f"面板上的「VM」指的只是其中的 {name}，不是那台虚拟机。",
-        f"点「休眠」，或闲置满 {cells.idle_minutes():g} 分钟，停的只有 {name} 这一个容器，让出它占的内存。虚拟机本身不关。",
-        "其余的要开着：入口和检查得随时等着接下一条命令，文件服务得随时能读写。",
-        f"来了要跑的命令，{name} 会自动醒，不用你管。工作区存在卷里，文件不会丢；睡前还开着的程序会停掉。",
-        _now(cs)]})
-    groups = [_group("会休眠的", cs, sorted(filter(_sleeps, cs), key=lambda s: (s != cells.VM, s))),
-              _group("一直开着的", cs, sorted((s for s in cs if not _sleeps(s)),
-                                         key=lambda s: (list(_ROLES).index(s) if s in _ROLES else len(_ROLES), s)))]
+    parts = [{"title": "先说结论", "lines": [
+                 f"整套东西分三类：服务、状态、计算。面板上的「VM」指的只是计算这一块，也就是 {name}。",
+                 "「休眠」停的只有它，服务和状态都照常。"]},
+             {"title": "一句话进来，走哪条路", "lines": direct},
+             {"title": "要跑命令时，走这几步（默认在沙箱里跑）", "ordered": True, "lines": road}]
+    trust = {"title": "架构图上那个虚线框", "lines": [
+        "它画的是「归谁管」，不是一台机器：框里这一整套都归你自己。平台后端看不到消息内容，也拿不到连接密钥，所以保管密钥的 hatch-authd 画在框里。"]}
     paths = [{"label": "卷", "value": f"{m['path']} ← {m['source']}"} for m in box["mounts"]]
     paths.append({"label": "启停用的套接字", "value": containers.host()})
-    return {"parts": parts, "groups": groups, "ports": ports, "paths": paths, "ends": _ends()}
+    return {"parts": parts, "groups": _groups(cs), "after": [trust], "ports": ports, "paths": paths, "ends": _ends()}
 
 
 def fs_info() -> dict:
@@ -186,12 +191,12 @@ def fs_info() -> dict:
             f"读：你在对话里说 → 后端 → {srv['name']} 读出来 → 原路回到对话。",
             write,
             f"两样都不经过 {vm}，也不走跑命令的入口。"]},
-        {"title": "和 VM「休眠」的关系", "lines": [
-            f"这里的容器和 {vm} 都在{_machine()}里，但各是各的容器。",
-            f"「休眠」只停 {vm}，这里的一直开着。所以 VM 睡着时照样能记备忘、查技能，也不会把它叫醒。",
-            "不管对话选了在哪里跑命令，后台都读写这同一份家目录；沙箱和本地电脑里跑的命令看不到它。"]},
+        {"title": "它属于哪一类", "lines": [
+            "家目录是「状态」，一直都在；下面两个容器是管它的「服务」，一直开着。",
+            f"「休眠」只停 {vm}，那是「计算」，和这里无关。所以它睡着时照样能记备忘、读技能、看文件，也不会被叫醒。",
+            "不管对话选了在哪里跑命令，后台都读写这同一份家目录。命令本身看不到它：沙箱和本地电脑各用各的工作文件夹。"]},
         {"title": "文件存在哪", "lines": ["家目录是一块网络盘，数据存在 Cloudflare R2。"]}]
-    return {"parts": parts, "groups": [_group("一直开着的", cs, services)], "ports": ports, "paths": paths}
+    return {"parts": parts, "groups": [_group("管家目录的服务", cs, services)], "ports": ports, "paths": paths}
 
 
 def info() -> dict:
