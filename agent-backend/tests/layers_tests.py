@@ -79,7 +79,9 @@ check("各后端的实现只有注册表认识", sorted(m for m in graph if grap
 check("只有 docker_cli 起子进程；云端走 HTTP，用户电脑上的命令由连接器跑", sorted(m for m in files if "subprocess" in text(m)),
       ["agent.docker_cli"])
 check("云端的接口只有它的 provider 用", sorted(m for m in graph if "agent.sprites_client" in graph[m]), ["agent.vm_sprites"])
-check("上层不看后端叫什么名字", sorted(m for m in files if m not in ("agent.vmprovider", "agent.vm_sprites", "agent.sprites_client") and "sprite" in text(m).lower()), [])
+# 「Sprites」单独成词是给人看的显示名，允许；代码里的标识（sprites、vm_sprites、SpritesProvider……）不允许
+check("上层不看后端叫什么名字", sorted(m for m in files if m not in ("agent.vmprovider", "agent.vm_sprites", "agent.sprites_client")
+      and "sprite" in re.sub(r"(?<![A-Za-z0-9_.])Sprites(?![A-Za-z0-9_.(])", "", text(m)).lower()), [])
 check("运行时不建表", sorted(m for m in files if "create table" in text(m).lower()), [])
 check("检查点表的 SQL 只在 lg_store", sorted(m for m in files if m != "agent.lg_store"
       and any(f"{k} checkpoint" in text(m) for k in ("from", "join", "into"))), [])

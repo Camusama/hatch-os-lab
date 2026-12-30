@@ -1,115 +1,19 @@
 "use client";
 
-import { loadArch, sleepVm, switchMachine } from "@/lib/api/system";
+import { loadArch, sleepCloud, sleepVm, switchMachine } from "@/lib/api/system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ArchInfo } from "./arch-info";
+import { type Arch, CLOUD_STATE, type CloudState, FS_STATE, fsHint, MACHINE_STATE, machineHint, timeAgo, VM_STATE, vmHint } from "./arch-words";
 import { type Compute, ComputeSwitch, type RecentActions } from "./compute-switch";
-
-type VmState = "running" | "sleeping" | "waking" | "going_to_sleep" | "stopped" | "unknown";
-type MachineState = "awake" | "asleep" | "waking" | "going_to_sleep" | "unknown";
-type Machine = {
-  state: MachineState;
-  idle_sleep_minutes: number;
-  error?: string | null;
-  last_wake?: { ready_s?: number } | null;
-};
-type Arch = {
-  /** 这份数据是替哪条对话读的 */
-  forThread?: string | null;
-  /** 装着沙箱、文件服务这些的整台虚拟机；不归平台层管的部署没有这一行 */
-  machine?: Machine | null;
-  vm: { state: VmState; last_activity_at?: string | null; idle_sleep_minutes?: number; recent?: RecentActions };
-  compute?: Compute;
-  fs: {
-    state: "connected" | "disconnected" | "asleep" | "waking" | "going_to_sleep";
-    latency_ms?: number;
-    pending_writes?: number;
-    reason?: string;
-    recent?: RecentActions;
-  };
-};
-
-const VM_STATE: Record<VmState, { label: string; dot: string }> = {
-  running: { label: "运行中", dot: "bg-success" },
-  sleeping: { label: "休眠", dot: "bg-ink-tertiary/50" },
-  waking: { label: "唤醒中…", dot: "bg-warning animate-pulse" },
-  going_to_sleep: { label: "正在休眠…", dot: "bg-warning animate-pulse" },
-  stopped: { label: "异常停止", dot: "bg-danger" },
-  unknown: { label: "状态不明", dot: "bg-ink-tertiary/50" },
-};
-
-const MACHINE_STATE: Record<MachineState, { label: string; dot: string }> = {
-  awake: VM_STATE.running,
-  asleep: VM_STATE.sleeping,
-  waking: VM_STATE.waking,
-  going_to_sleep: VM_STATE.going_to_sleep,
-  unknown: VM_STATE.unknown,
-};
-
-const FS_STATE = {
-  asleep: { label: "随整台休眠", dot: "bg-ink-tertiary/50" },
-  waking: VM_STATE.waking,
-  going_to_sleep: VM_STATE.going_to_sleep,
-  connected: { label: "已连接", dot: "bg-success" },
-  disconnected: { label: "未连接", dot: "bg-danger" },
-  unknown: { label: "状态不明", dot: "bg-ink-tertiary/50" },
-};
 
 const POLL_MS = 1000;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const NOTICE_MS = 8000;
 
-const timeAgo = (iso: string) => {
-  const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-  if (minutes < 1) return "刚刚";
-  if (minutes < 60) return `${minutes} 分钟前`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} 小时前`;
-  return `${Math.floor(minutes / (24 * 60))} 天前`;
-};
-
-const machineHint = (m: Machine) => {
-  switch (m.state) {
-    case "awake":
-      return `里面都睡了、再闲满 ${m.idle_sleep_minutes} 分钟就整台休眠`;
-    case "asleep":
-      return m.error ? `上次没有叫醒：${m.error}` : "沙箱和文件都跟着睡了，用到时会自动唤醒";
-    case "waking":
-      return m.last_wake?.ready_s ? `上次用了约 ${Math.round(m.last_wake.ready_s)} 秒` : "整台冷启动，要几十秒";
-    case "going_to_sleep":
-      return "先把文件写完、交还，再停机";
-    default:
-      return "管开关的平台层没有应答";
-  }
-};
-
-const vmHint = (vm: Arch["vm"]) => {
-  switch (vm.state) {
-    case "running":
-      return [vm.last_activity_at && `${timeAgo(vm.last_activity_at)}用过`, vm.idle_sleep_minutes && `闲置 ${vm.idle_sleep_minutes} 分钟自动休眠`]
-        .filter(Boolean)
-        .join(" · ");
-    case "sleeping":
-      return "需要跑东西时会自动唤醒";
-    case "stopped":
-      return "没有走休眠流程就停了，不会自动唤醒";
-    case "unknown":
-      return "后台暂时查不到它的状态";
-    default:
-      return "";
-  }
-};
-
-const fsHint = (fs: Arch["fs"]) => {
-  if (fs.state === "asleep") return "要读写时会先叫醒整台 VM，沙箱不用醒";
-  if (fs.state === "disconnected") return fs.reason ?? "";
-  if (fs.state !== "connected") return "";
-  return fs.pending_writes ? `${fs.pending_writes} 个写入正在排队` : `不经过沙箱 · ${fs.latency_ms} ms`;
-};
-
 /** 一层一行：名字、说明图标、状态灯、状态；右边可以放按钮 */
 function Row({ id, name, state, dot, label, hint, children }: {
-  id: "machine" | "vm" | "fs";
+  id: "machine" | "vm" | "fs" | "host" | "cloud";
   name: string;
   state: string;
   dot: string;
@@ -122,7 +26,7 @@ function Row({ id, name, state, dot, label, hint, children }: {
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 text-[13px] leading-5">
           <span className="font-medium">{name}</span>
-          {id !== "machine" && <ArchInfo id={id} name={name} />}
+          {(id === "vm" || id === "fs") && <ArchInfo id={id} name={name} />}
           <span className={cn("size-2 shrink-0 rounded-full", dot)} />
           <span aria-live="polite">{label}</span>
         </div>
@@ -161,15 +65,15 @@ function RecentList({ id, title, items, empty }: { id: string; title?: string; i
   );
 }
 
-/** 只看这条对话（含它派出去的任务）在当前选中那一端的最近命令；没得选的对话按默认端（沙箱）。 */
+/** 只看这条对话（含它派出去的任务）在当前选中那一端的最近命令；没得选的对话按默认端（HatchOS 沙箱）。 */
 function recentOf(arch: Arch | null): { id: string; title: string; items?: RecentActions } {
   switch (arch?.compute?.current) {
     case "host":
       return { id: "host", title: "这条对话在本地电脑上最近的命令", items: arch.compute.recent.host };
     case "cloud":
-      return { id: "cloud", title: "这条对话在云端最近的命令", items: arch.compute.recent.cloud };
+      return { id: "cloud", title: "这条对话在 Sprites 上最近的命令", items: arch.compute.recent.cloud };
     default:
-      return { id: "vm", title: "这条对话在沙箱里最近的命令", items: arch?.vm?.recent };
+      return { id: "vm", title: "这条对话在 HatchOS 沙箱里最近的命令", items: arch?.vm?.recent };
   }
 }
 
@@ -243,7 +147,72 @@ function RowButton({ id, disabled, onClick, children }: {
   );
 }
 
-/** 架构状态：整台 VM 与沙箱的睡醒、文件层连接，全部来自后端 /hub/arch 的实况。 */
+type Act = (request: () => Promise<unknown>) => void;
+
+/** HatchOS 这一端：整台 VM、里面的沙箱，还有单独常开、给它挂载的文件层 */
+function HatchEnd({ arch, busy, act, follow, children }: {
+  arch: Arch;
+  busy: boolean;
+  act: Act;
+  follow: (request: () => Promise<unknown>) => Promise<void>;
+  /** 最近的命令，排在沙箱和文件之间 */
+  children: React.ReactNode;
+}) {
+  const { machine, vm, fs } = arch;
+  return (
+    <>
+      {machine && (
+        <Row
+          id="machine"
+          name="整台 VM"
+          state={machine.state}
+          dot={MACHINE_STATE[machine.state].dot}
+          label={MACHINE_STATE[machine.state].label}
+          hint={machineHint(machine)}
+        >
+          {machine.state === "asleep" || machine.state === "waking" ? (
+            <RowButton id="machine-wake" disabled={busy || machine.state !== "asleep"} onClick={() => act(() => switchMachine("wake"))}>
+              唤醒
+            </RowButton>
+          ) : (
+            <RowButton id="machine-sleep" disabled={busy || machine.state !== "awake"} onClick={() => act(() => switchMachine("sleep"))}>
+              休眠
+            </RowButton>
+          )}
+        </Row>
+      )}
+      <Row id="vm" name="HatchOS 沙箱" state={vm.state} dot={VM_STATE[vm.state].dot} label={VM_STATE[vm.state].label} hint={vmHint(vm)}>
+        <RowButton id="vm-sleep" disabled={busy || vm.state !== "running"} onClick={() => act(() => follow(sleepVm))}>
+          休眠
+        </RowButton>
+      </Row>
+      {children}
+      <Row id="fs" name="文件（FS）" state={fs.state} dot={FS_STATE[fs.state].dot} label={FS_STATE[fs.state].label} hint={fsHint(fs)} />
+      <RecentList id="fs" items={fs.recent} empty="还没有读写文件的记录" />
+    </>
+  );
+}
+
+/** 本地电脑这一端：连接器在不在线 */
+function HostEnd({ compute }: { compute: Compute }) {
+  const host = compute.options.find((o) => o.id === "host");
+  const state = host?.ready ? FS_STATE.connected : FS_STATE.disconnected;
+  return <Row id="host" name="本地电脑" state={host?.ready ? "connected" : "disconnected"} dot={state.dot} label={state.label} hint={host?.reason ?? ""} />;
+}
+
+/** Sprites 这一端：那台云端机器的睡醒 */
+function SpritesEnd({ machine, busy, onSleep }: { machine: CloudState; busy: boolean; onSleep: () => void }) {
+  const { dot, label, hint } = CLOUD_STATE[machine];
+  return (
+    <Row id="cloud" name="Sprites" state={machine} dot={dot} label={label} hint={hint}>
+      <RowButton id="cloud-sleep" disabled={busy || machine !== "running"} onClick={onSleep}>
+        休眠
+      </RowButton>
+    </Row>
+  );
+}
+
+/** 架构状态：上面选这条对话的命令在哪跑，下面只列选中那一端的实况，全部来自后端 /hub/arch。 */
 export function ArchStatus({ threadId }: { threadId: string | null }) {
   const { arch, loading, refresh, follow } = useArch(threadId);
   const [busy, setBusy] = useState(false);
@@ -256,7 +225,7 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  const act = async (request: () => Promise<unknown>) => {
+  const run = async (request: () => Promise<unknown>) => {
     setBusy(true);
     setNotice("");
     try {
@@ -267,60 +236,37 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
     await refresh();
     setBusy(false);
   };
+  const act: Act = (request) => void run(request);
 
-  const vm: Arch["vm"] = arch?.vm ?? { state: "unknown" };
-  const machine = arch?.machine;
-  const fs = arch?.fs;
-  const fsState = fs?.state ?? "unknown";
+  // 刚换了对话、新的还没读回来：不拿上一条对话的那一端冒充
   const stale = !!arch && arch.forThread !== threadId;
+  const compute = arch?.compute;
   const end = recentOf(arch);
+  const recent = <RecentList id={end.id} title={end.title} items={end.items} empty="还没有记录" />;
   return (
     <section data-testid="arch-status" className="border-edge shrink-0 space-y-2.5 border-b-[0.5px] px-4 pt-4 pb-3.5">
       <h2 className="text-[15px] font-medium">架构状态</h2>
-      {machine && (
-        <Row
-          id="machine"
-          name="整台 VM"
-          state={machine.state}
-          dot={MACHINE_STATE[machine.state].dot}
-          label={MACHINE_STATE[machine.state].label}
-          hint={machineHint(machine)}
-        >
-          {machine.state === "asleep" || machine.state === "waking" ? (
-            <RowButton id="machine-wake" disabled={busy || machine.state !== "asleep"} onClick={() => void act(() => switchMachine("wake"))}>
-              唤醒
-            </RowButton>
-          ) : (
-            <RowButton id="machine-sleep" disabled={busy || machine.state !== "awake"} onClick={() => void act(() => switchMachine("sleep"))}>
-              休眠
-            </RowButton>
-          )}
-        </Row>
+      <ComputeSwitch threadId={threadId} compute={compute} stale={stale} follow={follow} onSwitched={refresh} />
+      {!arch || stale ? (
+        <div data-testid="arch-pending" className="text-ink-tertiary text-[11px] leading-4">
+          {loading || stale ? "读取中…" : "后台暂时查不到状态"}
+        </div>
+      ) : compute?.current === "host" ? (
+        <>
+          <HostEnd compute={compute} />
+          {recent}
+        </>
+      ) : compute?.current === "cloud" ? (
+        <>
+          <SpritesEnd machine={compute.machine ?? "unknown"} busy={busy} onSleep={() => act(() => follow(() => sleepCloud(threadId)))} />
+          {recent}
+        </>
+      ) : (
+        <HatchEnd arch={arch} busy={busy} act={act} follow={follow}>
+          {recent}
+        </HatchEnd>
       )}
-      <Row
-        id="vm"
-        name="沙箱"
-        state={loading ? "loading" : vm.state}
-        dot={VM_STATE[vm.state].dot}
-        label={loading ? "读取中…" : VM_STATE[vm.state].label}
-        hint={loading ? "" : vmHint(vm)}
-      >
-        <RowButton id="vm-sleep" disabled={busy || vm.state !== "running"} onClick={() => void act(() => follow(sleepVm))}>
-          休眠
-        </RowButton>
-      </Row>
       {notice && <div role="alert" className="text-danger text-xs">{notice}</div>}
-      <ComputeSwitch threadId={threadId} compute={arch?.compute} stale={stale} follow={follow} onSwitched={refresh} />
-      {!loading && !stale && <RecentList id={end.id} title={arch ? end.title : undefined} items={end.items} empty="还没有记录" />}
-      <Row
-        id="fs"
-        name="文件（FS）"
-        state={loading ? "loading" : fsState}
-        dot={FS_STATE[fsState].dot}
-        label={loading ? "读取中…" : FS_STATE[fsState].label}
-        hint={fs ? fsHint(fs) : ""}
-      />
-      {fs && <RecentList id="fs" items={fs.recent} empty="还没有读写文件的记录" />}
     </section>
   );
 }

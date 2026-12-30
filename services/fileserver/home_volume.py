@@ -1,15 +1,13 @@
-"""家目录卷：根目录、唯一的一把锁、路径检查，以及「VM 在不在」。"""
+"""家目录卷：根目录、唯一的一把锁、路径检查，以及盘挂上没有。"""
 import os
 import threading
-import time
 from pathlib import Path
 
 ROOT = Path("/export/home")
 # 家目录与暂存队列的唯一一把锁：applier 落盘、收写、读、打包、恢复都拿着它做。
 # 恢复期间到达的 /write 因此排在恢复之后入队，按新内容落盘。
 HOME_LOCK = threading.Lock()
-VM_HEARTBEAT = ".vm-alive"        # VM 每 20 秒 touch 一次（services/runtime/entrypoint.sh）
-VM_HEARTBEAT_MAX_AGE_S = 45
+VM_HEARTBEAT = ".vm-alive"   # 2026-12-29 前计算 VM 的心跳文件，现在没人写了；旧存档里还有，打包和恢复都跳过它
 
 
 class Refused(Exception):
@@ -26,15 +24,12 @@ def safe_path(rel: str) -> Path | None:
     return path if path == ROOT or ROOT in path.parents else None
 
 
-def vm_alive() -> bool:
-    try:
-        return time.time() - (ROOT / VM_HEARTBEAT).stat().st_mtime < VM_HEARTBEAT_MAX_AGE_S
-    except Exception:   # 没有心跳文件 = 没在线
-        return False
+def home_mounted() -> bool:
+    return os.path.ismount(ROOT)
 
 
 def require_mounted():
     """/export/home 卸载后（优雅停机途中）只剩一个空目录：
     打包会得到一份空快照，恢复会写进容器层。"""
-    if not os.path.ismount(ROOT):
+    if not home_mounted():
         raise Refused(503, {"error": "home volume is not mounted"})

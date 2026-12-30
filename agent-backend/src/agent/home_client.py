@@ -1,5 +1,5 @@
-"""家目录文件服务的 HTTP 客户端（services/fileserver）。不经过沙箱，沙箱睡着也能用；
-它自己住在整台 VM 里，整台睡着时先等平台层把它叫醒。"""
+"""家目录文件服务的 HTTP 客户端（services/fileserver）。不经过沙箱，也不经过装沙箱的那台 VM：
+它住在另一台一直开着的小 VM 里，那边睡着时照样读写，也不会叫醒它（docs/storage-layer.md）。"""
 import json
 import logging
 import os
@@ -19,7 +19,7 @@ def url() -> str:
 
 
 def request(path_qs: str, body: dict | None = None, timeout: float = 15, look: bool = False) -> str:
-    """原样返回响应正文；HTTP 报错与连不上都抛。look=True 是只看一眼的，走观察口，不叫醒整台 VM。"""
+    """原样返回响应正文；HTTP 报错与连不上都抛。文件服务要是也由平台层守着，look=True 走观察口，不叫醒它。"""
     if not look:
         platform_client.before(url())
     req = urllib.request.Request(

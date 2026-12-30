@@ -57,13 +57,14 @@ def run_routine_now(name: str = "daily-brief") -> str:
 @tool
 @spec.declare("internal")
 def switch_compute(target: str = "") -> str:
-    """看或换这条对话的命令在哪跑。target：sandbox 沙箱（默认）、host 用户自己的 Mac、cloud 云端；留空只查看。
+    """看或换这条对话的命令在哪跑。target：sandbox HatchOS 沙箱（默认）、host 用户自己的 Mac、cloud Sprites（云端）；留空只查看。
     只在用户明确要求时才切，不要因为一端办不成就自己换到另一端。立刻生效，下一条命令就在新的那端跑。
     各端是独立的环境，文件互相看不见、也不同步，切换不搬任何文件。"""
     try:
         now = computes.current()
         if not target:
-            return f"现在在{computes.LABEL[now]}跑。可选：" + "；".join(
+            named = f"（机器名 {computes.cloud_name()}）" if now == "cloud" else ""
+            return f"现在在 {computes.LABEL[now]} 跑{named}。可选：" + "；".join(
                 f"{o['id']}（{o['label']}{'' if o['ready'] else '，' + o['reason']}）" for o in computes.options())
         if runctx.sub_id():
             return "没有切换：任务在哪跑是派出时定好的，只有主对话能切。"
@@ -74,7 +75,7 @@ def switch_compute(target: str = "") -> str:
         _log.warning("算力端没切成：%s", exc)
         return "没有切换：后台暂时连不上。"
     if target == now:
-        return f"没有变化：本来就在{computes.LABEL[now]}。"
+        return f"没有变化：本来就在 {computes.LABEL[now]}。"
     extra = "从用户 Mac 上的专用文件夹 /Users/Shared/hatch-workspace 开始，每条新命令系统会先请用户批准。" if target == "host" else \
-        "从云端机器的 /workspace 开始，文件一直留在那台机器上。" if target == "cloud" else ""
-    return f"已切到{computes.LABEL[target]}（原来是{computes.LABEL[now]}）。{extra}两边的文件互相看不见，也没有搬动任何文件。"
+        f"从 Sprites 机器 {computes.cloud_name()} 的 /workspace 开始，文件一直留在那台机器上。" if target == "cloud" else ""
+    return f"已切到 {computes.LABEL[target]}（原来是 {computes.LABEL[now]}）。{extra}两边的文件互相看不见，也没有搬动任何文件。"

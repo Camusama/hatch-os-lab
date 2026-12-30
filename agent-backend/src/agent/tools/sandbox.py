@@ -1,6 +1,7 @@
 """在 VM 里动手的工具：跑命令、脚本型技能、存档与回滚。"""
 import json
 import time
+import urllib.error
 import urllib.parse
 from typing import Annotated
 
@@ -52,7 +53,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout
     """执行一条 shell 命令。在哪跑由这条对话现在的算力端决定，结果末尾的 env 写明是哪一端：
     main = 沙箱（默认；隔离的执行面，独立网络，碰不到密钥与家目录）；
     host = 用户自己的 Mac（不在沙箱里，从专用文件夹 /Users/Shared/hatch-workspace 开始，每条新命令系统会先请用户批准；
-    每条命令各自独立，cwd、变量、后台进程都不保留）；cloud = 云端机器（从 /workspace 开始，每条命令独立，cwd、变量不保留；
+    每条命令各自独立，cwd、变量、后台进程都不保留）；cloud = Sprites 云端机器（hostname 答 hatch-sbx- 开头的名字，就是它；从 /workspace 开始，每条命令独立，cwd、变量不保留；
     文件和装好的包都在它自己的盘上，睡了醒了都在；它看不见家目录）。换端用 switch_compute。
     timeout 是最多跑几秒，默认 15，最长 120；估计要跑更久才加大，要用户批准的会写在卡上。
     session 只对沙箱有意义，是这条对话自己的持久会话：同一 session 里
@@ -142,9 +143,20 @@ def _pin_target(target: str, **_) -> dict | str:
 
 
 def _home_checkpoints(suffix: str = "", obj: dict | None = None) -> dict:
-    """家目录的存档归 fileserver 管，沙箱睡着也能做。打包可能较久，超时放宽。"""
-    return edge_client.request(f"/home/checkpoints{suffix}", obj, main_agent=True,
-                               method="GET" if obj is None else "POST", timeout=CHECKPOINT_TIMEOUT_S)
+    """家目录的存档归文件服务管。列和建直接找它，装沙箱的 VM 睡着也能做，不叫醒它。
+    恢复会冲掉现有文件，仍走 edge → sentinel：主人批没批要由 sentinel 再核对一遍，所以会先叫醒那台。"""
+    if suffix:
+        return edge_client.request(f"/home/checkpoints{suffix}", obj, main_agent=True,
+                                   method="POST", timeout=CHECKPOINT_TIMEOUT_S)
+    try:
+        return json.loads(home_client.request("/checkpoints", obj, timeout=CHECKPOINT_TIMEOUT_S))
+    except urllib.error.HTTPError as exc:
+        try:
+            return {"error": json.loads(exc.read())["error"]}
+        except (ValueError, KeyError, TypeError):
+            return {"error": f"文件服务报错 HTTP {exc.code}"}
+    except (OSError, ValueError, RuntimeError) as exc:
+        return {"error": f"文件服务没有应答：{exc}"}
 
 
 def _awake_then(env: str, fn, *args) -> dict:

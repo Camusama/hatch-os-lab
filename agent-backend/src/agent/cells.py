@@ -152,7 +152,7 @@ def wake_cloud() -> str | None:
         err = vmprovider.cloud_start()
     if err:
         _log.warning("云端机器唤醒失败：%s", err)
-        return f"云端机器没有叫醒（{err}），本次操作没有执行。"
+        return f"Sprites 没有叫醒（{err}），本次操作没有执行。"
     return None
 
 

@@ -12,10 +12,10 @@ import urllib.request
 API = "https://api.sprites.dev/v1"
 VERSION = "2026-12-01"
 _WORDS = {
-    "free_plan_limit": "免费档最多 3 台云端机器，已经满了",
-    "org_limit_exceeded": "同时开着的云端机器到上限了",
-    "sprite_spend_limit_reached": "这台云端机器到了本月花费上限，已经停了",
-    "rate_limited": "云端说请求太频繁，稍后再试",
+    "free_plan_limit": "Sprites 免费档最多 3 台机器，已经满了",
+    "org_limit_exceeded": "同时开着的 Sprites 机器到上限了",
+    "sprite_spend_limit_reached": "这台 Sprites 机器到了本月花费上限，已经停了",
+    "rate_limited": "Sprites 说请求太频繁，稍后再试",
 }
 
 
@@ -24,7 +24,7 @@ class SpritesError(RuntimeError):
 
     def __init__(self, status: int, code: str, message: str):
         self.status, self.code = status, code
-        super().__init__(_WORDS.get(code) or f"云端报错 {code or status}：{message}"[:300])
+        super().__init__(_WORDS.get(code) or f"Sprites 报错 {code or status}：{message}"[:300])
 
 
 class Unreachable(RuntimeError):
@@ -75,7 +75,7 @@ def open_(method: str, path: str, body=None, timeout: float = 30):
         with exc:
             raise _error(exc.code, _loads(exc.read(65536))) from None
     except OSError as exc:   # URLError、超时、连接被掐都在里面
-        raise Unreachable(f"连不上云端：{getattr(exc, 'reason', exc)}"[:200]) from None
+        raise Unreachable(f"连不上 Sprites：{getattr(exc, 'reason', exc)}"[:200]) from None
 
 
 def call(method: str, path: str, body=None, timeout: float = 30):
@@ -84,7 +84,7 @@ def call(method: str, path: str, body=None, timeout: float = 30):
         try:
             return _loads(r.read())
         except OSError as exc:
-            raise Unreachable(f"云端的答复没收完：{exc}"[:200]) from None
+            raise Unreachable(f"Sprites 的答复没收完：{exc}"[:200]) from None
 
 
 def stream(method: str, path: str, body=None, timeout: float = 30):
@@ -99,7 +99,7 @@ def stream(method: str, path: str, body=None, timeout: float = 30):
                     raise _error(200, event)
                 yield event
         except OSError as exc:
-            raise Unreachable(f"和云端的连接断了：{exc}"[:200]) from None
+            raise Unreachable(f"和 Sprites 的连接断了：{exc}"[:200]) from None
 
 
 def sprite(name: str, tail: str = "") -> str:

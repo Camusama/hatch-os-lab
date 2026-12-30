@@ -117,7 +117,7 @@ for name, args in (("run_skill", {"name": "a"}), ("save_skill", {"name": "a", "c
                    ("restore_checkpoint", {"target": "sandbox", "checkpoint_id": "x"})):
     forks.precheck = lambda *_a: None
     check(f"本地电脑端没有 {name}，不会偷偷落到沙箱", "没有这个功能" in next(t for t in TOOLS if t.name == name).invoke(args))
-check("点名沙箱那边的副本：不跑", "先切回沙箱" in start("t9", "ls", env="fork-12345678")[1])
+check("点名沙箱那边的副本：不跑", "先切回 HatchOS 沙箱" in start("t9", "ls", env="fork-12345678")[1])
 
 
 def down():
@@ -132,7 +132,7 @@ vmprovider._cloud_checked = (time.monotonic(), "未配置：云端还没有建�
 check("云端如实标未配置", [(o["id"], o["ready"], o["reason"]) for o in computes.options() if o["id"] == "cloud"], [("cloud", False, "未配置：云端还没有建机器")])
 check("云端没配好：执行层直接报错", "未配置" in vmops.execute("cloud", "ls", None)["error"])
 check("面板也选不了", computes.switch_by_owner.__name__ and (setattr(lg_client, "has_active_run", lambda t: False), setattr(lg_client, "get", lambda *a, **k: {}),
-      computes.switch_by_owner("t", "cloud"))[2], ({"error": "云端现在选不了：未配置：云端还没有建机器。"}, 409))
+      computes.switch_by_owner("t", "cloud"))[2], ({"error": "Sprites 现在选不了：未配置：云端还没有建机器。"}, 409))
 lg_client.has_active_run = lambda t: True
 check("正在回复时不许切", computes.switch_by_owner("t", "host"), ({"error": computes.BUSY}, 409))
 lg_client.has_active_run, lg_client.get = lambda t: False, lambda *a, **k: {"interrupts": [{"id": 1}]}

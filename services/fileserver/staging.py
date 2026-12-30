@@ -1,8 +1,7 @@
-"""写暂存（lent-copies 语义的云形态）。
+"""家目录的写入队列：先登记、再按到达顺序落盘。
 
-VM 关着时编排层要写家目录：不直写、不假装成功，先暂存到导出区之外的暂存区；
-VM 在线（心跳新鲜）后由 applier 按序落盘。落盘前若给了 expected_sha256 且与现文件
-不符 → 标 conflict，绝不覆盖。
+存储层自己常驻，计算那台 VM 开没开都照样落盘，写完就读得到。落盘前若给了 expected_sha256
+且与现文件不符 → 标 conflict，绝不覆盖。登记先落在导出区之外：盘没挂上或服务中途重启，这次写也不丢。
 
 本模块的函数都要求调用方拿着 HOME_LOCK（apply_loop 自己拿）。
 """
@@ -12,7 +11,7 @@ import os
 import time
 from pathlib import Path
 
-from home_volume import HOME_LOCK, safe_path, vm_alive
+from home_volume import HOME_LOCK, home_mounted, safe_path
 
 STAGED = Path("/export/.staged")
 STAGED.mkdir(parents=True, exist_ok=True)
@@ -59,13 +58,17 @@ def supersede_pending(checkpoint_id):
 
 
 def apply_pending():
-    if not vm_alive():
-        return
+    """落盘所有排着的，返回 {登记号: 新状态}。盘没挂上就什么都不做，留在队列里。"""
+    done = {}
+    if not home_mounted():
+        return done
     for f, rec in pending():
         rec["status"] = _apply(rec)
         if rec["status"] == "applied":
             rec["applied_at"] = time.time()
         _save(f, rec)
+        done[rec["id"]] = rec["status"]
+    return done
 
 
 def apply_loop():

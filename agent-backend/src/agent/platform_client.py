@@ -3,7 +3,7 @@
 两种用法，调用方自己挑：
 - 要办事的：先 ensure_awake / before(url)，等整台醒了再发请求，不拿自己的短超时去赌冷启动。
 - 只看一眼的（面板、设置页、协调器探活）：走 look(url) 换成观察口，睡着时直接连不上，绝不叫醒它。
-平台层只守本机 hatch 那台 VM 的四个口。别的地址（VPS 隧道、测试里的假服务）不归它管，一律当醒着。
+平台层只守本机 hatch 那台 VM 的三个口；文件服务在另一台一直开着的 VM 里（docs/storage-layer.md），直接连。别的地址（VPS 隧道、测试里的假服务）不归它管，一律当醒着。
 """
 import http.client
 import json
@@ -18,7 +18,7 @@ SOCK = os.environ.get("PLATFORM_SOCK") or str(pathlib.Path.home() / ".hatch-plat
 LOOK_TIMEOUT_S = 2
 SWITCH_TIMEOUT_S = 600     # 开关一次最久等多久；平台层自己有更短的时限，会先说清楚哪里不对
 # 守着的口 → (观察口, 容器真正映射的口)，与 platform-layer/hatch.json 同一份
-PORTS = {18088: (19188, 17088), 18081: (19181, 17081), 18082: (None, 17082), 18083: (19183, 17083)}
+PORTS = {18088: (19188, 17088), 18081: (19181, 17081), 18082: (None, 17082)}
 
 
 class _Unix(http.client.HTTPConnection):

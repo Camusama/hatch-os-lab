@@ -1,0 +1,27 @@
+# 存储层：住在自己的一台小 VM（colima 配置名 fs）里，不跟着计算那台睡。设计见 docs/storage-layer.md。
+#   COLIMA_HOME=~/.colima-hatch 下的第二台；docker 落点 ~/.colima-hatch/fs/docker.sock，一律用 storage/up.sh 起，别裸跑。
+# 数据本体在 R2（卷 home-prod）。同一个卷只许一处挂着，靠租约防重复：绝不要同时起根 compose 里的 fileserver。
+name: hatch-storage
+services:
+  fileserver:
+    image: hatchos/fileserver-storage:1.0
+    container_name: hatch-fileserver
+    restart: unless-stopped
+    privileged: true          # 要接 NBD 设备并挂 ext4
+    network_mode: host        # NFS 只绑这台 VM 自己的内网地址，两台 VM 直连，不经过 Mac 的端口
+    environment:
+      HOME_API_TOKEN: ${HOME_API_TOKEN:?}
+      HOME_API_LISTEN: 127.0.0.1:18083   # Colima 会原样转到 Mac 的 127.0.0.1:18083
+      HOME_R2_SNAPSHOT_HOURS: ${HOME_R2_SNAPSHOT_HOURS:-24}
+      VOL: home-prod
+      DEV: /dev/nbd0
+      R2_ENDPOINT: ${R2_ENDPOINT:?}
+      R2_BUCKET: ${R2_BUCKET:?}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?}
+    volumes:
+      - home_checkpoints:/export/.checkpoints
+      - home_staged:/export/.staged
+volumes:
+  home_checkpoints: {}
+  home_staged: {}

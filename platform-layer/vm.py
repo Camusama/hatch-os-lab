@@ -128,19 +128,52 @@ class VM:
         raise VMError(f"VM 起来了，但一直没等到：{waiting}")
 
     async def _probes_answer(self):
-        """每个口有 HTTP 应答就算数（不带口令，401/403 也说明服务起来了）。问的是我们自己发的探测，不是用户的请求。"""
-        async def one(port, path):
-            reader, writer = await asyncio.open_connection("127.0.0.1", port)
-            try:
-                writer.write(f"GET {path} HTTP/1.0\r\nHost: probe\r\n\r\n".encode())
-                line = await reader.readline()
-                return line.startswith(b"HTTP/") and line.split()[1] < b"500"
-            finally:
-                writer.close()
         for port, path in self.cfg["probes"]:
-            try:
-                if not await asyncio.wait_for(one(port, path), 4):
-                    return False
-            except (OSError, asyncio.TimeoutError, IndexError):
+            if not await answers(port, path):
                 return False
         return True
+
+
+async def answers(port, path):
+    """这个口有 HTTP 应答就算数（不带口令，401/403 也说明服务起来了）。问的是我们自己发的探测，不是用户的请求。"""
+    async def ask():
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        try:
+            writer.write(f"GET {path} HTTP/1.0\r\nHost: probe\r\n\r\n".encode())
+            line = await reader.readline()
+            return line.startswith(b"HTTP/") and line.split()[1] < b"500"
+        finally:
+            writer.close()
+    try:
+        return await asyncio.wait_for(ask(), 4)
+    except (OSError, asyncio.TimeoutError, IndexError):
+        return False
+
+
+class Storage:
+    """存储那台小 VM：和计算那台分开，一直开着，从不请它睡。这里只做一件事：发现它没开就开起来。
+    容器自己会跟着起（restart: unless-stopped），第一次安装和更新走 storage/up.sh。"""
+
+    def __init__(self, vm, cfg, log):
+        self.vm, self.log = vm, log
+        self.profile, self.probe = cfg["profile"], cfg["probe"]
+        self.ready_timeout_s = cfg.get("ready_timeout_s", 150)   # 上次没有好好收尾的话，租约要等 90 秒
+        self._lock = asyncio.Lock()
+
+    async def ensure(self):
+        if await answers(*self.probe):
+            return
+        async with self._lock:
+            deadline = time.monotonic() + self.ready_timeout_s
+            code, _ = await self.vm._run("colima", "status", self.profile, timeout=20)
+            if code:
+                if not (self.vm.home / self.profile / "colima.yaml").is_file():
+                    raise VMError("存储那台 VM 还没装过，先跑 storage/up.sh")
+                self.log("storage_starting")
+                await self.vm._must("colima", "start", self.profile, timeout=400)
+            while time.monotonic() < deadline:
+                if await answers(*self.probe):
+                    self.log("storage_ready")
+                    return
+                await asyncio.sleep(0.5)
+            raise VMError("存储层没有应答")

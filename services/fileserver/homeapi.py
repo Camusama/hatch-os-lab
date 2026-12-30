@@ -2,12 +2,12 @@
 
 文件服务有两张脸：
 - NFS 导出——给 VM 挂载用的（执行端把家目录当本地盘）；
-- 这个 HTTP API——给 VM 外面的编排层用的：VM 不启动时，编排层
-  照样能读家目录里的 memory 和 skill 定义（读和执行是两种权限）。
+- 这个 HTTP API——给编排层用的：计算那台 VM 关着，编排层
+  照样能读写家目录（读写和执行是两种权限）。
 
 都要 X-Home-Token，path 必须落在导出根目录内。
   GET  /list /read /staged      读
-  POST /write                   写不直写，先暂存（见 staging.py）
+  POST /write                   按到达顺序落盘（见 staging.py）
   /checkpoints* /snapshots/r2*  检查点、离机快照与回滚（见 home_backup.py）
 """
 import hmac
@@ -107,11 +107,16 @@ class Handler(JsonHandler):
             return self._deny(400, "path not allowed")
         with HOME_LOCK:
             staged_id = staging.enqueue(rel, content, data.get("expected_sha256"))
-        self.send_json(202, {"staged_id": staged_id, "status": "pending",
-                             "note": "VM 在线后自动落盘；落盘前读不到是正常的"})
+            try:
+                status = staging.apply_pending().get(staged_id, "pending")
+            except Exception as e:   # 已经登记好了，后台循环会接着落盘
+                print(f"[homeapi] apply on write failed: {e}", flush=True)
+                status = "pending"
+        self.send_json(202, {"staged_id": staged_id, "status": status})
 
 
 if __name__ == "__main__":
     threading.Thread(target=staging.apply_loop, daemon=True).start()
     home_backup.start_snapshot_schedule()
-    ThreadingHTTPServer(("0.0.0.0", 8499), Handler).serve_forever()
+    host, _, port = os.environ.get("HOME_API_LISTEN", "0.0.0.0:8499").rpartition(":")
+    ThreadingHTTPServer((host, int(port)), Handler).serve_forever()

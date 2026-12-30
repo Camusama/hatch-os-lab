@@ -11,6 +11,7 @@
 #   loginagent = 浏览器登录代理（安全盒规格 6.2），唯一能兑换到明文的组件
 #   sentinel = Sentinel            hostsvc = host services（推理/安全检查的桩）
 #   宿主机上的 180xx 由平台层（platform-layer/）守着，再转到这里映射的 170xx；没有平台层的部署（VPS）用变量改回 180xx
+#   hatch 上文件服务搬到了单独常开的小 VM（docs/storage-layer.md），.env 里的 COMPOSE_FILE 会叠加 storage/compute.yml，不起这里的 fileserver
 #   编排层（agent-backend/）不在本文件里：它在“VM”之外，跑在宿主机上
 
 services:

@@ -73,7 +73,8 @@ def given(state, **kw):
 # ---- 口对得上：客户端里那张表和平台层自己的配置是同一份
 cfg = json.loads((pathlib.Path(__file__).resolve().parents[2] / "platform-layer/hatch.json").read_text())["services"].values()
 check("守着的口与平台层配置一致", platform_client.PORTS, {s["listen"]: (s.get("observe"), s["upstream"]) for s in cfg})
-check("只看的走观察口", platform_client.look("http://localhost:18083"), "http://localhost:19183")
+check("只看的走观察口", platform_client.look("http://localhost:18088"), "http://localhost:19188")
+check("文件服务不归平台层守：直接连", platform_client.look("http://localhost:18083"), "http://localhost:18083")
 check("别的地址原样", platform_client.look("http://127.0.0.1:28083"), "http://127.0.0.1:28083")
 check("别的主机上的同号端口也不归它管", platform_client.guards("http://10.0.0.2:18088"), False)
 
@@ -91,7 +92,10 @@ class Reply:
 edge_client.urllib.request.urlopen = lambda req, timeout=0: Reply(req)
 given("asleep")
 home_client.request("/read?path=a")
-check("读备忘：先等整台醒，再发一次", (sent, vm["asked"]), ([("http://localhost:18083/read?path=a", "awake")], ["/wake?auto=1"]))
+check("读备忘：整台睡着也直接读，不叫醒它", (sent, vm["asked"]), ([("http://localhost:18083/read?path=a", "asleep")], []))
+sent.clear()
+home_client.request("/write", {"path": "a", "content": "x"})
+check("写文件：同样不叫醒", (sent, vm["asked"]), ([("http://localhost:18083/write", "asleep")], []))
 sent.clear()
 given("asleep")
 edge_client.request("/sandbox/exec", {"cmd": "x"})
@@ -103,7 +107,7 @@ sent.clear()
 given("asleep")
 edge_client.request("/inbox", None, method="GET", look=True)
 arch_status._fs()
-check("只看的：不叫醒；文件那行直接说睡着，连问都不问", (vm["asked"], [u for u, _ in sent]), ([], ["http://localhost:19188/inbox"]))
+check("只看的：不叫醒；整台睡着时文件那行照样去问文件服务", (vm["asked"], [u for u, _ in sent][:2]), ([], ["http://localhost:19188/inbox", "http://localhost:18083/list?path=."]))
 sent.clear()
 given("asleep", wake_fails=True)
 r = edge_client.request("/send-bob", {"payload": "x"})
@@ -145,7 +149,7 @@ def shut_midway(*_a, **_k):
 
 real_request, home_client.request = home_client.request, shut_midway
 given("awake")
-check("读到一半整台开始停：说正在休眠，不说未连接", arch_status._fs(), {"state": "going_to_sleep"})
+check("整台开始停：和文件无关，连不上就照实说", arch_status._fs()["state"], "disconnected")
 home_client.request = lambda *a, **k: (_ for _ in ()).throw(ConnectionRefusedError())
 given("awake")
 check("整台醒着、文件服务真坏了：照实说未连接", arch_status._fs()["state"], "disconnected")
@@ -153,14 +157,14 @@ home_client.request = real_request
 
 looked = []
 cells.vmprovider.provider_for = lambda c: type("P", (), {"is_up": lambda _s, _c: looked.append(c) or True})()
-for state, want in (("asleep", ("sleeping", "asleep")), ("waking", ("waking", "waking")), ("going_to_sleep", ("going_to_sleep", "going_to_sleep"))):
+for state, want in (("asleep", "sleeping"), ("waking", "waking"), ("going_to_sleep", "going_to_sleep")):
     given(state)
     rec = {cells.VM: ("running", None, None, None, None, None)}
-    check(f"整台 {state}：沙箱与文件", (arch_status._vm(rec)["state"], arch_status._fs()["state"]), want)
+    check(f"整台 {state}：沙箱跟着变", arch_status._vm(rec)["state"], want)
 check("整台没醒着时不去问容器", looked, [])
 given("waking")
 check("里层本来就睡着的，不跟着显示唤醒中", arch_status._vm({cells.VM: ("sleeping",) + (None,) * 5})["state"], "sleeping")
-check("弹窗也不为看说明叫醒它", ("没醒着" in arch_info.info()["fs"]["error"], vm["asked"]), (True, []))
+check("弹窗也不为看说明叫醒它", ("没醒着" in arch_info.info()["vm"]["error"], vm["asked"]), (True, []))
 
 # ---- 什么时候许整台睡
 machine.lg_client.post = lambda *a, **k: []

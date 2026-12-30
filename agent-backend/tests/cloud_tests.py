@@ -141,12 +141,12 @@ sprites_client.API = f"http://127.0.0.1:{server.server_port}/v1"
 # ---- 1 没配好
 P = vm_sprites.SpritesProvider()
 vmprovider._sprites = P
-check("没填令牌：未配置", P.missing(), "未配置：还没有填云端的访问令牌")
+check("没填令牌：未配置", P.missing(), "未配置：还没有填 Sprites 的访问令牌")
 check("没填令牌：执行层不跑，也不落到别的端", "未配置" in vmops.execute("cloud", "ls", None)["error"])
 os.environ["SPRITES_TOKEN"] = "wrong-secret"
-check("令牌不对：照实说，不露令牌", P.missing(), "未配置：云端不认这个访问令牌")
+check("令牌不对：照实说，不露令牌", P.missing(), "未配置：Sprites 不认这个访问令牌")
 real_api, sprites_client.API = sprites_client.API, "http://127.0.0.1:9/v1"
-check("连不上不说成未配置", P.missing(), "云端没有响应")
+check("连不上不说成未配置", P.missing(), "Sprites 没有响应")
 sprites_client.API = real_api
 os.environ["SPRITES_TOKEN"] = "good"
 check("令牌对、机器还没建：可以选", (P.missing(), P.state("sandbox")), ("", "absent"))
@@ -315,11 +315,11 @@ vmprovider._cloud_checked = (0.0, "")   # 前面没填令牌时查的那次不�
 check("留底、技能、复制定在云端", computes.pin_machine(), {"env": "cloud"})
 check("复制前的预查按云端的编号格式", (forks.precheck("v3", "cloud"), "格式不对" in forks.precheck("20261228-101010-abcdef", "cloud")), (None, True))
 computes._home_of = lambda env: "sandbox"
-check("沙箱那边复制的，云端不能用", "切回沙箱" in computes.pin_env("fork-1"))
+check("沙箱那边复制的，云端不能用", "切回 HatchOS 沙箱" in computes.pin_env("fork-1"))
 computes._home_of = lambda env: "cloud"
 check("云端自己复制的能用", computes.pin_env("fork-1"), {"env": "fork-1"})
 computes.current = lambda: "sandbox"
-check("反过来，沙箱里不能用云端那台", "切回云端" in computes.pin_env("fork-1"))
+check("反过来，沙箱里不能用云端那台", "切回 Sprites" in computes.pin_env("fork-1"))
 computes.current = lambda: "host"
 check("本地电脑没有这些功能", "没有这个功能" in computes.pin_machine())
 print("失败", BAD, flush=True)

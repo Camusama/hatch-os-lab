@@ -24,7 +24,7 @@ SNAPSHOT_LOCK = threading.Lock()
 
 
 def _store(directory):
-    """心跳文件不属于环境内容：打进去再恢复，旧时间戳会让 applier 误判 VM 离线。
+    """旧心跳文件不属于环境内容，不打包。
     lost+found 是 ext4 自己的目录，同样不属于家目录内容。"""
     return checkpoints.Store(directory, "home", "home", {"home": str(ROOT)},
                              skip=(f"home/{VM_HEARTBEAT}", "home/lost+found"))
@@ -80,12 +80,12 @@ def start_snapshot_schedule():
 def _create_drained(store, name):
     """先排空暂存队列再打包：已回 202 的写不能漏在快照外面。
     确认无 pending 与打包在同一次持锁内完成，中间插不进新写；
-    等待时放开锁（VM 离线时排不空），读写照常。"""
+    等待时放开锁，读写照常。"""
     deadline = time.monotonic() + DRAIN_TIMEOUT_S
     while True:
         with HOME_LOCK:
             require_mounted()
-            reason = "VM offline"
+            reason = "still pending"
             try:
                 staging.apply_pending()
             except Exception as e:

@@ -141,7 +141,7 @@ export function plainToolResult(text: string): string {
 /* 派单正文：主助手写给另开任务的话，会原样回显在任务步骤里。换词与 agent/prompts.py【用词】一致。 */
 const TASK_TEXT_WORDS: [RegExp, string][] = [
   [/(?:fork 出来的|fork 的|独立|fork )沙箱/g, "复制出来的那台"],
-  [/主沙箱|沙箱环境|沙箱/g, "工作环境"],
+  [/主沙箱|沙箱环境|(?<!HatchOS )沙箱/g, "工作环境"],
   [/(?<![\w./=-])sandbox(?![\w./=-])/gi, "工作环境"],
   [/(?<![\w./-])env=["']?fork-\w*["']?/g, "复制出来的那台"],
   [/(?<![\w./-])env=["']?main["']?(?!\w)/g, "原来那台"],

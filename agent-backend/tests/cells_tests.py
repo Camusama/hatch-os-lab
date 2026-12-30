@@ -217,15 +217,14 @@ def _c(name, up=True, **kw):
     return {"name": f"hatch-{name}", "image": f"i/{name}", "running": up, "ports": [], "mounts": [], "env": {}, **kw}
 
 
-_cs = {"fileserver": _c("fileserver", env={"DEV": "/dev/nbd0", "VOL": "v"},
-                        ports=[{"host_ip": "127.0.0.1", "host_port": 17083, "container_port": 8499}]),
-       "peer-bob": _c("peer-bob"), "new-thing": _c("new-thing"), "sentinel": _c("sentinel"),
+_store = {"fileserver": _c("fileserver", env={"DEV": "/dev/nbd0", "VOL": "v", "HOME_API_LISTEN": "127.0.0.1:18083"})}
+_cs = {"peer-bob": _c("peer-bob"), "new-thing": _c("new-thing"), "sentinel": _c("sentinel"),
        "sandbox": _c("sandbox", up=False, env={"HTTP_PROXY": "http://egress-gate:3128"}),
        "egress-gate": _c("egress"), "runtime-cell": _c("runtime", up=False),
        "edge": _c("edge", ports=[{"host_ip": "127.0.0.1", "host_port": 17088, "container_port": 8006}])}
 _saved = (arch_info.containers, arch_info.edge_client, arch_info._ends, arch_info._port_of)
 arch_info.containers = types.SimpleNamespace(
-    inspect_all=lambda: _cs, host=lambda: "unix:///x/.colima-hatch/default/docker.sock",
+    inspect_all=lambda: _cs, storage=lambda: _store, storage_host=lambda: "unix:///x/.colima-hatch/fs/docker.sock", host=lambda: "unix:///x/.colima-hatch/default/docker.sock",
     read_live=lambda *_: "/dev/nbd0 /export/home ext4 rw 0 0\n@@\n@@\n")
 arch_info.edge_client = types.SimpleNamespace(DEFAULT_URL="", request=lambda *a, **k: {"sandbox": {"port": 8009}})
 arch_info._ends = lambda: []
@@ -236,18 +235,18 @@ check("VM 弹窗：服务、状态、计算、同伴，依次四组", [g["title"
       ["服务", "状态", "计算", "同伴的隔离环境"])
 check("VM 弹窗：计算只有主沙箱，状态照实况", _names(_vm["groups"][2]), [("hatch-sandbox", False)])
 check("VM 弹窗：没写说明的新服务也列进服务", _names(_vm["groups"][0]),
-      [("hatch-edge", True), ("hatch-sentinel", True), ("hatch-egress", True), ("hatch-fileserver", True),
+      [("hatch-edge", True), ("hatch-sentinel", True), ("hatch-egress", True),
        ("hatch-runtime", False), ("hatch-new-thing", True)])
 check("VM 弹窗：每个容器恰好出现一次", sorted(n for g in _vm["groups"] for n, _ in _names(g)),
       sorted(c["name"] for c in _cs.values()))
-check("FS 弹窗：只列文件层的容器，状态照实况", _names(_fs["groups"][0]),
-      [("hatch-fileserver", True), ("hatch-runtime", False)])
+check("FS 弹窗：看的是存储那台 VM 里的文件服务", (_names(_fs["groups"][0]), _fs["ports"][0]["value"]),
+      ([("hatch-fileserver", True)], "宿主机 127.0.0.1:18083 → 存储 VM 同一个口"))
 arch_info.containers, arch_info.edge_client, arch_info._ends, arch_info._port_of = _saved
 
 check("VM 弹窗：入口写明平台层守着的口和容器真正映射的口", _vm["ports"][0]["value"], "宿主机 127.0.0.1:18088（平台层守着）→ 127.0.0.1:17088 → 容器 8006")
 
 arch_info.vm_info = lambda: 1 / 0
-arch_info.fs_info = lambda: {"containers": []}
+arch_info.fs_info = lambda _awake: {"containers": []}
 check("一边查不到不连累另一边，也不给写死的值", arch_info.info(),
       {"vm": {"error": "暂时查不到容器信息"}, "fs": {"containers": []}})
 

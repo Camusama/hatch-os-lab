@@ -93,7 +93,7 @@ def _home_get(path: str) -> dict:
 
 def _fs() -> dict:
     """文件层：真去列一次家目录根（只读），不经过沙箱。
-    卷没挂上时服务照样会答，但根是空的，不能算连着。它住在整台 VM 里，整台睡着时跟着睡，不是出了故障。"""
+    卷没挂上时服务照样会答，但根是空的，不能算连着。它单独常开，不随整台 VM 睡；只有部署成同一台时才会跟着睡，那不是故障。"""
     switching = ("asleep", "waking", "going_to_sleep")
     whole = platform_client.state(home_client.url())
     if whole in switching:
@@ -168,7 +168,7 @@ def sleep_cloud(tid: str) -> tuple[dict, int]:
         if now in ("sleeping", "absent"):
             return arch_status(tid), 200
         if now != "running":
-            return {"error": "云端机器正在切换状态或状态不明，稍后再试。"}, 409
+            return {"error": "Sprites 正在切换状态或状态不明，稍后再试。"}, 409
         why = _busy()
         if why:
             return {"error": why}, 409

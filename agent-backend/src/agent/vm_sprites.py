@@ -56,7 +56,7 @@ def _drain(events, *want: str) -> dict | None:
         if not want or event.get("type") in want:
             last = event
     if want and last is None:
-        raise RuntimeError("云端没有说完就断了，结果不明")
+        raise RuntimeError("Sprites 没有说完就断了，结果不明")
     return last
 
 
@@ -79,13 +79,13 @@ class SpritesProvider(VMProvider):
 
     def missing(self) -> str:
         if not api.token():
-            return "未配置：还没有填云端的访问令牌"
+            return "未配置：还没有填 Sprites 的访问令牌"
         try:
             self.info("sandbox", timeout=5)
         except api.SpritesError as exc:
-            return "未配置：云端不认这个访问令牌" if exc.status in (401, 403) else str(exc)
+            return "未配置：Sprites 不认这个访问令牌" if exc.status in (401, 403) else str(exc)
         except api.Unreachable:
-            return "云端没有响应"
+            return "Sprites 没有响应"
         return ""   # 机器还没建也算配好：第一条命令会建
 
     # -- 机器 --
@@ -114,9 +114,9 @@ class SpritesProvider(VMProvider):
         """能不能用：睡着的也算，下一条命令会叫醒它。"""
         info = self.info(cell)
         if info is None:
-            return {"error": f"云端没有 {self.resolve(cell)} 这台机器"}
+            return {"error": f"Sprites 上没有 {self.resolve(cell)} 这台机器"}
         status = info.get("status")
-        return {"ok": True, "status": status} if status in _UP else {"error": f"云端机器状态是 {status}", "status": status}
+        return {"ok": True, "status": status} if status in _UP else {"error": f"Sprites 机器状态是 {status}", "status": status}
 
     def create(self, cell: str) -> dict:
         """没有就建。先不开机：出网规则和花费上限设好了才第一次启动。半途失败就删掉，不留没上锁的机器。"""
@@ -165,7 +165,7 @@ class SpritesProvider(VMProvider):
                     raise
                 time.sleep(wait)
         if r["exit"] != 0:
-            raise RuntimeError(f"云端机器的工作文件夹没建成：{r['stderr'][:200]}")
+            raise RuntimeError(f"Sprites 机器的工作文件夹没建成：{r['stderr'][:200]}")
         self._ready[name] = time.monotonic()
 
     def start(self, cell: str) -> str | None:
@@ -231,13 +231,13 @@ class SpritesProvider(VMProvider):
             if exc.code == "exec_timeout":
                 return result(error=f"timeout after {timeout}s", timed_out=True)
             if exc.code == "exec_stream_lost":
-                return result(error="和云端的连接断了，命令可能跑完了也可能没有，没有重跑")
+                return result(error="和 Sprites 的连接断了，命令可能跑完了也可能没有，没有重跑")
             if exc.status == 404:   # 机器在外面被删了：下次重新核对
                 self._ready.pop(name, None)
             raise
         except api.Unreachable as exc:
             return result(error=f"{exc}。命令可能跑过也可能没有，没有重跑")
-        return result(error="云端没有给出结果，命令可能跑过也可能没有，没有重跑")
+        return result(error="Sprites 没有给出结果，命令可能跑过也可能没有，没有重跑")
 
     def _argv(self, name: str, cmd: str) -> list[str]:
         if len(cmd.encode()) <= _ARG_MAX:
@@ -295,7 +295,7 @@ class SpritesProvider(VMProvider):
             found = re.search(r"ID:\s*(\S+)", str(event.get("data", "")))
             made = found[1] if found else made
         if not made:
-            raise RuntimeError("云端没有说留底的编号，不能确定留成了，先列一下看看")
+            raise RuntimeError("Sprites 没有说留底的编号，不能确定留成了，先列一下看看")
         return {"id": made, "target": "sandbox", "name": name,
                 "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
 
@@ -312,7 +312,7 @@ class SpritesProvider(VMProvider):
         if self.state(cell) == "sleeping":   # 实测：睡着时直接恢复会等一分多钟再失败，先叫醒只要一两秒
             err = self.start(cell)
             if err:
-                raise RuntimeError(f"没有恢复：云端机器没叫醒（{err}）")
+                raise RuntimeError(f"没有恢复：Sprites 机器没叫醒（{err}）")
         _drain(api.stream("POST", api.sprite(name, "/restore"), {"id": checkpoint_id}, timeout=300), "restore")
         self._ready.pop(name, None)
         files = None

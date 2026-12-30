@@ -154,6 +154,11 @@ def cloud_state(max_age_s: float = CLOUD_LOOK_S) -> str:
     return state
 
 
+def cloud_name() -> str:
+    """云端主机器的名字，命令里 hostname 答的就是它。"""
+    return sprites_provider().resolve("sandbox")
+
+
 def cloud_start() -> str | None:
     return sprites_provider().start("sandbox")
 

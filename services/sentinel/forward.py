@@ -21,7 +21,7 @@ HOSTSVC = "http://hostsvc:8003"
 AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
 EDGE = "http://edge:8006"
-HOME_API = "http://fileserver:8499"
+HOME_API = os.environ.get("HOME_API", "http://fileserver:8499")
 HOME_API_TOKEN = os.environ.get("HOME_API_TOKEN", "")
 
 TRIES = 3

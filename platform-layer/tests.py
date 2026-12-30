@@ -13,7 +13,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import server  # noqa: E402
 from relay import Service  # noqa: E402
-from vm import VM, VMError  # noqa: E402
+from vm import VM, Storage, VMError  # noqa: E402
 
 SECRET = b"CANARY-9f3a-do-not-look"
 bad = 0
@@ -216,8 +216,47 @@ async def record_tests():
         check("平台层重启：不等也不叫醒各自睡下的沙箱", time.monotonic() - t0 < 1 and not box["sandbox"])
 
 
+async def storage_tests():
+    """存储那台单独看住：没开就开；开着就什么都不做；计算那台醒来前它得先在。"""
+    port, said = free_port(), []
+
+    async def reply(reader, writer):
+        await reader.readline()
+        writer.write(b"HTTP/1.0 403 X\r\n\r\n")
+        writer.close()
+
+    class Host:
+        home, up = pathlib.Path(tempfile.mkdtemp()), False
+
+        async def _run(self, *argv, timeout):
+            return (0 if self.up else 1), ""
+
+        async def _must(self, *argv, timeout):
+            said.append(argv)
+            self.up = True
+            await asyncio.start_server(reply, "127.0.0.1", port)
+    host = Host()
+    store = Storage(host, {"profile": "fs", "probe": [port, "/"], "ready_timeout_s": 3}, lambda *a, **k: None)
+    try:
+        await store.ensure()
+        check("没装过：说清楚，不擅自建一台", False)
+    except VMError as exc:
+        check("没装过：说清楚，不擅自建一台", "up.sh" in str(exc) and not said)
+    (host.home / "fs").mkdir()
+    (host.home / "fs" / "colima.yaml").touch()
+    order = []
+    vm = FakeVM(wake_s=0)
+    gate = server.Gate(vm, lambda e, **f: order.append((e, host.up)), store)
+    await gate.ensure_awake("test")
+    check("叫醒计算那台之前，先把存储那台开好", said == [("colima", "start", "fs")] and host.up and vm.up)
+    await gate.sleep(0)
+    await store.ensure()
+    check("计算那台睡下，存储那台不动", host.up and len(said) == 1 and not vm.up)
+
+
 blind_test()
 guard_tests()
+asyncio.run(storage_tests())
 asyncio.run(record_tests())
 asyncio.run(relay_tests())
 sys.exit(1 if bad else 0)

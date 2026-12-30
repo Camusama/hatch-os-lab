@@ -1,0 +1,11 @@
+# 计算那台 VM 的叠加层：文件服务不在这台里，改去存储那台 VM（storage/docker-compose.yml）找。
+# 根目录 .env 里写 COMPOSE_FILE='docker-compose.yml:docker-compose.override.yml:storage/compute.yml' 启用；VPS 不用它。
+services:
+  fileserver:
+    profiles: [home-in-this-vm]   # 平时不起。两处同时挂同一个 R2 卷会被租约拒绝
+  sentinel:
+    environment:
+      HOME_API: http://host.docker.internal:18083
+  runtime-cell:
+    environment:
+      HOME_NFS: lima-colima-fs.internal

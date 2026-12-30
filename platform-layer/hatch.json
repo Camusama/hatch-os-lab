@@ -5,13 +5,13 @@
   "services": {
     "edge":       {"listen": 18088, "upstream": 17088, "observe": 19188},
     "authd":      {"listen": 18081, "upstream": 17081, "observe": 19181},
-    "loginagent": {"listen": 18082, "upstream": 17082},
-    "fileserver": {"listen": 18083, "upstream": 17083, "observe": 19183}
+    "loginagent": {"listen": 18082, "upstream": 17082}
   },
-  "probes": [[17088, "/health"], [17081, "/health"], [17082, "/health"], [17083, "/list?path="]],
-  "required": ["hatch-edge", "hatch-sentinel", "hatch-authd", "hatch-fileserver", "hatch-loginagent",
+  "probes": [[17088, "/health"], [17081, "/health"], [17082, "/health"], [18083, "/list?path="]],
+  "required": ["hatch-edge", "hatch-sentinel", "hatch-authd", "hatch-loginagent",
                "hatch-hostsvc", "hatch-egress", "hatch-runtime"],
   "start_last": ["hatch-runtime"],
-  "before_stop": [["stop", "-t", "2", "hatch-runtime"], ["exec", "hatch-fileserver", "/app/prod-inside.sh", "detach"]],
-  "undo_stop": [["restart", "hatch-fileserver"]]
+  "before_stop": [["stop", "-t", "2", "hatch-runtime"]],
+  "undo_stop": [],
+  "storage": {"profile": "fs", "probe": [18083, "/list?path="]}
 }

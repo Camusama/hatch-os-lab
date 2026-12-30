@@ -98,7 +98,7 @@ def read_home_file(path: str) -> str:
         return f"读文件失败：{e}"
 
 
-HOME_WRITE_WAIT_S = 10   # 文件服务每 3 秒写一次队列，正常几秒内就写进去
+HOME_WRITE_WAIT_S = 10   # 正常收下时就写进去了；盘临时没挂上才要等
 
 
 def _staged_status(rid: str) -> str:
@@ -113,8 +113,7 @@ def _staged_status(rid: str) -> str:
 
 def _home_write_receipt(path: str, rid: str) -> str:
     """等文件服务把这次写入真正写进文件，按它登记的状态给回执。
-    不转述它收件时那句「VM 在线后自动落盘」：那里的 VM 指常驻的 runtime-cell 心跳，
-    和界面上会休眠的沙箱无关，模型照着转述就成了假话。"""
+    文件服务单独常开，沙箱和整台 VM 睡没睡都不影响。"""
     t0 = time.monotonic()
     while True:
         status = _staged_status(rid)

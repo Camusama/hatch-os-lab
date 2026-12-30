@@ -12,7 +12,7 @@ import sys
 import time
 
 from relay import Service
-from vm import VM, VMError
+from vm import VM, Storage, VMError
 
 WATCH_S = 20           # 多久核对一次 VM 是不是被别人开了或关了
 RETRY_AFTER_S = 30     # 刚叫醒失败过，这段时间里新来的流量直接报失败，不反复冷启动
@@ -21,8 +21,8 @@ RETRY_AFTER_S = 30     # 刚叫醒失败过，这段时间里新来的流量直�
 class Gate:
     """VM 的状态和谁在用它。状态只有四个：asleep / waking / awake / going_to_sleep。"""
 
-    def __init__(self, vm, log):
-        self.vm, self.log = vm, log
+    def __init__(self, vm, log, storage=None):
+        self.vm, self.log, self.storage = vm, log, storage
         self.state, self.since = "asleep", time.time()
         self.active, self.last_traffic = 0, time.time()
         self.last_wake, self.error, self.failed_at = None, None, None
@@ -66,6 +66,8 @@ class Gate:
     async def _bring_up(self, reason):
         self._set("waking", reason=reason)
         try:
+            if self.storage:   # 里面有要挂家目录的，存储层得先在
+                await self.storage.ensure()
             took = await self.vm.wake()
         except (VMError, OSError) as exc:
             self.error, self.failed_at = str(exc), time.monotonic()
@@ -117,6 +119,16 @@ class Gate:
             except (VMError, OSError) as exc:
                 self.log("watch_failed", error=str(exc))
             await asyncio.sleep(WATCH_S)
+
+
+async def keep_storage(storage, log):
+    """计算那台睡不睡都不影响它：隔一会儿看一眼，没应答就开起来。"""
+    while True:
+        try:
+            await storage.ensure()
+        except (VMError, OSError) as exc:
+            log("storage_failed", error=str(exc))
+        await asyncio.sleep(WATCH_S)
 
 
 class Control:
@@ -172,7 +184,9 @@ async def main(cfg):
     state_dir = pathlib.Path(cfg["state_dir"]).expanduser()
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     log = logger(state_dir / "platform.log")
-    gate = Gate(VM(cfg, state_dir), log)
+    vm = VM(cfg, state_dir)
+    storage = Storage(vm, cfg["storage"], log) if "storage" in cfg else None
+    gate = Gate(vm, log, storage)
     for name, svc in cfg["services"].items():
         await Service(name, svc["listen"], svc["upstream"], True, gate, log).start()
         if "observe" in svc:
@@ -183,7 +197,7 @@ async def main(cfg):
     os.umask(0o077)
     await asyncio.start_unix_server(Control(gate).handle, str(sock))
     log("up", pid=os.getpid())
-    await gate.watch()
+    await asyncio.gather(gate.watch(), *([keep_storage(storage, log)] if storage else []))
 
 
 if __name__ == "__main__":

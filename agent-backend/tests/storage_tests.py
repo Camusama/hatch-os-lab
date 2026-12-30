@@ -101,7 +101,6 @@ export = TMP / "export"
 (export / "home").mkdir(parents=True)
 load("fileserver", "home_volume", export=export)
 staging = load("fileserver", "staging", export=export)
-(export / "home/.vm-alive").touch()
 clock = [1_800_000_000.0]
 real_time, staging.time = staging.time, type("Clock", (), {"time": staticmethod(lambda: clock[0]), "sleep": None})
 for n in range(40):
@@ -111,8 +110,11 @@ staging.enqueue("memory/notes.md", "最后一版", None)
 staging.time = real_time
 order = [rec["content"] for _f, rec in staging.pending()]
 check("同一毫秒的 40 次加一次时钟回拨，按到达先后排", order, [f"第 {n} 版" for n in range(40)] + ["最后一版"])
-staging.vm_alive = lambda: True
-staging.apply_pending()
+staging.home_mounted = lambda: False
+check("盘没挂上：不落盘，留在队列里", (staging.apply_pending(), len(staging.pending())), ({}, 41))
+staging.home_mounted = lambda: True
+done = staging.apply_pending()
+check("计算 VM 不在也照样落盘，并逐条说结果", (len(done), set(done.values())), (41, {"applied"}))
 check("落盘后留下的是最后写的那份", (export / "home/memory/notes.md").read_text(), "最后一版")
 
 print("失败", BAD, flush=True)

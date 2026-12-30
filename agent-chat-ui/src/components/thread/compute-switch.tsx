@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { sleepCloud, switchCompute } from "@/lib/api/system";
+import { switchCompute } from "@/lib/api/system";
 import { cn } from "@/lib/utils";
 
 export type RecentActions = { id: number; at: string; op: string; detail: string }[] | null;
@@ -10,22 +10,14 @@ export type Compute = {
   current: string | null;
   options: { id: string; label: string; ready: boolean; reason: string }[];
   recent: { host: RecentActions; cloud: RecentActions };
-  /** 云端机器的实况，只有这条对话在用云端时才有 */
+  /** Sprites 机器的实况，只有这条对话在用它时才有 */
   machine?: "running" | "sleeping" | "waking" | "going_to_sleep" | "absent" | "unknown" | null;
 };
 
 const HINT: Record<string, string> = {
-  sandbox: "命令在沙箱里跑，碰不到你的 Mac",
+  sandbox: "命令在 HatchOS 沙箱里跑，碰不到你的 Mac",
   host: "命令在你的 Mac 上跑、不在沙箱里，用单独的低权限账号，每条新命令都要你先批准",
-  cloud: "命令在云端机器上跑，碰不到你的 Mac；文件一直留在那台机器上",
-};
-const MACHINE = {
-  running: "运行中，闲置 30 秒自动休眠",
-  sleeping: "休眠，需要跑东西时会自动唤醒",
-  waking: "唤醒中…",
-  going_to_sleep: "正在休眠…",
-  absent: "还没建，跑第一条命令时会建",
-  unknown: "状态不明，后台暂时查不到",
+  cloud: "命令在 Sprites 的云端机器上跑，碰不到你的 Mac；文件一直留在那台机器上",
 };
 /** 选不了的原因压成按钮上的几个字，全文在悬停提示里 */
 const unready = (o: { id: string; reason: string }) =>
@@ -94,20 +86,6 @@ export function ComputeSwitch({ threadId, compute, stale, follow, onSwitched }: 
       <div className="text-ink-tertiary text-[11px] leading-4">
         {current ? `${HINT[current]}。各端的文件互相看不见，也不同步。` : stale ? "读取中…" : "这条对话不能切换。"}
       </div>
-      {current === "cloud" && compute.machine && (
-        <div data-testid="cloud-machine" data-state={compute.machine} className="flex items-center gap-2 text-[11px] leading-4">
-          <span className="text-ink-tertiary min-w-0 flex-1">云端机器：{MACHINE[compute.machine]}</span>
-          <button
-            type="button"
-            data-testid="cloud-sleep"
-            disabled={busy || compute.machine !== "running"}
-            onClick={() => void act(() => sleepCloud(threadId))}
-            className="ring-ink/20 hover:bg-ink/[0.05] shrink-0 rounded-md px-2 py-0.5 ring-[0.5px] disabled:opacity-40"
-          >
-            休眠
-          </button>
-        </div>
-      )}
       {notice && <div role="alert" className="text-danger text-xs">{notice}</div>}
     </div>
   );

@@ -1,8 +1,8 @@
 """算力端：这条对话的命令在哪跑（对照 MiniMax Code，见 docs/compute-switch.md）。
 
-  sandbox  沙箱（默认）    本机的一个容器
-  host     本地电脑        经连接器在用户的 Mac 上跑，不在沙箱里
-  cloud    云端            一台云端整机，配好了才能选
+  sandbox  HatchOS 沙箱（默认）  本机的一个容器
+  host     本地电脑              经连接器在用户的 Mac 上跑，不在沙箱里
+  cloud    Sprites               一台云端整机，配好了才能选
 
 各端是独立的环境，文件互相看不见，也不同步；换端只换以后的命令在哪跑，不搬文件。
 云端的工作区就在那台机器自己的盘上，睡了醒了都在，由平台保管。
@@ -14,7 +14,7 @@ from agent import db, lg_client, runctx, vmprovider
 
 _log = logging.getLogger(__name__)
 DEFAULT = "sandbox"
-LABEL = {"sandbox": "沙箱", "host": "本地电脑", "cloud": "云端"}
+LABEL = {"sandbox": "HatchOS 沙箱", "host": "本地电脑", "cloud": "Sprites"}
 BUSY = "这条对话正在回复，或停着等你批准。等它结束再切。"
 
 
@@ -48,7 +48,7 @@ def wrong_end(env: str, compute: str) -> str | None:
     """这台复制出来的机器不在这一端时，给出原因。"""
     owner = "sandbox" if compute == "host" else _home_of(env)
     if compute == "host" or owner and owner != compute:
-        return f"没有执行：这条对话现在用的是{LABEL[compute]}，{env} 是{LABEL[owner]}那边的。要用它，先切回{LABEL[owner]}。"
+        return f"没有执行：这条对话现在用的是 {LABEL[compute]}，{env} 是 {LABEL[owner]} 那边的。要用它，先切回 {LABEL[owner]}。"
     return None
 
 
@@ -64,9 +64,9 @@ def _pick(env: str) -> tuple[str, str | None]:
         return env, wrong_end(env, compute)
     if compute == DEFAULT:
         return env, (None if env not in LABEL else
-                     f"没有执行：这条对话现在用的是沙箱。用户要求换到{LABEL[env]}时，先用 switch_compute 切。")
+                     f"没有执行：这条对话现在用的是 {LABEL[DEFAULT]}。用户要求换到 {LABEL[env]} 时，先用 switch_compute 切。")
     if env not in ("main", compute):
-        return env, f"没有执行：这条对话现在用的是{LABEL[compute]}，{env} 是沙箱那边的。要用它，先切回沙箱。"
+        return env, f"没有执行：这条对话现在用的是 {LABEL[compute]}，{env} 是 {LABEL[DEFAULT]} 那边的。要用它，先切回 {LABEL[DEFAULT]}。"
     return compute, None
 
 
@@ -82,7 +82,7 @@ def pin_machine(env: str = "main", **_) -> dict | str:
     if refusal:
         return refusal
     if where == "host":
-        return (f"没有执行：{LABEL['host']}上没有这个功能，沙箱和云端才有。"
+        return (f"没有执行：{LABEL['host']}上没有这个功能，{LABEL['sandbox']} 和 {LABEL['cloud']} 才有。"
                 "告诉用户要先切过去；用户同意再切，不要自己切。")
     return {"env": where}
 
@@ -104,6 +104,11 @@ def options() -> list[dict]:
     return out
 
 
+def cloud_name() -> str:
+    """Sprites 主机器的名字，和命令里 hostname 答的一致，免得助手认不出自己在哪。"""
+    return vmprovider.cloud_name()
+
+
 def of_thread(c, tid: str) -> str | None:
     """界面上这条对话选的端；不是界面上的对话返回 None。"""
     row = c.execute("select coalesce(t.compute, %s) from conversations v left join thread_compute t "
@@ -117,7 +122,7 @@ def switch(tid: str, compute: str) -> None:
         raise Unavailable(f"只能选 {' / '.join(LABEL)}。")
     why = vmprovider.missing(compute)
     if why:
-        raise Unavailable(f"{LABEL[compute]}现在选不了：{why}。")
+        raise Unavailable(f"{LABEL[compute]} 现在选不了：{why}。")
     with db.connect() as c:
         if of_thread(c, tid) is None:
             raise Unavailable("这条对话不能切换。")
