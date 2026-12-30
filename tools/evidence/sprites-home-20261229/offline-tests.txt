@@ -5,7 +5,7 @@
 过    connector_tests（40 条）
 过    contract_tests（81 条）
 过    decisions_tests（50 条）
-过    dispatch_tests（34 条）
+过    dispatch_tests（36 条）
 过    exec_chain_tests（15 条）
 过    fetch_tests（27 条）
 过    home_skills_tests（16 条）

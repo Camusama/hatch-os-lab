@@ -136,6 +136,24 @@ for k, value in _real.items():
     setattr(*k, value)
 check("弹窗里的上限跟着现行值变", all(shown in _text for _v, shown in _limits.values()))
 
+# ---- 连续派单的轮数只跟着被唤醒的那一轮；用户的新请求从零数，对话里早先存下的旧计数不作数
+from agent import child_reports as _reports, lg_client as _lg, runctx  # noqa: E402
+from langchain_core.runnables import RunnableLambda  # noqa: E402
+from langgraph.graph import END, START, StateGraph  # noqa: E402
+_sent, _post = [], _lg.post
+_lg.post = lambda path, obj, **_k: _sent.append(obj) or {"run_id": "r"}
+_reports._start_parent_run("p", "回报", 1)
+_lg.post = _post
+check("唤醒那一轮：轮数写在单次运行上，不写进对话", (_sent[0]["metadata"], "config" in _sent[0]) == ({"dispatch_round": 2}, False))
+_seen = []
+_g = StateGraph(dict)
+_g.add_node("n", RunnableLambda(lambda s: _seen.append(runctx.turn_ref()[1]) or s))
+_g.add_edge(START, "n"); _g.add_edge("n", END)
+_g = _g.compile()
+_g.invoke({"x": 1}, {"metadata": _sent[0]["metadata"]})
+_g.invoke({"x": 1}, {"configurable": {"dispatch_chain": 3}})
+check("唤醒那一轮接着数，新请求从零数", _seen == [2, 0])
+
 # ---- 分层标记：派过活的那一轮，收尾那句是过程话；别的都是正式答复。两个引擎都走一遍
 from langchain_core.tools import tool  # noqa: E402
 from lg_fake import Scripted  # noqa: E402

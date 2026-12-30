@@ -144,7 +144,7 @@ def _start_parent_run(parent_tid: str, text: str, chain: int) -> str:
     # id 前缀让前端不把这条系统消息画成用户气泡
     return lg_client.post(f"/threads/{parent_tid}/runs", {
         "assistant_id": lg_client.ASSISTANT, "multitask_strategy": "reject",   # 排在别人后面的话，前一轮停在卡上时会把卡冲掉
-        "config": {"configurable": {"dispatch_chain": chain + 1}},
+        "metadata": {"dispatch_round": chain + 1},   # 只跟这一轮，见 runctx.turn_ref
         "input": {"messages": [{"role": "human",
                                 "id": "do-not-render-wake-" + uuid.uuid4().hex,
                                 "content": text}]}})["run_id"]

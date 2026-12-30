@@ -45,13 +45,14 @@ def ask_key(sha: str) -> str:
 
 
 def turn_ref() -> tuple[str, int]:
-    """(本轮 run 的 id, 连续派单的轮数)：同一轮派出的算一批，一起唤醒主对话。"""
+    """(本轮 run 的 id, 连续派单的轮数)：同一轮派出的算一批，一起唤醒主对话。
+    轮数写在那一次 run 的 metadata 里：写进 configurable 会被平台存进对话，用户的新请求也跟着算，派满三轮就再也派不出去。"""
     try:
         from langgraph.config import get_config
         cfg = get_config()
         conf = cfg.get("configurable") or {}
         return (str(conf.get("run_id") or cfg.get("run_id") or uuid.uuid4()),
-                int(conf.get("dispatch_chain") or 0))
+                int((cfg.get("metadata") or {}).get("dispatch_round") or 0))
     except Exception:
         return str(uuid.uuid4()), 0
 
