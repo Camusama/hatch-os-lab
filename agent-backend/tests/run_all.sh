@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.." || exit 1
 out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
 for f in tests/*_tests.py tests/loop_conformance.py; do
   n=$(basename "$f" .py)
-  case $n in auth_tests|db_tests|card_decisions_db_tests|dialog_db_tests|approval_scope_db_tests|message_queue_db_tests|outbox_db_tests|thread_owner_tests) continue ;; esac
+  case $n in auth_tests|db_tests|connector_db_tests|card_decisions_db_tests|dialog_db_tests|approval_scope_db_tests|message_queue_db_tests|outbox_db_tests|thread_owner_tests) continue ;; esac
   (env -i HOME="$HOME" PATH=/usr/bin:/bin .venv/bin/python "$f" >"$out/$n.log" 2>&1; echo $? >"$out/$n.rc") &
 done
 wait
