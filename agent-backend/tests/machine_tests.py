@@ -209,6 +209,13 @@ check("手动唤醒：刚失败过也再试", button(True, "asleep")[:2], (200, 
 check("正在切换时再点：不重复发", button(True, "waking")[:2], (409, []))
 check("已经是那个状态：幂等", button(False, "asleep")[:2], (200, []))
 
+given("awake")
+with_db()
+check("换一台：请平台层换", (arch_status.renew_machine()[1], vm["asked"]), (200, ["/renew"]))
+given("awake")
+with_db(task=True)
+check("换一台，有任务在跑：拦下并说明", (arch_status.renew_machine(), vm["asked"]), (({"error": "有任务正在进行，等它结束再换。"}, 409), []))
+
 # ---- 协调器：睡着时不碰它；有没送到的才叫醒
 given("asleep")
 with_db()

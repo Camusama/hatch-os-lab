@@ -33,8 +33,9 @@ export function Row({ id, info, name, state, dot, label, hint, children }: {
 }
 
 /** 行尾的小按钮 */
-export function RowButton({ id, disabled, onClick, children }: {
+export function RowButton({ id, title, disabled, onClick, children }: {
   id: string;
+  title?: string;
   disabled: boolean;
   onClick: () => void;
   children: React.ReactNode;
@@ -43,6 +44,7 @@ export function RowButton({ id, disabled, onClick, children }: {
     <button
       type="button"
       data-testid={id}
+      title={title}
       disabled={disabled}
       onClick={onClick}
       className="ring-ink/20 hover:bg-ink/[0.05] shrink-0 rounded-md px-2.5 py-1 text-xs ring-[0.5px] disabled:opacity-40"

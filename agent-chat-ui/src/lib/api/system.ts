@@ -115,7 +115,7 @@ export const loadQuietSkills = async () =>
   (await api<{ skills: { name: string; desc: string }[] }>("hub/skills/quiet"))
     .skills;
 /** 整台 VM 的睡与醒，办完才返回，要几十秒 */
-export const switchMachine = (to: "wake" | "sleep") =>
+export const switchMachine = (to: "wake" | "sleep" | "renew") =>
   api(`hub/arch/machine/${to}`, { method: "POST", timeoutMs: 600000 });
 export const sleepVm = () => api("hub/arch/vm/sleep", { method: "POST" });
 /** 外部服务上的两端：Sprites 和 E2B */

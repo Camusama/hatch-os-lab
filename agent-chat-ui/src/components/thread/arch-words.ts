@@ -8,6 +8,8 @@ type Machine = {
   idle_sleep_minutes: number;
   error?: string | null;
   last_wake?: { ready_s?: number } | null;
+  /** 换过新机器才有：现在是第几台、什么时候换上的（秒） */
+  machine?: { number: number; since: number } | null;
 };
 /** 这条对话最近一次机器断开又接上；字段见后端 agent/compute/recovery.py */
 export type Cut = {
@@ -103,7 +105,9 @@ export const timeAgo = (iso: string) => {
 export const machineHint = (m: Machine) => {
   switch (m.state) {
     case "awake":
-      return `里面都睡了、再闲满 ${m.idle_sleep_minutes} 分钟就整台休眠`;
+      return [m.machine && `第 ${m.machine.number} 台，${timeAgo(new Date(m.machine.since * 1000).toISOString())}换上`, `里面都睡了、再闲满 ${m.idle_sleep_minutes} 分钟就整台休眠`]
+        .filter(Boolean)
+        .join(" · ");
     case "asleep":
       return m.error ? `上次没有叫醒：${m.error}` : "沙箱跟着睡了，要跑命令时会自动唤醒；文件不受影响";
     case "waking":

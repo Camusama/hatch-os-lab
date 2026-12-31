@@ -51,6 +51,12 @@ class FakeVM:
     async def undo_stop(self):
         pass
 
+    def machine(self):
+        return None
+
+    async def replace(self):
+        self.replaced = not self.up
+
 
 def free_port():
     with socket.socket() as s:
@@ -217,6 +223,45 @@ async def record_tests():
         check("平台层重启：不等也不叫醒各自睡下的沙箱", time.monotonic() - t0 < 1 and not box["sandbox"])
 
 
+async def renew_tests():
+    """换机器：只删系统盘，数据盘和配置都在；认不出数据盘就不动手；换到一半断了，下次能接上。"""
+    with tempfile.TemporaryDirectory() as d:
+        home, state = pathlib.Path(d) / ".colima-hatch", pathlib.Path(d) / "state"
+        state.mkdir()
+        config, disk, noted = home / "default/colima.yaml", home / "_lima/_disks/colima/datadisk", home / "_store/colima.json"
+        for f, text in ((config, "cpu: 2"), (disk, "DATA"), (noted, '{"disk_formatted": true}')):
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        vm, ran = VM({"colima_home": str(home)}, state), []
+
+        async def down():
+            return False
+
+        async def must(*argv, timeout=60):
+            ran.append(argv)
+            config.unlink()
+        vm.running, vm._must = down, must
+        await vm.replace()
+        check("换机器：删的时候不碰数据盘，配置放回原处", len(ran) == 1 and "--data" not in ran[0] and "-d" not in ran[0]
+              and disk.read_text() == "DATA" and config.read_text() == "cpu: 2" and vm.machine()["number"] == 2)
+        vm.kept_config.write_text("cpu: 2")
+        config.unlink()
+        check("换到一半被打断：下次先把配置放回去", VM({"colima_home": str(home)}, state).home == home.resolve() and config.read_text() == "cpu: 2")
+        noted.write_text('{"disk_formatted": false}')
+        try:
+            await vm.replace()
+            check("认不出数据盘：不动手", False)
+        except VMError:
+            check("认不出数据盘：不动手", len(ran) == 1)
+    fake = FakeVM()
+    gate = server.Gate(fake, lambda *_a, **_k: None)
+    await gate.ensure_awake("t")
+    gate.enter()
+    check("还有人在用：不换", await gate.renew() == "还有连接在用 VM" and fake.stops == 0)
+    gate.leave()
+    check("换好了就是醒着的，而且是停好之后才换", await gate.renew() is None and gate.is_awake() and fake.replaced and fake.starts == 2)
+
+
 FILES = """import http.server, sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self): self.send_response(403); self.end_headers()
@@ -306,5 +351,6 @@ guard_tests()
 asyncio.run(door_tests())
 asyncio.run(files_tests())
 asyncio.run(record_tests())
+asyncio.run(renew_tests())
 asyncio.run(relay_tests())
 sys.exit(1 if bad else 0)

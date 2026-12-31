@@ -48,7 +48,7 @@ class Gate:
     def status(self):
         return {"state": self.state, "since": self.since, "active_connections": self.active,
                 "idle_s": 0 if self.active else round(time.time() - self.last_traffic, 1),
-                "last_wake": self.last_wake, "error": self.error}
+                "last_wake": self.last_wake, "error": self.error, "machine": self.vm.machine()}
 
     async def ensure_awake(self, reason, retry=False):
         """已经醒着就立刻返回；同时来多少个都只启动一次。叫不醒抛 VMError。"""
@@ -83,29 +83,48 @@ class Gate:
     async def sleep(self, idle_s):
         """停整台 VM。返回 None 表示睡下了，否则是没睡的原因。idle_s=0 是主人手动点的。"""
         async with self._lock:
-            if self.state == "asleep":
-                return None
-            now = self.status()
-            if now["active_connections"]:
-                return "还有连接在用 VM"
-            if now["idle_s"] < idle_s:
-                return "刚刚还有人用过 VM"
-            t0 = time.monotonic()
-            self._set("going_to_sleep", manual=idle_s == 0)   # 从这一刻起新来的连接都先留住
+            return None if self.state == "asleep" else await self._put_down(idle_s)
+
+    async def renew(self):
+        """换一台新机器：正常停下 → 删掉旧的，留下数据盘 → 起新的。返回 None 表示换好了，否则是没换成的原因。"""
+        async with self._lock:
+            refused = None if self.state == "asleep" else await self._put_down(0)
+            if refused:
+                return refused
             try:
-                await self.vm.stop()
-            except (VMError, OSError) as exc:
-                self.log("sleep_failed", error=str(exc))
-                try:
-                    await self.vm.undo_stop()
-                    await self._bring_up("sleep failed")
-                except (VMError, OSError) as again:
-                    self.log("undo_failed", error=str(again))
-                    if self.state != "asleep":
-                        self._set("asleep", error=str(again))
-                return f"没停下来：{exc}"
-            self._set("asleep", took_s=round(time.monotonic() - t0, 1))
+                await self.vm.replace()
+                await self._bring_up("new machine")
+            except (VMError, OSError, ValueError) as exc:
+                self.log("renew_failed", error=str(exc))
+                return f"没换成：{exc}"
             return None
+
+    async def _put_down(self, idle_s):
+        now = self.status()
+        if now["active_connections"]:
+            return "还有连接在用 VM"
+        if now["idle_s"] < idle_s:
+            return "刚刚还有人用过 VM"
+        t0 = time.monotonic()
+        self._set("going_to_sleep", manual=idle_s == 0)   # 从这一刻起新来的连接都先留住
+        try:
+            await self.vm.stop()
+        except (VMError, OSError) as exc:
+            self.log("sleep_failed", error=str(exc))
+            await self._back_up()
+            return f"没停下来：{exc}"
+        self._set("asleep", took_s=round(time.monotonic() - t0, 1))
+        return None
+
+    async def _back_up(self):
+        """停到一半失败：恢复到醒着。"""
+        try:
+            await self.vm.undo_stop()
+            await self._bring_up("sleep failed")
+        except (VMError, OSError) as again:
+            self.log("undo_failed", error=str(again))
+            if self.state != "asleep":
+                self._set("asleep", error=str(again))
 
     async def watch(self):
         """有人绕过这里直接开关了 VM，也要认得出来。"""
@@ -134,7 +153,8 @@ async def keep_files(files, log):
 
 
 class Control:
-    """GET /status；POST /wake 等到醒了才答（?auto=1 是程序叫的，刚失败过就不再冷启动）；POST /sleep?idle_s=900 闲够了才停，idle_s=0 是手动。"""
+    """GET /status；POST /wake 等到醒了才答（?auto=1 是程序叫的，刚失败过就不再冷启动）；POST /sleep?idle_s=900 闲够了才停，idle_s=0 是手动；
+    POST /renew 换一台新机器，数据盘留着，换好才答。"""
 
     def __init__(self, gate):
         self.gate = gate
@@ -170,6 +190,9 @@ class Control:
             if not query.startswith("idle_s="):   # 不写清楚就不停
                 return 400, {"error": "idle_s required"}
             refused = await self.gate.sleep(max(0.0, float(query[len("idle_s="):])))
+            return (409, {**self.gate.status(), "error": refused}) if refused else (200, self.gate.status())
+        if (method, path) == ("POST", "/renew"):
+            refused = await self.gate.renew()
             return (409, {**self.gate.status(), "error": refused}) if refused else (200, self.gate.status())
         return 404, {"error": "not found"}
 

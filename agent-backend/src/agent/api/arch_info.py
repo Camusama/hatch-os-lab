@@ -63,10 +63,10 @@ _ROLES = {
     "fileserver": "文件服务，读写家目录都找它",
     "files": "把 HatchOS VM 的文件从 R2 挂成普通文件夹",
     "runtime-cell": "收同伴发来的消息，记进收件箱",
-    "postgres": "本地备用数据库，平时不用",
+    "memory": "按意思找记忆：把你的笔记切成小段记进索引，说话前先翻一翻",
+    "postgres": "记忆的索引放在这里；事实在文件里，它丢了能照文件重建",
     cells.VM: "命令在这里面跑；面板上的「HatchOS VM」那一行指的就是它",
 }
-_STATE = ("postgres",)
 
 
 def _box(service: str, c: dict) -> dict:
@@ -83,7 +83,7 @@ def _group(title: str, cs: dict, services: list[str], lines: list[str] | None = 
 def _groups(cs: dict) -> list[dict]:
     order = list(_ROLES)
     peers = sorted(s for s in cs if s.startswith("peer-"))
-    services = sorted((s for s in cs if s not in (cells.VM, *_STATE, *peers)),
+    services = sorted((s for s in cs if s not in (cells.VM, *peers)),
                       key=lambda s: (order.index(s) if s in order else len(order), s))
     vm = cs[cells.VM]["name"]
     out = [
@@ -92,7 +92,7 @@ def _groups(cs: dict) -> list[dict]:
             "文件服务不在这台里：它直接跑在这台 Mac 上，见「文件（FS）」那行的说明。",
             "后端也是服务：听懂你的话、安排每一步。它直接跑在这台 Mac 上，不在下面的容器里，同时开着好几份，坏一份别的接着干。",
             "对话记录这类要紧的东西不留在服务里，放在下面的「状态」里；密钥由 hatch-authd 单独存一份。"]),
-        _group("状态：睡着也不会丢", cs, [s for s in _STATE if s in cs], [
+        _group("状态：睡着也不会丢", cs, [], [
             "家目录：你的备忘、技能和文件，数据存在 Cloudflare R2。",
             "数据库：对话记录、任务、审批，用的是云上托管的数据库。",
             "两样都不在这台 VM 里：沙箱睡着、整台睡着，都照样能读能写，也不会把它叫醒。"]),
@@ -100,6 +100,7 @@ def _groups(cs: dict) -> list[dict]:
             f"只有 {vm} 一个。它可以单独睡、单独醒：点「HatchOS VM」那行的「休眠」或闲置满 {cells.idle_minutes():g} 分钟就停，有命令要跑再自动醒。",
             "为什么它能单独睡：没有命令要跑时，它开着也是白占内存，而记备忘、读技能用不着它。",
             "睡了不丢文件：它的工作区另外存着。睡前还开着的程序会停掉。",
+            "里面能用 apt、pip 装软件，装过什么都记账；这间换成新的，会照账装回来。自带的工具（node、uv 这些）在另一张只读的工具盘上，命令改不了。",
             "正式的做法是给它一台用完就放的小虚拟机，这里用一个容器顶替。"])]
     if peers:
         out.append(_group("同伴的隔离环境", cs, peers, [
@@ -144,7 +145,7 @@ def vm_info() -> dict:
              {"label": f"{box['name']} 对外", "value": "、".join(map(_mapped, box["ports"])) or "没有映射宿主机端口"}]
     name, gate = box["name"], cs.get("egress-gate")
     if gate:
-        ports.append({"label": "上网出口", "value": f"{gate['name']}，网页的 80 和 443，别的端口不通"})
+        ports.append({"label": "上网出口", "value": f"{gate['name']}，网页的 80 和 443，别的端口不通；只放行名单里的网站，往外传的量也有上限"})
     direct = ["你说的话先到后端，由它判断要做什么。大多数事不用计算：",
               "只聊天：后端直接回答。",
               "读写、改文件：后端直接找文件服务，不会叫醒沙箱。",
@@ -157,6 +158,7 @@ def vm_info() -> dict:
     parts = [{"title": "先说结论", "lines": [
                  f"整套东西分三类：服务、状态、计算。面板上的「HatchOS VM」指的只是计算这一块，也就是 {name}；它那行的「休眠」停的只有它。",
                  f"「整台 VM」是装着这些容器的那台虚拟机。它也会睡：里面都睡了、又闲满 {machine.idle_minutes():g} 分钟，或你点了那行的「休眠」。文件服务不在里面，它睡下时文件照样能读写。",
+                 "整台可以换成新的（点那行的「换一台」）：系统盘丢掉重来，数据盘接着用，文件在 R2，都不受影响。",
                  "有活要找它时，守在外面的平台层先接住，叫醒整台再送进去，要等一会儿，不会丢，也不会送两遍。",
                  "容器面板（localhost:5002）也住在里面。整台睡着时打开它，会先叫醒整台，等十几秒自动进入。"]},
              {"title": "一句话进来，走哪条路", "lines": direct},

@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export DOCKER_HOST="unix://$HOME/.colima-hatch/default/docker.sock"
-dest=/srv/dockge-hatch/stacks/hatch-os-lab
+dest=/mnt/lima-colima/dockge-hatch/stacks/hatch-os-lab
 bad=0
 seen() { if [ "$1" = docker-compose.yml ]; then python3 deploy/dockge/view.py < "$1"; else cat "$1"; fi; }
 for f in docker-compose.yml docker-compose.override.yml; do

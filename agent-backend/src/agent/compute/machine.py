@@ -63,6 +63,12 @@ def sleep_now() -> str | None:
     return _blocked() or _sleep(0)
 
 
+def renew_now() -> str | None:
+    """主人手动点的「换一台」：和休眠一样，有任务在跑、有消息没送到就不换。"""
+    why = _blocked()
+    return why.replace("再休眠", "再换") if why else platform_client.renew()
+
+
 def sleep_if_idle() -> None:
     """协调器每轮来问：里层都睡了、也闲够了，就请平台层停。"""
     limit = idle_minutes() * 60
@@ -103,7 +109,7 @@ def view() -> dict | None:
         return None
     now = platform_client.status()
     return {"state": now["state"], "idle_sleep_minutes": idle_minutes(), "idle_s": now.get("idle_s"),
-            "error": now.get("error"), "last_wake": now.get("last_wake")}
+            "error": now.get("error"), "last_wake": now.get("last_wake"), "machine": now.get("machine")}
 
 
 def cell_state(cell_record: str | None, machine: str) -> str:

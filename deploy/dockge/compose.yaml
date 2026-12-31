@@ -12,10 +12,10 @@ services:
       - 127.0.0.1:17002:5001
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      # 都是虚拟机里的目录（它没有挂 Mac 的家目录）；stacks 在容器内外必须同一路径（Dockge 的要求）
-      - /srv/dockge-hatch/data:/app/data
-      - /srv/dockge-hatch/stacks:/srv/dockge-hatch/stacks
+      # 都在虚拟机的数据盘上，换一台新虚拟机也还在；stacks 在容器内外必须同一路径（Dockge 的要求）
+      - /mnt/lima-colima/dockge-hatch/data:/app/data
+      - /mnt/lima-colima/dockge-hatch/stacks:/mnt/lima-colima/dockge-hatch/stacks
     environment:
-      - DOCKGE_STACKS_DIR=/srv/dockge-hatch/stacks
+      - DOCKGE_STACKS_DIR=/mnt/lima-colima/dockge-hatch/stacks
       # 不在这台 VM 里的服务：名字（和 view.py 里一致）|主机|端口
       - OUTSIDE_SERVICE=fileserver（在 Mac 上，不在 VM 里）|host.docker.internal|18083

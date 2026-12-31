@@ -111,9 +111,14 @@ function HatchMachine({ arch, busy, act, follow }: {
               唤醒
             </RowButton>
           ) : (
-            <RowButton id="machine-sleep" disabled={busy || machine.state !== "awake"} onClick={() => act(() => switchMachine("sleep"))}>
-              休眠
-            </RowButton>
+            <>
+              <RowButton id="machine-renew" disabled={busy || machine.state !== "awake"} onClick={() => act(() => switchMachine("renew"))} title="关掉这台，换一台全新的，约 45 秒；文件、记忆和装过的软件都在">
+                换一台
+              </RowButton>
+              <RowButton id="machine-sleep" disabled={busy || machine.state !== "awake"} onClick={() => act(() => switchMachine("sleep"))}>
+                休眠
+              </RowButton>
+            </>
           )}
         </Row>
       )}

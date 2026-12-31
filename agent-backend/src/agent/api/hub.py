@@ -241,6 +241,10 @@ async def sleep_machine(req: Request):
     return await _json_with_status(arch_status.switch_machine, False)
 
 
+async def renew_machine(_req):
+    return await _json_with_status(arch_status.renew_machine)
+
+
 async def sleep_cloud(req: Request):
     return await _json_with_status(arch_status.sleep_cloud, req.path_params["compute"], req.query_params.get("thread", ""))
 
@@ -306,6 +310,7 @@ ROUTES = [
     Route("/hub/arch/vm/sleep", sleep_vm, methods=["POST"]),
     Route("/hub/arch/machine/wake", wake_machine, methods=["POST"]),
     Route("/hub/arch/machine/sleep", sleep_machine, methods=["POST"]),
+    Route("/hub/arch/machine/renew", renew_machine, methods=["POST"]),
     # 外部服务上的机器，compute = cloud | microvm
     Route("/hub/arch/ends/{compute}/sleep", sleep_cloud, methods=["POST"]),
 ]

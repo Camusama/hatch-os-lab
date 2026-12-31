@@ -3,6 +3,7 @@
 存储位置和挂载现查；说明文字是固定文案，改了实现要跟着改：services/fileserver/r2api.py、
 services/r2mount/、file_points.py（自动留版本）、recovery.py（断了接着做）、quiet_turn.py（不唤醒机器的技能）。
 """
+import json
 import logging
 
 from agent.api import arch_info
@@ -30,6 +31,20 @@ def _when_cut(back: str, limit: str) -> dict:
         limit]}
 
 
+def _software() -> dict:
+    """装过的软件的账本也在 R2，机器睡着照样看得到。格式见 services/sandbox/software.py。"""
+    try:
+        had = json.loads(files_client.sandbox.read("workspace/.hatch/software.json")["content"])
+        names = [*had["apt"], *had["pip"]]
+        now = f"现在记着 {len(names)} 样：{'、'.join(names)}。" if names else "现在账本是空的，还没装过别的。"
+    except (files_client.FilesError, KeyError, ValueError) as exc:
+        _log.info("软件账本没读到：%s", exc)
+        now = "账本现在读不到，或者还没装过东西。"
+    return {"title": "装过的软件", "lines": [
+        "在 HatchOS VM 里用 apt、pip 装过什么，记在一份账本里，和文件一起存在 R2。", now,
+        "换了新机器会照账本自动装回来，通常几秒到十几秒。自己编译的、用别的办法装的不在账上。"]}
+
+
 def _hatch() -> dict:
     mounts = []
     if machine.state() == "awake" and containers.inspect_all()["sandbox"]["running"]:   # 睡着就不看，不为看说明叫醒它
@@ -48,7 +63,8 @@ def _hatch() -> dict:
         {"title": "做不到的", "lines": [
             "Mac 断网时，已经传上去的文件看不了也改不了，要等连上。",
             "一次改名、删除成百上千个小文件会慢：每一个都要跟 R2 说一声。",
-            "开着的程序和装过的软件包不在里面，断了就没了。"]}],
+            "开着的程序不在里面，断了就没了。"]},
+        _software()],
         "paths": [{"label": "R2 里的位置", "value": files_client.sandbox.where()},
                   *(paths or [{"label": "挂载", "value": "机器没醒着，现在没有挂"}])]}
 

@@ -64,7 +64,7 @@ Muse 加载 skill 的方式（指令注入），也是 OpenMausBot 里 bot
 
 `save_skill` 把脚本存进沙箱的技能库，`run_skill` / 斜杠命令
 （/weather、/fx 等）经 edge → sentinel（PG 策略授权）→ sandbox
-守护进程，在隔离 box 里跑：只读根、无凭据、家目录不在里面、
+守护进程，在隔离 box 里跑：能用 apt、pip 装软件，自带工具在只读的工具盘上，无凭据、家目录不在里面、
 出网只能过 egress gate。sandbox 是与 VM 平级的独立服务，
 runtime cell 关着它照样工作。
 

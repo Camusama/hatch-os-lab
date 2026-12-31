@@ -11,7 +11,7 @@
 |---|---|---|
 | Runtime cell（可信） | 主 agent 的本地执行端：hatch 守护进程、审查员（reviewer）、outbox/mailbox | `hatch-runtime` 容器 |
 | Peer cell（低信任，每对话一个） | 装单个对话的对端 agent：只读根、无路可达 authd | `hatch-peer-bob`、`hatch-peer-alice` |
-| Sandbox 执行 cell（低信任） | 跑 agent 写的任意代码：只读根、无凭据、出网过白名单门 | `hatch-sandbox` 容器 |
+| Sandbox 执行 cell（低信任） | 跑 agent 写的任意代码：能装软件（记账，换机器自动装回）、工具盘只读、无凭据、出网过白名单门 | `hatch-sandbox` 容器 |
 | Edge（VM 的门户） | VM 唯一对外通道：Peer Transport 端点、主 agent 通道入口 | `hatch-edge` 容器（宿主机 :18088） |
 | Sentinel（执法点） | 动作白名单、敏感提议扣下走审批、哈希绑定批文 | `hatch-sentinel` 容器 |
 | loginagent（凭据使用端） | 向 authd 兑一次性令牌代填；凭据本体在第三层 | `hatch-loginagent` 容器 |
@@ -37,7 +37,9 @@
 |---|---|---|
 | hatchos/runtime-cell:1.0 | 218MB | python 运行时 + NFS 客户端 + runtime 程序 |
 | hatchos/peer-cell:1.0 | 116MB | peer 程序 + 传输层（bob/alice 共用一个镜像，靠环境变量分身） |
-| hatchos/sandbox:1.0 | 494MB | 沙箱守护进程 + 常用工具链（最大，因为要真跑代码） |
+| hatchos/sandbox:2.0 | 376MB | Debian + python + 沙箱守护进程 |
+| hatchos/tools:1.0 | 567MB | node、uv 等工具，只读挂进沙箱，自己不跑 |
+| hatchos/memory:1.0 | 785MB | 记忆索引服务 + 本机小模型 |
 | hatchos/edge:1.0 | 116MB | edge 程序 + 传输层 |
 | hatchos/sentinel:1.0 | 111MB | sentinel 程序 + PG 驱动 |
 | hatchos/loginagent:1.0 | 79MB | 代填端，极小 |

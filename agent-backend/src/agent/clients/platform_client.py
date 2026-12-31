@@ -101,3 +101,9 @@ def sleep(idle_s: float) -> str | None:
     """请平台层停整台 VM，停好才返回。idle_s=0 是主人手动点的。成功是 None，否则是没停的原因。"""
     code, body = _call("POST", f"/sleep?idle_s={idle_s:g}", SWITCH_TIMEOUT_S)
     return None if code == 200 else str(body.get("error"))
+
+
+def renew() -> str | None:
+    """请平台层换一台新机器：关机、删掉旧的、留下数据盘、起新的，都好了才返回。成功是 None，否则是原因。"""
+    code, body = _call("POST", "/renew", SWITCH_TIMEOUT_S)
+    return None if code == 200 else str(body.get("error"))

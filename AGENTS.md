@@ -74,14 +74,14 @@
 
 - 后端编排：LangGraph 4 个副本，前面挂 Caddy 做负载（lb_policy first），对外 :2024。副本逐个间隔启动，不许一拥而上。
 - 前端：主实例 :3080（仍是开发模式跑的）、验证副本 :3081（脚手架，可删，代码改动先落主仓库再同步过去）。
-- 容器：都在 ~/.colima-hatch 的计算 VM（default）里：edge、sentinel、authd、egress-gate、hatch-files（把 R2 挂给沙箱）等，宿主机的 18088/18082/18081 由平台层守着，转到容器映射的 170xx。存储 VM（profile fs）2026-12-30 起停用，没删，主人同意之前不许删。
+- 容器：都在 ~/.colima-hatch 的计算 VM（default）里：edge、sentinel、authd、egress-gate、hatch-files（把 R2 挂给沙箱）、hatch-memory 和 hatch-postgres（记忆索引，可照文件重建）等，和 Muse 逐块的对照见 docs/muse-in-hatchos.md。宿主机的 18088/18082/18081 由平台层守着，转到容器映射的 170xx。存储 VM（profile fs）2026-12-30 起停用，没删，主人同意之前不许删。
 - 容器面板 Dockge：:5002 是本项目这摊（:5001 是 homelab 的，不许碰）。5002 由平台层守着，计算 VM 睡着时打开它会自动叫醒。**坑：Dockge 里存的 compose 副本不会自动同步——在 Dockge 里点「启动」会拿旧配置重建线上容器。改完仓库里的 compose 配置，必须跑一次同步脚本再说。**
 - 文件服务：Mac 上的一个进程（services/fileserver/r2api.py，平台层拉起来），直接读写 R2 桶 hatch-home-snapshots：家目录走 18083，HatchOS VM 的文件走 18084，E2B 的走 18085，都不叫醒 VM。沙箱的 /workspace 和 /skills 由 hatch-files 容器用临时凭证从 R2 挂上，主密钥不进沙箱。见 docs/storage-layer.md。
 - 模型调用：后端经本机 magpie 网关调模型，不要另配官方 API 直连。
 
 ### 启动与生效
 
-- Colima 先行：操作本项目容器前先确认 ~/.colima-hatch 这台在跑（它会自己睡；停启都走平台层，不要直接 colima stop，办法见 docs/vm-topology.md），命令显式带 DOCKER_HOST=unix://~/.colima-hatch/default/docker.sock。
+- Colima 先行：操作本项目容器前先确认 ~/.colima-hatch 这台在跑（它会自己睡；停启、换新机器都走平台层，不要直接 colima stop / delete，办法见 docs/vm-topology.md），命令显式带 DOCKER_HOST=unix://~/.colima-hatch/default/docker.sock。
 - **改完后端代码必须重启副本才生效，前端改完要重启/重构建**——曾有修复在验证副本上点验通过、主实例没重启，主人打开还是旧的。生效后按验收铁律在 :3080 复验。
 - langgraph CLI 版本是钉死的：langgraph-cli[inmem]==0.5.2 + langgraph-api==0.20.7，乱升级会散架。
 

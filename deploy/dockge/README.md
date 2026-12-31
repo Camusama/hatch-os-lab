@@ -17,4 +17,4 @@ export DOCKER_HOST=unix://$HOME/.colima-hatch/default/docker.sock
 docker compose -f deploy/dockge/compose.yaml up -d --build
 ```
 
-回退：`git revert` 对应提交，再跑上面这句。账号和设置在虚拟机的 `/srv/dockge-hatch/data`，重建不影响。
+回退：`git revert` 对应提交，再跑上面这句。账号和设置在虚拟机数据盘的 `/mnt/lima-colima/dockge-hatch/data`，重建容器、换一台新虚拟机都不影响。

@@ -169,6 +169,19 @@ def switch_machine(up: bool) -> tuple[dict, int]:
     return arch_status(), 200
 
 
+def renew_machine() -> tuple[dict, int]:
+    """界面上的「换一台」：整台 VM 换成新的，数据盘和 R2 里的文件都不动。"""
+    try:
+        why = machine.renew_now()
+    except Exception as exc:
+        _log.warning("换一台新 VM 失败：%s: %s", type(exc).__name__, exc)
+        return {"error": "没有换成：后台暂时连不上。"}, 503
+    if why:
+        return {"error": why if why.endswith("。") else f"没有换成：{why}"}, 409
+    _log.warning("整台 VM 由用户在界面上换成了新的一台")
+    return arch_status(), 200
+
+
 def sleep_cloud(compute: str, tid: str) -> tuple[dict, int]:
     """界面上让外部服务那一端的机器睡下。平台闲置一会儿自己也会停，这只是提前。"""
     if compute not in vmprovider.CLOUD:

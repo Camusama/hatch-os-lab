@@ -3,6 +3,7 @@ import asyncio
 import json
 import os
 import pathlib
+import shutil
 import time
 
 HOMELAB = ("/Volumes/Homelab", str(pathlib.Path.home() / ".colima"))   # 另外两台 VM，碰都不许碰
@@ -22,6 +23,9 @@ class VM:
         if not home.name.startswith(".colima-"):
             raise VMError(f"{home} 不像专用 VM 的目录，拒绝启动")
         self.home, self.cfg = home, cfg
+        self.kept_config = pathlib.Path(state_dir) / "colima-while-renewing.yaml"
+        self.machine_file = pathlib.Path(state_dir) / "machine.json"
+        self._put_config_back()   # 上次换机器换到一半被打断：配置先放回去，接着起新的
         self._home_is_there()
         self.record = pathlib.Path(state_dir) / "running-before-sleep.json"
         self.env = {"HOME": str(pathlib.Path.home()), "PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
@@ -34,6 +38,45 @@ class VM:
         （2026-12-29 演练时撞上的）。所以每次动它之前都要看目录还在不在。"""
         if not (self.home / "default" / "colima.yaml").is_file():
             raise VMError(f"{self.home} 里没有这台 VM 的配置，不敢动 colima")
+
+    def _put_config_back(self):
+        config = self.home / "default" / "colima.yaml"
+        if self.kept_config.is_file() and self.home.is_dir():
+            if not config.is_file():
+                config.parent.mkdir(exist_ok=True)
+                shutil.copyfile(self.kept_config, config)
+            self.kept_config.unlink()
+
+    def machine(self):
+        """现在这台是第几台、什么时候换上的；从没换过是 None。"""
+        try:
+            return json.loads(self.machine_file.read_text())
+        except FileNotFoundError:
+            return None
+
+    def _data_disk(self):
+        """数据盘多大。它在，而且 colima 记着格式化过，才敢换机器：不然新机器会把它当新盘格式化。"""
+        noted = json.loads((self.home / "_store" / "colima.json").read_text())
+        disk = self.home / "_lima" / "_disks" / "colima" / "datadisk"
+        if not noted.get("disk_formatted") or not disk.is_file():
+            raise VMError("没认出这台 VM 的数据盘，不敢换机器")
+        return disk.stat().st_size
+
+    async def replace(self):
+        """把已经停好的这台删掉，只留数据盘和配置；下一次 wake() 起的就是一台新的。
+        必须先正常关机（stop）：直接删，刚写的东西还没落盘，会变成空文件（2026-12-31 在一次性的 VM 上撞见的）。"""
+        if await self.running():
+            raise VMError("VM 还开着，不能换")
+        size = self._data_disk()
+        shutil.copyfile(self.home / "default" / "colima.yaml", self.kept_config)
+        try:
+            await self._must("colima", "delete", "--force", "--profile", "default", timeout=60)   # 不带 --data：数据盘留着
+        finally:
+            self._put_config_back()
+        if self._data_disk() != size:
+            raise VMError("换机器之后数据盘大小变了，先不启动")
+        number = (self.machine() or {"number": 1})["number"] + 1
+        self.machine_file.write_text(json.dumps({"number": number, "since": time.time()}))
 
     async def _run(self, *argv, timeout):
         p = await asyncio.create_subprocess_exec(
