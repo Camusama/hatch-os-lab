@@ -3,7 +3,9 @@ import logging
 
 from langchain_core.tools import tool
 
-from agent import computes, pace, routines, runctx
+from agent.background import pace, routines
+from agent.common import runctx
+from agent.compute import computes
 from agent.policy import approval, gate
 from agent.tools import spec
 

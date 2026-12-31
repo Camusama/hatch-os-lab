@@ -5,8 +5,10 @@ from typing import Annotated
 
 from langchain_core.tools import InjectedToolArg, tool
 
-from agent import cells, computes, files_client, forks, home_client, runctx, vmops
+from agent.common import runctx
+from agent.compute import cells, computes, forks, vmops
 from agent.policy import approval
+from agent.storage import files_client, home_client
 from agent.tools import spec
 
 # 在哪台机器上做由 pin 定死，不给模型填

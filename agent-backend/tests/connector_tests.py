@@ -17,7 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "agent-backend" / "src"))
 sys.dont_write_bytecode = True
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
-from agent import link_rules as rules  # noqa: E402
+from agent.connector import link_rules as rules  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("hatch_connector", ROOT / "connector" / "hatch_connector.py")
 hc = importlib.util.module_from_spec(spec)

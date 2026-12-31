@@ -18,7 +18,9 @@ from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
 from langgraph.prebuilt import create_react_agent  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 
-from agent import cells, computes, forks, lg_client, runctx, vm_connector, vmops, vmprovider  # noqa: E402
+from agent.clients import lg_client
+from agent.common import runctx
+from agent.compute import cells, computes, forks, vm_connector, vmops, vmprovider  # noqa: E402
 from agent.policy import approval as P, gate  # noqa: E402
 from agent.tools.registry import TOOLS  # noqa: E402
 

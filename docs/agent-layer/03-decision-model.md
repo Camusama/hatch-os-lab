@@ -38,7 +38,7 @@
 
 ## 实现步骤
 
-1. backend 加 `src/agent/decide.py`：`decide(scene, options, context) -> dict`，
+1. backend 加 `src/agent/subagents/decide.py`：`decide(scene, options, context) -> dict`，
    magpie 小模型 + JSON 解析 + 超时回落（回落值由调用点给）。
 2. 接调用点①：spawn_subconversation 未指定 agent 时，先
    decide 选人，选不中就用默认——选择过程记进登记表的
@@ -57,7 +57,7 @@
 
 ## 实现状态（2026-12-25 夜，已落地并实测）
 
-- `src/agent/decide.py` 已建：走 magpie 的 haiku 级模型
+- `src/agent/subagents/decide.py` 已建：走 magpie 的 haiku 级模型
   （DECIDE_MODEL 可改），输出只接受候选集内的值，
   异常一律回落 fallback（fail-open）；每次决定写一行
   decide_log（场景、模型、耗时、结果）。

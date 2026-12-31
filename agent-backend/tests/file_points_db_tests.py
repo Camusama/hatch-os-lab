@@ -8,7 +8,8 @@ DSN = os.environ["TEST_DATABASE_URL"]
 assert "127.0.0.1" in DSN or "localhost" in DSN, "只许对着本地一次性库跑"
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 
-from agent import db, file_points, files_client, runctx  # noqa: E402
+from agent.common import db, runctx
+from agent.storage import file_points, files_client  # noqa: E402
 
 BAD, TAKEN, WHO = 0, [], {}
 

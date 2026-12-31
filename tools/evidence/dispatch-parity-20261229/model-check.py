@@ -6,7 +6,8 @@ from dotenv import load_dotenv
 load_dotenv(".env")
 for k in ("DATABASE_URL", "MCP_CONFIG"): os.environ.pop(k, None)
 sys.path.insert(0, "src")
-from agent import dispatch, graph as G, mailbox, spawning, subconversations
+from agent import graph as G
+from agent.subagents import dispatch, mailbox, spawning, subconversations
 from agent.tools import dispatching as T
 SUB = "sub-1a2b3c4d"
 T.spawning.spawn = lambda task, agent, wake, env, title, reply="resume": f"已派出子对话 {SUB}（agent：默认，继承等级 full，回报方式 {reply}：{dispatch.REPLIES[reply]}）。它独立执行中；现在告诉用户派了什么，然后结束本轮，不要轮询。"

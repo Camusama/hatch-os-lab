@@ -1,10 +1,10 @@
-"""复制一台 VM 出来用的工具。机器与登记的活在 agent/forks.py。"""
+"""复制一台 VM 出来用的工具。机器与登记的活在 agent/compute/forks.py。"""
 import json
 from typing import Annotated
 
 from langchain_core.tools import InjectedToolArg, tool
 
-from agent import computes, forks, vmops
+from agent.compute import computes, forks, vmops
 from agent.policy import approval
 from agent.policy import approval
 from agent.tools import spec

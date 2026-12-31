@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 from langchain_core.tools import StructuredTool, tool  # noqa: E402
 
-from agent import dispatch as D  # noqa: E402
+from agent.subagents import dispatch as D  # noqa: E402
 
 BAD = 0
 
@@ -73,7 +73,8 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage  # noqa: E402
 from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
 
-from agent import engines, mailbox  # noqa: E402
+from agent.nodes import engines
+from agent.subagents import mailbox  # noqa: E402
 
 
 class Fake(GenericFakeChatModel):
@@ -122,8 +123,9 @@ mailbox.take_reports, mailbox.take_questions = _real_take
 os.environ.pop("DATABASE_URL")
 
 # ---- 「怎么通信」弹窗：数字跟着现行常量走，不写死
-from agent import child_reports, dispatch_info  # noqa: E402
+from agent.api import dispatch_info
 from agent.policy import decisions  # noqa: E402
+from agent.subagents import child_reports  # noqa: E402
 _limits = {(decisions, "MAX_PARALLEL"): (71, "71 个"), (decisions, "WORK_LIMIT_S"): (72 * 60, "72 分钟"),
            (decisions, "APPROVAL_WAIT_S"): (73 * 86400, "73 天"), (child_reports, "PARENT_WAIT_S"): (74 * 3600, "74 小时"),
            (child_reports, "CARD_MAX_CHARS"): (7501, "7501 字"), (D, "RESULT_MAX_CHARS"): (7601, "7601 字"),
@@ -137,7 +139,9 @@ for k, value in _real.items():
 check("弹窗里的上限跟着现行值变", all(shown in _text for _v, shown in _limits.values()))
 
 # ---- 连续派单的轮数只跟着被唤醒的那一轮；用户的新请求从零数，对话里早先存下的旧计数不作数
-from agent import child_reports as _reports, lg_client as _lg, runctx  # noqa: E402
+from agent.clients import lg_client as _lg
+from agent.common import runctx
+from agent.subagents import child_reports as _reports  # noqa: E402
 from langchain_core.runnables import RunnableLambda  # noqa: E402
 from langgraph.graph import END, START, StateGraph  # noqa: E402
 _sent, _post = [], _lg.post

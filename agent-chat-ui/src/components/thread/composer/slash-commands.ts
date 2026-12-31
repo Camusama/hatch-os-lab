@@ -1,7 +1,7 @@
 /**
  * 斜杠技能：对话里打 / 唤出的命令，作为普通消息发给主 agent，结果由它用对话方式回应。两种：
  * - 不唤醒机器的：固定存储里的说明书，写了 machine: none。名单问后台要；那一轮后台只给它读存储的工具，
- *   所以菜单上的「不唤醒 VM」是真的（agent/quiet_turn.py）。
+ *   所以菜单上的「不唤醒 VM」是真的（agent/nodes/quiet_turn.py）。
  * - 会唤醒机器的：技能库里的真脚本，由 agent 调 run_skill 在选中的那台机器里跑。
  */
 export type SlashCommand = {

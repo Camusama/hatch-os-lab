@@ -6,7 +6,8 @@ MCP 工具由 mcp_tools.py 调 exec_gate。
 import logging
 import re
 
-from agent import approval_cards, db, deny_ledger, grants, runctx
+from agent.common import db, runctx
+from agent.policy import approval_cards, deny_ledger, grants
 from agent.policy import approval, card_rules
 
 _log = logging.getLogger(__name__)

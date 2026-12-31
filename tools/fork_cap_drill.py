@@ -13,7 +13,8 @@ import time
 from use_backend import BACKEND
 
 os.chdir(BACKEND)
-from agent import db, forks  # noqa: E402
+from agent.common import db
+from agent.compute import forks  # noqa: E402
 from agent.tools.registry import TOOLS  # noqa: E402  与服务里一样带闸门
 
 # docker / colima 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md

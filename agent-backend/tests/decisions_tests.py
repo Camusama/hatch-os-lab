@@ -9,8 +9,11 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
-from agent import deny_ledger, system_view, tasks, vmprovider as V  # noqa: E402
+from agent.api import system_view
+from agent.compute import vmprovider as V
+from agent.policy import deny_ledger
 from agent.policy import decisions as D  # noqa: E402
+from agent.threads import tasks  # noqa: E402
 
 BAD = 0
 

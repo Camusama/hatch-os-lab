@@ -1,7 +1,7 @@
 import { api, seg } from "./client";
 import { listVaultEntries } from "./vault";
 
-/** 设置页各分区读的整套系统现状；字段见后端 agent/system_view.py，读不到的是 null。 */
+/** 设置页各分区读的整套系统现状；字段见后端 agent/api/system_view.py，读不到的是 null。 */
 export type Sys = any;
 
 export async function loadSystem(): Promise<Sys> {

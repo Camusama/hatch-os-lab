@@ -1,6 +1,6 @@
 # 三档自适应 pace（2026-12-27）
 
-代码：`agent/pace.py`，由 `warden.py` 使用（warden 由 PG advisory lock 选举，同一时刻一个副本在跑）。
+代码：`agent/background/pace.py`，由 `warden.py` 使用（warden 由 PG advisory lock 选举，同一时刻一个副本在跑）。
 
 | 档 | 默认间隔 | 配置 | 触发 |
 |---|---|---|---|
@@ -26,7 +26,7 @@ busy 档下清扫（标记 stalled、到期 routine）至少间隔 `PACE_SWEEP_M
 
 ## VM 睡醒与界面「架构状态」（2026-12-28）
 
-右侧任务面板上方的状态区读 `GET /hub/arch`（每秒一次，页面不可见时不读），实现在 `agent/cells.py`：
+右侧任务面板上方的状态区读 `GET /hub/arch`（每秒一次，页面不可见时不读），实现在 `agent/compute/cells.py`：
 
 - **VM** = 主沙箱 cell。`运行中 / 休眠 / 唤醒中 / 正在休眠` 由 `cell_activity` 登记加容器实况得出，两者对不上时以容器为准；
   容器停了但没走休眠流程显示「异常停止」，查不到容器显示「状态不明」。`transition` 列只供显示，不参与放行判断。

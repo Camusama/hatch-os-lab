@@ -8,7 +8,7 @@
 |---|---|
 | `connector/hatch_connector.py` | 连接器。用主人的账号跑，拿着配对口令，自己不执行命令 |
 | `connector/root/` | 执行器和安装脚本。装到 `/usr/local/libexec/hatch-connector`，归 root 所有，以 `_hatchrun` 账号执行命令 |
-| `agent-backend/src/agent/links.py` 等 | 后端：配对、撤销、审计、命令编号与状态 |
+| `agent-backend/src/agent/connector/links.py` 等 | 后端：配对、撤销、审计、命令编号与状态 |
 | 迁移 `0010_connector.sql` | 四张表：配对码、已配对的电脑、命令、审计 |
 
 后端有几个副本，连接器连到哪个都行，交接全在库里。

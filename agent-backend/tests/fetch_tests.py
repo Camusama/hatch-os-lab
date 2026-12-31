@@ -11,10 +11,11 @@ for k in ("DATABASE_URL", "LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL", "FETCH_ALL
     os.environ.pop(k, None)
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull   # 别把模拟动作写进真的事件日志
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from agent import fetch as F  # noqa: E402
-from agent import cells, edge_client  # noqa: E402
-from agent.tools import home as G, registry  # noqa: E402,F401
+from agent.clients import fetch as F  # noqa: E402
+from agent.clients import edge_client
+from agent.compute import cells  # noqa: E402
 from agent.policy import gate  # noqa: E402
+from agent.tools import home as G, registry  # noqa: E402,F401
 
 BAD, vm, sent = 0, [], []
 cells.ensure_awake = lambda *a, **k: vm.append(a) or "不许叫醒"

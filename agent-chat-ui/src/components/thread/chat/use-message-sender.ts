@@ -23,7 +23,7 @@ const NO_QUEUE: QueuedMessage[] = [];
 
 /**
  * 往当前对话发消息的唯一出口：空闲就直接发，忙、或停着等批准就交给后端排队。
- * 队列在后端（agent/message_queue.py），这里只显示它，轮到时接上那一轮看流式输出。
+ * 队列在后端（agent/threads/message_queue.py），这里只显示它，轮到时接上那一轮看流式输出。
  */
 export function useMessageSender(threadId: string | null) {
   const stream = useStreamContext();

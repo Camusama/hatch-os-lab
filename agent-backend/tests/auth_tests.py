@@ -59,9 +59,10 @@ os.environ.update(DATABASE_URL=DSN, SUPABASE_URL=BASE, SUBAGENT_BASE_URL=BASE,
                   AUTH_OWNER_UID=OWNER, INTERNAL_API_TOKEN="test-internal")
 
 from starlette.testclient import TestClient  # noqa: E402
-from agent import auth, db  # noqa: E402
-from agent.auth import AuthMiddleware  # noqa: E402
-from agent.api import build_app  # noqa: E402
+from agent.api import auth
+from agent.api.auth import AuthMiddleware  # noqa: E402
+from agent.api.hub import build_app  # noqa: E402
+from agent.common import db  # noqa: E402
 
 app = build_app()   # 与 server.py 同样的装配，只是不起协调器
 app.add_middleware(AuthMiddleware)
@@ -158,7 +159,9 @@ for t in ("pace_state", "cell_activity"):
         check(f"请求内不能写 {t}", type(e).__name__, "InsufficientPrivilege")
 check("主人 /hub/pace 有档位", get("/hub/pace", token()).json()["tier"], "idle")
 # 页面上退回沙箱的文件：请求带着主人的身份，睡醒登记照样要改得动
-from agent import files_api, files_client, vmprovider  # noqa: E402
+from agent.api import files_api
+from agent.compute import vmprovider
+from agent.storage import files_client  # noqa: E402
 
 rows(None, "insert into cell_activity (cell, state) values ('sandbox','running') on conflict (cell) do update set state='running', last_activity_at=now() - interval '1 hour' returning 1")
 vmprovider.provider_for = lambda cell: type("P", (), {"stop": staticmethod(lambda c: None)})

@@ -12,8 +12,9 @@ import json
 from dataclasses import dataclass
 from typing import Callable
 
-from agent import call_order, task_tracking
+from agent.nodes import call_order
 from agent.policy import approval, gate
+from agent.threads import task_tracking
 
 
 @dataclass(frozen=True)

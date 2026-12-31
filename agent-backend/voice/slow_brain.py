@@ -7,7 +7,7 @@ from pathlib import Path
 import aiohttp
 
 BASE_URL = os.getenv("SLOW_BRAIN_URL", "http://localhost:2024").rstrip("/")
-# 接口要鉴权，本栈进程互调用内部令牌（见 src/agent/auth.py）
+# 接口要鉴权，本栈进程互调用内部令牌（见 src/agent/api/auth.py）
 AUTH = {"Authorization": f"Internal {os.getenv('INTERNAL_API_TOKEN', '')}"}
 THREAD_FILE = Path(__file__).resolve().parent / "state" / "slow-thread.json"
 RUN_TIMEOUT_S = 240

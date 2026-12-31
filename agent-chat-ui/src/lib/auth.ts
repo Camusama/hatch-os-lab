@@ -5,7 +5,7 @@ export const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? 
 
 export type Denial = "login_required" | "email_not_allowed" | "identity_not_linked";
 
-/** 与后端 agent/auth.py 同一条规则：邮箱在白名单里，且就是主人那个 UID。只在服务端调用。 */
+/** 与后端 agent/api/auth.py 同一条规则：邮箱在白名单里，且就是主人那个 UID。只在服务端调用。 */
 export function denialOf(claims: { sub?: string; email?: string } | undefined): Denial | null {
   if (!claims?.sub) return "login_required";
   const allowed = (process.env.AUTH_ALLOWED_EMAILS ?? "")

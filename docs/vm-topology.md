@@ -44,7 +44,7 @@ COLIMA_HOME=$HOME/.colima-hatch colima status                        # colima �
 
 - 不要把 `~/.colima-hatch` 的 context 设成全局默认，也不要 `docker context use`（会影响 homelab 脚本）。
 - 不要对 hatch 栈在 VM-A / VM-B 上执行 `up` / `start`（两边的 hatch 容器仅作回滚备份）。
-- **后端落点约定（2026-12-27 已落实）**：`agent-backend/src/agent/vmprovider.py` 的所有 docker / docker compose 子进程经唯一配置点 `_docker_env()` 显式带 `DOCKER_HOST`（读环境变量，无则默认 `unix://~/.colima-hatch/default/docker.sock`）；启动路径 `agent-backend/cluster/run-cluster.sh` 与 `agent-backend/.env`（gitignored，本机）同样导出该值，双保险。证据见 `tools/evidence/vmprovider-pin-20261227/REPORT.md`。
+- **后端落点约定（2026-12-27 已落实）**：`agent-backend/src/agent/compute/vmprovider.py` 的所有 docker / docker compose 子进程经唯一配置点 `_docker_env()` 显式带 `DOCKER_HOST`（读环境变量，无则默认 `unix://~/.colima-hatch/default/docker.sock`）；启动路径 `agent-backend/cluster/run-cluster.sh` 与 `agent-backend/.env`（gitignored，本机）同样导出该值，双保险。证据见 `tools/evidence/vmprovider-pin-20261227/REPORT.md`。
 - **前端与脚本落点约定（2026-12-28 已落实）**：`agent-chat-ui/src/app/api/system/route.ts` 的 docker 子进程一律带 `DOCKER_ENV`，根目录的 demo / drill 脚本和 `tools/` 下的演练工具在开头导出 `DOCKER_HOST`，默认值同上。`livedisk/` 下的脚本仍是裸调用，手动跑之前必须先导出 `DOCKER_HOST`（用到 `colima ssh` 的还要导出 `COLIMA_HOME`）。证据见 `tools/evidence/battery-v5-20261228/REPORT.md` 第八节。
 
 ## 回滚

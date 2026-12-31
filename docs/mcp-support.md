@@ -2,7 +2,7 @@
 
 在配置文件里登记一个 MCP（Model Context Protocol）服务器，它的工具
 就会出现在主 agent 的工具集里，聊天中可以直接调用。协议部分全部用
-开源实现，我们只写了加载、审批和错误处理（`agent-backend/src/agent/mcp_tools.py`）。
+开源实现，我们只写了加载、审批和错误处理（`agent-backend/src/agent/tools/mcp_tools.py`）。
 
 ## 开源组件与版本
 

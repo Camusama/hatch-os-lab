@@ -1,6 +1,6 @@
 # 拒收回落（2026-12-27）
 
-代码：`agent/deny_ledger.py` + `agent/policy/gate.py::exec_gate`（裁决在 `policy/approval.py`，由 `tools/spec.py` 统一套到每个工具上）。
+代码：`agent/policy/deny_ledger.py` + `agent/policy/gate.py::exec_gate`（裁决在 `policy/approval.py`，由 `tools/spec.py` 统一套到每个工具上）。
 
 ## 行为
 

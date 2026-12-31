@@ -39,10 +39,11 @@ from langgraph.errors import GraphRecursionError  # noqa: E402
 from langgraph.prebuilt import create_react_agent  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 
-from agent import engines, runctx  # noqa: E402
+from agent.common import runctx
+from agent.nodes import engines  # noqa: E402
 from agent.policy import gate as G  # noqa: E402  （真实 loop 代码，被测对象）
 
-SPEC_PATH = os.path.join(_HERE, "..", "src", "agent", "loop.spec.yaml")
+SPEC_PATH = os.path.join(_HERE, "..", "src", "agent", "nodes", "loop.spec.yaml")
 SPEC = yaml.safe_load(open(SPEC_PATH, encoding="utf-8"))
 SCHEMAS = SPEC["schemas"]
 
@@ -213,7 +214,7 @@ class FakeProvider:
 
 
 def t6_provider_boundary():
-    from agent import cells, forks, vmops, vmprovider
+    from agent.compute import cells, forks, vmops, vmprovider
     from agent.tools.registry import TOOLS
     fake = FakeProvider()
     vmprovider.get_provider = lambda: fake
@@ -248,7 +249,7 @@ def t8_gate_events_and_switch():
     """新增（对照表 §事件日志 / §开关）：omb 开启时闸门裁决进统一事件日志；开关选对实现。"""
     import tempfile
     from pathlib import Path
-    from agent import loop_events
+    from agent.common import loop_events
     loop_events._FILE = Path(tempfile.mkdtemp(prefix="conf-ev-")) / "ev.jsonl"
     old_on = runctx.EVENTS_ON
     runctx.EVENTS_ON = True

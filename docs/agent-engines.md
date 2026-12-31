@@ -1,6 +1,6 @@
 # 可插拔引擎（2026-12-27）
 
-主对话的 agent 循环藏在 `Engine` 接口后面（`agent-backend/src/agent/engines.py`）：
+主对话的 agent 循环藏在 `Engine` 接口后面（`agent-backend/src/agent/nodes/engines.py`）：
 
 | 成员 | 含义 |
 |---|---|

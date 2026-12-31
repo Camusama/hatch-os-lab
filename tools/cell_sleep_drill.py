@@ -17,7 +17,9 @@ from use_backend import BACKEND
 IDLE_S = float(sys.argv[1]) if len(sys.argv) > 1 else 10.0
 os.chdir(BACKEND)
 os.environ["CELL_IDLE_SLEEP_MINUTES"] = str(IDLE_S / 60)
-from agent import cells, db, warden  # noqa: E402  import 不会起协调器，短阈值只在本进程里用
+from agent.background import warden
+from agent.common import db
+from agent.compute import cells  # noqa: E402  import 不会起协调器，短阈值只在本进程里用
 
 WAIT_IDLE_S = 90
 SLEEP_TRIES, SLEEP_RETRY_S = 6, 5

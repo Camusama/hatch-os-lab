@@ -2,8 +2,10 @@
 from langchain_core.tools import tool
 from langgraph.types import interrupt
 
-from agent import custom_agents, dispatch, mailbox, pace, runctx, spawning, subconversations, teammates
+from agent.background import pace
+from agent.common import runctx
 from agent.policy import decisions
+from agent.subagents import custom_agents, dispatch, mailbox, spawning, subconversations, teammates
 from agent.tools import spec
 from agent.tools.home import home_look
 

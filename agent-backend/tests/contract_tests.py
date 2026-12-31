@@ -19,8 +19,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SVC = ROOT / "services"
 sys.path.insert(0, str(ROOT / "agent-backend/src"))
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
-from agent import cells, edge_client, files_client, forks, home_client, runctx, vmops, vmprovider  # noqa: E402
+from agent.clients import edge_client
+from agent.common import runctx
+from agent.compute import cells, forks, vmops, vmprovider
 from agent.policy import approval as P, gate  # noqa: E402
+from agent.storage import files_client, home_client  # noqa: E402
 from agent.tools import registry as g, spec  # noqa: E402
 
 BAD = 0

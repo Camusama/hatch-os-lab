@@ -16,8 +16,11 @@ from langgraph.graph import START, StateGraph  # noqa: E402
 from langgraph.prebuilt import ToolNode, create_react_agent  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 
-from agent import deny_ledger, runctx, tasks, toolcall_loop  # noqa: E402
+from agent.common import runctx
+from agent.nodes import toolcall_loop
+from agent.policy import deny_ledger
 from agent.policy import gate  # noqa: E402
+from agent.threads import tasks  # noqa: E402
 from agent.tools import peers  # noqa: E402
 from agent.tools.registry import TOOLS  # noqa: E402
 
@@ -66,7 +69,7 @@ def react(model):
 
 def toolcall(model):
     loop = toolcall_loop.ToolCallLoop(model, [tool], "")
-    g = StateGraph(toolcall_loop.State)
+    g = StateGraph(toolcall_loop.ToolCallState)
     g.add_node("model", lambda s: {"messages": [model.invoke(s["messages"])]})
     g.add_node("tool", loop.run_tool)
     g.add_edge(START, "model")

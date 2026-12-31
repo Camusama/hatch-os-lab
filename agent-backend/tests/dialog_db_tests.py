@@ -16,7 +16,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 from langchain_core.tools import tool  # noqa: E402
 from langgraph.types import interrupt  # noqa: E402
 
-from agent import child_reports, db, dispatch, engines, spawning, subagents, task_progress, tasks  # noqa: E402
+from agent.common import db
+from agent.nodes import engines
+from agent.subagents import child_reports, dispatch, spawning, runner as subagents
+from agent.threads import task_progress, tasks  # noqa: E402
 from agent.tools import dispatching as T, registry  # noqa: E402,F401  装配时才套上前置检查与闸门
 from lg_fake import FakeServer  # noqa: E402
 

@@ -57,14 +57,17 @@ def reach(m: str) -> set[str]:
 
 
 check("没有 import 环", sorted(m for m in graph if m in reach(m)), [])
-LOW = ("db", "env", "lg_client", "lg_store", "edge_client", "home_client", "voice_client", "loginagent_client",
-       "controlplane_client", "docker_cli", "containers", "schema", "vmprovider", "loop_events", "loop_settings",
-       "policy.approval", "policy.decisions", "vmops", "cells", "conversations", "tasks", "subconversations", "teammates",
-       "custom_agents", "home_skills", "files_client", "file_points", "recovery", "mailbox", "links", "link_rules", "platform_client", "machine")
-HIGH = {f"agent.{m}" for m in ("api", "graph", "server", "auth", "warden", "subagents", "spawning", "child_reports",
+LOW = ("common.db", "common.env", "clients.lg_client", "common.lg_store", "clients.edge_client", "storage.home_client", "clients.voice_client", "clients.loginagent_client",
+       "clients.controlplane_client", "clients.docker_cli", "clients.containers", "common.schema", "compute.vmprovider", "common.loop_events", "nodes.loop_settings",
+       "policy.approval", "policy.decisions", "compute.vmops", "compute.cells", "threads.conversations", "threads.tasks", "subagents.subconversations", "subagents.teammates",
+       "subagents.custom_agents", "storage.home_skills", "storage.files_client", "storage.file_points", "compute.recovery", "subagents.mailbox", "connector.links", "connector.link_rules", "clients.platform_client", "compute.machine")
+HIGH = {f"agent.{m}" for m in ("api.hub", "graph", "server", "api.auth", "background.warden", "subagents.runner", "subagents.spawning", "subagents.child_reports",
                                "tools.registry")}
 check("底层模块不碰接口层与装配层",
       {m: sorted(reach(f"agent.{m}") & HIGH) for m in LOW if reach(f"agent.{m}") & HIGH}, {})
+TOP = {"agent", "agent.server", "agent.graph", "agent.state", "agent.prompts"}
+check("最外层只放入口、图、状态、提示词，其余都进文件夹",
+      sorted(m for m in files if m.count(".") < 2 and files[m].name != "__init__.py" and m not in TOP), [])
 check("只有 server.py 依赖装配层", sorted(m for m in graph if "agent.graph" in graph[m]), ["agent.server"])
 check("裁决模块不依赖任何业务模块", graph["agent.policy.approval"], set())
 
@@ -72,24 +75,24 @@ def text(m): return files[m].read_text()
 
 
 check("动 VM 只经 vmops（授权 + 审计）；睡醒与只读查看除外",
-      sorted(m for m in graph if "agent.vmprovider" in graph[m]),
-      ["agent.arch_info", "agent.arch_status", "agent.cells", "agent.computes", "agent.forks", "agent.link_api", "agent.vmops"])
-check("各后端的实现只有注册表认识", sorted(m for m in graph if graph[m] & {"agent.vm_local", "agent.vm_sprites", "agent.vm_connector", "agent.vm_microvm"}),
-      ["agent.vmprovider"])
+      sorted(m for m in graph if "agent.compute.vmprovider" in graph[m]),
+      ["agent.api.arch_info", "agent.api.arch_status", "agent.compute.cells", "agent.compute.computes", "agent.compute.forks", "agent.compute.vmops", "agent.connector.link_api"])
+check("各后端的实现只有注册表认识", sorted(m for m in graph if graph[m] & {"agent.compute.vm_local", "agent.compute.vm_sprites", "agent.compute.vm_connector", "agent.compute.vm_microvm"}),
+      ["agent.compute.vmprovider"])
 check("只有 docker_cli 起子进程；云端走 HTTP，用户电脑上的命令由连接器跑", sorted(m for m in files if "subprocess" in text(m)),
-      ["agent.docker_cli"])
-check("云端的接口只有它的 provider 用", sorted(m for m in graph if "agent.sprites_client" in graph[m]), ["agent.vm_sprites"])
+      ["agent.clients.docker_cli"])
+check("云端的接口只有它的 provider 用", sorted(m for m in graph if "agent.clients.sprites_client" in graph[m]), ["agent.compute.vm_sprites"])
 # 「Sprites」单独成词是给人看的显示名，允许；代码里的标识（sprites、vm_sprites、SpritesProvider……）不允许
-check("上层不看后端叫什么名字", sorted(m for m in files if m not in ("agent.vmprovider", "agent.vm_sprites", "agent.sprites_client")
+check("上层不看后端叫什么名字", sorted(m for m in files if m not in ("agent.compute.vmprovider", "agent.compute.vm_sprites", "agent.clients.sprites_client")
       and "sprite" in re.sub(r"(?<![A-Za-z0-9_.])Sprites(?![A-Za-z0-9_.(])", "", text(m)).lower()), [])
 check("运行时不建表", sorted(m for m in files if "create table" in text(m).lower()), [])
-check("检查点表的 SQL 只在 lg_store", sorted(m for m in files if m != "agent.lg_store"
+check("检查点表的 SQL 只在 lg_store", sorted(m for m in files if m != "agent.common.lg_store"
       and any(f"{k} checkpoint" in text(m) for k in ("from", "join", "into"))), [])
 check("单个文件不超过 400 行", sorted(m for m in files if text(m).count("\n") > 400), [])
 
 # ---- 工具只管说明和措辞；决策不碰 I/O；接口只做转换
-NOT_FOR_TOOLS = {f"agent.{m}" for m in ("db", "lg_client", "lg_store", "docker_cli", "vmprovider", "vm_base", "vm_local",
-                                        "vm_sprites", "vm_connector", "vm_microvm")}
+NOT_FOR_TOOLS = {f"agent.{m}" for m in ("common.db", "clients.lg_client", "common.lg_store", "clients.docker_cli", "compute.vmprovider", "compute.vm_base", "compute.vm_local",
+                                        "compute.vm_sprites", "compute.vm_connector", "compute.vm_microvm")}
 check("工具不直接碰库、编排服务和 VM 后端",
       {m: sorted(graph[m] & NOT_FOR_TOOLS) for m in files if m.startswith("agent.tools.") and graph[m] & NOT_FOR_TOOLS}, {})
 trees = {m: ast.parse(text(m)) for m in files}
@@ -106,26 +109,26 @@ def imports(m: str) -> set[str]:
 
 
 IO = {"os", "subprocess", "socket", "urllib", "http", "psycopg", "pathlib", "langgraph"}
-check("纯决策不碰 I/O", {m: sorted((reach(m) - {"agent.deny_ledger", "agent.env"}) | (imports(m) & IO))
+check("纯决策不碰 I/O", {m: sorted((reach(m) - {"agent.policy.deny_ledger", "agent.common.env"}) | (imports(m) & IO))
                    for m in ("agent.policy.approval", "agent.policy.decisions")},
       {"agent.policy.approval": [], "agent.policy.decisions": []})
-check("接口层不写 SQL、不直接连库和 VM", sorted(graph["agent.api"] & NOT_FOR_TOOLS), [])
+check("接口层不写 SQL、不直接连库和 VM", sorted(graph["agent.api.hub"] & NOT_FOR_TOOLS), [])
 check("对外的 HTTP 只由客户端发", sorted(
     m for m in files if imports(m) & {"urllib.request", "http.client", "requests", "httpx", "socket"}
-    and not m.endswith("_client")), ["agent.decide", "agent.fetch"])
+    and not m.endswith("_client")), ["agent.clients.fetch", "agent.subagents.decide"])
 check("会起线程的只有这几处", sorted(m for m in files if "threading.Thread(" in text(m)),
-      ["agent.mcp_tools", "agent.pace", "agent.spawning", "agent.warden", "agent.warden_lease"])
+      ["agent.background.pace", "agent.background.warden", "agent.background.warden_lease", "agent.subagents.spawning", "agent.tools.mcp_tools"])
 
 # ---- 每张表谁能写。加新的写入方之前先想想能不能调已有的那个
 WRITERS = {
-    "agent_tasks": "conversations maintenance tasks", "agent_task_events": "conversations maintenance tasks",
-    "approval_levels": "approval_levels conversations policy.gate", "approved_commands": "grants policy.approval",
-    "card_decisions": "card_decisions",
-    "connector_audit": "links", "connector_codes": "links", "connector_invokes": "links", "connector_nodes": "links",
-    "cell_activity": "cells forks warden", "conversations": "conversations", "decide_log": "decide", "dispatch_mail": "mailbox", "file_points": "file_points", "forks": "forks",
-    "loop_events": "conversations loop_events", "pace_state": "pace", "queued_messages": "conversations message_queue", "routine_state": "routines", "routines": "routines",
-    "subconversations": "child_reports conversations maintenance policy.gate subconversations", "teammates": "teammates",
-    "thread_compute": "computes conversations", "vm_audit": "vmops", "warden_lease": "warden_lease"}
+    "agent_tasks": "threads.conversations threads.maintenance threads.tasks", "agent_task_events": "threads.conversations threads.maintenance threads.tasks",
+    "approval_levels": "policy.approval_levels policy.gate threads.conversations", "approved_commands": "policy.approval policy.grants",
+    "card_decisions": "policy.card_decisions",
+    "connector_audit": "connector.links", "connector_codes": "connector.links", "connector_invokes": "connector.links", "connector_nodes": "connector.links",
+    "cell_activity": "background.warden compute.cells compute.forks", "conversations": "threads.conversations", "decide_log": "subagents.decide", "dispatch_mail": "subagents.mailbox", "file_points": "storage.file_points", "forks": "compute.forks",
+    "loop_events": "common.loop_events threads.conversations", "pace_state": "background.pace", "queued_messages": "threads.conversations threads.message_queue", "routine_state": "background.routines", "routines": "background.routines",
+    "subconversations": "policy.gate subagents.child_reports subagents.subconversations threads.conversations threads.maintenance", "teammates": "subagents.teammates",
+    "thread_compute": "compute.computes threads.conversations", "vm_audit": "compute.vmops", "warden_lease": "background.warden_lease"}
 
 
 def sql_of(m: str) -> str:
@@ -191,8 +194,8 @@ check("每个文件在 README 的表里有归属", sorted(p.name for p in files.
 
 before = set(threading.enumerate())
 import agent.graph  # noqa: E402,F401
-import agent.api  # noqa: E402,F401
-import agent.warden  # noqa: E402,F401
+import agent.api.hub  # noqa: E402,F401
+import agent.background.warden  # noqa: E402,F401
 import urllib.request  # noqa: E402
 check("import graph / api / warden 不起线程", set(threading.enumerate()) - before, set())
 check("没有改全局网络库", urllib.request._opener, None)

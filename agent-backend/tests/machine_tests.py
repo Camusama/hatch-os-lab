@@ -16,7 +16,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
 _dir = tempfile.mkdtemp(prefix="pl", dir="/tmp")   # unix 套接字的路径不能太长
 os.environ["PLATFORM_SOCK"] = f"{_dir}/s"
-from agent import arch_info, arch_status, cells, docker_cli, edge_client, home_client, machine, platform_client, warden  # noqa: E402
+from agent.api import arch_info, arch_status
+from agent.background import warden
+from agent.clients import docker_cli, edge_client, platform_client
+from agent.compute import cells, machine
+from agent.storage import home_client  # noqa: E402
 
 BAD = 0
 

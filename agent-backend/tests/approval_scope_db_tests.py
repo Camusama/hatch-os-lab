@@ -26,8 +26,11 @@ from langgraph.prebuilt import ToolNode, create_react_agent  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 from lg_fake import Scripted  # noqa: E402
 
-from agent import conversations, db, deny_ledger, vmops, vmprovider  # noqa: E402
+from agent.common import db
+from agent.compute import vmops, vmprovider
+from agent.policy import deny_ledger
 from agent.policy import approval, card_rules  # noqa: E402
+from agent.threads import conversations  # noqa: E402
 from agent.tools import spec  # noqa: E402
 
 BAD = 0
@@ -53,7 +56,7 @@ def sentinel_allows(env, cmd):
     digest = approval.digest(approval.action_content("sandbox_exec", {"cmd": cmd}, env))
     if hasattr(approval_store, "command_approved"):   # 改之前的写法
         return approval_store.command_approved(digest)
-    from agent import runctx
+    from agent.common import runctx
     return approval_store.spend_command(runctx.approval_id(), digest)
 
 
@@ -121,7 +124,8 @@ if hasattr(approval_store, "command_approved"):
     print("失败", BAD, "（改之前的代码，到此为止）", flush=True)
     os._exit(1)
 
-from agent import grants, runctx  # noqa: E402
+from agent.common import runctx
+from agent.policy import grants  # noqa: E402
 t = Turn("甲", "id", "id")
 check("一次要跑两遍同一条：两张卡，各批各的", len(t.cards()), 2)
 t.approve()
@@ -199,7 +203,7 @@ import importlib.util  # noqa: E402
 import time  # noqa: E402
 from http.server import ThreadingHTTPServer  # noqa: E402
 
-from agent import edge_client  # noqa: E402
+from agent.clients import edge_client  # noqa: E402
 
 
 def load(service):

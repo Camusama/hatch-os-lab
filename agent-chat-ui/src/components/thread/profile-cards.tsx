@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { shortDate } from "@/lib/when";
 import { PanelDialog, useLiveInfo } from "./info-dialog";
 
-/** 助手每次说话前都会读的两份 md，在固定存储的家目录里；后台那一头是 agent/profile.py */
+/** 助手每次说话前都会读的两份 md，在固定存储的家目录里；后台那一头是 agent/nodes/profile.py */
 const CARDS = [
   { path: "PERSONA.md", name: "人设", about: "助手是谁、怎么说话", icon: UserRoundIcon, tone: "bg-[#c8372d] hover:bg-[#b52f26]" },
   { path: "MEMORY.md", name: "记忆", about: "关于你、长期记着的", icon: BrainIcon, tone: "bg-[#2563c9] hover:bg-[#1f56b0]" },

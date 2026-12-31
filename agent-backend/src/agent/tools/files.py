@@ -7,8 +7,10 @@ from typing import Annotated
 
 from langchain_core.tools import InjectedToolArg, tool
 
-from agent import computes, file_points, files_client, runctx
-from agent.files_client import Conflict, FilesError
+from agent.common import runctx
+from agent.compute import computes
+from agent.storage import file_points, files_client
+from agent.storage.files_client import Conflict, FilesError
 from agent.tools import spec
 
 Area = Annotated[str, InjectedToolArg]   # /workspace 在哪一处由 pin 定死，不给模型填

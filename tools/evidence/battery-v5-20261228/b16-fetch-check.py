@@ -39,7 +39,8 @@ os.environ["HOME_API_URL"] = os.environ["EDGE_URL"] = f"http://127.0.0.1:{srv.se
 for k in ("DATABASE_URL", "MCP_CONFIG"): os.environ.pop(k, None)
 sys.path.insert(0, "src")
 import fake_vm
-from agent import graph as G, fetch as F
+from agent import graph as G
+from agent.clients import fetch as F
 fake_vm.install(lambda: "月供 2844.31\n总利息 573950.67" if scene == "loan" else str(3 ** 100) if scene == "calc" else "Seattle: +48°F")
 if scene == "down":
     def down(url): raise F.FetchError("连接出错（TimeoutError: timed out）")

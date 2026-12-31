@@ -17,7 +17,7 @@
 
 | 部分 | 在哪 |
 |---|---|
-| 机器的开、停、跑命令 | `agent-backend/src/agent/vm_microvm.py` |
+| 机器的开、停、跑命令 | `agent-backend/src/agent/compute/vm_microvm.py` |
 | 机器里的挂载工具 | `services/microvm/hatch_fs.py`（每次准备机器时写进去） |
 | 模板（装了 rclone 等工具，没有密钥） | `services/microvm/build_template.py`，改了才要重建 |
 | 不开机器的增删改查、历史版本、临时凭证 | `services/fileserver/` 的 `objectfiles.py`、`objectversions.py`、`microvm_api.py` |

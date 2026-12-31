@@ -79,7 +79,7 @@ VM 里只有 cell，所以「直读」是结构上自然的结果；OpenMausBot 
   再读说明书，某一步真要跑程序才叫醒 VM；
 - `load_skill(name)`：读 `skills/<name>/SKILL.md` 进上下文（指令型）；
 - `fetch_url(url)`：后端进程自己发 HTTPS GET，把文本 / JSON 原样拿回来（2026-12-28 加，
-  `agent/fetch.py`）。不经过文件服务，也不经过 VM。后端跑在宿主机上，够得着局域网和
+  `agent/clients/fetch.py`）。不经过文件服务，也不经过 VM。后端跑在宿主机上，够得着局域网和
   本机服务，所以按沙箱出口门的规矩来：域名白名单（`FETCH_ALLOW`）、只连公网 IP、
   不跟跳转、不带凭证、有大小和时间上限；审批等级照样管它；
 - `read_home_file(path)`：直读家目录任意文件（如 `memory/notes.md`）。

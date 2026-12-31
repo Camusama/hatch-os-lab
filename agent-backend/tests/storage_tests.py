@@ -237,7 +237,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 from starlette.applications import Starlette  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
-from agent import cells, files_api, files_client  # noqa: E402
+from agent.api import files_api
+from agent.compute import cells
+from agent.storage import files_client  # noqa: E402
 
 os.environ.update(SANDBOX_FILES_URL=f"http://127.0.0.1:{box.server_port}", HOME_API_TOKEN="t")
 HELD = []

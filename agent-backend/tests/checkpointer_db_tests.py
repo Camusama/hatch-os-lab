@@ -11,7 +11,7 @@ from langgraph.checkpoint.base import empty_checkpoint
 DSN = os.environ["TEST_DATABASE_URL"]
 assert "127.0.0.1" in DSN, "只许对着本地一次性库跑"
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import checkpointer  # noqa: E402
+from agent.common import checkpointer  # noqa: E402
 
 CONFIG = {"configurable": {"thread_id": "t", "checkpoint_ns": ""}}
 BAD = 0

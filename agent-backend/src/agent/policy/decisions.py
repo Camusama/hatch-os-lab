@@ -5,7 +5,7 @@
 import re
 from dataclasses import dataclass
 
-from agent import deny_ledger
+from agent.policy import deny_ledger
 
 # ------------------------------------------------------------------ 派单
 MAX_PARALLEL = 4   # 同一条对话最多同时跑几个子对话

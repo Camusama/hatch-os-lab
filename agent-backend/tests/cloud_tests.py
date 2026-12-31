@@ -18,7 +18,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "agent-backend" / "src"))
 TMP = pathlib.Path(tempfile.mkdtemp()).resolve()
 os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://secret@127.0.0.1:9/x", SPRITES_TOKEN="")
-from agent import computes, forks, sprites_client, vm_sprites, vmops, vmprovider  # noqa: E402
+from agent.clients import sprites_client
+from agent.compute import computes, forks, vm_sprites, vmops, vmprovider  # noqa: E402
 from agent.policy import approval, card_rules  # noqa: E402
 
 BAD = 0
@@ -196,7 +197,8 @@ check("看状态不叫醒它", [c[2] for c in calls], [""])
 check("睡着时来命令：自动醒，文件还在", (P.exec("sandbox", "cat keep || echo no; echo 1 > keep")["stdout"], P.stop("sandbox"), P.exec("sandbox", "cat keep")["stdout"]), ("no\n", None, "1\n"))
 
 # 面板上的「正在休眠…」「唤醒中…」：从发出命令标到平台确认到位，成不成都要清掉
-from agent import arch_status, cells  # noqa: E402
+from agent.api import arch_status
+from agent.compute import cells  # noqa: E402
 
 
 class Row:

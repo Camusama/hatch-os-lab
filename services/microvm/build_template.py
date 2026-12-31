@@ -7,7 +7,7 @@ import os
 from dotenv import load_dotenv
 from e2b import Template
 
-TEMPLATE = "hatch-sandbox"   # 与 agent-backend/src/agent/vm_microvm.py 一致
+TEMPLATE = "hatch-sandbox"   # 与 agent-backend/src/agent/compute/vm_microvm.py 一致
 CPUS, MEMORY_MB = 1, 1024
 RCLONE = "rclone-v1.76.1-linux-amd64"
 RCLONE_URL = f"https://downloads.rclone.org/v1.76.1/{RCLONE}.zip"

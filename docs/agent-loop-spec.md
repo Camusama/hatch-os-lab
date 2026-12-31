@@ -4,7 +4,7 @@
 
 loop 层的契约。先立规，再让实现对着规走：本文件用规范语言写死 loop 的
 状态机、单步解剖、终止与上限、上下文组装、上下层边界和事件日志格式；
-机器可读的同一份契约在 `agent-backend/src/agent/loop.spec.yaml`
+机器可读的同一份契约在 `agent-backend/src/agent/nodes/loop.spec.yaml`
 （带 JSON Schema 与真实实例，一致性测试直接消费它）；
 现有实现与本 spec 的逐条对照在 [agent-loop-conformance.md](agent-loop-conformance.md)，
 差距编号 G-01…在那里，本文件只写「应当是什么」和「现在的事实是什么」，

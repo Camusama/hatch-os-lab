@@ -24,7 +24,7 @@ DEFAULT_LEVEL = "approve-for-me"                       # 库读得到、但没�
 #   host      直接在主人的电脑上跑，没有沙箱兜底：不管哪一档，没批过的都要先问，full 也不例外
 EFFECTS = ("read", "internal", "additive", "write", "external", "host")
 
-# 动作 → 性质（sentinel 与 agent/vmops.py 用）；表里没有的按 external
+# 动作 → 性质（sentinel 与 agent/compute/vmops.py 用）；表里没有的按 external
 ACTION_EFFECTS = {
     **dict.fromkeys(("infer", "safety", "verify_proof", "verify_ticket", "verify_generation", "sandbox_skills",
                      "sandbox_files", "sandbox_journal", "sandbox_sessions", "sandbox_processes",
@@ -73,7 +73,7 @@ def decide(level, effect, approved=False):
 
 def decide_call(level, allowed_actions, action, approved=False):
     """一个调用方要做一个动作：先看它是不是被整个封住，再看范围，最后按性质裁决。
-    sentinel 和 VM 执行层（agent/vmops.py）走的是同一个函数。"""
+    sentinel 和 VM 执行层（agent/compute/vmops.py）走的是同一个函数。"""
     if normalize(level) == "sealed":
         return "deny", "sealed"
     if action not in allowed_actions:

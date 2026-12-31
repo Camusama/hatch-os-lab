@@ -16,7 +16,7 @@ import {
  * 审批卡：后端 interrupt({type:"approval_request", ...}) 的专用视图。
  * 显示动作、内容（命令/消息原文）、内容哈希、原因，以及批准 / 拒绝两个按钮；
  * 按钮用 command.resume 把 {卡的编号: {decision: "approve"|"reject", hash, scope}} 回给后端，
- * 同一张卡后端只认第一次决定，再来的回 409 already_decided（见 agent/card_decisions.py）；
+ * 同一张卡后端只认第一次决定，再来的回 409 already_decided（见 agent/policy/card_decisions.py）；
  * scope 是批到什么范围，能选哪几种、什么时候过期由后端写在卡里、放行前再核对；
  * hash 对不上眼前要跑的那一条就不算批准；后端只认 approve，其余一律当拒绝（见 agent/policy/gate.py 的 exec_gate）。
  */

@@ -1,4 +1,4 @@
-/** 一轮运行记录的形状，与后端 agent/debug_view.py 对应。没有记录的字段后端不返回。 */
+/** 一轮运行记录的形状，与后端 agent/api/debug_view.py 对应。没有记录的字段后端不返回。 */
 type Raw = Record<string, unknown>;
 interface Run {
   run_id: string;

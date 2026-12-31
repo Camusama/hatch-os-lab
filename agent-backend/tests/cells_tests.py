@@ -11,7 +11,8 @@ import types
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import arch_status, cells  # noqa: E402
+from agent.api import arch_status
+from agent.compute import cells  # noqa: E402
 
 BAD = 0
 
@@ -142,7 +143,7 @@ check("读不到就说读不到", arch_status._activity("t"), dict.fromkeys(("co
 cells.db.connect = _real
 
 # ---- 动手前的唤醒：查不到睡醒登记就不放行，和审批的「查不到就拒绝」同向
-from agent import forks  # noqa: E402
+from agent.compute import forks  # noqa: E402
 
 
 class Db:
@@ -213,13 +214,13 @@ check("已删除的副本：交给后面说「不存在」", wake(forks.awake, "
 cells.db.connect, cells.vmprovider.provider_for = _real, _provider_for
 cells.vmprovider.by_handle = _by_handle
 
-from agent import task_progress  # noqa: E402
+from agent.threads import task_progress  # noqa: E402
 _long = "python3 -c \"print('a', 'b')\"\n" + "x" * 500
 check("任务卡拿得到完整命令", task_progress.full_command({"tool": "sandbox_exec", "input": str({"command": _long})}), _long)
 check("截断过的旧记录不冒充完整", task_progress.full_command({"tool": "sandbox_exec", "input": "{'command': 'ab…"}), None)
 
 # ---- info 弹窗：从容器里读出的原文 → 端口、挂载、套接字
-from agent import arch_info  # noqa: E402
+from agent.api import arch_info  # noqa: E402
 _live = arch_info.parse_live(
     "/dev/nbd0 /export/home ext4 rw 0 0\n@@\n  sl local rem st\n"
     "   0: 00000000:2133 00000000:0000 0A 0\n   1: 0B00007F:9F99 00000000:0000 0A 0\n"

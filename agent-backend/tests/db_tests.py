@@ -13,8 +13,15 @@ DSN = os.environ["TEST_DATABASE_URL"]
 assert "127.0.0.1" in DSN, "只许对着本地一次性库跑"
 os.environ.update(DATABASE_URL=DSN, SUBAGENT_BASE_URL="http://127.0.0.1:9", AGENT_LOOP_EVENTS_FILE=os.devnull)
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import arch_status, child_reports, computes, conversations, db, forks, grants, lg_client, mailbox, maintenance, routines, runctx, schema, subconversations, tasks, vmops, vmprovider  # noqa: E402
+from agent.api import arch_status
+from agent.background import routines
+from agent.clients import lg_client
+from agent.common import db, runctx, schema
+from agent.compute import computes, forks, vmops, vmprovider
+from agent.policy import grants
 from agent.policy import approval  # noqa: E402
+from agent.subagents import child_reports, mailbox, subconversations
+from agent.threads import conversations, maintenance, tasks  # noqa: E402
 
 BAD = 0
 

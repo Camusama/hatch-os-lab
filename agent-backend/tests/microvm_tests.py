@@ -16,8 +16,10 @@ sys.path.insert(0, str(ROOT / "agent-backend/src"))
 os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://secret@127.0.0.1:9/x")
 import e2b  # noqa: E402
 
-from agent import cells, computes, files_client, forks, subagents, vm_microvm, vmops, vmprovider  # noqa: E402
+from agent.compute import cells, computes, forks, vm_microvm, vmops, vmprovider
 from agent.policy import approval, card_rules  # noqa: E402
+from agent.storage import files_client
+from agent.subagents import runner as subagents  # noqa: E402
 from agent.tools import files as file_tools  # noqa: E402
 
 BAD = 0

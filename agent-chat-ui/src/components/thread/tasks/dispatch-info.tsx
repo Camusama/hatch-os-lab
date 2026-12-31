@@ -1,7 +1,7 @@
 import { loadDispatchInfo } from "@/lib/api/hub";
 import { InfoDialog, InfoPart, useLiveInfo } from "../info-dialog";
 
-/** 「任务」标题旁的 info 弹窗。文案和数字都来自后端 agent/dispatch_info.py。 */
+/** 「任务」标题旁的 info 弹窗。文案和数字都来自后端 agent/api/dispatch_info.py。 */
 export function DispatchInfo() {
   return (
     <InfoDialog

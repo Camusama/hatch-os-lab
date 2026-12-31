@@ -3,20 +3,24 @@
 - 环境变量 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL 齐全时是真模型；
 - 缺任何一项时退回规则演示图，保证随时能跑。
 
-业务都在别处：工具 tools/，审批与决策 policy/，子对话 subagents.py，例行任务 routines.py，
+业务都在别处：工具 tools/，审批与决策 policy/，子对话 subagents/runner.py，例行任务 routines.py，
 协调器 warden.py，动 VM 的统一入口 vmops.py，提示词 prompts.py。进程入口是 server.py。
 """
 import functools
 import os
 
-from agent import dispatch, engines, loop_settings, mcp_tools, prompts, runctx, subagents
+from agent import prompts
+from agent.common import runctx
+from agent.nodes import engines, loop_settings
 from agent.policy import gate
+from agent.subagents import dispatch, runner as subagents
+from agent.tools import mcp_tools
 from agent.tools.registry import TOOLS
 
 
 def _build_llm(base_url: str, api_key: str, model: str):
     if loop_settings.agent_loop() == "omb":
-        from agent import loop_omb
+        from agent.nodes import loop_omb
         return loop_omb.build_llm(base_url, api_key, model)   # 显式 timeout / max_retries
     from langchain_openai import ChatOpenAI
     return ChatOpenAI(base_url=base_url, api_key=api_key, model=model)

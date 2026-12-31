@@ -17,7 +17,7 @@ from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
 from langgraph.graph import START, MessagesState, StateGraph  # noqa: E402
 from langgraph.types import Command, interrupt  # noqa: E402
 
-from agent import call_order, loop_omb, toolcall_loop  # noqa: E402
+from agent.nodes import call_order, loop_omb, toolcall_loop  # noqa: E402
 from agent.tools import registry, spec  # noqa: E402,F401
 
 BAD, BOX, ASKED = 0, {"v": "旧"}, []

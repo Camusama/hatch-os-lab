@@ -19,7 +19,7 @@
 │ 休眠策略、检查点语义编排。只调 provider 接口，代码里不出现   │
 │ docker / compose / fly 字样（验收方法见文末）。              │
 ├─────────────────────────────────────────────────────────────┤
-│ provider 层  agent-backend/src/agent/vmprovider.py          │
+│ provider 层  agent-backend/src/agent/compute/vmprovider.py          │
 │ 真正消费 VM 的一层，可插拔、二选一。VM 细节（CLI 语法、      │
 │ docker 参数、compose 服务名、检查点编号格式）只许出现在这层，│
 │ 不得漏到接口以上：runtime 只拿不透明的 cell 名与检查点 id。  │
@@ -134,7 +134,7 @@ Sprites provider：
   只适合小文件与验收级数据量。大文件应走对象存储（R2/livedisk 那条
   线），不要经 provider 搬。本地 provider 同理受守护进程输出截断
   约束，分块后可用但同样不是为大文件设计的。
-- **授权与审计**：每次动 VM 都先过 `agent/vmops.py`：范围 → 等级 → 批文 → 写 `vm_audit` → 交给 provider，
+- **授权与审计**：每次动 VM 都先过 `agent/compute/vmops.py`：范围 → 等级 → 批文 → 写 `vm_audit` → 交给 provider，
   查不到或记不下就不执行，换哪个后端都一样（2026-12-28）。本地 exec 之后还会再过一次 sentinel，
   那是执行面自己的一道；云端不经 sentinel，但上面那步不会少。
 - **网络**：sprite 自带公网 URL（info 实测：url_settings 为

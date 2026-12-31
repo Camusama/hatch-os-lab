@@ -1,7 +1,7 @@
 """主 agent 的系统提示词。改了措辞要按 docs/acceptance-battery.md 加跑 B16、B18 的模型检查。"""
 import os
 
-from agent import dispatch
+from agent.subagents import dispatch
 
 
 def _mcp_prompt(mcp):

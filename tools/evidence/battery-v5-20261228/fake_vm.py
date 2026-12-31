@@ -3,7 +3,7 @@
 
 
 def install(output) -> None:
-    from agent import cells, forks, vmops
+    from agent.compute import cells, forks, vmops
     from agent.policy import gate
     result = lambda *a, **k: {"output": output(), "exit": 0, "ms": 40}
     gate.exec_gate = lambda *a, **k: None

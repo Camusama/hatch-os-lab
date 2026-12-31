@@ -15,7 +15,7 @@ from langchain_core.messages import AIMessage, HumanMessage  # noqa: E402
 from langchain_openai.chat_models.base import _convert_message_to_dict  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from agent import attachments, compaction, engines  # noqa: E402
+from agent.nodes import attachments, compaction, engines  # noqa: E402
 
 BAD = 0
 

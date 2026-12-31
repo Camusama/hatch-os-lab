@@ -7,11 +7,14 @@ import asyncio
 import contextlib
 import os
 
-from agent import loop_callbacks, message_queue, schema, warden
-from agent.auth import AuthMiddleware
-from agent.api import build_app
-from agent.card_decisions import DecideOnce
+from agent.api.auth import AuthMiddleware
+from agent.api.hub import build_app
+from agent.background import warden
+from agent.common import schema
 from agent.graph import build_graph
+from agent.nodes import loop_callbacks
+from agent.policy.card_decisions import DecideOnce
+from agent.threads import message_queue
 
 
 @contextlib.asynccontextmanager

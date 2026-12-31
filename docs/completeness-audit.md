@@ -146,7 +146,7 @@ agent 行为」的范围里；我们的前端 + 语音管道是等价的
 三项已实现并在 localhost:3080 上点过，证据与逐步记录在
 `tools/evidence/engine-deny-pace-20261227/RECORD.md`。本节只写事实，不下“完成”结论。
 
-- **可插拔引擎**：`agent/engines.py`。接口 = name / label / capabilities / build()；两个实现
+- **可插拔引擎**：`agent/nodes/engines.py`。接口 = name / label / capabilities / build()；两个实现
   `langgraph`（原有）与 `toolcall`（手写 StateGraph，bind_tools + Send 逐个工具调用，约 100 行）。
   `AGENT_ENGINE` 在进程启动时读，**换引擎 = 重启编排副本**，没有运行时热切换。
   `/hub/engine` 与设置页显示当前引擎、能力声明、切换方式。两者的工具都在装配时套上同一道闸门，
@@ -157,7 +157,7 @@ agent 行为」的范围里；我们的前端 + 语音管道是等价的
   超限返回 `exhausted:true`，模型收尾向用户说明。账本是**进程内、按线程**的，副本重启或中断续跑会清零；
   `set_thread_level` 只能改严，放宽只能在界面操作（2026-12-28 封死）。
   详见 docs/deny-fallback.md（含与 OpenMausBot 的对照）。
-- **三档 pace**：`agent/pace.py`。busy 250ms / parked 10s / idle 1h（`PACE_*` 可配），规则：有在跑的子对话或
+- **三档 pace**：`agent/background/pace.py`。busy 250ms / parked 10s / idle 1h（`PACE_*` 可配），规则：有在跑的子对话或
   30 秒内有活动 → busy；否则有线程挂在审批卡 → parked；否则 idle。新活动经 PG NOTIFY 唤醒协调器，
   idle→busy 实测在约 1 秒内（轮询粒度 1 秒，不是精确测量）。当前档位、切换原因、各档间隔在设置页和 `/hub/pace`。
   **要点/限制**：协调器仍只有选举出的一个副本在跑；“parked”按 24 小时内处于 interrupted 的线程算（更老的视作遗弃）；

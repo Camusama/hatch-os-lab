@@ -20,7 +20,9 @@ from langchain_core.tools import tool  # noqa: E402
 from langgraph.types import interrupt  # noqa: E402
 
 import lg_fake  # noqa: E402
-from agent import conversations, engines, lg_client, loop_callbacks, stopping  # noqa: E402
+from agent.clients import lg_client
+from agent.nodes import engines, loop_callbacks
+from agent.threads import conversations, stopping  # noqa: E402
 
 BAD = 0
 

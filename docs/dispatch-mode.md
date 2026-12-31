@@ -1,8 +1,8 @@
 # 派单模式：主对话只协调，活派给子对话（2026-12-27）
 
 对照 OpenMausBot 的「协调者」设置（取证与出处见
-`tools/evidence/dispatch-mode-20261227/REPORT.md`）。实现：`agent-backend/src/agent/dispatch.py`、
-`spawning.py`（派出、续单）、`subagents.py`（跑和盯）、`child_reports.py`（送回、唤醒）、
+`tools/evidence/dispatch-mode-20261227/REPORT.md`）。实现：`agent-backend/src/agent/subagents/dispatch.py`、
+`spawning.py`（派出、续单）、`runner.py`（跑和盯）、`child_reports.py`（送回、唤醒）、
 `mailbox.py`（两边的信箱）、`child_questions.py`（提问与答复）、
 `tasks.py` 与 `task_progress.py`（登记、面板审批、进度）、`agent-chat-ui/src/components/thread/`。
 

@@ -26,9 +26,9 @@ from langchain_core.tools import tool  # noqa: E402
 from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
 from langgraph.errors import GraphRecursionError  # noqa: E402
 
-from agent import loop_events as ev  # noqa: E402
-from agent import compaction as C, loop_omb as L  # noqa: E402
-from agent.loop_settings import SETTINGS  # noqa: E402
+from agent.common import loop_events as ev  # noqa: E402
+from agent.nodes import compaction as C, loop_omb as L  # noqa: E402
+from agent.nodes.loop_settings import SETTINGS  # noqa: E402
 
 L.profile.note = lambda _conf: None   # 人设和记忆在 recovery_tests.py 里测，这里不去读真的
 
@@ -265,7 +265,7 @@ def o7_interrupted_is_recorded():
         if engine == "langgraph":
             app = L.build_agent(model, [needs_approval], "s", checkpointer=MemorySaver())
         else:
-            from agent.toolcall_loop import ToolCallLoop
+            from agent.nodes.toolcall_loop import ToolCallLoop
             app = ToolCallLoop(model, [needs_approval], "s").compile(engine)
             app.checkpointer = MemorySaver()
         app.invoke({"messages": [("user", "办件事")]}, cfg(tid))

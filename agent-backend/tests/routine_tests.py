@@ -7,7 +7,10 @@ import sys
 import urllib.error
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from agent import db, home_client, lg_client, routines as g, runctx  # noqa: E402
+from agent.background import routines as g
+from agent.clients import lg_client
+from agent.common import db, runctx
+from agent.storage import home_client  # noqa: E402
 
 BAD = 0
 

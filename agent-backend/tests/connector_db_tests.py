@@ -19,7 +19,11 @@ WS = pathlib.Path(tempfile.mkdtemp()).resolve()
 os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, HATCH_WORKSPACE=str(WS), INTERNAL_API_TOKEN="inside")
 import uvicorn  # noqa: E402
 
-from agent import api, auth, db, grants, link_rules as rules, links, runctx, vm_connector, vmops, vmprovider  # noqa: E402
+from agent.api import hub as api, auth
+from agent.common import db, runctx
+from agent.compute import vm_connector, vmops, vmprovider
+from agent.connector import link_rules as rules, links
+from agent.policy import grants  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("hatch_connector", ROOT / "connector" / "hatch_connector.py")
 hc = importlib.util.module_from_spec(spec)

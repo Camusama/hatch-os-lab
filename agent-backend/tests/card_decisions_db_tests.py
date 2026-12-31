@@ -21,7 +21,10 @@ from starlette.responses import JSONResponse  # noqa: E402
 from starlette.routing import Route  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
-from agent import card_decisions, conversations, db, lg_client, tasks  # noqa: E402
+from agent.clients import lg_client
+from agent.common import db
+from agent.policy import card_decisions
+from agent.threads import conversations, tasks  # noqa: E402
 
 BAD = 0
 

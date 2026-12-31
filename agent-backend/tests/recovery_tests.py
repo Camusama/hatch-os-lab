@@ -14,7 +14,10 @@ os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # noqa: E402
 
-from agent import cells, file_points, files_client, home_client, home_skills, profile, quiet_turn, recovery, runctx, vm_local  # noqa: E402
+from agent.common import runctx
+from agent.compute import cells, recovery, vm_local
+from agent.nodes import profile, quiet_turn
+from agent.storage import file_points, files_client, home_client, home_skills  # noqa: E402
 from agent.tools import sandbox as sandbox_tools  # noqa: E402
 
 BAD = 0

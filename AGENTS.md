@@ -33,6 +33,7 @@
 ## 环境地图（代码里看不出来的部分）
 
 - 运行目录：Mac 上 ~/hatch-os-lab（根 lab + agent-backend/ + agent-chat-ui/ 三部分同仓）。
+- Agent 层的代码按文件夹分工（2026-12-30 起，照 LangGraph 官方的分法），哪个管什么、一句话进来依次经过哪些文件，见 agent-backend/README.md。新文件放进对应的文件夹，不要堆在最外层。
 - **三台 Colima 各住一摊，任何 docker 命令必须显式写 DOCKER_HOST 或 COLIMA_HOME，一条不许裸跑**（裸跑打错 context 出过撕裂事故）：~/.colima-hatch 只住本项目 12 个容器；/Volumes/Homelab/colima 只住主人 homelab（**不属于本项目，不许碰**）；~/.colima 已退役。
 - 入口：前端主实例 localhost:3080（唯一验收入口）、验证副本 :3081、后端 :2024。隧道 replica.896324.xyz 只能看渲染（页面接口指向本机 localhost，外部浏览器操作不了）。
 - Sprites/Fly 凭据：用本机已登录的 flyctl（~/.fly/bin）取令牌写进后端配置；不要向主人索要 token，令牌不进仓库、不进报告。

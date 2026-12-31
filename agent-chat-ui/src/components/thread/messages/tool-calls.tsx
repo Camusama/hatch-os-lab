@@ -133,7 +133,7 @@ function ToolCallCard({
   );
 }
 
-/** 后端 agent/recovery.py 接在结果后面的那段说明 → 给人看的一句；没断过是空串 */
+/** 后端 agent/compute/recovery.py 接在结果后面的那段说明 → 给人看的一句；没断过是空串 */
 function cutNotice(text: string): string {
   const cut = /\[机器(中途断了|换过一台)：/.exec(text);
   if (!cut) return "";

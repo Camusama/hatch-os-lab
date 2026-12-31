@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """VM provider 层验收：只经 provider 接口（agent.vmprovider）操作 cell，
-不直接碰 docker / compose / 云端接口——与上层（agent/vmops.py）调用 provider 的是同一条路径。
+不直接碰 docker / compose / 云端接口——与上层（agent/compute/vmops.py）调用 provider 的是同一条路径。
 
 模式：
   sprites       VM_BACKEND=sprites 全流程：建机 → exec → 写/读文件 →
                 停机/启动验持久 → 检查点/恢复验 → 停机下恢复 →
                 fork 验独立 → 销毁零残留。每步计时。会产生云费用。要先在 agent-backend/.env 填 SPRITES_TOKEN。
-  graph-sprites 经 agent/vmops.py 走主链路（授权 → 审计 → provider）：
+  graph-sprites 经 agent/compute/vmops.py 走主链路（授权 → 审计 → provider）：
                 执行、技能、建检查点、恢复，证明接线真的通到 provider。
   local         默认后端冒烟：probe/exec/文件分块进出/检查点建+列/
                 fork 建+销，证明本地行为不变。
@@ -75,7 +75,7 @@ def use_sprites(purpose):
     main = f"hatch-vp-{purpose}-{uuid.uuid4().hex[:6]}"
     os.environ["VM_BACKEND"] = "sprites"
     os.environ["SPRITES_MAIN_CELL"] = main
-    from agent import vmprovider
+    from agent.compute import vmprovider
     return vmprovider.get_provider(), main
 
 
@@ -120,7 +120,7 @@ def drill_sprites():
 
 
 def check_dispatch(p):
-    from agent import vmprovider
+    from agent.compute import vmprovider
     expect(p.name == "sprites", "provider 不是 sprites")
     expect(vmprovider.provider_for("peer-bob").name == "local",
            "sprites 模式下 peer cell 应落回本地 provider")
@@ -254,7 +254,7 @@ def nothing_left(p, main, fork):
 def drill_vmops():
     load_env()
     p, main = use_sprites("graph")
-    from agent import vmops
+    from agent.compute import vmops
     print(f"# graph-sprites drill — main={main}")
     p.create(MAIN)
     try:
@@ -307,7 +307,7 @@ def vmops_restore(vmops, checkpoint):
 def drill_local():
     load_env()
     os.environ.pop("VM_BACKEND", None)
-    from agent import vmprovider
+    from agent.compute import vmprovider
     p = vmprovider.provider_for(MAIN)
     print(f"# local drill — provider={p.name}")
     expect(p.name == "local", "默认 provider 不是 local")
@@ -362,7 +362,7 @@ def local_checkpoint_listed(p, checkpoint):
 def local_fork(p, fork_id, handle):
     p.fork(MAIN, handle)
     expect(handle in p.list_cells(), "容器没起来")
-    # 未登记的 fork 被 sentinel 拒绝路由：机器活归 provider，登记与路由归 agent/forks.py
+    # 未登记的 fork 被 sentinel 拒绝路由：机器活归 provider，登记与路由归 agent/compute/forks.py
     result = p.exec(handle, "echo fork-ok")
     expect("error" in result and "not available" in str(result), f"未登记 fork 不该被路由，却返回了：{result}")
     p.destroy_fork(handle)

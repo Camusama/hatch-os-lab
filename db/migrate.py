@@ -6,7 +6,7 @@
 
 连接串取 DATABASE_URL，其次 SENTINEL_PG_DSN（在 sentinel 容器里跑时），再其次 agent-backend/.env。
 规矩：发布过的文件不许再改（会核对内容哈希），要改结构就加一个新序号的文件。
-服务运行时只核对版本（src/agent/schema.py），不建表。
+服务运行时只核对版本（src/agent/common/schema.py），不建表。
 """
 import hashlib
 import os

@@ -43,10 +43,14 @@ os.environ["HOME_API_URL"] = f"http://127.0.0.1:{srv.server_port}"
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull   # 别把模拟动作写进真的事件日志
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from agent import cells, db, deny_ledger as L, edge_client, forks, runctx, tasks as H  # noqa: E402
+from agent.clients import edge_client
+from agent.common import db, runctx
+from agent.compute import cells, forks
+from agent.policy import deny_ledger as L
 from agent.policy import decisions as D  # noqa: E402
-from agent.tools import files as G, forks as TF, peers as P, registry  # noqa: E402,F401
 from agent.policy import gate  # noqa: E402
+from agent.threads import tasks as H  # noqa: E402
+from agent.tools import files as G, forks as TF, peers as P, registry  # noqa: E402,F401
 
 BAD = 0
 

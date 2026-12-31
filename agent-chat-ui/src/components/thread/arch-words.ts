@@ -9,7 +9,7 @@ type Machine = {
   error?: string | null;
   last_wake?: { ready_s?: number } | null;
 };
-/** 这条对话最近一次机器断开又接上；字段见后端 agent/recovery.py */
+/** 这条对话最近一次机器断开又接上；字段见后端 agent/compute/recovery.py */
 export type Cut = {
   at: string;
   env: string;
