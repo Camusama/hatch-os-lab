@@ -7,6 +7,14 @@
 - 各家的差别用属性和 files_apart 这类方法说明，Agent 不看它叫什么名字。
 """
 import re
+import uuid
+from collections.abc import Callable
+
+STOPPED = "用户点了停止，命令已经停下"
+
+
+def new_run_id() -> str:
+    return uuid.uuid4().hex
 
 
 class VMProvider:
@@ -41,9 +49,18 @@ class VMProvider:
         return None
 
     # -- 命令 --
-    def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15) -> dict:
+    # run_id 是这条命令的编号，由 Agent 给（字母数字）：同一个编号只跑一次，停也按它停；不给就随便起一个。
+    # tell(文字) 边跑边告诉说了什么，两路合在一起，只管给人看，不保证全。
+    # 和机器的连接断了，命令照跑，这里接上去听到它结束；机器没了才算断（结果里 lost=True）。
+    def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15,
+             run_id: str = "", tell: Callable[[str], None] | None = None) -> dict:
         """→ {exit, output, stdout, stderr, truncated, timed_out, ms}，没跑成多一个 error。
-        output 是两路合在一起的；到时限真的停掉。session 只有 HatchOS VM 认，另外两家每条命令独立。"""
+        output 是两路合在一起的；到时限连它起的程序一起停掉。session 只有 HatchOS VM 认，另外两家每条命令独立。"""
+        raise NotImplementedError
+
+    def stop_command(self, cell: str, run_id: str) -> bool:
+        """停掉正在跑的那条，连它起的程序一起；还没跑起来的，以后也不会跑。返回是不是真停了（已经跑完的是 False）。
+        不会为了停它去叫醒机器。"""
         raise NotImplementedError
 
     # -- 脚本型技能 --
@@ -53,7 +70,8 @@ class VMProvider:
     def save_skill(self, cell: str, name: str, content: str) -> dict:
         raise NotImplementedError
 
-    def run_skill(self, cell: str, name: str, args: str = "", timeout: int = 15) -> dict:
+    def run_skill(self, cell: str, name: str, args: str = "", timeout: int = 15,
+                  run_id: str = "", tell: Callable[[str], None] | None = None) -> dict:
         raise NotImplementedError
 
     # -- 文件和留底 --

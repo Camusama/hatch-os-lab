@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import threading
@@ -123,5 +124,43 @@ check("会话超时同样写明", (res["over"][1]["timed_out"], "part" in res["o
 r = R.clip(R.run_command("yes 甲 | head -20000; echo 要紧的 >&2", "s1", 10))
 check("太长就截断并写明；短的那一路原样", (r["truncated"], len(r["stdout"]) < 9000, r["stderr"]) == (True, True, "要紧的\n"))
 check("没截断也写明", R.clip(R.run_command("echo 1"))["truncated"] is False)
+
+# 按编号跑：接着听、停
+runs = sandbox.runs
+
+
+def begin(run_id, cmd, session=None, timeout=20):
+    return runs.start(run_id, lambda heard: R.run_command(cmd, session, timeout, heard=heard))
+
+
+def alive(marker):
+    return subprocess.run(["pgrep", "-f", marker], capture_output=True).returncode == 0
+
+
+run = begin("r1", "for i in 1 2 3; do echo 第$i; sleep 0.4; done", "s3")
+heard, at, last = "", 0, {"running": True}
+while last["running"]:
+    last = run.tell(at, 5)
+    heard, at = heard + last["more"], last["at"]
+check("分几趟听：一句不漏也不重，收口标记不漏出来，最后带上结果", (heard, last["exit"], last["stdout"]) == ("第1\n第2\n第3\n", 0, "第1\n第2\n第3\n"))
+check("同一个编号再来：不重跑，是接着听", begin("r1", "echo 不该出现").tell(0, 5)["stdout"] == last["stdout"])
+R.run_command("sleep 31.7 & echo $!", "s4", 5)
+run = begin("r2", "echo 起; sleep 32.7 & sleep 32.8", "s4")
+time.sleep(0.6)
+t0 = time.time()
+check("停会话里的命令：它起的一起停，以前留在后台的不动",
+      (runs.stop("r2"), run.result["error"], run.result["stdout"], alive("sleep 32.[78]"), alive("sleep 31.7"), time.time() - t0 < 3) == (True, R.STOPPED, "起\n", False, True, True))
+subprocess.run(["pkill", "-f", "sleep 31.7"])
+check("停过的会话接着能用", R.run_command("echo ok", "s4", 5)["stdout"] == "ok\n")
+run = begin("r3", "trap '' TERM; echo 起; while :; do sleep 0.1; done")
+time.sleep(0.6)
+check("不理会客气话的：强停", (runs.stop("r3"), run.result["stdout"]) == (True, "起\n"))
+check("已经跑完的：不说是我们停的", runs.stop("r1") is False)
+check("还没跑起来就停：以后也不会跑", (runs.stop("r4"), begin("r4", "echo x > r4.txt").tell(0, 1)["error"], pathlib.Path("r4.txt").exists()) == (True, R.STOPPED, False))
+R.run_command("sleep 33.7 & sleep 33.8", "s5", 1)
+check("到时限也连它起的一起停", not alive("sleep 33.[78]"))
+r = R.run_command("sleep 34.7 & echo ok", None, 5)
+check("自己结束的：留在后台的不动，也不用等它", (r["stdout"], alive("sleep 34.7")) == ("ok\n", True))
+subprocess.run(["pkill", "-f", "sleep 34.7"])
 print("失败", BAD)
 sys.exit(bool(BAD))

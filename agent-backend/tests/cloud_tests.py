@@ -22,6 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "agent-backend" / "src"))
 TMP = pathlib.Path(tempfile.mkdtemp()).resolve()
 os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://secret@127.0.0.1:9/x", SPRITES_TOKEN="")
+from integrations import provider, rented
 from integrations.sprites import sprites_client
 from agent.compute import computes, forks, providers, vmops
 from integrations.sprites import shell, vm  # noqa: E402
@@ -52,6 +53,8 @@ for tool in ("chown", "mountpoint"):
     (TMP / "bin" / tool).write_text("#!/bin/sh\nexit 0\n")
     (TMP / "bin" / tool).chmod(0o755)
 shell.WORKDIR = "/@w"
+shutil.copy(ROOT / "services/runner/hatch_run.py", TMP / "bin/hatch-run")   # 真的跑它
+(TMP / "bin/hatch-run").chmod(0o755)
 
 
 class Files:
@@ -135,7 +138,7 @@ class Cloud(http.server.BaseHTTPRequestHandler):
         if name not in boxes:
             return self.reply(404, {"error": {"code": "not_found", "message": "no", "details": {}, "request_id": None}})
         box = boxes[name]
-        moved = {"/@w": str(box["dir"]), "/run/hatch": f"{TMP}/run", "/var/cache/hatch": f"{TMP}/cache"}   # 别真碰这台电脑的这些地方
+        moved = {rented._RUN_PATH: f"{TMP}/bin/hatch-run", "/@w": str(box["dir"]), "/workspace": str(box["dir"]), "/run/hatch": f"{TMP}/run", "/var/cache/hatch": f"{TMP}/cache"}   # 别真碰这台电脑的这些地方
         real = lambda text: functools.reduce(lambda t, d: t.replace(d, moved[d]), moved, text)  # noqa: E731
         if self.command == "DELETE":
             del boxes[name]
@@ -162,7 +165,7 @@ class Cloud(http.server.BaseHTTPRequestHandler):
                     return self.reply(200, {"type": "stdout", "data": said}, {"type": "exec", "exit_status": int(missing)})
             try:
                 p = subprocess.run([sys.executable if a == "python3" else real(a) for a in body["argv"]], cwd=real(body["dir"]), capture_output=True,
-                                   text=True, timeout=body["timeout_ms"] / 1000, env={"PATH": f"{TMP}/bin:/usr/bin:/bin", "HOME": str(box["dir"])})
+                                   text=True, timeout=body["timeout_ms"] / 1000, env={"PATH": f"{TMP}/bin:/usr/bin:/bin", "HOME": str(box["dir"]), "HATCH_RUNS": f"{TMP}/runs"})
             except subprocess.TimeoutExpired as exc:
                 return self.reply(200, {"type": "exec_status"}, {"type": "stdout", "data": (exc.stdout or b"").decode()},
                                   {"type": "error", "error": {"code": "exec_timeout", "message": "killed", "details": {}, "request_id": None}})
@@ -246,11 +249,29 @@ check("输出太长：截断并写明", (len(r["stdout"]), r["truncated"]), (800
 check("超过单个参数上限的命令改走脚本文件", P.exec("sandbox", "echo start #" + "x" * 9000)["stdout"], "start\n")
 faults["exec"] = (200, {"type": "exec_status"}, {"type": "stdout", "data": "half"}, {"type": "error", "error": {"code": "exec_stream_lost", "message": "", "details": {}, "request_id": None}})
 calls.clear()
-r = shell.run("hatch-sbx-main", ["true"], 5)
-check("断线：说结果不明，不重跑", (r["exit"], "没有重跑" in r["error"], len(calls)), (None, True, 1))
+check("断线：说是断了，这一层不重跑", (raises(lambda: shell.ask("hatch-sbx-main", ["true"])), len(calls)), ("Cut: 和 Sprites 的连接断了", 1))
 faults["exec"] = (403, {"error": {"code": "sprite_spend_limit_reached", "message": "x", "details": {}, "request_id": None}})
-check("到花费上限：照实说", "花费上限" in raises(lambda: shell.run("hatch-sbx-main", ["true"], 5)))
+check("到花费上限：照实说", "花费上限" in raises(lambda: shell.ask("hatch-sbx-main", ["true"])))
 faults.clear()
+real_talk, asked = P._talk, []
+
+
+def short_line(box, argv, timeout, hear):
+    """第一次只等 1 秒就断。"""
+    asked.append(argv[1])
+    return real_talk(box, argv, 1 if len(asked) == 1 else timeout, hear)
+
+
+P._talk = short_line
+r = P.exec("sandbox", "echo x >> once; for i in 1 2 3 4; do echo $i; sleep 0.5; done")
+check("断线后命令照跑，接上去听完，一句不漏也不重", (r["stdout"], r["exit"], asked, (box["dir"] / "once").read_text()), ("1\n2\n3\n4\n", 0, ["go", "hear"], "x\n"))
+P._talk = real_talk
+stopped = {}
+going = threading.Thread(target=lambda: stopped.update(P.exec("sandbox", "echo go; sleep 5; echo never > late2", run_id="r9")))
+going.start()
+time.sleep(1)
+check("停：命令真的停下", (P.stop_command("sandbox", "r9"), going.join(), stopped["error"], stopped["stdout"], (box["dir"] / "late2").exists()),
+      (True, None, provider.STOPPED, "go\n", False))
 
 # ---- 3 睡与醒
 check("运行中", P.state("sandbox"), "running")
@@ -356,15 +377,15 @@ check("恢复：内容回来，后建的没了", (back["restored"], P.exec("sand
 P.stop("sandbox")
 check("睡着时恢复：先叫醒再恢复", P.restore("sandbox", v["id"])["restored"], v["id"])
 P._ready.clear()
-runs, plain = [], shell.run
+runs, plain = [], shell.talk
 def flaky(*a, **k):
     runs.append(a[1])
     if len(runs) == 1:
         raise sprites_client.SpritesError(503, "sprite_unavailable", "")
     return plain(*a, **k)
-shell.run = flaky
+shell.talk = flaky
 check("刚建好回 503：只重试准备那一句，用户的命令只跑一次", (P.exec("sandbox", "echo once")["stdout"], sum("echo once" in str(r) for r in runs)), ("once\n", 1))
-shell.run = plain
+shell.talk = plain
 check("恢复不存在的编号：报错，不当成功", "no such checkpoint" in raises(lambda: P.restore("sandbox", "1798800099999-abcdef")))
 h = P.fork("sandbox", P.fork_handle("fork-12345678"))
 P.exec(h, "rm 清单")

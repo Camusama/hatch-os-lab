@@ -5,15 +5,18 @@
   _id(box)              它的编号
   _root(box, 命令, 秒)  用 root 跑一句，出错就抛 → 输出
   _put(box, 路径, 内容) 用 root 写一个小文件
-  _command(box, …)      跑用户的命令 → 结果字典，不管文件
+  _talk(box, argv, …)   用跑命令的账号跑一句，边跑边把 stdout 交出来 → (退出码, stderr)；连接断了抛 Cut
+  _argv(box, 命令)      用户的命令 → argv
   _gone(box)            机器是不是真没了
   _before_mount(box)    挂之前这家特有的准备（装挂载工具、放行 R2）
 
 两家的接口都不能传个参数就把桶挂上，官方的办法也是在机器里跑一条挂载命令；这里用 services/r2mount/hatch_fs.py。
 - 机器只拿到一份临时凭证：只能碰这一个目录，到点作废。R2 的主密钥不进机器。
 - 每条命令跑完等改动都传到 R2 才算完；没传完会在结果里说。命令开始前，外面改过文件的先让机器重新列目录。
+- 命令由机器里的 services/runner/hatch_run.py 看着跑：连接断了接着听，要停也找它。
 - 看、改、留版本都直接找 R2（files_client），不用开机器。
 """
+import hashlib
 import json
 import logging
 import pathlib
@@ -22,13 +25,19 @@ import time
 import urllib.parse
 import uuid
 
-from integrations.provider import VMProvider
+from integrations.heard import Cut, Heard
+from integrations.provider import VMProvider, new_run_id
 from integrations.r2 import files_client
 from integrations.r2.r2_mount import FLUSH_S, R2Mount
 
 _log = logging.getLogger(__name__)
-_FS_TOOL = pathlib.Path(__file__).resolve().parents[3] / "services/r2mount/hatch_fs.py"
+_SERVICES = pathlib.Path(__file__).resolve().parents[3] / "services"
+_FS_TOOL = (_SERVICES / "r2mount/hatch_fs.py").read_text()
 _FS_PATH = "/usr/local/sbin/hatch-fs"
+_RUN_TOOL = (_SERVICES / "runner/hatch_run.py").read_text()
+_RUN_PATH = "/usr/local/bin/hatch-run-" + hashlib.sha256(_RUN_TOOL.encode()).hexdigest()[:8]   # 改了就是新的一份，不和旧的混
+_SLACK_S = 15               # 让机器里先到时限
+_REJOIN_S = 60              # 连接断了，命令到时限之后最多再试这么久
 _RUN = "/run/hatch"         # 只有 root 进得去：临时凭证和 rclone 的控制口都在里面
 _DIR_CACHE_S = 30           # 目录列表缓存几秒。平时靠 refresh 看到外面的改动，这是兜底；调短了 git 这类要翻很多文件夹的会很慢
 CREDENTIAL_S = 12 * 3600
@@ -39,6 +48,10 @@ GUARD = "mountpoint -q /workspace || { echo '" + NOT_MOUNTED + "' >&2; exit 97; 
 # 与 services/egressgate/app.py 的默认白名单同一份，测试守着
 EGRESS_ALLOW = ("wttr.in,api.frankfurter.app,api.frankfurter.dev,huggingface.co,*.huggingface.co,"
                 "pypi.org,files.pythonhosted.org,deb.debian.org,registry.npmjs.org")
+
+
+class NotStarted(RuntimeError):
+    """机器没准备好（工作文件夹没挂上、hatch-run 不在），命令没有跑。"""
 
 
 def plain(exc: Exception) -> str:
@@ -53,6 +66,7 @@ class RentedVM(VMProvider):
     def __init__(self):
         self._mount = R2Mount(files_client.AREAS[self.AREA])
         self._good_until: dict[str, float] = {}   # 机器编号 → 挂载凭证的到期时间
+        self._can_run: set[str] = set()           # 已经放好 hatch-run 的机器
         self._replaced = False                    # 上次那台在外面没了，现在这台是新建的，还没说过
 
     @property
@@ -88,7 +102,7 @@ class RentedVM(VMProvider):
         letter = f"{_RUN}/given-{uuid.uuid4().hex[:8]}.json"
         self._root(box, f"install -d -m700 {_RUN}")
         self._before_mount(box)
-        self._put(box, _FS_PATH, _FS_TOOL.read_text())
+        self._put(box, _FS_PATH, _FS_TOOL)
         self._put(box, letter, json.dumps(given))
         self._root(box, f"chmod 755 {_FS_PATH} && {_FS_PATH} mount {letter}")
         self._good_until[name] = given["expires_at"]
@@ -104,6 +118,7 @@ class RentedVM(VMProvider):
     def _forget(self, box) -> None:
         """这台没了，下次重新找。"""
         self._good_until.pop(self._id(box), None)
+        self._can_run.discard(self._id(box))
 
     def _settle(self, box) -> None:
         """停机、留底之前：挂着的先传完。"""
@@ -111,20 +126,23 @@ class RentedVM(VMProvider):
             self._mount.flush(self._tool(box))
 
     # -- 命令 --
-    def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15) -> dict:
+    def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15,
+             run_id: str = "", tell=None) -> dict:
         """session 不起作用：每条命令独立，cwd 和变量不保留。"""
-        r = self._exec_once(cell, cmd, timeout)
-        if r["exit"] == 97 and NOT_MOUNTED in r["stderr"]:   # 目录没挂上，命令没有跑：挂好再来
+        run_id = run_id or new_run_id()
+        try:
+            return self._exec_once(cell, cmd, timeout, run_id, tell)
+        except NotStarted:   # 重新准备好再来
             self._good_until.clear()
-            r = self._exec_once(cell, cmd, timeout)
-        return r
+            self._can_run.clear()
+            return self._exec_once(cell, cmd, timeout, run_id, tell)
 
-    def _exec_once(self, cell: str, cmd: str, timeout: int) -> dict:
+    def _exec_once(self, cell: str, cmd: str, timeout: int, run_id: str, tell) -> dict:
         box = self._open(cell, timeout + FLUSH_S)
         self._make_ready(box)
         self._mount.see_outside_changes(self._tool(box))
         replaced, self._replaced = self._replaced, False
-        r = self._command(box, cmd, timeout)
+        r = self._command(box, cmd, timeout, run_id, tell)
         gone = bool(r.get("error")) and self._gone(box)
         unsaved = "" if gone else self._unsaved(box)
         if gone or unsaved and self._gone(box):
@@ -133,6 +151,44 @@ class RentedVM(VMProvider):
         elif unsaved:
             r["error"] = "；".join(p for p in (r.get("error"), unsaved) if p)
         return {**r, "replaced": True} if replaced else r
+
+    def _runner(self, box) -> str:
+        """机器里看着命令跑的那个程序，没有就放一份。"""
+        if self._id(box) not in self._can_run:
+            if "no" in self._root(box, f"[ -x {_RUN_PATH} ] || echo no"):
+                self._put(box, _RUN_PATH, _RUN_TOOL)
+                self._root(box, f"chmod 755 {_RUN_PATH}")
+            self._can_run.add(self._id(box))
+        return _RUN_PATH
+
+    def _command(self, box, cmd: str, timeout: int, run_id: str, tell) -> dict:
+        """跑一条，听到它结束。连接断了就接着听，不重跑；机器没了、或一直连不上，就说没听到结果。"""
+        runner, argv, heard, t0 = self._runner(box), self._argv(box, cmd), Heard(tell), time.monotonic()
+        ask, problem = ["go", run_id, str(timeout), *argv], ""
+        while not heard.end:
+            try:
+                code, err = self._talk(box, [runner, *ask], timeout + _SLACK_S, heard.feed)
+                if code == 97 and NOT_MOUNTED in err or code == 127:   # 127：盘退回过以前，hatch-run 不在了
+                    raise NotStarted(err.strip()[-200:])
+                if not heard.end:
+                    problem = f"命令没跑起来：{err.strip()[-200:] or f'exit {code}'}"
+                    break
+            except Cut as exc:
+                problem = f"{plain(exc)}。命令可能跑过也可能没有，没有重跑"
+                if heard.end or time.monotonic() - t0 > timeout + _REJOIN_S or self._gone(box):
+                    break
+                _log.warning("和 %s 的连接断了，接着听：%s", self.name, plain(exc))
+                time.sleep(1)
+                heard.reconnected()
+                ask = ["hear", run_id, str(heard.at["out"]), str(heard.at["err"])]
+        return heard.result(timeout, int((time.monotonic() - t0) * 1000), problem)
+
+    def stop_command(self, cell: str, run_id: str) -> bool:
+        if not self.is_up(cell):
+            return False
+        box, heard = self._open(cell, _SLACK_S), Heard(None)
+        self._talk(box, [self._runner(box), "stop", run_id], _SLACK_S, heard.feed)
+        return (heard.end or {}).get("end") == "stopped"
 
     # -- 脚本型技能：也在用户目录里，看和存不用开机 --
     SKILLS_DIR = ".hatch-skills"
@@ -156,7 +212,8 @@ class RentedVM(VMProvider):
         self.area.write(f"{self.SKILLS_DIR}/{name}", content)
         return {"saved": name}
 
-    def run_skill(self, cell: str, name: str, args: str = "", timeout: int = 15) -> dict:
+    def run_skill(self, cell: str, name: str, args: str = "", timeout: int = 15,
+                  run_id: str = "", tell=None) -> dict:
         self._check_skill_name(name)
         have = {s["name"] for s in self.skills(cell)}
         name = name if name in have else name + ".py"
@@ -164,7 +221,7 @@ class RentedVM(VMProvider):
             return {"error": f"no such skill: {name}"}
         run = "python3 -P" if name.endswith(".py") else "sh"
         # args 按 shell 参数串解释，和 HatchOS VM 一样：能调技能的人本来就能直接跑命令
-        return self.exec(cell, f"{run} ~/{self.SKILLS_DIR}/{name} {args}", timeout=timeout)
+        return self.exec(cell, f"{run} ~/{self.SKILLS_DIR}/{name} {args}", timeout=timeout, run_id=run_id, tell=tell)
 
     # -- 留底：和文件在一起，不用开机 --
     def files_apart(self, cell: str) -> bool:

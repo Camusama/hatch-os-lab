@@ -11,6 +11,7 @@ import logging
 import os
 import time
 
+from integrations.provider import new_run_id
 from integrations.rented import EGRESS_ALLOW, GUARD, RentedVM
 from integrations.sprites import shell
 from integrations.sprites import sprites_client as api
@@ -141,14 +142,14 @@ class SpritesVM(RentedVM):
             self._allow(cell)
         for wait in (1, 3, 0):   # 刚建好的机器偶尔先回 503。这一句重复跑没有副作用才重试，用户的命令不重试
             try:
-                r = shell.run(name, ["sh", "-c", f"mountpoint -q {shell.WORKDIR} || {{ mkdir -p {shell.WORKDIR} && chown sprite {shell.WORKDIR}; }}"], 30, user="root", dir_="/")
+                code, _, err = shell.ask(name, ["sh", "-c", f"mountpoint -q {shell.WORKDIR} || {{ mkdir -p {shell.WORKDIR} && chown sprite {shell.WORKDIR}; }}"], "root", 30)
                 break
             except api.SpritesError as exc:
                 if exc.status != 503 or not wait:
                     raise
                 time.sleep(wait)
-        if r["exit"] != 0:
-            raise RuntimeError(f"Sprites 机器的工作文件夹没建成：{r['stderr'][:200]}")
+        if code != 0:
+            raise RuntimeError(f"Sprites 机器的工作文件夹没建成：{err[:200]}")
         self._ready[name] = time.monotonic()
 
     def start(self, cell: str) -> str | None:
@@ -174,6 +175,7 @@ class SpritesVM(RentedVM):
 
     def destroy(self, cell: str) -> str | None:
         self._ready.pop(self.resolve(cell), None)
+        self._can_run.discard(self.resolve(cell))
         try:
             api.call("DELETE", api.sprite(self.resolve(cell)), timeout=60)
         except RuntimeError as exc:
@@ -190,6 +192,7 @@ class SpritesVM(RentedVM):
                 raise
             self._replaced = self.resolve(cell) in self._good_until   # 刚才还在用的那台没了
             self._good_until.pop(self.resolve(cell), None)
+            self._can_run.discard(self.resolve(cell))
             self.create(cell)   # 主机器第一次用时才建；复制出来的没了就是没了
         return self.resolve(cell)
 
@@ -210,7 +213,7 @@ class SpritesVM(RentedVM):
         self._root(box, f"mv {draft} {path} && chmod 600 {path}")
 
     def _before_mount(self, box: str) -> None:
-        if shell.run(box, ["sh", "-c", _HAS_TOOLS], 30, user="root", dir_="/")["exit"] == 0:
+        if shell.ask(box, ["sh", "-c", _HAS_TOOLS], "root", 30)[0] == 0:
             return
         self._allow("sandbox", *_TOOLS_FROM)
         try:
@@ -220,37 +223,35 @@ class SpritesVM(RentedVM):
 
     def _gone(self, box: str) -> bool:
         try:
-            return self.info("sandbox", timeout=5) is None
+            return self.info(box, timeout=5) is None
         except RuntimeError as exc:
             _log.warning("没问到 Sprites 那台机器还在不在：%s", exc)
             return False
 
-    def _command(self, box: str, cmd: str, timeout: int) -> dict:
-        argv = ["sh", "-c", GUARD.replace("/workspace", shell.WORKDIR) + '"$@"', "hatch", *shell.bash(box, cmd)]
-        r = shell.run(box, argv, timeout, dir_="/")
-        r.pop("raw")
-        return r
+    def _argv(self, box: str, cmd: str) -> list[str]:
+        return shell.bash(box, cmd)
 
-    def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15) -> dict:
+    def _talk(self, box: str, argv: list[str], timeout: int, hear) -> tuple[int, str]:
+        """主机器的 /workspace 要挂着才跑；复制出来的在自己盘上，进去就行。"""
+        go = GUARD if box == self._main else f"cd {shell.WORKDIR} && exec "
+        return shell.talk(box, ["sh", "-c", go + '"$@"', "hatch", *argv], timeout, hear)
+
+    def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15,
+             run_id: str = "", tell=None) -> dict:
+        run_id = run_id or new_run_id()
+        if not self.files_apart(cell):   # 复制出来的：没有要挂、要传的文件，没了就是没了
+            return self._command(self._open(cell, timeout), cmd, timeout, run_id, tell)
         try:
-            return self._exec(cell, cmd, timeout)
+            return super().exec(cell, cmd, session, timeout, run_id, tell)
         except api.SpritesError as exc:
             if exc.status != 404:
                 raise
-            self._ready.pop(self.resolve(cell), None)   # 机器在外面被删了，命令没跑过
-            if not self.files_apart(cell):
-                raise
-            return self._exec(cell, cmd, timeout)       # 主机器会另建一台再来；复制出来的没了就是没了
+            self._ready.pop(self.resolve(cell), None)   # 机器在外面被删了，命令没跑过：另建一台再来
+            return super().exec(cell, cmd, session, timeout, run_id, tell)
 
-    def _exec(self, cell: str, cmd: str, timeout: int) -> dict:
-        """主机器的工作文件夹在 R2；复制出来的在它自己盘上，直接跑。"""
-        if self.files_apart(cell):
-            return super().exec(cell, cmd, timeout=timeout)
-        self._check(cell)
-        name = self.resolve(cell)
-        r = shell.run(name, shell.bash(name, cmd), timeout)
-        r.pop("raw")
-        return r
+    def _forget(self, box: str) -> None:
+        super()._forget(box)
+        self._ready.pop(box, None)
 
     # -- 复制出来的那几台：文件和技能在它自己盘上 --
     def skills(self, cell: str) -> list[dict]:
@@ -288,6 +289,7 @@ class SpritesVM(RentedVM):
         if machine:
             api.drain(api.stream("POST", api.sprite(name, "/restore"), {"id": machine}, timeout=300), "restore")
             self._ready.pop(name, None)
+            self._can_run.discard(name)
             self._root(name, _FRESH)
         return self.area.restore_checkpoint(checkpoint_id)
 

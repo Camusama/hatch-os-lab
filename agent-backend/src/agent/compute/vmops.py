@@ -88,11 +88,12 @@ def _call(action: str, env: str, payload: dict, fn, changes_files: bool = False)
         return {"error": str(exc)[:300]}
 
 
-def execute(env: str, cmd: str, session: str | None, timeout: int = approval.COMMAND_DEFAULT_S) -> dict:
+def execute(env: str, cmd: str, session: str | None, timeout: int = approval.COMMAND_DEFAULT_S, **live) -> dict:
+    """live：run_id 和 tell，见 integrations/provider.py 的 exec。"""
     asked = {"cmd": cmd, "timeout": timeout}
     limit = approval.command_timeout(asked)
     return _call("sandbox_exec", env, asked,
-                 lambda p, c: recovery.carry_on(env, p, c, p.exec(c, cmd, session=session, timeout=limit), cmd), changes_files=True)
+                 lambda p, c: recovery.carry_on(env, p, c, p.exec(c, cmd, session=session, timeout=limit, **live), cmd), changes_files=True)
 
 
 def skills(env: str = "main") -> dict:
@@ -104,9 +105,14 @@ def save_skill(name: str, content: str, env: str = "main") -> dict:
                  lambda p, c: p.save_skill(c, name, content), changes_files=True)
 
 
-def run_skill(env: str, name: str, args: str) -> dict:
+def stop_command(env: str, run_id: str) -> dict:
+    """停掉一条正在跑的命令。{"stopped": 是不是真停了}"""
+    return _call("sandbox_stop", env, {"run_id": run_id}, lambda p, c: {"stopped": p.stop_command(c, run_id)})
+
+
+def run_skill(env: str, name: str, args: str, **live) -> dict:
     return _call("sandbox_skill_run", env, {"name": name, "args": args},
-                 lambda p, c: recovery.carry_on(env, p, c, p.run_skill(c, name, args), f"{name} {args}".strip()), changes_files=True)
+                 lambda p, c: recovery.carry_on(env, p, c, p.run_skill(c, name, args, **live), f"{name} {args}".strip()), changes_files=True)
 
 
 def checkpoints(env: str = "main") -> dict:

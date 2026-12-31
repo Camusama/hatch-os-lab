@@ -61,7 +61,7 @@ class ToolCallLoop:
         if tool is None:
             return f"没有名为 {call['name']} 的工具。"
         try:
-            return tool.invoke(call.get("args") or {}, config)
+            return tool.invoke({"name": call["name"], "args": call.get("args") or {}, "id": call["id"], "type": "tool_call"}, config).content
         except GraphBubbleUp:   # 审批 interrupt 必须原样冒泡
             raise
         except Exception as exc:

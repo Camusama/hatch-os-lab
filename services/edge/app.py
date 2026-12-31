@@ -29,7 +29,8 @@ SANDBOX_READS = {f"/sandbox/{what}": f"sandbox_{what}"
                  for what in ("skills", "journal", "sessions", "processes")}
 SANDBOX_WRITES = {"/sandbox/exec": "sandbox_exec",
                   "/sandbox/skills": "sandbox_skill_save",
-                  "/sandbox/skills/run": "sandbox_skill_run"}
+                  "/sandbox/skills/run": "sandbox_skill_run",
+                  "/sandbox/output": "sandbox_output", "/sandbox/stop": "sandbox_stop"}
 
 
 def token_matches(given, expected):

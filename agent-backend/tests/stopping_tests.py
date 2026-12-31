@@ -21,6 +21,7 @@ from langgraph.types import interrupt  # noqa: E402
 
 import lg_fake  # noqa: E402
 from integrations import lg_client
+from agent.compute import live
 from agent.nodes import engines, loop_callbacks
 from agent.threads import conversations, stopping  # noqa: E402
 
@@ -115,6 +116,24 @@ check("不是界面上的对话 → 404，没写明哪一轮 → 400，都不去
       (stopping.stop("x", RUN)[1], stopping.stop("t1", "")[1], stopping.stop("t1", "../../threads/x" + "a" * 21)[1], len(cancels)),
       (404, 400, 400, n))
 
+# ---- 正在机器里跑的命令也一起停
+asked = []
+real_stop, live.vmops.stop_command = live.vmops.stop_command, lambda env, run_id: asked.append((env, run_id)) or {"stopped": env != "cloud"}
+real_where, live.computes.where = live.computes.where, lambda tid, sub_id, env: env
+CALLS = [{"id": "c1", "name": "sandbox_exec", "args": {"command": "x"}}, {"id": "c2", "name": "run_skill", "args": {"env": "cloud"}},
+         {"id": "c3", "name": "write_file", "args": {}}]
+check("只停在机器里跑命令的那几次，返回确实停下的", (live.stop_all("t1", CALLS), sorted(asked)),
+      ({"c1"}, sorted([("main", live.run_id("t1", "c1")), ("cloud", live.run_id("t1", "c2"))])))
+check("编号每条对话、每次调用各不相同，机器里认得", (live.run_id("t1", "c1") != live.run_id("t2", "c1"), live.run_id("t1", "c1").isalnum()), (True, True))
+live.vmops.stop_command = lambda env, run_id: {"error": "连不上"}
+check("没停成：不说停下了", live.stop_all("t1", CALLS), set())
+live.vmops.stop_command, live.computes.where = real_stop, real_where
+sent = []
+real_post, lg_client.post = lg_client.post, lambda path, body, **k: sent.append([m["content"] for m in body["values"]["messages"]])
+stopping.close_unanswered("t1", {"values": {"messages": [{"type": "ai", "tool_calls": CALLS[:2]}]}}, stopping.STOPPED_NOTE, {"c1"})
+check("命令确实停下的，和不确定的，说法不同", sent, [[stopping.COMMAND_STOPPED_NOTE, stopping.STOPPED_NOTE]])
+lg_client.post = real_post
+
 
 def broken(*a, **k):
     raise OSError("写不进")
@@ -123,7 +142,7 @@ def broken(*a, **k):
 stopping.time = type("T", (), {"sleep": staticmethod(lambda s: None)})
 stopping.close_unanswered = broken
 answer[0] = STOPPED
-check("停了但没收拾成：仍然如实说停了", stopping.stop("t1", RUN), ({"stopped": True}, 200))
+check("停了但没收拾成：仍然如实说停了，机器里的命令不敢说", stopping.stop("t1", RUN), ({"stopped": True, "command_unsure": True}, 200))
 
 # ---- 一轮结束，不管怎么结束，都通知别的页面；连库不占事件循环
 where = []

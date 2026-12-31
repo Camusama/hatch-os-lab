@@ -100,15 +100,15 @@ export async function ensureConversation(
   }
 }
 
-/** 停下正在跑的那一轮，后台确认停了才返回。false = 它已经自己结束了；没停成会抛错。 */
-export const stopReply = async (tid: string, runId: string) =>
-  (
-    await api<{ stopped: boolean }>(`hub/conversations/${seg(tid)}/stop`, {
-      method: "POST",
-      body: { run_id: runId },
-      timeoutMs: 30000,
-    })
-  ).stopped;
+/**
+ * 停下正在跑的那一轮，后台确认停了才返回；没停成会抛错。
+ * stopped=false：它已经自己结束了。command_unsure：机器里那条命令停没停不确定。
+ */
+export const stopReply = (tid: string, runId: string) =>
+  api<{ stopped: boolean; command_unsure?: boolean }>(
+    `hub/conversations/${seg(tid)}/stop`,
+    { method: "POST", body: { run_id: runId }, timeoutMs: 45000 },
+  );
 
 export const messageDebug = <T>(
   tid: string,

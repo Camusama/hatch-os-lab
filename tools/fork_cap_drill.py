@@ -43,7 +43,7 @@ def fork(name):
 
 
 def run_in(fork_id, cmd):
-    return tools["sandbox_exec"].invoke({"command": cmd, "env": fork_id})
+    return tools["sandbox_exec"].invoke({"name": "sandbox_exec", "args": {"command": cmd, "env": fork_id}, "id": "", "type": "tool_call"}).content
 
 
 def drop(fork_id):

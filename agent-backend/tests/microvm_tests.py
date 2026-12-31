@@ -7,6 +7,7 @@ import ast
 import json
 import os
 import pathlib
+import shlex
 import sys
 import time
 import types
@@ -17,7 +18,7 @@ os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://
 import e2b  # noqa: E402
 
 from agent.compute import cells, computes, forks, providers, vmops
-from integrations import rented
+from integrations import provider, rented
 from integrations.e2b import vm
 from agent.policy import approval, card_rules  # noqa: E402
 from integrations.r2 import files_client
@@ -93,17 +94,21 @@ class FakeSandbox:
             if what == "mount":
                 guest["until"] = time.time() + 12 * 3600
             return types.SimpleNamespace(stdout={"ready": str(int(guest["until"])), "flush": json.dumps(guest)}.get(what, ""))
-        log.append(("cmd", cmd, user, k["shell"]))
-        if answer.get("dies"):
-            boxes.clear()
-            on_stdout(answer["out"])
-            raise e2b.TimeoutException("The sandbox was not found")
-        if answer.get("raise"):
-            raise answer["raise"]
-        on_stdout(answer["out"])
-        on_stderr(answer["err"])
-        if answer["code"]:
-            raise e2b.CommandExitException(stdout="", stderr="", exit_code=answer["code"], error=None)
+        what, *rest = shlex.split(cmd.removeprefix(rented.GUARD))[1:]   # hatch-run go / hear / stop
+        log.append(("cmd" if what == "go" else what, rest, user))
+        if answer.get("unready"):   # 命令没有跑起来
+            code, err = answer["unready"]
+            on_stderr(err)
+            raise e2b.CommandExitException(stdout="", stderr=err, exit_code=code, error=None)
+        said = [{"out": answer["out"], "at": len(answer["out"].encode())}, {"err": answer["err"], "at": len(answer["err"].encode())}]
+        lines = [json.dumps(line) for line in said if "" not in line.values()]
+        if what == "go" and answer.get("cut"):   # 断在半行
+            answer["cut"]()
+            on_stdout("登录脚本的闲话\n" + "\n".join(lines) + '\n{"out": "断在')
+            raise e2b.TimeoutException("reset")
+        end = {"end": answer.get("end", "exit"), "code": answer["code"], "cut": False}
+        for piece in ("\n".join(lines if what == "go" else [])[:9], "\n".join(lines if what == "go" else [])[9:] + "\n", json.dumps(end) + "\n"):
+            on_stdout(piece)   # 一行会分几段到
         return types.SimpleNamespace(exit_code=0)
 
 
@@ -169,7 +174,7 @@ gate = ast.parse((ROOT / "services/egressgate/app.py").read_text())
 listed = next(n.value for n in ast.walk(gate) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.count(",") > 3 and "pypi.org" in n.value)
 check("和 HatchOS VM 用同一份白名单", set(listed.replace(" ", "").split(",")), set(rented.EGRESS_ALLOW.split(",")))
 check("先挂上再跑，跑完等传完", [s for s in steps() if s in ("mount", "cmd", "flush")], ["mount", "cmd", "flush"])
-check("用户的命令不是 root 跑的，时限交给机器里的 timeout", [(e[2], e[3][-1]) for e in log if e[0] == "cmd"], [("user", "15")])
+check("用户的命令不是 root 跑的，时限交给机器里看着它的那个程序", [(e[2], e[1][1:]) for e in log if e[0] == "cmd"], [("user", ["15", "bash", "-lc", "echo hi"])])
 check("凭证只写进 root 才进得去的地方", {(e[1], e[2]) for e in log if e[0] == "write" and "TEMP" in e[3]}, {("/run/hatch/given", "root")})
 check("结果的样子和别的端一样", (r["exit"], r["output"], r["timed_out"], r["truncated"], "error" in r), (0, "ok\n", False, False, False))
 run()
@@ -194,18 +199,39 @@ check("退出码和报错原样给", (r["exit"], r["stderr"], "error" in r), (7,
 answer.update(code=0, err="", out="x" * 9000)
 r = run()
 check("太长就截断并说明", (len(r["stdout"]), r["truncated"]), (8000, True))
-answer.update(out="", **{"raise": e2b.TimeoutException("t")})
+answer.update(out="", code=None, end="timeout")
 r = run(timeout=3)
 check("到时限", (r["exit"], r["timed_out"], r["error"]), (None, True, "timeout after 3s"))
-answer["raise"] = ConnectionError("reset")
-check("跑到一半断了：不重跑，说明可能跑过", ("没有重跑" in run()["error"], steps().count("cmd")), (True, 1))
-del answer["raise"]
+answer.update(out="前半\n", code=0, end="exit", cut=lambda: None)
+heard = []
+log.clear()
+r = P.exec("sandbox", "ls", run_id="r1", tell=heard.append)
+check("连接断在半路：不重跑，从听到的地方接着听", (r["exit"], r["stdout"], "error" in r, heard, [e[:2] for e in log if e[0] in ("cmd", "hear")]),
+      (0, "前半\n", False, ["前半\n"], [("cmd", ["r1", "15", "bash", "-lc", "ls"]), ("hear", ["r1", "7", "0"])]))
+answer["end"] = "lost"
+r = run()
+check("看着它的程序也没了：说结果不明，不重跑", ("没有重跑" in r["error"], steps().count("cmd")), (True, 1))
+answer["end"] = "unknown"
+check("断在命令送到之前：说没有跑", "命令没有跑" in run()["error"])
+del answer["cut"]
+answer["end"] = "stopped"
+check("停：只停这一条，说停下了", (P.stop_command("sandbox", "r1"), [e[1] for e in log if e[0] == "stop"], run()["error"]), (True, [["r1"]], provider.STOPPED))
+answer["end"] = "exit"
+check("已经跑完的：不说是我们停的", P.stop_command("sandbox", "r1"), False)
+P.stop("sandbox")
+check("机器睡着：不为了停一条命令叫醒它", (log.clear(), P.stop_command("sandbox", "r1"), steps(), P.state("sandbox")), (None, False, [], "sleeping"))
 guest["left"] = 2
 check("没传完就说没传完，不当成功", "还有 2 个文件没传完" in run()["error"])
 guest["left"] = 0
-answer.update(code=97, err=rented.NOT_MOUNTED)
-run()
-check("目录没挂上：命令没跑过，才敢挂好再来一次", steps().count("cmd"), 2)
+for unready in ((97, rented.NOT_MOUNTED), (127, "not found")):
+    answer["unready"] = unready
+    try:
+        run()
+        tried = 0
+    except rented.NotStarted:
+        tried = steps().count("cmd")
+    check(f"机器没准备好（{unready[1][:9]}）：命令没跑过，才敢准备好再来一次", tried, 2)
+del answer["unready"]
 answer.update(code=0, err="", out="ok\n")
 boxes.clear()
 run()
@@ -217,11 +243,11 @@ check("刚删掉的还留在名单里：不去连它，新建的那台也不扔"
 ghosts.clear()
 boxes.clear()
 check("两条命令之间换过一台：只说一次", ("replaced" in run(), "replaced" in run()), (True, False))
-answer.update(dies=True, out="1\n2\n")
+answer.update(cut=boxes.clear, out="1\n2\n")
 r = run()
 check("跑到一半机器没了：说的是断了，不冒充超时，已有输出留着，不重跑",
       (r.get("lost"), r["timed_out"], r["stdout"], r["error"], steps().count("cmd")), (True, False, "1\n2\n", "机器在命令跑到一半时没了", 1))
-del answer["dies"]
+del answer["cut"]
 answer["out"] = "ok\n"
 r = run()
 check("下一条在新的一台里跑，不再重复说断过", (r["exit"], "lost" in r, "replaced" in r), (0, False, False))

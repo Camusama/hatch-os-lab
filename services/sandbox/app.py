@@ -18,7 +18,7 @@
 scope 与审计（见 sentinel 的 /call 转发）。fork 出来的沙箱也在这张网上，
 所以守护进程只认 sentinel 来的连接，别的沙箱直连一律拒绝。
 
-本文件只装路由和技能库；命令怎么跑在 runner.py。
+本文件只装路由和技能库；命令怎么跑在 runner.py，按编号接着听和停在 runs.py。
 """
 import os
 import re
@@ -27,7 +27,9 @@ import subprocess
 import time
 from http.server import ThreadingHTTPServer
 
+import processes
 import runner
+import runs
 import software
 from httpjson import JsonHandler
 
@@ -88,7 +90,7 @@ class Handler(JsonHandler):
         elif self.path == "/sessions":
             self.send_json(200, {"sessions": runner.describe_sessions()})
         elif self.path == "/processes":
-            self.send_json(200, {"processes": runner.list_processes()})
+            self.send_json(200, {"processes": processes.everything()})
         elif self.path.startswith("/files"):
             self._list_files()
         else:
@@ -99,9 +101,15 @@ class Handler(JsonHandler):
         if self.path in ("/exec", "/skills/run"):
             software.wait_checked()
         if self.path == "/exec":
-            result = runner.run_command(data.get("cmd", ""), data.get("session"),
-                                        data.get("timeout", runner.DEFAULT_TIMEOUT_S))
-            self._send_result(data.get("cmd", ""), result)
+            cmd = data.get("cmd", "")
+            self._run(data, cmd, lambda heard: runner.run_command(
+                cmd, data.get("session"), data.get("timeout", runner.DEFAULT_TIMEOUT_S), heard=heard))
+        elif self.path == "/output":
+            run = runs.find(data.get("run_id"))
+            self.send_json(*(200, run.tell(int(data.get("at", 0)), int(data.get("timeout", 0)))) if run else
+                           (404, {"error": "no such run"}))
+        elif self.path == "/stop":
+            self.send_json(200, {"stopped": runs.stop(data.get("run_id"))})
         elif self.path == "/skills":
             self._save_skill(data)
         elif self.path == "/skills/run":
@@ -144,18 +152,27 @@ class Handler(JsonHandler):
         # -P: 脚本目录不进 sys.path，防 uuid.py 这类与标准库同名的技能自撞
         interpreter = "python3 -P" if name.endswith(".py") else "sh"
         args = data.get("args", "")
-        result = runner.run_command(f"{interpreter} {path} {args}", data.get("session"),
-                                    data.get("timeout", runner.DEFAULT_TIMEOUT_S),
-                                    label=f"skill:{name} {args}".strip())
-        self._send_result(f"{name} {args}", result)
+        self._run(data, f"{name} {args}", lambda heard: runner.run_command(
+            f"{interpreter} {path} {args}", data.get("session"), data.get("timeout", runner.DEFAULT_TIMEOUT_S),
+            label=f"skill:{name} {args}".strip(), heard=heard))
 
-    def _send_result(self, cmd, result):
-        try:
-            software.note(cmd)
-        except (OSError, ValueError, subprocess.SubprocessError) as exc:   # 命令已经跑完了，记账失败不能算它失败
-            print(f"[software] 没记上：{exc}", flush=True)
-        clipped = runner.clip(result)
-        self.send_json(200, {**clipped, "output": clipped["output"] + software.remark()})
+    def _run(self, data, cmd, work):
+        """给了 run_id：最多等 wait_s 秒就先回，没跑完的拿着编号来 /output 接着听。没给：一直等到跑完。"""
+        if not data.get("run_id"):
+            self.send_json(200, finished(cmd, work(runner.Heard())))
+            return
+        run = runs.start(data["run_id"], lambda heard: finished(cmd, work(heard)))
+        self.send_json(200, run.tell(0, float(data.get("wait_s", 1))))
+
+
+def finished(cmd, result):
+    """命令跑完之后：装过的软件记账，太长的输出截短。"""
+    try:
+        software.note(cmd)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:   # 命令已经跑完了，记账失败不能算它失败
+        print(f"[software] 没记上：{exc}", flush=True)
+    clipped = runner.clip(result)
+    return {**clipped, "output": clipped["output"] + software.remark()}
 
 
 if __name__ == "__main__":

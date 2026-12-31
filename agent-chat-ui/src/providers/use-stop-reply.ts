@@ -33,7 +33,7 @@ export function useStopReply(
     try {
       const runId = await waitForRunId(threadId);
       if (!runId) throw new Error("没有查到正在跑的是哪一轮");
-      const stopped = await stopReply(threadId, runId);
+      const end = await stopReply(threadId, runId);
       // 还停在这条对话、流也还是这一轮：断开并重读。已经换了对话或流先结束了，就别动现在这条
       if (
         latest.current.threadId === threadId &&
@@ -42,10 +42,13 @@ export function useStopReply(
         forgetRun(threadId, runId); // 先删，否则 SDK 会自己再取消一次
         await latest.current.detach();
       }
-      if (stopped)
+      if (end.stopped)
         toast.success("已停止", {
-          description:
-            "后面的步骤不会再做。停之前已经发出的命令收不回，可能照样做完；已经派出去的任务不受影响。",
+          description: `后面的步骤不会再做，${
+            end.command_unsure
+              ? "但机器里正在跑的命令没能确认停下，可能照样做完"
+              : "机器里正在跑的命令也停了"
+          }；已经派出去的任务不受影响。`,
           closeButton: true,
         });
       else toast.info("这一轮刚好已经结束，没有要停的", { closeButton: true });

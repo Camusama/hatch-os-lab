@@ -40,7 +40,7 @@ approved, authed, touched, limits = set(), [], [], []
 WS.mkdir()
 
 
-def fake_run(_cell, cmd, session=None, timeout=15):
+def fake_run(_cell, cmd, session=None, timeout=15, **_live):
     p = subprocess.run(["/bin/bash", "-c", cmd], cwd=WS, capture_output=True, text=True)
     return {"exit": p.returncode, "output": p.stdout + p.stderr, "stdout": p.stdout, "stderr": p.stderr, "ms": 1}
 
@@ -51,7 +51,7 @@ gate.effective_level = lambda: state["level"]
 gate.standing_approval = lambda sha: sha in approved
 gate.remember_approval = lambda sha, action, content, scope: (scope != "once" and approved.add(sha)) or 1
 vmops._authorize = lambda backend, action, env, payload: authed.append((backend, action, env))
-providers.hatchos = lambda: type("Box", (), {"name": "local", "files_apart": lambda s, c: False, "exec": lambda s, c, cmd, session=None, timeout=15: limits.append(timeout) or {"exit": 0, "output": "BOX", "ms": 1}})()
+providers.hatchos = lambda: type("Box", (), {"name": "local", "files_apart": lambda s, c: False, "exec": lambda s, c, cmd, session=None, timeout=15, **_live: limits.append(timeout) or {"exit": 0, "output": "BOX", "ms": 1}})()
 forks.awake = cells.touch = lambda *_a: None
 runctx.record_touch = lambda target, op, detail: touched.append((target, detail))
 exec_tool = next(t for t in TOOLS if t.name == "sandbox_exec")

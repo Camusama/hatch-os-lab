@@ -104,7 +104,7 @@ ran = []
 store = {}
 
 
-def fake_exec(cell, cmd, session=None, timeout=15):
+def fake_exec(cell, cmd, session=None, timeout=15, **_live):
     ran.append((cell, cmd))
     if "wc -c" in cmd:
         return {"exit": 0, "output": "".join(f"{len(v)} {k}\n" for k, v in store.items())}

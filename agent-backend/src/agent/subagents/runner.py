@@ -11,7 +11,7 @@ import uuid
 from agent.common import db, runctx
 from agent.policy import decisions
 from agent.subagents import child_questions, child_reports, dispatch, mailbox, subconversations, teammates
-from agent.threads import conversations
+from agent.threads import conversations, stopping
 from integrations import lg_client
 from integrations.r2 import home_client
 
@@ -94,9 +94,10 @@ def _latest_run_and_state(child_tid: str) -> tuple[dict, dict]:
         return {}, {}
 
 
-def _cancel_run(tid: str, run_id: str) -> None:
+def _cancel_run(tid: str, run_id: str, sub_id: str) -> None:
     try:
         lg_client.post(f"/threads/{tid}/runs/{run_id}/cancel?action=interrupt", {})
+        stopping.stop_commands(tid, sub_id)
     except Exception as exc:   # 多半是它刚好自己结束了
         _log.info("run %s 没有取消成：%s", run_id, exc)
 
@@ -131,7 +132,7 @@ def _watch(sub_id: str, parent_tid: str, child_tid: str, run_id: str, msg_id: st
                     progress="等你审批" if approvals else "等主对话答复" if questions else _describe_step(facts.messages))
             continue
         if facts.cancelled or facts.run_status in (*lg_client.ACTIVE_RUN, ""):
-            _cancel_run(child_tid, run_id)   # 别让没人等的 run 继续跑、占着线程
+            _cancel_run(child_tid, run_id, sub_id)   # 别让没人等的 run 继续跑、占着线程
         return *outcome, facts.run_status == "success" and not facts.cancelled and not facts.waiting
 
 

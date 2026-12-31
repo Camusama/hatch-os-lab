@@ -205,7 +205,8 @@ class Handler(JsonHandler):
         """通用受控调用：裁决 -> 记审计 -> 转发给上游。"""
         action, payload = subject["action"], data.get("payload", {})
         level, sandbox = authorize_call(caller, action, data.get("env", "main"), payload, data.get("approval"))
-        audit({**subject, "level": level, "verdict": "ALLOW"})
+        if action != "sandbox_output":   # 接着听一条命令的输出：跑它的那次已经记过，听几趟不另记
+            audit({**subject, "level": level, "verdict": "ALLOW"})
         try:
             if sandbox:
                 self.send_json(*forward.call_sandbox_action(action, sandbox, payload))

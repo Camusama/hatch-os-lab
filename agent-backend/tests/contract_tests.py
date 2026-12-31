@@ -70,7 +70,7 @@ args = {"path": "a", "content": "x", "name": "n", "command": "ls", "action": "ca
 for n in ("write_file", "save_skill", "sandbox_exec", "run_skill", "voice_agent", "restore_checkpoint",
           "create_checkpoint", "message_peer", "ask_peer", "fetch_url", "check_order"):
     t = next(t for t in g.TOOLS if t.name == n)
-    out = t.invoke({k: v for k, v in args.items() if k in t.args})
+    out = t.invoke({"name": t.name, "id": "c1", "type": "tool_call", "args": {k: v for k, v in args.items() if k in t.args}}).content
     check(f"{n} 过闸，被拦就不执行", (out, asked[-1][0]), ("拦下", n))
 from langchain_core.tools import tool  # noqa: E402
 

@@ -223,14 +223,14 @@ def t6_provider_boundary():
     forks.awake = cells.touch = lambda *a: None
     G.effective_level = lambda: "full"  # noqa: E731
     run = next(t for t in TOOLS if t.name == "sandbox_exec")
-    out = run.invoke({"command": "echo hi"})
+    out = run.invoke({"name": "sandbox_exec", "id": "c1", "type": "tool_call", "args": {"command": "echo hi"}}).content
     check("T6 INV-05 换 provider 不改上层：先授权审计，再经 provider.exec，结果形状合规",
           seen == [(fake.name, "sandbox_exec", "main")] and fake.exec_calls == [("sandbox", "echo hi", "main@")]   # 窗口按对话分开，这里没有对话
          
           and "fake-output" in out and "[exit=0 · 7ms · session=main · env=main]" in out,
           out.replace("\n", " ")[:120])
     vmops._authorize = lambda *a: "没有得到批准"
-    out = run.invoke({"command": "echo no"})
+    out = run.invoke({"name": "sandbox_exec", "id": "c2", "type": "tool_call", "args": {"command": "echo no"}}).content
     check("T6 INV-05 授权没过，provider 一次都不碰", "没有得到批准" in out and len(fake.exec_calls) == 1, out)
 
 

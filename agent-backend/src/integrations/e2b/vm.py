@@ -8,15 +8,12 @@ import os
 import shlex
 import time
 
+from integrations.heard import Cut
 from integrations.rented import EGRESS_ALLOW, GUARD, RentedVM, plain
 
 _log = logging.getLogger(__name__)
 TEMPLATE = "hatch-sandbox"  # services/microvm/build_template.py 建的，挂载要用的工具已经装在里面
-_SHELL = GUARD + "timeout -k 2 \"$1\" bash -lc \"$2\""   # 到时限真停掉
 IDLE_S = 120                # 闲置多久停机：醒来只要半秒，不用久等
-_SLACK_S = 15               # 让机器里先报超时
-MAX_OUTPUT = 8000           # 每路最多给回多少字，与另外几端一致
-_KEEP = 256 * 1024
 _ALSO_NAMED = ("cdn-lfs.huggingface.co",)   # 通配的那条要写得出具体名字才解析得了
 _ANY_IP = "1.1.1.1"         # 平台按名字转发，填哪个公网地址都行（E2B 文档「Resolving names with no DNS server」）
 
@@ -29,18 +26,6 @@ def _e2b():
 def network(r2_host: str) -> dict:
     allow = [d.strip().lower() for d in os.environ.get("E2B_EGRESS_ALLOW", EGRESS_ALLOW).split(",") if d.strip()]
     return {"allow_out": [*allow, r2_host], "deny_out": ["0.0.0.0/0"], "dns_servers": []}
-
-
-class _Kept:
-    """收一路输出，最多留 _KEEP 个字。"""
-
-    def __init__(self):
-        self.text, self.full = "", False
-
-    def add(self, part: str) -> None:
-        room = _KEEP - len(self.text)
-        self.full = self.full or len(part) > room
-        self.text += part[:max(room, 0)]
 
 
 class E2BVM(RentedVM):
@@ -103,7 +88,7 @@ class E2BVM(RentedVM):
     def _open(self, cell: str, timeout: int):
         """连上主机器，睡着的会醒，没有就建。"""
         e2b = _e2b()
-        timeout += _SLACK_S + IDLE_S
+        timeout += IDLE_S
         if self._main:
             try:
                 return e2b.Sandbox.connect(self._main, timeout=timeout, **self._key())
@@ -194,26 +179,19 @@ class E2BVM(RentedVM):
         return None
 
     # -- 命令 --
-    def _command(self, box, cmd: str, timeout: int) -> dict:
-        out, err, t0, code, problem = _Kept(), _Kept(), time.monotonic(), None, ""
+    def _argv(self, box, cmd: str) -> list[str]:
+        return ["bash", "-lc", cmd]
+
+    def _talk(self, box, argv: list[str], timeout: int, hear) -> tuple[int, str]:
+        err: list[str] = []
         try:
-            code = box.commands.run(cmd, user="user", timeout=timeout + _SLACK_S, retain_output=False,
-                                    shell=["bash", "-c", _SHELL + " # ", "hatch", str(timeout)],
-                                    on_stdout=out.add, on_stderr=err.add).exit_code
+            code = box.commands.run(GUARD + shlex.join(argv), user="user", timeout=timeout, retain_output=False,
+                                    on_stdout=hear, on_stderr=err.append).exit_code
         except _e2b().CommandExitException as exc:
             code = exc.exit_code
-        except _e2b().TimeoutException:
-            problem = f"timeout after {timeout}s"
         except Exception as exc:
-            problem = f"{plain(exc)}。命令可能跑过也可能没有，没有重跑"
-        ms = int((time.monotonic() - t0) * 1000)
-        timed_out = problem.startswith("timeout") or code in (124, 137) and ms >= timeout * 1000
-        if timed_out:
-            code, problem = None, f"timeout after {timeout}s"
-        a, b = out.text[:MAX_OUTPUT], err.text[:MAX_OUTPUT]
-        return {"exit": code, "stdout": a, "stderr": b, "output": a + b, "timed_out": timed_out, "ms": ms,
-                "truncated": out.full or err.full or len(out.text) > MAX_OUTPUT or len(err.text) > MAX_OUTPUT,
-                **({"error": problem} if problem else {})}
+            raise Cut(plain(exc)) from exc
+        return code, "".join(err)
 
     @staticmethod
     def _gone(box) -> bool:

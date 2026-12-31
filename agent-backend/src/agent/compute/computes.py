@@ -28,13 +28,22 @@ class Unavailable(Exception):
 
 def current() -> str:
     """当前 run 用哪个端。查不到就抛异常，调用方不许猜。"""
-    tid, sub_id = runctx.thread_id(), runctx.sub_id()
+    return _chosen(runctx.thread_id(), runctx.sub_id())
+
+
+def _chosen(tid: str, sub_id: str) -> str:
     if not tid:
         return DEFAULT
     with db.connect() as c:
         row = (c.execute("select provenance->>'compute' from subconversations where id=%s", (sub_id,)) if sub_id else
                c.execute("select compute from thread_compute where thread_id=%s", (tid,))).fetchone()
     return row[0] if row and row[0] else DEFAULT
+
+
+def where(tid: str, sub_id: str, env: str) -> str:
+    """那条对话里的一次调用实际在哪个环境跑，和 pin_env 当时定下的一样。"""
+    chosen = _chosen(tid, sub_id)
+    return env if env.startswith("fork-") or chosen == DEFAULT else chosen
 
 
 def _home_of(env: str) -> str | None:

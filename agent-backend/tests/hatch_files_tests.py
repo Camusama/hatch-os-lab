@@ -131,5 +131,38 @@ homelog.KEEP_BYTES = 150
 homelog.append("inbox.log", {"message_id": "c" * 60})
 check("太长就收起来另起一份，旧的还在", (len(homelog.read("inbox.log")), len(store)), (1, 2))
 
+
+# ---- 边跑边听：一趟一趟地问，断了接着听，不重跑
+docker.run, docker.running, docker.left_s, asked, said = real, True, 7 * 86400, [], []
+answers = []
+
+
+def answer(path, cell, body=None, timeout=15):
+    asked.append((path.rsplit("/", 1)[1], body.get("at")))
+    return answers.pop(0)
+
+
+P._sandbox = answer
+real_sleep, vm.time.sleep = vm.time.sleep, lambda s: None
+
+
+def told(*rows):
+    answers[:], asked[:], said[:] = rows, [], []
+    r = P.exec("sandbox", "x", run_id="r1", tell=said.append)
+    return r, list(asked), "".join(said)
+
+
+DONE = {"running": False, "more": "二", "at": 6, "exit": 0, "output": "一二"}
+check("接着听到结束，结果里不带多余的", told({"running": True, "more": "一", "at": 3}, DONE),
+      ({"exit": 0, "output": "一二"}, [("exec", None), ("output", 3)], "一二"))
+check("听到一半连接断了：从断的地方接着听", told({"running": True, "more": "一", "at": 3}, {"error": "502", "status": 502}, DONE)[1:],
+      ([("exec", None), ("output", 3), ("output", 3)], "一二"))
+check("沙箱重启过，编号没了：说断了", told({"running": True, "more": "", "at": 0}, {"error": '404 {"error": "no such run"}', "status": 404})[0]["lost"])
+check("明确不让跑：原样说，不再问", told({"error": "没批", "status": 403})[:2], ({"error": "没批", "status": 403}, [("exec", None)]))
+P.is_up = lambda cell: False
+check("沙箱不在了：说断在半路", told({"error": "连不上"})[0], {"error": "沙箱在命令跑到一半时断了", "lost": True})
+check("沙箱没开：不为了停一条命令去叫醒", (P.stop_command("sandbox", "r1"), len(asked)), (False, 1))
+vm.time.sleep = real_sleep
+
 print("\n失败", BAD)
 sys.exit(bool(BAD))

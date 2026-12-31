@@ -3,16 +3,18 @@ import json
 import time
 from typing import Annotated
 
-from langchain_core.tools import InjectedToolArg, tool
+from langchain_core.tools import InjectedToolArg, InjectedToolCallId, tool
 
 from agent.common import runctx
-from agent.compute import cells, computes, forks, vmops
+from agent.compute import cells, computes, forks, live, vmops
 from agent.policy import approval
 from agent.tools import spec
 from integrations.r2 import files_client, home_client
 
 # 在哪台机器上做由 pin 定死，不给模型填
 Where = Annotated[str, InjectedToolArg]
+# 这次调用的编号，框架填；停止、边跑边看都靠它找到这条命令
+CallId = Annotated[str, InjectedToolCallId]
 
 
 def _record_use(env: str, op: str, detail: str) -> None:
@@ -53,7 +55,8 @@ def _recovery(r: dict) -> str:
               content=lambda command, env, timeout, **_: approval.action_content(
                   "sandbox_exec", {"cmd": command, "timeout": timeout}, env or "main"),
               pin=computes.pin_env)
-def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout: int = 15, **_extra) -> str:
+def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout: int = 15,
+                 call_id: CallId = "", **_extra) -> str:
     """执行一条 shell 命令。在哪跑由这条对话现在的算力端决定，结果末尾的 env 写明是哪一端：
     main = 沙箱（默认；隔离的执行面，独立网络，碰不到密钥与家目录）；
     cloud = Sprites 云端机器（hostname 答 hatch-sbx- 开头的名字，就是它；从 /workspace 开始，每条命令独立，cwd、变量不保留；
@@ -67,7 +70,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout
     asleep = forks.awake(env)
     if asleep:
         return asleep
-    r = vmops.execute(env, command, _own_window(session), timeout)
+    r = vmops.execute(env, command, _own_window(session), timeout, **live.of_this_call(call_id))
     if "error" in r and "output" not in r:
         return f"执行失败：{r['error']}{_recovery(r)}"
     _record_use(env, "exec", command)
@@ -104,7 +107,7 @@ def _skill_args(skill_args: str, extra: dict) -> str:
 @spec.declare("write", content=lambda name, skill_args, env, **kw: approval.action_content(
     "sandbox_skill_run", {"name": name, "args": _skill_args(skill_args, kw)}, env or "main"),
               pin=computes.pin_env)
-def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> str:
+def run_skill(name: str, skill_args: str = "", env: str = "main", call_id: CallId = "", **_extra) -> str:
     """在沙箱里运行技能库中的一个技能，skill_args 是传给技能脚本的命令行参数字符串（参数名不能叫 args：LangChain 会把它改名成 v__args 导致参数丢失）。
     env 选在哪个沙箱里跑：main 是主沙箱，fork-<id> 是 fork_sandbox 建的独立沙箱
     （它有自己的一份技能库，是 fork 那一刻的副本）。"""
@@ -113,7 +116,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
     asleep = forks.awake(env)
     if asleep:
         return asleep
-    r = vmops.run_skill(env, name, skill_args)
+    r = vmops.run_skill(env, name, skill_args, **live.of_this_call(call_id))
     if "error" in r and "output" not in r:
         return f"运行失败：{r['error']}{_recovery(r)}"
     _record_use(env, "skill", f"{name} {skill_args}".strip())

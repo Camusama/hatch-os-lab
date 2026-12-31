@@ -24,9 +24,10 @@ RETRY_PAUSE_S = 0.6
 SAFETY_TIMEOUT_S, REVIEW_TIMEOUT_S = 12, 16
 DELIVER_TIMEOUT_S = 12
 
-# 会改动沙箱的动作走 POST；只读的走 GET
+# 带内容的走 POST，只看一眼的走 GET
 SANDBOX_POSTS = {"sandbox_exec": "/exec", "sandbox_skill_save": "/skills",
-                 "sandbox_skill_run": "/skills/run"}
+                 "sandbox_skill_run": "/skills/run",
+                 "sandbox_output": "/output", "sandbox_stop": "/stop"}
 SANDBOX_GETS = {"sandbox_skills": "/skills", "sandbox_files": "/files",
                 "sandbox_journal": "/journal", "sandbox_sessions": "/sessions",
                 "sandbox_processes": "/processes"}

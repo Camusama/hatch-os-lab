@@ -1,56 +1,52 @@
 """在一台 Sprites 机器里跑一条、放一个文件。只管这一下怎么调接口，不管机器建没建、文件挂没挂（那些在 vm.py）。"""
 import hashlib
-import time
 import urllib.parse
 
+from integrations.heard import Cut
 from integrations.sprites import sprites_client as api
 
 WORKDIR = "/workspace"
-MAX_OUTPUT = 8000          # 每路最多给回多少字，与另外几端一致
-_KEEP = 256 * 1024         # 收输出时每路最多留多少，免得刷屏的命令撑爆内存
+_ERR_MAX = 8000
 _ARG_MAX = 8000            # 接口每个参数最多 8192 字节，再长改用脚本文件
 _NET_SLACK_S = 45          # 叫醒加往返的余量：让云端先报超时
 
 
-def run(name: str, argv: list[str], timeout: int, user: str = "", dir_: str = "") -> dict:
-    """跑一条，收输出。连接断了不重跑：可能已经跑过了。raw 是没截断的 stdout。"""
-    body = {"argv": argv, "dir": dir_ or WORKDIR, "timeout_ms": timeout * 1000}
+def talk(name: str, argv: list[str], timeout: int, hear, user: str = "") -> tuple[int, str]:
+    """跑一条，边跑边把 stdout 交给 hear → (退出码, stderr)。没等到退出码就抛 Cut：可能已经跑过了，这里不重跑。"""
+    body = {"argv": argv, "dir": "/", "timeout_ms": timeout * 1000}
     if user:
         body["user"] = user
-    got, full = {"stdout": "", "stderr": ""}, False
-    t0 = time.monotonic()
-
-    def result(exit_=None, **more) -> dict:
-        out, err = got["stdout"][:MAX_OUTPUT], got["stderr"][:MAX_OUTPUT]
-        return {"exit": exit_, "stdout": out, "stderr": err, "output": out + err,
-                "truncated": full or any(len(text) > MAX_OUTPUT for text in got.values()),
-                "timed_out": False, "ms": int((time.monotonic() - t0) * 1000), "raw": got["stdout"], **more}
+    err = ""
     try:
         for event in api.stream("POST", api.sprite(name, "/exec"), body, timeout=timeout + _NET_SLACK_S):
-            kind = event.get("type")
-            if kind in got:
-                room = _KEEP - len(got[kind])
-                full = full or len(event.get("data", "")) > room
-                got[kind] += event.get("data", "")[:max(room, 0)]
-            elif kind == "exec":
-                return result(event.get("exit_status"))
+            if event.get("type") == "stdout":
+                hear(event.get("data", ""))
+            elif event.get("type") == "stderr":
+                err = (err + event.get("data", ""))[-_ERR_MAX:]
+            elif event.get("type") == "exec":
+                return event.get("exit_status"), err
     except api.SpritesError as exc:
-        if exc.code == "exec_timeout":
-            return result(error=f"timeout after {timeout}s", timed_out=True)
-        if exc.code == "exec_stream_lost":
-            return result(error="和 Sprites 的连接断了，命令可能跑完了也可能没有，没有重跑", lost=True)
+        if exc.code in ("exec_timeout", "exec_stream_lost"):
+            raise Cut(f"timeout after {timeout}s" if exc.code == "exec_timeout" else "和 Sprites 的连接断了") from None
         raise
     except api.Unreachable as exc:
-        return result(error=f"{exc}。命令可能跑过也可能没有，没有重跑", lost=True)
-    return result(error="Sprites 没有给出结果，命令可能跑过也可能没有，没有重跑")
+        raise Cut(str(exc)) from None
+    raise Cut("Sprites 没有给出结果")
+
+
+def ask(name: str, argv: list[str], user: str = "", timeout: int = 60) -> tuple[int, str, str]:
+    """在机器里做的小活，不给用户看 → (退出码, stdout, stderr)。"""
+    out: list[str] = []
+    code, err = talk(name, argv, timeout, out.append, user)
+    return code, "".join(out), err
 
 
 def must(name: str, argv: list[str], user: str = "", timeout: int = 60) -> str:
-    """在机器里做的小活：不给用户看，出错就抛 → 输出。"""
-    r = run(name, argv, timeout, user=user, dir_="/")
-    if r.get("error") or r["exit"] != 0:
-        raise RuntimeError(r.get("error") or r["stderr"].strip()[-300:] or f"exit {r['exit']}")
-    return r["raw"]
+    """同上，没成就抛 → 输出。"""
+    code, out, err = ask(name, argv, user, timeout)
+    if code != 0:
+        raise RuntimeError(err.strip()[-300:] or f"exit {code}")
+    return out
 
 
 def put(name: str, path: str, data: bytes) -> None:

@@ -2,13 +2,19 @@
 
 主沙箱的工作文件夹、技能库和留底不在这台机器里，在 R2：怎么挂上见 vm_files.py；看技能、存技能、留底直接读写 R2，不用叫醒它。
 复制出来的那几台各带一份自己的盘（vm_copy.py）。同伴等别的容器也归这里开和停。"""
+import logging
 import re
 import time
 
 from integrations.hatchos import docker_cli, edge_client, platform_client, vm_copy
 from integrations.hatchos.vm_files import MountedFiles
-from integrations.provider import VMProvider
+from integrations.provider import VMProvider, new_run_id
 from integrations.r2 import files_client
+
+
+_log = logging.getLogger(__name__)
+_LISTEN_S = 10    # 没有新输出时，一趟最多等多久
+_REJOIN_S = 30    # 连不上了，命令到时限之后最多再试这么久
 
 
 def _raise_if_error(r: dict) -> dict:
@@ -103,19 +109,40 @@ class HatchOSVM(VMProvider):
     def files_area(self, cell: str) -> str:
         return "sandbox"
 
-    def exec(self, cell: str, cmd: str, session: str | None = None,
-             timeout: int = 15) -> dict:
-        return self._run(cell, "/sandbox/exec", {"cmd": cmd, "session": session, "timeout": timeout}, timeout)
+    def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15,
+             run_id: str = "", tell=None) -> dict:
+        return self._run(cell, "/sandbox/exec", {"cmd": cmd, "session": session, "timeout": timeout}, run_id, tell)
 
-    def _run(self, cell: str, path: str, body: dict, timeout: int) -> dict:
+    def _run(self, cell: str, path: str, body: dict, run_id: str, tell) -> dict:
+        body = {**body, "run_id": run_id or new_run_id(), "wait_s": 1}
+
         def go() -> dict:
-            return self._ran(cell, self._sandbox(path, cell, body, timeout))
+            return self._listen(cell, self._sandbox(path, cell, body, body["timeout"]), body, tell or (lambda text: None))
         return self._files.around(go) if self.files_apart(cell) else go()
 
-    def _ran(self, cell: str, r: dict) -> dict:
-        """没拿到结果时看一眼：沙箱还开着，是别处的问题；不在了，就是跑到一半断的。"""
-        cut = "error" in r and "output" not in r and self.is_up("sandbox" if cell == "sandbox" else self._env_of(cell)) is not True
-        return {**r, "error": "沙箱在命令跑到一半时断了", "lost": True} if cut else r
+    def _listen(self, cell: str, r: dict, body: dict, tell) -> dict:
+        """一趟一趟地接着听，直到跑完。路上断了命令照跑，沙箱还开着就再来听；沙箱不在了，就是跑到一半断的。"""
+        at, until = 0, time.monotonic() + body["timeout"] + _REJOIN_S
+        while True:
+            if r.get("more"):
+                tell(r["more"])
+            at = r.get("at", at)
+            if not r.get("running") and ("running" in r or "error" not in r):
+                return {k: v for k, v in r.items() if k not in ("running", "more", "at")}
+            if "error" in r:
+                if not self._up(cell) or "no such run" in r["error"]:   # 编号没了：沙箱重新起过
+                    return {"error": "沙箱在命令跑到一半时断了", "lost": True}
+                if r.get("status", 502) != 502 or time.monotonic() > until:   # 明确说了不行，或一直连不上
+                    return r
+                _log.warning("和沙箱的连接断了，接着听：%s", r["error"][:200])
+                time.sleep(1)
+            r = self._sandbox("/sandbox/output", cell, {"run_id": body["run_id"], "at": at, "timeout": _LISTEN_S}, _LISTEN_S)
+
+    def _up(self, cell: str) -> bool:
+        return self.is_up("sandbox" if cell == "sandbox" else self._env_of(cell)) is True
+
+    def stop_command(self, cell: str, run_id: str) -> bool:
+        return self._up(cell) and _raise_if_error(self._sandbox("/sandbox/stop", cell, {"run_id": run_id}, 5)).get("stopped", False)
 
     # -- 技能库：主沙箱的直接在 R2，复制出来的由它自己的守护进程管 --
     def skills(self, cell: str) -> list[dict]:
@@ -132,8 +159,9 @@ class HatchOSVM(VMProvider):
             return {"saved": name}
         return self._sandbox("/sandbox/skills", cell, {"name": name, "content": content})
 
-    def run_skill(self, cell: str, name: str, args: str = "", timeout: int = 15) -> dict:
-        return self._run(cell, "/sandbox/skills/run", {"name": name, "args": args, "timeout": timeout}, timeout)
+    def run_skill(self, cell: str, name: str, args: str = "", timeout: int = 15,
+                  run_id: str = "", tell=None) -> dict:
+        return self._run(cell, "/sandbox/skills/run", {"name": name, "args": args, "timeout": timeout}, run_id, tell)
 
     # -- 检查点：和文件在一起，只有主沙箱有 --
     def _area(self, cell: str) -> files_client.Area:
