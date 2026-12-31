@@ -36,7 +36,7 @@ child_spawned / child_finished / run_finished`。`child_finished` 的 `echoed:tr
 ## 4. 验收中发现并修掉的问题
 
 1. **斜杠技能的参数从未传给脚本**（旧 bug，与 loop 无关）：LangChain 把参数名 `args` 改写成 `v__args`
-   （数组），`**_extra` 把它静默吞掉，所以 `/sha256 hello` 算的永远是空串。改名为 `skill_args`（ba068bd）。
+   （数组），`**_extra` 把它静默吞掉，所以 `/sha256 hello` 算的永远是空串。改名为 `skill_args`（a2610b7）。
 2. 工具异常原先会让整轮失败（`TypeError` 直接冒出）；omb 路径改成一行 ToolMessage 回给模型（O6）。
 
 ## 5. 未做 / 未验证 / 已知差距

@@ -24,7 +24,7 @@
 
 仓库简称：**go** = CoolkHz/muse-protocol-go，**cli** = nikships/muse-cli，**m4** = andrew-babo/muse4ai，
 **guard** = bytehola/muse-guardian，**sdk** = meta/muse-gadget-sdk（清单外加读，原因见 6.1）。
-「我们现在的做法」都是读本仓库 `e721d80` 得出的，做过离线验证的会写明。
+「我们现在的做法」都是读本仓库 `23bc96c` 得出的，做过离线验证的会写明。
 
 ## 二、连接与协议
 
