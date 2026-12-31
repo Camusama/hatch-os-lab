@@ -41,9 +41,11 @@ class Area:
     def url(self) -> str:
         return self._url().rstrip("/")
 
-    def _open(self, path: str, body: dict | None, timeout: float):
-        req = urllib.request.Request(self.url() + path, data=None if body is None else json.dumps(body).encode(),
-                                     headers={"Content-Type": "application/json",
+    def _open(self, path: str, body: dict | None, timeout: float, upload=None, headers: dict | None = None):
+        """body 是要发的 JSON；upload 是要原样传上去的文件（用 PUT）。"""
+        data = upload or (None if body is None else json.dumps(body).encode())
+        req = urllib.request.Request(self.url() + path, data=data, method="PUT" if upload else None,
+                                     headers={"Content-Type": "application/json", **(headers or {}),
                                               "X-Home-Token": os.environ.get("HOME_API_TOKEN", "")})
         try:
             return urllib.request.urlopen(req, timeout=timeout)
@@ -56,9 +58,9 @@ class Area:
         except OSError as e:
             raise FilesError(502, f"文件服务没有应答：{e}") from e
 
-    def call(self, path: str, body: dict | None = None, timeout: float = 15) -> dict:
+    def call(self, path: str, body: dict | None = None, timeout: float = 15, **more) -> dict:
         try:
-            with self._open(path, body, timeout) as r:
+            with self._open(path, body, timeout, **more) as r:
                 return json.loads(r.read())
         except (OSError, ValueError, http.client.HTTPException) as e:
             raise FilesError(502, f"文件服务没有应答：{e}") from e
@@ -134,12 +136,29 @@ class MountedArea(Area):
         return self.call("/changed", timeout=5)["seconds_ago"]
 
 
+class HatchOSArea(MountedArea):
+    """HatchOS VM 那处还多一样：它的家目录 ~ 在自己的盘上，每天打个包存过来。"""
+
+    def home_backups(self) -> list[dict]:
+        """新的在前：{id, created_at, sha256, size_bytes}。"""
+        return self.call("/home-backups", timeout=30)["backups"]
+
+    def save_home_backup(self, package, size: int, sha256: str) -> dict:
+        """package 是打开的文件，从头读起。"""
+        return self.call("/home-backups", timeout=1800, upload=package,
+                         headers={"Content-Length": str(size), "X-Sha256": sha256, "Content-Type": "application/gzip"})
+
+    def home_backup(self, backup_id: str):
+        """那一份的内容。返回打开的响应，调用方读完关掉。"""
+        return self._open(f"/home-backups/{_id(backup_id)}", None, 300)
+
+
 def _id(raw: str) -> str:
     return urllib.parse.quote(raw, safe="")
 
 
 home = Area(home_client.url)
-sandbox = MountedArea(lambda: os.environ.get("SANDBOX_FILES_URL", "http://localhost:18084"))
+sandbox = HatchOSArea(lambda: os.environ.get("SANDBOX_FILES_URL", "http://localhost:18084"))
 microvm = MountedArea(lambda: os.environ.get("MICROVM_FILES_URL", "http://localhost:18085"))
 cloud = MountedArea(lambda: os.environ.get("CLOUD_FILES_URL", "http://localhost:18086"))
 AREAS = {"home": home, "sandbox": sandbox, "microvm": microvm, "cloud": cloud}

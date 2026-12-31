@@ -12,6 +12,7 @@
   GET  /where                   在桶里的哪个位置，给页面上的说明用
   GET  /changed                 上次从这里改动是几秒前（跑命令前用它判断机器那边的目录缓存过期没有）
   POST /mount                   给机器挂载用的临时凭证 {ttl_s}：只能读写这一个目录，到点作废。你的文件没有这个口
+  GET/PUT /home-backups、GET /home-backups/<id>   只有 HatchOS VM 有：它的家目录 ~ 的备份，见 homebackups.py
 R2 的主密钥只在本进程里，不给出去。临时凭证的做法：
 https://developers.cloudflare.com/r2/api/s3/temporary-credentials/ 的「本地签名」。
 
@@ -41,6 +42,7 @@ if __name__ == "__main__":   # 要赶在 filesapi 读口令之前
 import objectversions
 from rules import READ_MAX
 from filesapi import FilesHandler
+from homebackups import HomeBackups, with_home_backups
 from objectfiles import FOLDER, ObjectFiles, Objects, bucket_client
 
 TTL_MAX = 7 * 24 * 3600
@@ -78,13 +80,14 @@ def temporary_credential(prefix: str, ttl_s: int, now: float | None = None) -> d
             "session_token": base64.b64encode(f"jwt/{token}".encode()).decode(), "expires_at": now + ttl_s}
 
 
+def _checkpoint(v: dict, name: str) -> dict:
+    return {"id": v["id"], "target": "home" if name == "home" else "sandbox", "name": v["label"], "files": v["files"],
+            "size_bytes": v["size_bytes"], "skipped": v["skipped"],
+            "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(v["created_at"]))}
+
+
 def make_handler(s3, bucket: str, name: str):
     area = AREAS[name]
-
-    def checkpoint(v: dict) -> dict:
-        return {"id": v["id"], "target": "home" if name == "home" else "sandbox", "name": v["label"], "files": v["files"],
-                "size_bytes": v["size_bytes"], "skipped": v["skipped"],
-                "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(v["created_at"]))}
 
     class Handler(FilesHandler):
         files = ObjectFiles(Objects(s3, bucket, area.root + "files/"), area.tops)
@@ -101,7 +104,7 @@ def make_handler(s3, bucket: str, name: str):
                 with closing(self.files.open(query.get("path", ""))["Body"]) as body:
                     return self._send(body.read(READ_MAX), "text/plain; charset=utf-8")
             if path == "/checkpoints":
-                return 200, {"checkpoints": [checkpoint(v) for v in self.versions.all(kept_only=True)]}
+                return 200, {"checkpoints": [_checkpoint(v, name) for v in self.versions.all(kept_only=True)]}
             if path.startswith("/checkpoints/") and path.endswith("/archive"):
                 return self._send(self.versions.archive(path.split("/")[2]), "application/gzip")
             return super().get(path, query)
@@ -111,7 +114,7 @@ def make_handler(s3, bucket: str, name: str):
                 if path == "/mount" and area.mountable:
                     return 200, temporary_credential(self.files.objects.prefix, max(900, min(int(data.get("ttl_s") or 0), TTL_MAX)))
                 if path == "/checkpoints":
-                    return 200, checkpoint(self.versions.capture(data.get("name") or "", keep=True))
+                    return 200, _checkpoint(self.versions.capture(data.get("name") or "", keep=True), name)
                 if path.startswith("/checkpoints/") and path.endswith("/restore"):
                     return 200, self.versions.restore(path.split("/")[2])
                 return super().post(path, data)
@@ -124,14 +127,16 @@ def make_handler(s3, bucket: str, name: str):
             self.wfile.write(data)
 
         def _send_raw(self, rel):
-            got = self.files.open(rel)
+            self._send_object(self.files.open(rel))
+
+        def _send_object(self, got: dict):
             with closing(got["Body"]) as body:
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("Content-Length", str(got["ContentLength"]))
                 self.end_headers()
                 shutil.copyfileobj(body, self.wfile)
-    return Handler
+    return with_home_backups(Handler, HomeBackups(Objects(s3, bucket, area.root + "home/"))) if name == "sandbox" else Handler
 
 
 def follow_parent():

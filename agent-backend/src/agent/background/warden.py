@@ -11,7 +11,7 @@ import uuid
 
 from agent.background import pace, routines, warden_lease
 from agent.common import db
-from agent.compute import cells, machine
+from agent.compute import cells, home_backup, machine
 from agent.subagents import child_reports, subconversations
 from agent.threads import message_queue
 from integrations import lg_client
@@ -123,14 +123,20 @@ def _coordinate(lease, holder):
         if time.monotonic() >= next_cell_check:
             next_cell_check = time.monotonic() + CELL_CHECK_S
             try:
-                machine.wake_for_outbox()
-                if machine.state() == "awake":   # 整台睡着时里面没有东西可看，更不许为了看一眼把它叫醒
-                    _wake_receivers()
-                    cell_sleep_round()
-                    machine.sleep_if_idle()
+                _look_after_machine()
             except Exception as exc:
                 _log.warning("cell 休眠检查失败：%s", exc)
         coordinator.wait(coordinator.tier or "busy", deadline)
+
+
+def _look_after_machine():
+    machine.wake_for_outbox()
+    if machine.state() != "awake":   # 整台睡着时里面没有东西可看，更不许为了看一眼把它叫醒
+        return
+    _wake_receivers()
+    cell_sleep_round()
+    if not home_backup.start_if_due():   # 正在备份就先不睡，下一轮再看
+        machine.sleep_if_idle()
 
 
 def _sweep_stalled(c):

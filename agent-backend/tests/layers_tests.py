@@ -119,7 +119,7 @@ check("对外的 HTTP 只由客户端发", sorted(
     m for m in files if imports(m) & {"urllib.request", "http.client", "requests", "httpx", "socket"}
     and not m.endswith("_client")), ["agent.subagents.decide", "integrations.fetch"])
 check("会起线程的只有这几处", sorted(m for m in files if "threading.Thread(" in text(m)),
-      ["agent.background.pace", "agent.background.warden", "agent.background.warden_lease", "agent.subagents.spawning", "agent.tools.mcp_tools"])
+      ["agent.background.pace", "agent.background.warden", "agent.background.warden_lease", "agent.compute.home_backup", "agent.subagents.spawning", "agent.tools.mcp_tools"])
 
 # ---- 每张表谁能写。加新的写入方之前先想想能不能调已有的那个
 WRITERS = {

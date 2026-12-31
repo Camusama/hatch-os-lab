@@ -12,7 +12,7 @@ import logging
 import os
 import urllib.parse
 
-from agent.compute import cells, computes, lifecycle, machine
+from agent.compute import cells, computes, home_backup, lifecycle, machine
 from integrations.hatchos import containers, edge_client, platform_client
 from integrations.r2 import files_client, home_client
 
@@ -96,7 +96,8 @@ def _groups(cs: dict) -> list[dict]:
         _group("状态：睡着也不会丢", cs, [], [
             "家目录：你的备忘、技能和文件，数据存在 Cloudflare R2。",
             "数据库：对话记录、任务、审批，用的是云上托管的数据库。",
-            "两样都不在这台 VM 里：沙箱睡着、整台睡着，都照样能读能写，也不会把它叫醒。"]),
+            f"跑命令的那间自己也有个家目录 ~，装在里面的工具、命令行的登录文件都在虚拟机的数据盘上，每天自动存一份到 R2。{home_backup.said()}",
+            "头两样都不在这台 VM 里：沙箱睡着、整台睡着，都照样能读能写，也不会把它叫醒。"]),
         _group("计算：用到才开", cs, [cells.VM], [
             f"只有 {vm} 一个。它可以单独睡、单独醒：点「HatchOS VM」那行的「休眠」或闲置满 {cells.idle_minutes():g} 分钟就停，有命令要跑再自动醒。",
             "为什么它能单独睡：没有命令要跑时，它开着也是白占内存，而记备忘、读技能用不着它。",

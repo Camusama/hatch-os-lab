@@ -29,15 +29,17 @@ def env() -> dict:
 
 
 def run(*args: str, timeout: float = 60, merge: bool = False, look: bool = False,
-        stdin: bytes | None = None) -> str:
+        stdin=None, save_to=None) -> str:
     """跑一条 docker 命令，返回 stdout（merge 时连 stderr 一起）；失败抛 RuntimeError。
-    整台 VM 睡着时先等它醒；look=True 是只看一眼的，不叫醒它，睡着就直接失败。"""
+    整台 VM 睡着时先等它醒； look=True 是只看一眼的，不叫醒它，睡着就直接失败。
+    stdin 是要喂给它的内容（bytes 或打开的文件）；save_to 是打开的文件，输出原样存进去，不返回。"""
     where = env()
     if not look and where["DOCKER_HOST"] == DEFAULT_HOST:
         platform_client.ensure_awake()
     try:
-        p = subprocess.run(["docker", *args], cwd=REPO_ROOT, env=where, timeout=timeout, input=stdin,
-                           stdout=subprocess.PIPE,
+        p = subprocess.run(["docker", *args], cwd=REPO_ROOT, env=where, timeout=timeout,
+                           **({"input": stdin} if stdin is None or isinstance(stdin, bytes) else {"stdin": stdin}),
+                           stdout=save_to or subprocess.PIPE,
                            stderr=subprocess.STDOUT if merge else subprocess.PIPE)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise RuntimeError(f"docker {args[0]}：{exc}"[:300]) from exc
