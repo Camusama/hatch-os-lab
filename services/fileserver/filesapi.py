@@ -1,4 +1,4 @@
-"""文件树的 HTTP 接口，家目录（homeapi.py）和沙箱的文件（sandboxapi.py）共用。都要 X-Home-Token。
+"""文件树的 HTTP 接口，三处文件（r2api.py）共用。都要 X-Home-Token。
 
   GET  /list /file ?path=       看目录；看一个文件（JSON：内容、哈希、是不是文本、截断没有）
   GET  /raw ?path=              整个文件原样给，用来下载
@@ -63,7 +63,7 @@ class FilesHandler(JsonHandler):
     def get(self, path, query):
         if path == "/raw":
             return self._send_raw(query.get("path", ""))
-        with self.files.lock:   # 不读到恢复换到一半的目录
+        with self.files.reading():   # 本地盘上的那份要拿锁，免得读到恢复换到一半的目录
             if path == "/list":
                 return 200, self.files.list_dir(query.get("path", ""))
             if path == "/file":

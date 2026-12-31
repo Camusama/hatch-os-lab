@@ -14,7 +14,7 @@ sys.path.insert(0, str(HERE))
 import server  # noqa: E402
 from door import PageDoor  # noqa: E402
 from relay import Service  # noqa: E402
-from vm import VM, Storage, VMError  # noqa: E402
+from vm import VM, FileService, VMError, answers  # noqa: E402
 
 SECRET = b"CANARY-9f3a-do-not-look"
 bad = 0
@@ -217,42 +217,46 @@ async def record_tests():
         check("平台层重启：不等也不叫醒各自睡下的沙箱", time.monotonic() - t0 < 1 and not box["sandbox"])
 
 
-async def storage_tests():
-    """存储那台单独看住：没开就开；开着就什么都不做；计算那台醒来前它得先在。"""
-    port, said = free_port(), []
+FILES = """import http.server, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self): self.send_response(403); self.end_headers()
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+"""
 
-    async def reply(reader, writer):
-        await reader.readline()
-        writer.write(b"HTTP/1.0 403 X\r\n\r\n")
-        writer.close()
 
-    class Host:
-        home, up = pathlib.Path(tempfile.mkdtemp()), False
-
-        async def _run(self, *argv, timeout):
-            return (0 if self.up else 1), ""
-
-        async def _must(self, *argv, timeout):
-            said.append(argv)
-            self.up = True
-            await asyncio.start_server(reply, "127.0.0.1", port)
-    host = Host()
-    store = Storage(host, {"profile": "fs", "probe": [port, "/"], "ready_timeout_s": 3}, lambda *a, **k: None)
-    try:
-        await store.ensure()
-        check("没装过：说清楚，不擅自建一台", False)
-    except VMError as exc:
-        check("没装过：说清楚，不擅自建一台", "up.sh" in str(exc) and not said)
-    (host.home / "fs").mkdir()
-    (host.home / "fs" / "colima.yaml").touch()
-    order = []
+async def files_tests():
+    """文件服务看住：没应答就起，开着什么都不做，死了再拉；计算那台醒来前它得先在。"""
+    port, said, home = free_port(), [], pathlib.Path(tempfile.mkdtemp())
+    (home / "serve.py").write_text(FILES)
+    files = FileService({"command": [sys.executable, home / "serve.py"], "probe": [port, "/"], "ready_timeout_s": 5},
+                        lambda e, **_: said.append(e), home)
+    files.command.append(str(port))
     vm = FakeVM(wake_s=0)
-    gate = server.Gate(vm, lambda e, **f: order.append((e, host.up)), store)
+    up_first = []
+    gate = server.Gate(vm, lambda e, **f: None, files)
+    real_wake = vm.wake
+
+    async def wake():
+        up_first.append(await answers(port, "/"))
+        return await real_wake()
+    vm.wake = wake
     await gate.ensure_awake("test")
-    check("叫醒计算那台之前，先把存储那台开好", said == [("colima", "start", "fs")] and host.up and vm.up)
+    check("叫醒计算那台之前，先把文件服务起好", up_first == [True] and vm.up)
+    child = files._child
     await gate.sleep(0)
-    await store.ensure()
-    check("计算那台睡下，存储那台不动", host.up and len(said) == 1 and not vm.up)
+    await files.ensure()
+    check("计算那台睡下，文件服务不动", files._child is child and child.returncode is None and not vm.up)
+    child.kill()
+    await child.wait()
+    await asyncio.gather(files.ensure(), files.ensure())
+    check("死了就再拉起来，同时来两次也只起一个", await answers(port, "/") and said == ["files_starting", "files_ready"] * 2)
+    await files._stop()
+    files.command = [sys.executable, "-c", "raise SystemExit('桶名不对')"]
+    try:
+        await files.ensure()
+        check("起不来：说清楚去哪看原因", False)
+    except VMError as exc:
+        check("起不来：说清楚去哪看原因", "files.log" in str(exc) and "桶名不对" in files.out.read_text())
 
 
 async def door_tests():
@@ -300,7 +304,7 @@ async def door_tests():
 blind_test()
 guard_tests()
 asyncio.run(door_tests())
-asyncio.run(storage_tests())
+asyncio.run(files_tests())
 asyncio.run(record_tests())
 asyncio.run(relay_tests())
 sys.exit(1 if bad else 0)

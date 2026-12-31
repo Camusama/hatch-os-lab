@@ -1,6 +1,6 @@
 # VM provider 层：三层隔离 + 底层可插拔（Sprites / 自研二选一）
 
-> 2026-12-30 补：本地沙箱的 `/workspace`、`/skills` 和留底已搬到常开的存储 VM（[storage-layer.md](storage-layer.md)）。接口多了 `files_apart(cell)`（文件不在机器里）和 `read_files(cell)`（醒来后真读一次）；建、列、退回留底都不再经过沙箱里的守护进程。下文讲 tar 快照、`services/sandbox/checkpoints.py` 的地方只适用于复制出来的沙箱和旧实现。
+> 2026-12-30 补：本地沙箱的 `/workspace`、`/skills` 和留底已搬到 R2（[storage-layer.md](storage-layer.md)）。接口多了 `files_apart(cell)`（文件不在机器里）和 `read_files(cell)`（醒来后真读一次）；建、列、退回留底都不再经过沙箱里的守护进程。下文讲 tar 快照、`services/sandbox/checkpoints.py` 的地方只适用于复制出来的沙箱和旧实现。
 
 > 2026-12-28 补：`graph.py` 已拆开，只剩装配。下文写的 `graph.py` 函数是当时的位置，现在在哪看 `agent-backend/README.md` 的文件表。
 

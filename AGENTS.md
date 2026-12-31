@@ -19,7 +19,7 @@
 ## 架构口径（定稿，旧讲法全作废）
 
 - **不要把 VM 当部署方式讲。** 按三类讲：**服务**（edge、sentinel、authd、文件服务、编排与 agent loop、host services——普通服务，容器/Pod 部署，无状态或状态外置，常驻是服务的常态）、**状态**（FS+DB 常驻层，存算解耦：计算不在照样读写）、**计算**（只有 sandbox 是 microVM 性质的按需计算，唯一睡/醒、用完释放；面板「沙箱」那行指它）。
-- **整台也会睡（2026-12-29 起）**：上面三类里住在 ~/.colima-hatch 的那些，闲够了由宿主机上的平台层整台停掉，有活再叫醒；面板「整台 VM」那行指它。文件服务住在另一台常开的小 VM 里（COLIMA_HOME=~/.colima-hatch，profile fs），整台睡下时文件照常读写。见 docs/platform-layer.md、docs/storage-layer.md。
+- **整台也会睡（2026-12-29 起）**：上面三类里住在 ~/.colima-hatch 的那些，闲够了由宿主机上的平台层整台停掉，有活再叫醒；面板「整台 VM」那行指它。文件都在 R2，文件服务是 Mac 上的一个进程，整台睡下时文件照常读写。见 docs/platform-layer.md、docs/storage-layer.md。
 - Meta 原图里的大虚线框是**信任域**（authd 划在主人这侧，是因为密钥不出信任域、平台后端看不见消息），不是部署图，不许当部署单位讲。
 
 ## 当前优先序（2026-12-29 主人定，12-30 更新）
@@ -72,9 +72,9 @@
 
 - 后端编排：LangGraph 4 个副本，前面挂 Caddy 做负载（lb_policy first），对外 :2024。副本逐个间隔启动，不许一拥而上。
 - 前端：主实例 :3080（仍是开发模式跑的）、验证副本 :3081（脚手架，可删，代码改动先落主仓库再同步过去）。
-- 容器：都在 ~/.colima-hatch 的两台 VM 里。计算 VM（default）：edge、sentinel、authd、egress-gate 等，宿主机的 18088/18082/18081 由平台层守着，转到容器映射的 170xx。存储 VM（fs）：只有文件服务，家目录走 18083、HatchOS VM 的文件走 18084，E2B 的文件（R2）走 18085，都直达，docker 套接字是 ~/.colima-hatch/fs/docker.sock。
+- 容器：都在 ~/.colima-hatch 的计算 VM（default）里：edge、sentinel、authd、egress-gate、hatch-files（把 R2 挂给沙箱）等，宿主机的 18088/18082/18081 由平台层守着，转到容器映射的 170xx。存储 VM（profile fs）2026-12-30 起停用，没删，主人同意之前不许删。
 - 容器面板 Dockge：:5002 是本项目这摊（:5001 是 homelab 的，不许碰）。5002 由平台层守着，计算 VM 睡着时打开它会自动叫醒。**坑：Dockge 里存的 compose 副本不会自动同步——在 Dockge 里点「启动」会拿旧配置重建线上容器。改完仓库里的 compose 配置，必须跑一次同步脚本再说。**
-- 文件服务：镜像 hatchos/fileserver-storage:1.0，在存储 VM 里（装和更新用 storage/up.sh，不许在计算 VM 里再起一份），特权模式跑（已记档），把 R2 上的 livedisk 卷 home-prod（512MiB）以 NFS 供出，即家目录；沙箱的 /workspace 和 /skills 是另一块限 4 GB 的盘，只在这台 Mac 上，没有离机备份。
+- 文件服务：Mac 上的一个进程（services/fileserver/r2api.py，平台层拉起来），直接读写 R2 桶 hatch-home-snapshots：家目录走 18083，HatchOS VM 的文件走 18084，E2B 的走 18085，都不叫醒 VM。沙箱的 /workspace 和 /skills 由 hatch-files 容器用临时凭证从 R2 挂上，主密钥不进沙箱。见 docs/storage-layer.md。
 - 模型调用：后端经本机 magpie 网关调模型，不要另配官方 API 直连。
 
 ### 启动与生效

@@ -8,7 +8,7 @@
 副本里口令是空缺的（没有 .env），解析会失败；而「部署」「更新」仍要解析它，于是会被拒绝，
 不会拿副本重建线上容器。部署只在仓库里做。
 
-最后一处：文件服务在另一台 VM，这里的 docker 查不到它。去连一下它的端口，连得上就算在跑（OTHER_VM_SERVICE）。
+最后一处：文件服务直接跑在 Mac 上，这里的 docker 查不到它。去连一下它的端口，连得上就算在跑（OUTSIDE_SERVICE）。
 """
 import pathlib
 import sys
@@ -46,9 +46,9 @@ swap_from = '[ "compose", "up", "-d", "--remove-orphans" ]'
 if swap_from not in text.split("    async stop(", 1)[0]:
     sys.exit("start() 里找不到 compose up")
 text = head + start + text.replace(swap_from, '[ "compose", "-p", this.name, "start" ]', 1)
-# 另一台 VM 里的服务：探端口。两秒连不上就算没在跑
+# 不在这台 VM 里的服务：探端口。两秒连不上就算没在跑
 swap("            return statusList;\n        } catch (e) {\n            log.error(\"getServiceStatusList\", e);",
-     "            const [ other, host, port ] = (process.env.OTHER_VM_SERVICE ?? \"\").split(\"|\");\n"
+     "            const [ other, host, port ] = (process.env.OUTSIDE_SERVICE ?? \"\").split(\"|\");\n"
      "            if (other && statusList.size > 0) {\n"
      "                statusList.set(other, await portOpen(host, Number(port)) ? \"running\" : \"exited\");\n"
      "            }\n"

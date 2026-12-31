@@ -19,7 +19,7 @@ PAGE = """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>正在�
 <style>body{font:16px/1.7 system-ui;max-width:30em;margin:22vh auto 0;padding:0 1.5em}h1{font-size:1.3em}
 small{opacity:.7}</style>
 <h1>容器面板在计算 VM 里</h1><p id="say" role="status">__SAY__</p>
-<p><small>它没人用时会自动休眠。文件存在另一台一直开着的存储 VM，不受影响。</small></p>
+<p><small>它没人用时会自动休眠。文件存在 Cloudflare R2，不受影响。</small></p>
 <script>
 const say = document.getElementById("say");
 async function look() {

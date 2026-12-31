@@ -29,7 +29,9 @@ class FakeFS(BaseHTTPRequestHandler):
         self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if FS["mode"] == "400":
             return self._send(400, {"error": "path not allowed"})
-        self._send(202, {"staged_id": "r1", "status": FS["mode"]})
+        if FS["mode"] == "conflict":
+            return self._send(409, {"error": "already exists"})
+        self._send(200, {"path": "memory/notes.md", "sha256": "c" * 64})
 
     def do_GET(self):
         self._send(200, {"path": "memory/notes.md", "content": "旧", "size": 3, "sha256": "a" * 64, "truncated": False, "binary": False})
@@ -78,8 +80,6 @@ out = write("applied", seen="b" * 12)
 check("读过之后被改过 → 没有写成", out.startswith("没有写成") and "又被改过" in out, out)
 check("带着读到的那一版 → 写好", write("applied", seen="a" * 12).startswith("已写好"), True)
 check("读的时候给出版本", G.read_file.invoke({"path": "memory/notes.md"}) == "[版本 aaaaaaaaaaaa]\n旧", G.read_file.invoke({"path": "memory/notes.md"}))
-out = write("pending")
-check("还没写进去 → 还没写好，且不赖 VM", out.startswith("还没写好") and "和沙箱是否休眠无关" in out, out)
 out = write("400")
 check("文件服务拒收 → 没有写成", out.startswith("没有写成"), out)
 out = G.edit_file.invoke({"path": "memory/notes.md", "old": "没有的", "new": "x"})

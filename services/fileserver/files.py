@@ -44,6 +44,9 @@ class Files:
         self.root, self.mounted, self.tops = Path(root), mounted, tuple(tops)
         self.lock = threading.Lock()   # 收写、读、打包、恢复都拿着它做
 
+    def reading(self):
+        return self.lock
+
     # ---- 路径 ----
     def path(self, rel: str) -> Path | None:
         """相对路径 → 绝对路径；跑到外面的返回 None。"""

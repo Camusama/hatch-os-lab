@@ -205,11 +205,11 @@ function useFile(area: Area, path: string) {
     if (!mine) return;
     setBusy(true);
     try {
-      const { pending } = await saveFile(area, path, mine.text, mine.expected);
+      await saveFile(area, path, mine.text, mine.expected);
       // 保存的途中又接着打字的，留着，下次接着存
       if (drafts.get(key) === mine) drafts.delete(key);
-      toast.success(pending ? "收下了，存文件的盘挂上之后就写进去" : "已保存");
-      if (!pending) await rebase(mine.text);
+      toast.success("已保存");
+      await rebase(mine.text);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setConflict(true);
       else toast.error(`没有保存成：${(e as Error).message}`);

@@ -1,16 +1,19 @@
 """R2 目录的历史版本：每一版记下「哪个名字是哪份内容」，内容按 ETag 只存一份，在 R2 里面抄，不经过这里。
 
 规矩和 versions.py（本地盘那份）一样：没变就不另记，只留最近一批，退回之前先记一版；另外可以「留底」，留底的不会自己清掉。
-存在沙箱的临时凭证够不到的地方（microvm_api.py）。特别大的文件和缓存类的文件夹不记，退回时也不动它们，版本里写明有哪些。
+存在机器的临时凭证够不到的地方（r2api.py）。特别大的文件和缓存类的文件夹不记，退回时也不动它们，版本里写明有哪些。
 调用方拿着这棵树的锁。
 """
+import io
 import json
 import os
+import tarfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 from files import refuse
-from objectfiles import FOLDER, ObjectFiles, Objects
+from objectfiles import FOLDER, LINK, ObjectFiles, Objects
 from versions import CACHES, ID_OK, KEEP, TREE_MAX
 
 FILE_MAX = 200 * 1024 * 1024 - 1   # rclone 从 200 MiB 起分段上传，那种 ETag 抄一遍会变，认不出是同一份
@@ -28,13 +31,12 @@ class ObjectVersions:
         if ids and not keep and tree == last["tree"]:
             return {**self._public(last), "unchanged": True}
         have = {o["name"].removeprefix("blobs/") for o in self.store.under("blobs/")[0]}
-        for name, etag in list(tree.items()):
-            if etag and _blob(etag) not in have:
-                if self.files.objects.copy(name, self.store, f"blobs/{_blob(etag)}", etag):
-                    have.add(_blob(etag))
-                else:   # 列出来之后被正在跑的命令改了
-                    del tree[name]
-                    skipped.append(name)
+        new = {etag: name for name, etag in tree.items() if etag and _blob(etag) not in have}   # 内容一样的只抄一份
+        with ThreadPoolExecutor(16) as pool:
+            copied = dict(zip(new, pool.map(lambda etag: self.files.objects.copy(new[etag], self.store, f"blobs/{_blob(etag)}", etag), new)))
+        for name in [n for n, etag in tree.items() if copied.get(etag) is False]:   # 列出来之后被正在跑的命令改了
+            del tree[name]
+            skipped.append(name)
         number = max(int(time.time() * 1000), int(ids[0].split("-")[0]) + 1 if ids else 0)
         version = {"id": f"{number}-{os.urandom(3).hex()}", "created_at": time.time(), "label": str(label)[:200], "kept": keep,
                    "files": sum(bool(e) for e in tree.values()), "size_bytes": sum(sizes.get(n, 0) for n in tree),
@@ -98,6 +100,32 @@ class ObjectVersions:
         return {"changed": sorted(k for k in a if k in b and a[k] != b[k]),
                 "back": sorted(k for k in a if k not in b), "gone": sorted(k for k in b if k not in a)}
 
+    def archive(self, version_id: str) -> bytes:
+        """那一版打成 tar.gz，顶层就是这棵树的顶层。"""
+        tree, out = self._load(version_id)["tree"], io.BytesIO()
+        names = sorted(tree)
+        with ThreadPoolExecutor(16) as pool, tarfile.open(fileobj=out, mode="w:gz") as tar:
+            for name, data in zip(names, pool.map(lambda n: self._blob_of(tree[n]), names)):
+                info = tarfile.TarInfo(name.removesuffix(LINK).rstrip("/"))
+                info.mode, info.mtime = 0o755, int(time.time())
+                if name.endswith("/"):
+                    info.type = tarfile.DIRTYPE
+                elif name.endswith(LINK):
+                    info.type, info.linkname = tarfile.SYMTYPE, data.decode()
+                else:
+                    info.size = len(data)
+                tar.addfile(info, io.BytesIO(data) if info.isreg() else None)
+        return out.getvalue()
+
+    def _blob_of(self, etag: str) -> bytes:
+        if not etag:
+            return b""
+        got = self.store.open(f"blobs/{_blob(etag)}")
+        if got is None:
+            raise refuse(500, "version is incomplete")
+        with closing(got["Body"]) as body:
+            return body.read()
+
     # ---- 退回 ----
     def restore(self, version_id: str) -> dict:
         """整个目录退回那一版。先把要的都抄回来再删多出来的，半途断了再退一次就齐。调用方先让沙箱睡下。"""
@@ -119,7 +147,7 @@ class ObjectVersions:
                         raise refuse(500, f"version is incomplete: {name}")
                 else:
                     self.files.objects.put(name, b"", **FOLDER)
-            self.files.objects.delete(n for n in now if n not in old)
+            self.files.objects.delete(n for n in now if n not in old and n not in version["skipped"])   # 当时没记上的不动
         finally:
             self.files.changed_at = time.monotonic()
         return {"restored": version_id, "before": before["id"], "files": version["files"], **self._difference(old, now)}

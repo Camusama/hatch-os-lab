@@ -96,13 +96,9 @@ def _cloud(records: dict[str, tuple], compute: str) -> str:
     return vmprovider.cloud_state(compute) if since_change is None else vmprovider.cloud_state(compute, max_age_s=since_change)
 
 
-def _home_get(path: str) -> dict:
-    return json.loads(home_client.request(path, timeout=4, look=True))
-
-
 def _fs() -> dict:
     """文件层：真去列一次家目录根（只读），不经过沙箱。
-    卷没挂上时服务照样会答，但根是空的，不能算连着。它单独常开，不随整台 VM 睡；只有部署成同一台时才会跟着睡，那不是故障。"""
+    它直接跑在 Mac 上，不随整台 VM 睡；只有部署成同一台时才会跟着睡，那不是故障。"""
     switching = ("asleep", "waking", "going_to_sleep")
     whole = platform_client.state(home_client.url())
     if whole in switching:
@@ -116,12 +112,8 @@ def _fs() -> dict:
 def _look_at_home() -> dict:
     t0 = time.monotonic()
     try:
-        entries = _home_get("/list?path=.").get("entries") or []
-        ms = round((time.monotonic() - t0) * 1000)
-        if not entries:
-            return {"state": "disconnected", "reason": "文件服务在，但家目录没有挂上"}
-        waiting = sum(1 for r in _home_get("/staged").get("staged", []) if r.get("status") == "pending")
-        return {"state": "connected", "latency_ms": ms, "pending_writes": waiting}
+        home_client.request("/list?path=.", timeout=4, look=True)
+        return {"state": "connected", "latency_ms": round((time.monotonic() - t0) * 1000)}
     except urllib.error.HTTPError as exc:
         return {"state": "disconnected", "reason": f"文件服务报错 HTTP {exc.code}"}
     except Exception:

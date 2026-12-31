@@ -91,9 +91,9 @@ sprite._org, sprite._main, sprite._fly = "", "main-vm", "fly"
 h1, h2 = local.fork_handle("fork-12345678"), sprite.fork_handle("fork-12345678")
 check("句柄能认出主人", [(p.owns_handle(h1), p.owns_handle(h2)) for p in (local, sprite)], [(True, False), (False, True)])
 check("本地句柄能直接当 cell 用", local._env_of(h1), "fork-12345678")
-check("检查点编号各按各的格式", [local.parse_checkpoint(" sbx-20261228-101010-abcdef "), sprite.parse_checkpoint("v3"), local.parse_checkpoint("")],
-      ["20261228-101010-abcdef", "v3", ""])
-for p, bad in ((local, "v3"), (sprite, "20261228-101010-abcdef")):
+check("检查点编号各按各的格式", [local.parse_checkpoint(" 1798452610000-abcdef "), sprite.parse_checkpoint("v3"), local.parse_checkpoint("")],
+      ["1798452610000-abcdef", "v3", ""])
+for p, bad in ((local, "v3"), (sprite, "1798452610000-abcdef")):
     try:
         p.parse_checkpoint(bad)
         check(f"{p.name} 拒绝别家的编号", False)

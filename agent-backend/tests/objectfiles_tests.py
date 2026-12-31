@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import sys
+import tarfile
 import threading
 import urllib.error
 import urllib.request
@@ -20,7 +21,7 @@ import jwt
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "services/fileserver"))
 os.environ.update(HOME_API_TOKEN="t", R2_ACCOUNT_ID="acct", R2_ENDPOINT="https://acct.r2.example", R2_BUCKET="b",
                   R2_ACCESS_KEY_ID="main-id", R2_SECRET_ACCESS_KEY="main-secret-main-secret-main-secret")
-import microvm_api  # noqa: E402
+import r2api  # noqa: E402
 import objectversions  # noqa: E402
 from files import Refused  # noqa: E402
 
@@ -92,7 +93,7 @@ class FakeR2:
 
 
 r2 = FakeR2()
-Handler = microvm_api.make_handler(r2, "b")
+Handler = r2api.make_handler(r2, "b", "microvm")
 files, versions = Handler.files, Handler.versions
 ROOT = "sandbox-users/main/files/"
 r2.all["vol/home-prod/secret"] = b"home"
@@ -199,12 +200,32 @@ signed = base64.b64decode(given["session_token"]).decode().removeprefix("jwt/")
 claims = jwt.decode(signed, os.environ["R2_SECRET_ACCESS_KEY"], algorithms=["HS256"], audience="acct.r2.example")
 check("凭证只开这个目录", (claims["paths"], claims["bucket"], claims["scope"]),
       ({"prefixPaths": [ROOT], "objectPaths": []}, "b", "object-read-write"))
-check("到点作废，最长一天", (claims["exp"] - claims["iat"], call("/mount", {"ttl_s": 10**9})["expires_at"] - given["expires_at"] <= 86400), (3600, True))
+check("到点作废，最长七天", (claims["exp"] - claims["iat"], call("/mount", {"ttl_s": 10**9})["expires_at"] - given["expires_at"] <= 7 * 86400), (3600, True))
 check("主密钥不给出去", os.environ["R2_SECRET_ACCESS_KEY"] in json.dumps(given), False)
 check("临时密钥是这么算的", given["secret_access_key"], hashlib.sha256(signed.encode()).hexdigest())
 check("没有口令什么都不给", (call("/mount", {}, token="x"), call("/list?path=", token="")), (403, 403))
 call("/write", {"path": "via-http.txt", "content": "x"})
 check("改动过就记得是刚才", call("/changed")["seconds_ago"] < 2)
 check("经接口留底、列留底", call("/checkpoints", {"name": "手动"})["id"] in [c["id"] for c in call("/checkpoints")["checkpoints"]])
+
+# ---- 三处文件各开各的口
+def serve(name):
+    global server
+    server = ThreadingHTTPServer(("127.0.0.1", 0), r2api.make_handler(r2, "b", name))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+serve("home")
+check("你的文件不给挂载凭证", call("/mount", {"ttl_s": 3600}), 404)
+call("/write", {"path": "memory/a.md", "content": "记"})
+check("写进它自己那一处，说得出在桶里哪", (r2.all["home/main/files/memory/a.md"], call("/where")), (b"\xe8\xae\xb0", {"bucket": "b", "prefix": "home/main/files/"}))
+serve("sandbox")
+check("HatchOS VM 只收工作文件夹和技能库", (call("/write", {"path": "workspace/a.txt", "content": "x"})["path"], call("/write", {"path": "etc/a", "content": "x"})), ("workspace/a.txt", 400))
+check("凭证只开 HatchOS VM 那个目录", call("/mount", {"ttl_s": 3600})["prefix"], "hatchos-vm/main/files")
+kept = call("/checkpoints", {"name": "复制用"})["id"]
+call("/write", {"path": "workspace/b.txt", "content": "后来的"})
+req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/checkpoints/{kept}/archive", headers={"X-Home-Token": "t"})
+with urllib.request.urlopen(req, timeout=5) as got, tarfile.open(fileobj=io.BytesIO(got.read())) as tar:
+    check("留底打成包，是当时的样子", {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}, {"workspace/a.txt": b"x"})
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

@@ -52,12 +52,10 @@ class Home(BaseHTTPRequestHandler):
 srv = HTTPServer(("127.0.0.1", 0), Home)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 os.environ["HOME_API_URL"] = f"http://127.0.0.1:{srv.server_port}"
-routes.update({"/list": (200, {"entries": ["memory/"]}),
-               "/staged": (200, {"staged": [{"status": "applied"}, {"status": "pending"}]})})
-fs = arch_status._fs()
-check("文件层连着", (fs["state"], fs["pending_writes"]), ("connected", 1))
 routes["/list"] = (200, {"entries": []})
-check("卷没挂上（根是空的）", arch_status._fs()["state"], "disconnected")
+check("文件层连着：真列得出来才算，空的也算", arch_status._fs()["state"], "connected")
+routes["/list"] = (500, {"error": "EndpointConnectionError"})
+check("文件服务在，但 R2 连不上", arch_status._fs()["state"], "disconnected")
 routes["/list"] = (403, {"error": "bad token"})
 check("口令不对", arch_status._fs()["state"], "disconnected")
 srv.shutdown()
@@ -236,18 +234,19 @@ def _c(name, up=True, **kw):
     return {"name": f"hatch-{name}", "image": f"i/{name}", "running": up, "ports": [], "mounts": [], "env": {}, **kw}
 
 
-_store = {"fileserver": _c("fileserver", env={"DEV": "/dev/nbd0", "VOL": "v", "HOME_API_LISTEN": "127.0.0.1:18083"})}
 _cs = {"peer-bob": _c("peer-bob"), "new-thing": _c("new-thing"), "sentinel": _c("sentinel"),
        "sandbox": _c("sandbox", up=False, env={"HTTP_PROXY": "http://egress-gate:3128"}),
        "egress-gate": _c("egress"), "runtime-cell": _c("runtime", up=False),
        "edge": _c("edge", ports=[{"host_ip": "127.0.0.1", "host_port": 17088, "container_port": 8006}])}
 _saved = (arch_info.containers, arch_info.edge_client, arch_info._ends, arch_info._port_of)
 arch_info.containers = types.SimpleNamespace(
-    inspect_all=lambda: _cs, storage=lambda: _store, storage_host=lambda: "unix:///x/.colima-hatch/fs/docker.sock", host=lambda: "unix:///x/.colima-hatch/default/docker.sock",
+    inspect_all=lambda: _cs, host=lambda: "unix:///x/.colima-hatch/default/docker.sock",
     read_live=lambda *_: "/dev/nbd0 /export/home ext4 rw 0 0\n@@\n@@\n")
 arch_info.edge_client = types.SimpleNamespace(DEFAULT_URL="", request=lambda *a, **k: {"sandbox": {"port": 8009}})
 arch_info._ends = lambda: []
 arch_info._port_of = lambda env, _d: {"EDGE_URL": 18088, "HOME_API_URL": 18083}[env]
+arch_info.files_client = types.SimpleNamespace(home=types.SimpleNamespace(where=lambda: "桶 / home/main/files/"))
+os.environ["HOME_API_URL"] = "http://localhost:18083"
 _vm, _fs = arch_info.vm_info(), arch_info.fs_info()
 _names = lambda g: [(c["name"], c["running"]) for c in g["containers"]]  # noqa: E731
 check("VM 弹窗：服务、状态、计算、同伴，依次四组", [g["title"].split("：")[0] for g in _vm["groups"]],
@@ -258,14 +257,14 @@ check("VM 弹窗：没写说明的新服务也列进服务", _names(_vm["groups"
        ("hatch-runtime", False), ("hatch-new-thing", True)])
 check("VM 弹窗：每个容器恰好出现一次", sorted(n for g in _vm["groups"] for n, _ in _names(g)),
       sorted(c["name"] for c in _cs.values()))
-check("FS 弹窗：看的是存储那台 VM 里的文件服务", (_names(_fs["groups"][0]), _fs["ports"][0]["value"]),
-      ([("hatch-fileserver", True)], "宿主机 127.0.0.1:18083 → 存储 VM 同一个口"))
+check("FS 弹窗：说清楚存在 R2 哪里、经哪个口读写", (_fs["paths"][0]["value"], _fs["ports"][0]["value"]),
+      ("桶 / home/main/files/", "http://localhost:18083，只有这台 Mac 自己连得上"))
 arch_info.containers, arch_info.edge_client, arch_info._ends, arch_info._port_of = _saved
 
 check("VM 弹窗：入口写明平台层守着的口和容器真正映射的口", _vm["ports"][0]["value"], "宿主机 127.0.0.1:18088（平台层守着）→ 127.0.0.1:17088 → 容器 8006")
 
 arch_info.vm_info = lambda: 1 / 0
-arch_info.fs_info = lambda _awake: {"containers": []}
+arch_info.fs_info = lambda: {"containers": []}
 check("一边查不到不连累另一边，也不给写死的值", arch_info.info(),
       {"vm": {"error": "暂时查不到容器信息"}, "fs": {"containers": []}})
 

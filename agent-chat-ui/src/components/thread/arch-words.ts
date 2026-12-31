@@ -34,7 +34,6 @@ export type Arch = {
   fs: {
     state: "connected" | "disconnected" | "asleep" | "waking" | "going_to_sleep";
     latency_ms?: number;
-    pending_writes?: number;
     reason?: string;
     recent?: RecentActions;
   };
@@ -88,7 +87,7 @@ export const workFolder = (arch: Arch, end: string): { state: string; dot: strin
     return { state: "connected", ...FS_STATE.connected, hint: arch.compute?.machine === "running" ? "存在 R2，挂到 E2B 的 /workspace" : "存在 R2；机器没开着，照样能看、能改" };
   }
   if (arch.fs.state !== "connected") return { state: arch.fs.state, ...FS_STATE[arch.fs.state], hint: "" };
-  return { state: "connected", ...FS_STATE.connected, hint: arch.vm.state === "running" ? "存在存储 VM，挂到 HatchOS VM 的 /workspace" : "存在存储 VM；机器没开着，照样能看、能改" };
+  return { state: "connected", ...FS_STATE.connected, hint: arch.vm.state === "running" ? "存在 R2，挂到 HatchOS VM 的 /workspace" : "存在 R2；机器没开着，照样能看、能改" };
 };
 
 /** E2B 的文件不在机器里，睡着、没建都不影响 */
@@ -141,5 +140,5 @@ export const fsHint = (fs: Arch["fs"]) => {
   if (fs.state === "asleep") return "要读写时会先叫醒整台 VM，沙箱不用醒";
   if (fs.state === "disconnected") return fs.reason ?? "";
   if (fs.state !== "connected") return "";
-  return fs.pending_writes ? `${fs.pending_writes} 个写入正在排队` : `单独常开，不随 VM 休眠 · ${fs.latency_ms} ms`;
+  return `直接读写 R2，不用开机器 · ${fs.latency_ms} ms`;
 };

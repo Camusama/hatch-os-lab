@@ -1,7 +1,7 @@
 """微型虚拟机 provider：E2B 上的一台沙箱，经官方 SDK 用。文件不在机器里，在 R2 上的用户目录。
 
 - 机器随时可以没有：闲置就停（E2B 的 pause），被删了下一条命令再建一台。装过的包跟着机器走，会没；文件不会。
-- /workspace 就是 R2 上那个目录（services/microvm/hatch_fs.py 挂上），页面和助手不开机器也能改同一份（services/fileserver/microvm_api.py）。
+- /workspace 就是 R2 上那个目录（services/r2mount/hatch_fs.py 挂上），页面和助手不开机器也能改同一份（services/fileserver/r2api.py）。
 - 每条命令跑完等改动都传到 R2 才算完；没传完会在结果里说。命令开始前，外面改过文件的先让机器重新列目录。
 - 挂载用的凭证是临时的：只能碰这个目录，到点作废。命令用的账号读不到它。
 - 出网：和另外两端同一份白名单，再加 R2；由平台在机器外面执行。不放行任何 DNS 服务器，名字写在 /etc/hosts。
@@ -15,12 +15,13 @@ import time
 import urllib.parse
 import uuid
 
+from agent.compute.r2_mount import FLUSH_S, R2Mount
 from agent.compute.vm_base import VMProvider
 from agent.storage import files_client
 
 _log = logging.getLogger(__name__)
 TEMPLATE = "hatch-sandbox"  # services/microvm/build_template.py 建的
-_FS_TOOL = pathlib.Path(__file__).resolve().parents[4] / "services/microvm/hatch_fs.py"
+_FS_TOOL = pathlib.Path(__file__).resolve().parents[4] / "services/r2mount/hatch_fs.py"
 _FS_PATH = "/usr/local/sbin/hatch-fs"
 _RUN = "/run/hatch"         # 只有 root 进得去：临时凭证和 rclone 的控制口都在里面
 _DIR_CACHE_S = 30           # 目录列表缓存几秒。平时靠 refresh 看到外面的改动，这是兜底；调短了 git 这类要翻很多文件夹的会很慢
@@ -31,7 +32,6 @@ _SHELL = ("mountpoint -q /workspace || { echo '" + _NOT_MOUNTED + "' >&2; exit 9
 IDLE_S = 120                # 闲置多久停机：醒来只要半秒，不用久等
 CREDENTIAL_S = 12 * 3600
 _RENEW_S = 3600             # 凭证剩不到这么久就换一份
-_FLUSH_S = 45               # 跑完最多等多久把改动传完
 _SLACK_S = 15               # 让机器里先报超时
 MAX_OUTPUT = 8000           # 每路最多给回多少字，与另外几端一致
 _KEEP = 256 * 1024
@@ -73,7 +73,7 @@ class MicrovmProvider(VMProvider):
         self._label = os.environ.get("E2B_SANDBOX_LABEL", "main")
         self._id = ""
         self._replaced = False                    # 上次那台在外面没了，现在这台是新建的，还没说过
-        self._listed_at = 0.0                     # 机器那边的目录列表至少新到什么时候（本机的单调钟）
+        self._mount = R2Mount(files_client.microvm)
         self._good_until: dict[str, float] = {}   # 机器编号 → 挂载凭证的到期时间
 
     def manages(self, cell: str) -> bool:
@@ -203,7 +203,7 @@ class MicrovmProvider(VMProvider):
                 return None
             box = self._connect(IDLE_S)
             if box.sandbox_id in self._good_until:
-                self._flush(box)
+                self._mount.flush(self._tool(box))
             box.pause(**self._key())
             for _ in range(20):   # 平台的名单晚一点才跟上，跟上了才算睡下，免得面板又跳回醒着
                 if self.state(cell) != "running":
@@ -237,9 +237,9 @@ class MicrovmProvider(VMProvider):
         return r
 
     def _exec_once(self, cmd: str, timeout: int) -> dict:
-        box = self._connect(timeout + _SLACK_S + _FLUSH_S + IDLE_S)
+        box = self._connect(timeout + _SLACK_S + FLUSH_S + IDLE_S)
         self._make_ready(box)
-        self._see_outside_changes(box)
+        self._mount.see_outside_changes(self._tool(box))
         replaced, self._replaced = self._replaced, False
         out, err, t0, code, problem = _Kept(), _Kept(), time.monotonic(), None, ""
         try:
@@ -277,24 +277,17 @@ class MicrovmProvider(VMProvider):
             _log.warning("没问到 E2B 那台机器还在不在：%s", type(exc).__name__)
             return False
 
-    def _see_outside_changes(self, box) -> None:
-        asked = time.monotonic()
-        if asked - files_client.microvm.changed_ago() >= self._listed_at:
-            self._root(box, f"{_FS_PATH} refresh")
-            self._listed_at = asked
-
-    def _flush(self, box, wait: int = _FLUSH_S) -> dict:
-        return json.loads(self._root(box, f"{_FS_PATH} flush {wait}", wait + 20))
+    def _tool(self, box):
+        """在那台机器里跑挂载工具的办法，给 R2Mount 用。"""
+        return lambda command, timeout: self._root(box, f"{_FS_PATH} {command}", timeout)
 
     def _unsaved(self, box) -> str:
         """改动都到 R2 了是空串，否则说清楚。"""
         try:
-            left = self._flush(box)
+            return self._mount.flush(self._tool(box))
         except Exception as exc:
             self._good_until.pop(box.sandbox_id, None)   # 下次重新挂
             return f"没能确认改动都存好了（{_plain(exc)}）"
-        n = left["left"] + left["failed"]
-        return f"还有 {n} 个文件没传完，机器开着时会接着传" if n else ""
 
     # -- 脚本型技能：也在用户目录里，看和存不用开机 --
     def skills(self, cell: str) -> list[dict]:

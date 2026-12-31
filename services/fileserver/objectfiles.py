@@ -1,6 +1,6 @@
 """R2 上的一棵文件树：一个文件一个对象，接口和 files.Files 一样，所以共用同一套 HTTP。
 
-E2B（微型虚拟机）醒着时把同一个目录挂成 /workspace（rclone）；页面和助手经这里直接读写 R2，不用开机器。
+机器醒着时把同一个目录挂成普通文件夹（services/r2mount，rclone）；页面和助手经这里直接读写 R2，不用开机器。
 和本地盘不同的地方：
   - 文件夹是以 / 结尾的空对象；软链接是名字带 .rclonelink 的小文件，内容是指到哪。两样都照 rclone 的写法。
   - 改动带着「看到的是哪一版」（ETag）交给 R2 去比，中间被沙箱改过就不动，不靠本进程的锁。
@@ -11,7 +11,7 @@ import hashlib
 import os
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 
 from files import HASH_MAX, HIDDEN, READ_MAX, WRITE_MAX, refuse
 
@@ -25,7 +25,7 @@ def bucket_client():
     return boto3.client(
         "s3", endpoint_url=os.environ["R2_ENDPOINT"], region_name="auto",
         aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"], aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
-        config=Config(connect_timeout=5, read_timeout=30, retries={"max_attempts": 4, "mode": "standard"},
+        config=Config(max_pool_connections=32, connect_timeout=5, read_timeout=30, retries={"max_attempts": 4, "mode": "standard"},
                       request_checksum_calculation="when_required", response_checksum_validation="when_required"))
 
 
@@ -101,13 +101,15 @@ class Objects:
 
 
 class ObjectFiles:
-    def __init__(self, objects: Objects):
-        self.objects = objects
+    def __init__(self, objects: Objects, tops=()):
+        """tops：只许动这几个顶层文件夹里面的东西，它们自己不能删、不能改名；空 = 根下面都行。"""
+        self.objects, self.tops = objects, tuple(tops)
         self.lock = threading.RLock()
         self.changed_at = time.monotonic()   # 上次从这里改动是什么时候；刚起来时不知道，按刚改过算
 
-    def require_mounted(self):
-        """R2 上的目录没有挂没挂上这回事。"""
+    def reading(self):
+        """看的时候不排队：每次都是一趟网络往返，排着队会越等越久。R2 上每个对象不是旧的就是新的，读不到半个。"""
+        return nullcontext()
 
     # ---- 路径 ----
     @staticmethod
@@ -121,6 +123,8 @@ class ObjectFiles:
         name = self._clean(rel)
         parts = name.split("/")
         if not name or ".git" in parts or parts[0] in HIDDEN or len(name.encode()) > 800:
+            raise refuse(400, "path not allowed")
+        if self.tops and (parts[0] not in self.tops or len(parts) < 2):
             raise refuse(400, "path not allowed")
         return name
 

@@ -10,7 +10,7 @@
 ## 二、现在的样子
 
 ```
-设置页 / 助手的文件工具 ──→ 存储服务 127.0.0.1:18085 ──S3──→ R2  sandbox-users/main/files/
+设置页 / 助手的文件工具 ──→ 文件服务 127.0.0.1:18085 ──S3──→ R2  sandbox-users/main/files/
                                     │ 签一份临时凭证                    ↑
 助手的命令 ──→ E2B 微型虚拟机 ── /workspace（rclone 挂载）──────────────┘
 ```
@@ -18,9 +18,9 @@
 | 部分 | 在哪 |
 |---|---|
 | 机器的开、停、跑命令 | `agent-backend/src/agent/compute/vm_microvm.py` |
-| 机器里的挂载工具 | `services/microvm/hatch_fs.py`（每次准备机器时写进去） |
+| 机器里的挂载工具 | `services/r2mount/hatch_fs.py`，和 HatchOS VM 共用（每次准备机器时写进去） |
 | 模板（装了 rclone 等工具，没有密钥） | `services/microvm/build_template.py`，改了才要重建 |
-| 不开机器的增删改查、历史版本、临时凭证 | `services/fileserver/` 的 `objectfiles.py`、`objectversions.py`、`microvm_api.py` |
+| 不开机器的增删改查、历史版本、临时凭证 | `services/fileserver/` 的 `objectfiles.py`、`objectversions.py`、`r2api.py` |
 
 脚本型技能在用户目录的 `.hatch-skills/` 里，和文件一起走。
 
@@ -57,7 +57,7 @@
 ## 六、装和换
 
 1. `agent-backend/.env` 填 `E2B_API_KEY`（没填就标「未配置」，不能选），重启副本。
-2. 存储服务：`storage/up.sh`。
+2. 文件服务：平台层会拉起来，见 [storage-layer.md](storage-layer.md)。
 3. 换 E2B 账号，或改了模板：`cd agent-backend && .venv/bin/python ../services/microvm/build_template.py`，约半分钟。
 
 `e2b` 这个包会把 `opentelemetry-api` 带到和 LangGraph 不合的版本，后端起不来，所以 `pyproject.toml` 里钉在 1.46 以下。

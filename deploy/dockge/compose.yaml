@@ -18,4 +18,4 @@ services:
     environment:
       - DOCKGE_STACKS_DIR=/srv/dockge-hatch/stacks
       # 不在这台 VM 里的服务：名字（和 view.py 里一致）|主机|端口
-      - OTHER_VM_SERVICE=fileserver（在另一台 VM）|lima-colima-fs.internal|2049
+      - OUTSIDE_SERVICE=fileserver（在 Mac 上，不在 VM 里）|host.docker.internal|18083

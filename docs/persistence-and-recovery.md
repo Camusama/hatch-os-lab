@@ -165,7 +165,7 @@ state_data（审计日志与批文登记）、家目录卷里预置的技能与�
 | 执法 grants 与 connections | Supabase `grants` / `connections` | sentinel 的策略缓存（见下）；`services/sentinel/policy.json` 是引导兜底 |
 | 审批 approvals（含 `approval_levels`、`approved_commands`） | Supabase 同名表 | sentinel `/state/approvals.json` 是旧登记，只供一次性导入，已导完 |
 | 子对话与例行任务（`subconversations` / `teammates` / `routines` / `routine_state` / `forks` / `cell_activity`） | Supabase 同名表 | 无 |
-| 家目录文件 | livedisk 卷 `home-prod`：R2 上 `vol/home-prod/head.json` 指向的那一代 | fileserver 内的块缓存（可删）；R2 `snapshots/` 的 tar 与本地卷 `home_checkpoints` 是时间点备份；旧卷 `home_net`、`home_data` 是存档 |
+| 家目录文件 | R2 `home/main/files/`，历史版本在 `home/main/versions/`（2026-12-30 起，见 [storage-layer.md](storage-layer.md)） | 旧活盘 `vol/home-prod/`、`snapshots/` 的 tar、本地卷 `home_checkpoints` 是搬家前的存档，之后不再更新 |
 | 家目录写暂存队列 | 卷 `home_staged`（`/export/.staged`） | 无。已回 202、还没落盘的写只在这里 |
 | 安全盒条目 | 卷 `authd_secrets`（只有 authd 挂） | 无，**也没有离机备份** |
 | sentinel 策略缓存 `/state/policy-cache.json` | 不是权威，是**可重建缓存** | 权威是 Supabase；丢了不用恢复 |

@@ -10,6 +10,8 @@
 | 开机准备 | provision 里 `modprobe nbd`（fileserver 的 R2 活盘需要 NBD） |
 | 配置文件 | `~/.colima-hatch/default/colima.yaml` |
 
+`~/.colima-hatch` 里还有一台 profile `fs`（存储 VM），2026-12-30 起停用，等主人同意再删。
+
 ## 三台 VM 的分工
 | VM | COLIMA_HOME | 承载 |
 |---|---|---|
@@ -22,15 +24,15 @@
 |---|---|---|
 | 18088 | 127.0.0.1 | 平台层 → 17088 → hatch-edge:8006（命令入口） |
 | 5002 | 127.0.0.1 | 平台层 → 17002 → dockge-hatch:5001（只看状态和启停，见 `deploy/dockge/README.md`） |
-| 18083 | 127.0.0.1 | 平台层 → 17083 → hatch-fileserver:8499（livedisk-r2 变体） |
+| 18083、18084、18085 | 127.0.0.1 | Mac 上的文件服务进程，直接读写 R2，不进 VM（见 `docs/storage-layer.md`） |
 | 18082 | 127.0.0.1 | 平台层 → 17082 → hatch-loginagent:8008 |
 | 18081 | 127.0.0.1 | 平台层 → 17081 → hatch-authd:8007 |
-| 19188、19183、19181 | 127.0.0.1 | 平台层的观察口：edge、fileserver、authd。只看，不叫醒 VM |
+| 19188、19181 | 127.0.0.1 | 平台层的观察口：edge、authd。只看，不叫醒 VM |
 
 ### 平台层（2026-12-29 启用）
 整台 VM 会睡：闲够了自己停，有连接进 180xx 就叫醒。它跑在宿主机上，由 launchd 的 `com.marcus.hatch-platform` 看着。在浏览器里打开 5002 也会叫醒它。见 `docs/platform-layer.md`。
 
-**停启 hatch 这台走平台层**（面板按钮，或 `curl -X POST --unix-socket ~/.hatch-platform/control.sock 'http://p/sleep?idle_s=0'`、`…/wake`）。直接 `colima stop` 会让家目录盘被强制断开，租约还要等 90 秒。
+**停启 hatch 这台走平台层**（面板按钮，或 `curl -X POST --unix-socket ~/.hatch-platform/control.sock 'http://p/sleep?idle_s=0'`、`…/wake`）。直接 `colima stop` 会跳过「等改动传到 R2」这一步。
 
 `COLIMA_HOME` 指向的目录必须已经存在：不存在时 colima 不报错，会改用 `~/.colima` 另起一台空 VM（2026-12-29 演练时撞上）。
 

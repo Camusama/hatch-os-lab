@@ -48,17 +48,16 @@ export const readFile = (area: Area, path: string) =>
 export const downloadUrl = (area: Area, path: string) =>
   `/api/${at(area, `raw?path=${seg(path)}`)}`;
 
-type Written = { pending: boolean };
 /** 那里已经有同名的就不写，报 409 */
 export const createFile = (area: Area, path: string, content: string) =>
-  post<Written>(area, "write", { path, content, new: true });
+  post(area, "write", { path, content, new: true });
 /** expected 是打开时看到的那一版；之后被别人改过就不写，报 409 */
 export const saveFile = (
   area: Area,
   path: string,
   content: string,
   expected: string,
-) => post<Written>(area, "write", { path, content, expected });
+) => post(area, "write", { path, content, expected });
 export const createFolder = (area: Area, path: string) =>
   post(area, "mkdir", { path });
 export const moveFile = (area: Area, path: string, to: string) =>

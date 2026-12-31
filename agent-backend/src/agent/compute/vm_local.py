@@ -1,17 +1,26 @@
 """自研 provider：Colima 容器 + compose + 沙箱守护进程；VPS 是同一套换个 docker 落点。
 
-主沙箱的工作文件夹、技能库和留底不在这台机器里，在常开的存储服务那边（files_client.sandbox）：
-沙箱醒来时挂上，睡下就放掉。所以看技能、存技能、留底都不用叫醒它。复制出来的那几台各带一份自己的盘。"""
+主沙箱的工作文件夹、技能库和留底不在这台机器里，在 R2（files_client.sandbox）。计算 VM 里的 hatch-files 容器把它挂成
+普通文件夹（services/r2mount），沙箱启动时接过去；看技能、存技能、留底都直接读写 R2，不用叫醒它。
+挂载用的是 7 天的临时凭证，沙箱拿不到；快到期就在沙箱停着的时候换。复制出来的那几台各带一份自己的盘。"""
 import json
+import logging
 import os
 import re
+import threading
+import time
 
 from agent.clients import docker_cli, edge_client, platform_client
+from agent.compute.r2_mount import R2Mount
 from agent.compute.vm_base import VMProvider
 from agent.storage import files_client
 
 
+_log = logging.getLogger(__name__)
 FORK_TIMEOUT_S = 120         # 起容器、灌数据
+MOUNTER = "hatch-files"      # 挂 R2 的那个容器
+RENEW_ASLEEP_S = 24 * 3600   # 沙箱停着时，凭证剩不到这么久就换
+RENEW_AWAKE_S = 3600         # 沙箱开着时换要重启它，能拖就拖
 
 
 def _raise_if_error(r: dict) -> dict:
@@ -28,7 +37,12 @@ class LocalProvider(VMProvider):
     local_resources = True
     _HANDLE = "hatch-sandbox-"   # fork 句柄 = 容器名
     _SKILL_FILE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")   # 口径同 services/sandbox/app.py
-    _CKPT = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}")
+    _CKPT = re.compile(r"[0-9]{13}-[0-9a-f]{6}")
+
+    def __init__(self):
+        self._mount = R2Mount(files_client.sandbox)
+        self._mounted: tuple[str, float] = ("", 0)   # 挂载的容器哪次启动的，那次的凭证什么时候到期
+        self._files_lock = threading.Lock()
 
     def manages(self, cell: str) -> bool:
         return True  # 本地 provider 是兜底：任何 compose cell 都归它管
@@ -43,7 +57,83 @@ class LocalProvider(VMProvider):
             return str(exc)
         return None
 
+    # -- 主沙箱的文件：hatch-files 挂好了才有 --
+    @staticmethod
+    def _tool(command: str, timeout: int) -> str:
+        return docker_cli.run("exec", MOUNTER, "python3", "/app/keeper.py", *command.split(), timeout=timeout)
+
+    def _look_at_files(self) -> tuple[bool, float]:
+        """(沙箱手里那份挂载是不是现在这份, 凭证还能用几秒)。挂载的容器重启过，沙箱手里的就作废了，要跟着重启。"""
+        try:
+            files, box = json.loads(docker_cli.run("inspect", "-f", "json", MOUNTER, "hatch-sandbox", timeout=15))
+            since = files["State"]["StartedAt"]
+            if not files["State"]["Running"]:
+                return False, 0
+            if self._mounted[0] != since:
+                until = self._mount.good_until(self._tool)
+                self._mounted = since if until else "", until   # 还没挂好的不记，下次再问
+            return since < box["State"]["StartedAt"], self._mounted[1] - time.time()
+        except (RuntimeError, ValueError) as exc:
+            _log.warning("没问到文件挂得怎么样：%s", exc)
+            return False, 0
+
+    def _mount_again(self) -> None:
+        """换一份凭证重新挂。沙箱手里那份跟着作废，所以要在它停着时做，或做完重启它。"""
+        docker_cli.run("restart", "-t", "75", MOUNTER, timeout=100)
+        self._mounted, deadline = ("", 0), time.monotonic() + 40
+        while self._look_at_files()[1] <= RENEW_ASLEEP_S:
+            if time.monotonic() > deadline:
+                raise RuntimeError("文件没有挂上，R2 可能连不上")
+            time.sleep(0.5)
+
+    def _files_ready_for(self, sandbox_up: bool) -> None:
+        with self._files_lock:
+            same, left_s = self._look_at_files()
+            renew = left_s <= (RENEW_AWAKE_S if sandbox_up else RENEW_ASLEEP_S)
+            if renew:
+                self._mount_again()
+            if sandbox_up and (renew or not same):
+                docker_cli.run("compose", "restart", "sandbox")
+                self._wait_answering()
+
+    def _wait_answering(self) -> None:
+        """刚起来的沙箱要过一会儿才接命令。"""
+        deadline = time.monotonic() + 15
+        while "error" in self._sandbox("/sandbox/skills", "sandbox", None):
+            if time.monotonic() > deadline:
+                raise RuntimeError("沙箱重启之后没有应答")
+            time.sleep(0.3)
+
+    def _see_files(self) -> None:
+        for last in (False, True):
+            self._files_ready_for(sandbox_up=True)
+            try:
+                return self._mount.see_outside_changes(self._tool)
+            except RuntimeError as exc:   # 挂载程序刚死：重新问一遍，不好就换一份挂载
+                if last:
+                    raise
+                _log.warning("挂载没有应答，重新看一遍：%s", exc)
+                self._mounted = "", 0
+
+    def _with_files(self, run) -> dict:
+        """跑之前看得到外面的改动，跑完等改动都进了 R2。"""
+        try:
+            self._see_files()
+        except (RuntimeError, ValueError) as exc:
+            return {"error": f"没有执行：{str(exc)[:300]}"}
+        result = run()
+        try:
+            unsaved = self._mount.flush(self._tool)
+        except (RuntimeError, ValueError) as exc:
+            unsaved = f"没能确认改动都存好了（{str(exc)[:200]}）"
+        return {**result, "error": "；".join(p for p in (result.get("error"), unsaved) if p)} if unsaved else result
+
     def start(self, cell: str) -> str | None:
+        if self.files_apart(cell):
+            try:
+                self._files_ready_for(sandbox_up=False)
+            except RuntimeError as exc:
+                return str(exc)
         return self._compose("start", cell)
 
     def stop(self, cell: str) -> str | None:
@@ -109,14 +199,19 @@ class LocalProvider(VMProvider):
 
     def exec(self, cell: str, cmd: str, session: str | None = None,
              timeout: int = 15) -> dict:
-        return self._ran(cell, self._sandbox("/sandbox/exec", cell, {"cmd": cmd, "session": session, "timeout": timeout}, timeout))
+        return self._run(cell, "/sandbox/exec", {"cmd": cmd, "session": session, "timeout": timeout}, timeout)
+
+    def _run(self, cell: str, path: str, body: dict, timeout: int) -> dict:
+        def go() -> dict:
+            return self._ran(cell, self._sandbox(path, cell, body, timeout))
+        return self._with_files(go) if self.files_apart(cell) else go()
 
     def _ran(self, cell: str, r: dict) -> dict:
         """没拿到结果时看一眼：沙箱还开着，是别处的问题；不在了，就是跑到一半断的。"""
         cut = "error" in r and "output" not in r and self.is_up("sandbox" if cell == "sandbox" else self._env_of(cell)) is not True
         return {**r, "error": "沙箱在命令跑到一半时断了", "lost": True} if cut else r
 
-    # -- 技能库：主沙箱的在存储服务那边，复制出来的由它自己的守护进程管 --
+    # -- 技能库：主沙箱的直接在 R2，复制出来的由它自己的守护进程管 --
     def skills(self, cell: str) -> list[dict]:
         if self.files_apart(cell):
             return [{"name": i["name"], "bytes": i["size"]} for i in files_client.sandbox.list_dir("skills")["items"]
@@ -132,7 +227,7 @@ class LocalProvider(VMProvider):
         return self._sandbox("/sandbox/skills", cell, {"name": name, "content": content})
 
     def run_skill(self, cell: str, name: str, args: str = "", timeout: int = 15) -> dict:
-        return self._ran(cell, self._sandbox("/sandbox/skills/run", cell, {"name": name, "args": args, "timeout": timeout}, timeout))
+        return self._run(cell, "/sandbox/skills/run", {"name": name, "args": args, "timeout": timeout}, timeout)
 
     # -- 检查点：和文件在一起，只有主沙箱有 --
     def _files(self, cell: str) -> files_client.Area:
@@ -148,7 +243,7 @@ class LocalProvider(VMProvider):
 
     def restore(self, cell: str, checkpoint_id: str) -> dict:
         """调用方先让沙箱睡下并按住它（vmops.restore）：不能在它跑着的时候把脚下的文件换掉。"""
-        return self._files(cell).restore_checkpoint(checkpoint_id.removeprefix("sbx-"))
+        return self._files(cell).restore_checkpoint(checkpoint_id)
 
     # -- fork 机器活：compose 定义翻译 + 建卷 + 灌数据 + docker run --
     def _fork_run_args(self, cfg: dict, hexid: str, ws: str, skills: str) -> list[str]:
@@ -157,7 +252,7 @@ class LocalProvider(VMProvider):
         svc = cfg["services"]["sandbox"]
         unknown = {k for k, v in svc.items() if v} - {
             "build", "image", "container_name", "networks", "volumes", "environment",
-            "restart", "read_only", "tmpfs", "cap_drop", "mem_limit", "cpus"}
+            "depends_on", "restart", "read_only", "tmpfs", "cap_drop", "mem_limit", "cpus"}
         if unknown:
             raise RuntimeError(f"compose 的 sandbox 定义有 fork 还不支持的字段：{sorted(unknown)}")
         args = ["run", "-d", "--name", f"hatch-sandbox-{hexid}",
@@ -190,7 +285,8 @@ class LocalProvider(VMProvider):
                            ".extractall('/', filter='fully_trusted')",
                            stdin=files_client.sandbox.checkpoint_archive(checkpoint), timeout=FORK_TIMEOUT_S)
         else:
-            source = {v["target"]: cfg["volumes"][v["source"]]["name"] for v in svc["volumes"]}
+            # 本机的是已经挂好的文件夹（storage/r2.yml），VPS 的是卷
+            source = {v["target"]: cfg["volumes"].get(v["source"], {}).get("name", v["source"]) for v in svc["volumes"]}
             docker_cli.run("run", "--rm", "--network", "none",
                            "-v", f"{source['/workspace']}:/from/ws:ro", "-v", f"{source['/skills']}:/from/skills:ro",
                            "-v", f"{ws}:/to/ws", "-v", f"{skills}:/to/skills",
@@ -205,7 +301,7 @@ class LocalProvider(VMProvider):
         return handle.startswith(self._HANDLE)
 
     def parse_checkpoint(self, raw: str) -> str:
-        cid = raw.strip().removeprefix("sbx-")
+        cid = raw.strip()
         if cid and not self._CKPT.fullmatch(cid):
             raise ValueError("from_checkpoint 格式不对：从 list_checkpoints 取 sandbox 的检查点 id，或留空。")
         return cid
@@ -240,6 +336,12 @@ class VpsProvider(LocalProvider):
     停机和建 fork 会落到生产栈上。"""
 
     name = "vps"
+
+    def _files_ready_for(self, sandbox_up: bool) -> None:
+        """那边的文件在它自己的盘上，没有挂 R2。"""
+
+    def _with_files(self, run) -> dict:
+        return run()
 
     def __init__(self):
         host = os.environ.get("DOCKER_HOST", "")

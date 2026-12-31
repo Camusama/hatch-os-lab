@@ -1,13 +1,14 @@
 """「架构状态」面板里每一端工作文件夹的 ⓘ：文件存在哪、从哪挂到哪、除了存文件还有什么用、机器中途断了会怎样。
 
-挂载地址开着时现查；说明文字是固定文案，改了实现要跟着改：services/fileserver/（sandbox_disk、microvm_api）、
-services/microvm/hatch_fs.py、file_points.py（自动留版本）、recovery.py（断了接着做）、quiet_turn.py（不唤醒机器的技能）。
+存储位置和挂载现查；说明文字是固定文案，改了实现要跟着改：services/fileserver/r2api.py、
+services/r2mount/、file_points.py（自动留版本）、recovery.py（断了接着做）、quiet_turn.py（不唤醒机器的技能）。
 """
 import logging
 
 from agent.api import arch_info
 from agent.clients import containers
 from agent.compute import machine
+from agent.storage import files_client
 
 _log = logging.getLogger(__name__)
 
@@ -37,16 +38,19 @@ def _hatch() -> dict:
     paths = [{"label": f"现在挂着的 {m[1]}", "value": f"{m[0]} → hatch-sandbox:{m[1]}（{m[2]}）"} for m in mounts]
     return {"parts": [
         {"title": "存在哪", "lines": [
-            "在「存储 VM」的一块盘上，最多 4 GB。那是另一台一直开着的小虚拟机，跑命令的「计算 VM」睡了、关了、坏了都碰不到它。"]},
+            "在 Cloudflare R2 的一个专用目录里，不在 HatchOS VM 里，也不在这台 Mac 上：虚拟机睡了、坏了、删了都碰不到它。"]},
         {"title": "从哪挂到哪", "lines": [
-            "从存储 VM，经两台虚拟机之间的内部网络（NFS），挂到 HatchOS VM 里的 /workspace 和 /skills。",
-            "机器醒来时挂上，睡下就放掉。" + ("" if mounts else "它现在没醒着，所以没有挂着；文件照样能看、能改。")]},
+            "从 R2 直接挂到 HatchOS VM 里的 /workspace 和 /skills，用起来就是普通文件夹。",
+            "挂载由旁边一个单独的容器做，它只有一份 7 天就过期的临时凭证，只能碰这一个目录；命令看不到这份凭证，R2 的主密钥不进虚拟机。",
+            "每条命令跑完，等改动都传到 R2 才算完；没传完会说。" + ("" if mounts else "它现在没醒着，所以没有挂着；文件照样能看、能改。")]},
         _USES,
-        _when_cut("HatchOS VM 重新拉起来，通常一两秒，挂回同一个 /workspace。", "断的那一刻正在写的那个文件可能只有一半，助手会先查它。"),
+        _when_cut("HatchOS VM 重新拉起来，通常一两秒，挂回同一个 /workspace。", "断的那一刻正在写的那个文件可能只有一半，助手会先查它；还没传到 R2 的，这台虚拟机回来后接着传。"),
         {"title": "做不到的", "lines": [
-            "两台虚拟机都在这台 Mac 上，这份文件没有另存到别处：Mac 的硬盘坏了，它也没了。要紧的放「你的文件」，那份在 Cloudflare R2。",
+            "Mac 断网时，已经传上去的文件看不了也改不了，要等连上。",
+            "一次改名、删除成百上千个小文件会慢：每一个都要跟 R2 说一声。",
             "开着的程序和装过的软件包不在里面，断了就没了。"]}],
-        "paths": paths or [{"label": "挂载", "value": "机器没醒着，现在没有挂"}]}
+        "paths": [{"label": "R2 里的位置", "value": files_client.sandbox.where()},
+                  *(paths or [{"label": "挂载", "value": "机器没醒着，现在没有挂"}])]}
 
 
 def _e2b() -> dict:
@@ -59,7 +63,7 @@ def _e2b() -> dict:
         _USES,
         _when_cut("换一台全新的 E2B 机器，通常几秒，挂上同一个目录。", "断的那一刻还没传到 R2 的内容会丢，通常是最后一两个文件，助手会先查它们。"),
         {"title": "做不到的", "lines": ["开着的程序和装过的软件包不在里面，换了机器就没了。"]}],
-        "paths": [{"label": "R2 里的位置", "value": "hatch-home-snapshots / sandbox-users/main/files/"},
+        "paths": [{"label": "R2 里的位置", "value": files_client.microvm.where()},
                   {"label": "机器里的位置", "value": "/workspace"}]}
 
 

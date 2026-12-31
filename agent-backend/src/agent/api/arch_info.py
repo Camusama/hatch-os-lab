@@ -6,7 +6,7 @@
 - 后端跑在宿主机上，多副本，对话记录在托管数据库：cluster/run-cluster.sh、db.py
 - 命令通路：policy/gate.py 先问主人 → cells.ensure_awake 叫醒 → services/edge → services/sentinel 再核对 → services/sandbox
 - 三个算力端：computes.py、vm_connector.py；本地电脑每条新命令都要批：policy/approval.py 的 host
-- 文件服务在另一台一直开着的 VM 里，写入按到达顺序落盘：storage/、services/fileserver/staging.py
+- 文件服务是 Mac 上的一个进程，直接读写 R2：services/fileserver/r2api.py
 """
 import logging
 import os
@@ -14,6 +14,7 @@ import urllib.parse
 
 from agent.clients import containers, edge_client, platform_client
 from agent.compute import cells, computes, lifecycle, machine, vmprovider
+from agent.storage import files_client, home_client
 
 _log = logging.getLogger(__name__)
 
@@ -60,7 +61,8 @@ _ROLES = {
     "hostsvc": "审查要发给同伴的消息",
     "egress-gate": "跑命令时上网的唯一出口，按白名单放行",
     "fileserver": "文件服务，读写家目录都找它",
-    "runtime-cell": "挂着家目录的那一头；家目录本身在另一台 VM 里",
+    "files": "把 HatchOS VM 的文件从 R2 挂成普通文件夹",
+    "runtime-cell": "收同伴发来的消息，记进收件箱",
     "postgres": "本地备用数据库，平时不用",
     cells.VM: "命令在这里面跑；面板上的「HatchOS VM」那一行指的就是它",
 }
@@ -87,7 +89,7 @@ def _groups(cs: dict) -> list[dict]:
     out = [
         _group("服务：整台醒着就一直开着", cs, services, [
             "接话、检查、保管密钥，都是普通的常驻服务。沙箱睡不睡，它们都照常开着；整台 VM 睡下时才跟着一起停，醒来自己恢复。",
-            "文件服务不在这台里：它住在另一台一直开着的小 VM，见「文件（FS）」那行的说明。",
+            "文件服务不在这台里：它直接跑在这台 Mac 上，见「文件（FS）」那行的说明。",
             "后端也是服务：听懂你的话、安排每一步。它直接跑在这台 Mac 上，不在下面的容器里，同时开着好几份，坏一份别的接着干。",
             "对话记录这类要紧的东西不留在服务里，放在下面的「状态」里；密钥由 hatch-authd 单独存一份。"]),
         _group("状态：睡着也不会丢", cs, [s for s in _STATE if s in cs], [
@@ -170,41 +172,20 @@ def vm_info() -> dict:
     return {"parts": parts, "groups": _groups(cs), "after": [trust], "ports": ports, "paths": paths, "ends": _ends()}
 
 
-def _runtime_mounts(awake: bool) -> list[dict]:
-    """装沙箱的那台开着时，它里面的 runtime 挂的也是这一份。睡着时没得看，也不为此叫醒它。"""
-    rt = containers.inspect_all().get("runtime-cell") if awake else None
-    if not rt or not rt["running"]:
-        return []
-    live = parse_live(containers.read_live(rt["name"], LIVE))
-    return [{"label": f"{rt['name']} 的挂载", "value": f"{m[1]} ← {m[0]}"} for m in live["mounts"] if m[2].startswith("nfs")]
-
-
-def fs_info(awake: bool = True) -> dict:
-    cs, at = containers.storage(), containers.storage_host()
-    srv = cs["fileserver"]
-    live = parse_live(containers.read_live(srv["name"], LIVE, at))
-    disk = next((m for m in live["mounts"] if m[0] == srv["env"].get("DEV")), None)
-    if not disk:
-        raise LookupError("家目录的盘没有挂上")
-    ports = [{"label": "读写接口", "value": f"宿主机 {srv['env'].get('HOME_API_LISTEN', '')} → 存储 VM 同一个口"},
-             {"label": "NFS", "value": "2049，只在两台 VM 之间通，不对这台 Mac 和局域网开放"}]
-    paths = [{"label": "家目录", "value": f"{disk[1]}（{disk[2]}，{disk[0]}，卷 {srv['env'].get('VOL')}）"}]
-    paths += _runtime_mounts(awake)
-    paths += [{"label": "卷", "value": f"{m['path']} ← {m['source']}"} for m in srv["mounts"]]
-    paths += [{"label": "活盘套接字", "value": s} for s in live["sockets"]]
-    paths.append({"label": "启停用的套接字", "value": at})
+def fs_info() -> dict:
+    url = home_client.url()
     parts = [
         {"title": "先说结论", "lines": [
-            "文件和算力是分开的：文件服务住在另一台小 VM 里，那台一直开着。装沙箱的「整台 VM」关了，文件照样能读能写，也不会因此把它叫醒。",
-            "装沙箱的那台再醒来时，重新挂上的还是这同一份文件。"]},
+            "文件和算力是分开的：文件都在 Cloudflare R2，不在任何一台虚拟机里。装沙箱的「整台 VM」关了，文件照样能读能写，也不会因此把它叫醒。",
+            "这台 Mac 上只有一个很小的文件服务程序，替后端去 R2 读写；它自己不存文件，坏了会自动重新起来。"]},
         {"title": "读写一个文件的路", "lines": [
-            f"读：你在对话里说 → 后端 → {srv['name']} 读出来 → 原路回到对话。",
-            f"写：后端把内容交给 {srv['name']}，按先后写进家目录，写完马上就能读到。",
-            "两样都不经过沙箱，也不经过装沙箱的那台 VM。"]},
+            "读：你在对话里说 → 后端 → 文件服务从 R2 读出来 → 原路回到对话。",
+            "写：后端把内容交给文件服务，写进 R2 才算写好，写完马上就能读到。",
+            "两样都不经过沙箱，也不经过装沙箱的那台 VM。Mac 断网时读写不了，会照实说。"]},
         {"title": "谁看得到它", "lines": [
             "不管对话选了在哪里跑命令，后台都读写这同一份家目录。",
             "命令本身看不到它：E2B、HatchOS VM、本地电脑和 Sprites 各用各的工作文件夹。",
-            "HatchOS VM的工作文件夹和脚本技能也存在这台小 VM 里，但和家目录分开放。沙箱醒着时才挂上，睡下就放掉；它睡着时，照样能在设置的「文件和技能」里看和改。"]},
+            "HatchOS VM 和 E2B 的工作文件夹也在 R2，但各在各的目录里，和家目录分开放。机器醒着时才挂上，睡下就放掉；机器睡着时，照样能在设置的「文件和技能」里看和改。"]},
         {"title": "人设和记忆", "lines": [
             "家目录里的 PERSONA.md 和 MEMORY.md：每次说话前现读、现带给助手。换到哪一端、机器断没断，它都还是同一个助手。",
             "在面板上点那两张卡片就能看和改，不会唤醒机器；机器里的命令看不到它们。"]},
@@ -212,17 +193,18 @@ def fs_info(awake: bool = True) -> dict:
             "不唤醒机器的技能直接读它：输入框打「/」，上面那一组就是。",
             "每轮对话第一次动文件之前自动记一版，改坏了能退回。",
             "长任务中途机器断了能接着做：这一条靠的是工作文件夹，看「工作文件夹」那行的说明。"]},
-        {"title": "文件存在哪", "lines": ["家目录是一块网络盘，数据存在 Cloudflare R2。小 VM 只是读写它的门，坏了重建一台，文件还在。"]}]
+        {"title": "文件存在哪", "lines": ["在 Cloudflare R2，一个文件就是那里的一个对象，不用这个项目的程序也能直接打开、下载。"]}]
     took = lifecycle.recent()
     if took:
         parts.append({"title": "开关机要多久", "lines": [*took, "看文件、改文件不用开机，不花这些时间。"]})
-    return {"parts": parts, "groups": [_group("管家目录的服务", cs, ["fileserver"])], "ports": ports, "paths": paths}
+    return {"parts": parts, "groups": [], "ports": [{"label": "读写接口", "value": f"{url}，只有这台 Mac 自己连得上"}],
+            "paths": [{"label": "R2 里的位置", "value": files_client.home.where()}]}
 
 
 def info() -> dict:
     awake = machine.state() not in ("asleep", "waking", "going_to_sleep")
     out = {}
-    for key, fn in (("vm", vm_info), ("fs", lambda: fs_info(awake))):
+    for key, fn in (("vm", vm_info), ("fs", fs_info)):
         if key == "vm" and not awake:   # 看说明不值得叫醒整台
             out[key] = {"error": "整台 VM 没醒着，里面的容器现在查不到，等它醒来再看。想现在看，可以打开容器面板（localhost:5002），会顺便叫醒它。"}
             continue

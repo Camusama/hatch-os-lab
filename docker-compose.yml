@@ -114,11 +114,9 @@ services:
     container_name: hatch-runtime
     environment:
       SENTINEL_TOKEN: ${SENTINEL_TOKEN_RUNTIME:?}
+      # 收件箱和聊天记录写在家目录，经文件服务的接口；不设 HOME_API_URL 就找同一台的 hatch-fileserver
+      HOME_API_TOKEN: ${HOME_API_TOKEN:?}
     networks: [trusted]
-    cap_add: [SYS_ADMIN]
-    security_opt: [apparmor:unconfined]
-    # /home 不再直挂本地卷：开机时由 entrypoint 从 hatch-fileserver
-    # 以 NFS 挂载（EFS 的服务形态）。本地卷 home_data 保留为旧数据存档。
 
   peer-bob:
     build: ./services/peer

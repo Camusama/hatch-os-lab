@@ -1,5 +1,5 @@
-"""三处文件的增删改查：你的文件（home）、HatchOS VM 的文件（sandbox）和 E2B 的文件（microvm，数据在 R2）。
-都经常开的存储服务（services/fileserver），不经过机器，机器睡着也照样用，不会叫醒它们。
+"""三处文件的增删改查：你的文件（home）、HatchOS VM 的文件（sandbox）和 E2B 的文件（microvm），都在 R2。
+都经文件服务（services/fileserver/r2api.py）直接读写 R2，不经过机器，机器睡着也照样用，不会叫醒它们。
 
 改动要带「我看到的是哪一版」（expected）或「我以为还没有」（new）；对不上就不动，抛 Conflict。
 """
@@ -19,7 +19,7 @@ _SAYS = {"not a file": "没有这个文件", "not a directory": "没有这个文
          "a parent is not a directory": "上一级不是文件夹",
          "cannot move a folder into itself": "不能把文件夹挪进它自己里面",
          "content too large or not text": "内容太长（最多 256 KB）或不是文本",
-         "home volume is not mounted": "存文件的盘暂时没挂上"}
+         "version is incomplete": "那一版缺了内容，退不回去"}
 
 
 class FilesError(Exception):
@@ -66,6 +66,11 @@ class Area:
     def _at(self, op: str, path: str) -> dict:
         return self.call(f"/{op}?path={urllib.parse.quote(path)}")
 
+    def where(self) -> str:
+        """在 R2 的哪个位置，给人看的。"""
+        at = self.call("/where", timeout=5)
+        return f"{at['bucket']} / {at['prefix']}"
+
     # ---- 增删改查 ----
     def list_dir(self, path: str = "") -> dict:
         return self._at("list", path)
@@ -78,14 +83,7 @@ class Area:
         return self._open(f"/raw?path={urllib.parse.quote(path)}", None, 60)
 
     def write(self, path: str, content: str, expected: str | None = None, new: bool = False) -> dict:
-        """返回里 pending=True 是收下了、还没写进去（盘没挂上，挂上就写）。"""
-        r = self.call("/write", {"path": path, "content": content, "expected_sha256": expected, "must_be_new": new})
-        status = r.get("status", "applied")
-        if status == "conflict":
-            raise Conflict(409, "already exists" if new else "changed since you read it")
-        if status not in ("applied", "pending"):
-            raise FilesError(400, "path not allowed")
-        return {"path": path, "pending": status == "pending"}
+        return self.call("/write", {"path": path, "content": content, "expected_sha256": expected, "must_be_new": new})
 
     def make_dir(self, path: str) -> dict:
         return self.call("/mkdir", {"path": path})
@@ -125,7 +123,7 @@ class Area:
 
 
 class MountedArea(Area):
-    """E2B 的用户目录：机器自己凭一份临时凭证挂上它。"""
+    """会挂进机器的那两处：机器凭一份临时凭证挂上它。"""
 
     def mount(self, ttl_s: int) -> dict:
         """只能读写这个目录、到点作废的凭证。正在整个换版本时要等换完。"""
@@ -141,6 +139,6 @@ def _id(raw: str) -> str:
 
 
 home = Area(home_client.url)
-sandbox = Area(lambda: os.environ.get("SANDBOX_FILES_URL", "http://localhost:18084"))
+sandbox = MountedArea(lambda: os.environ.get("SANDBOX_FILES_URL", "http://localhost:18084"))
 microvm = MountedArea(lambda: os.environ.get("MICROVM_FILES_URL", "http://localhost:18085"))
 AREAS = {"home": home, "sandbox": sandbox, "microvm": microvm}

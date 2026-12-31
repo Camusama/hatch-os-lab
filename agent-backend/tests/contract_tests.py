@@ -90,6 +90,7 @@ forks.awake = lambda *_a: None
 cells.touch = lambda *_a: None
 authed = []
 vmops._authorize = lambda backend, action, env, payload: authed.append((action, env, payload))
+vmprovider.LocalProvider._with_files = lambda self, run: run()   # 挂文件那一半在 hatch_files_tests.py
 vmops.locate = lambda env: (vmprovider.LocalProvider(), "sandbox" if env == "main" else "hatch-sandbox-" + env[5:])
 home_client.archive = lambda *_a: None
 edge_client.request = lambda path, obj, **k: sent.append((path, obj)) or {"output": ""}

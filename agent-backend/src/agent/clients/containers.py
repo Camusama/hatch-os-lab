@@ -9,15 +9,15 @@ from agent.clients import docker_cli
 
 _LABEL = "com.docker.compose."
 # 容器环境变量里有口令，只有这几个允许带出去
-_ENV_SHOWN = ("DEV", "VOL", "HTTP_PROXY", "HOME_API_LISTEN")
+_ENV_SHOWN = ("HTTP_PROXY",)
 
 
-def inspect_all(at: str = "", anchor: str = "hatch-sandbox") -> dict[str, dict]:
-    """按服务名索引。项目名取 anchor 那个容器所在的，别的 compose 项目不混进来。at：换一个 docker 落点看。"""
-    ids = docker_cli.run("ps", "-aq", "--filter", f"label={_LABEL}service", timeout=8, look=True, host=at).split()
-    raw = json.loads(docker_cli.run("inspect", *ids, timeout=8, look=True, host=at)) if ids else []
+def inspect_all() -> dict[str, dict]:
+    """按服务名索引。项目名取 hatch-sandbox 所在的，别的 compose 项目不混进来。"""
+    ids = docker_cli.run("ps", "-aq", "--filter", f"label={_LABEL}service", timeout=8, look=True).split()
+    raw = json.loads(docker_cli.run("inspect", *ids, timeout=8, look=True)) if ids else []
     project = next((c["Config"]["Labels"][_LABEL + "project"] for c in raw
-                    if c["Name"] == f"/{anchor}"), None)
+                    if c["Name"] == "/hatch-sandbox"), None)
     out = {}
     for c in raw:
         labels = c["Config"]["Labels"]
@@ -63,18 +63,9 @@ def logs(name: str, lines: int) -> list[str]:
     return docker_cli.run("logs", "--tail", str(lines), name, timeout=8, merge=True, look=True).splitlines()
 
 
-def storage() -> dict[str, dict]:
-    """存储那台 VM 里的容器；它和沙箱那台各开各的。"""
-    return inspect_all(docker_cli.STORAGE_HOST, "hatch-fileserver")
-
-
-def read_live(name: str, sh: str, at: str = "") -> str:
+def read_live(name: str, sh: str) -> str:
     """在运行中的容器里跑一条只读命令。"""
-    return docker_cli.run("exec", name, "sh", "-c", sh, timeout=8, look=True, host=at)
-
-
-def storage_host() -> str:
-    return docker_cli.STORAGE_HOST
+    return docker_cli.run("exec", name, "sh", "-c", sh, timeout=8, look=True)
 
 
 def host() -> str:

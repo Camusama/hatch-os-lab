@@ -54,20 +54,22 @@ def serve(handler):
 
 
 _makedirs = os.makedirs
-os.makedirs = lambda p, *a, **k: None if str(p).startswith(("/state", "/home")) else _makedirs(p, *a, **k)
+os.makedirs = lambda p, *a, **k: None if str(p).startswith("/state") else _makedirs(p, *a, **k)
 S = load("sentinel", "app")
 store, outbox = S.approval_store, S.outbox
 runtime, peer, edge = load("runtime", "app"), load("peer", "app"), load("edge", "app")
 os.makedirs = _makedirs
 S.policy_store.refresh()
 box = tempfile.mkdtemp()
-runtime.HOME, peer.RECEIVED = box, os.path.join(box, "received.log")
+peer.RECEIVED = os.path.join(box, "received.log")
+kept = []   # 收件箱真正怎么写进家目录，在 hatch_files_tests.py
+runtime.homelog.append, runtime.homelog.read = lambda name, obj: kept.append(obj), lambda name: list(kept)
 runtime.call = lambda url, obj, timeout=10: {"valid": True}
 peer.proof_is_valid = lambda *a: True
 edge.sign = lambda *a: "proof"
 edge.RUNTIME, edge.PEERS["alice"] = serve(runtime.Handler), serve(peer.Handler)
 outbox.forward.EDGE = serve(edge.Handler)
-inbox, received = lambda: [m["payload"] for m in runtime.read_log("inbox.log")], lambda: [m["payload"] for m in peer.read_received()]
+inbox, received = lambda: [m["payload"] for m in runtime.homelog.read("inbox.log")], lambda: [m["payload"] for m in peer.read_received()]
 real_edge = outbox.forward.EDGE
 
 

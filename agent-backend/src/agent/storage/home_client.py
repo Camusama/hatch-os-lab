@@ -1,5 +1,5 @@
-"""家目录文件服务的 HTTP 客户端（services/fileserver）。不经过沙箱，也不经过装沙箱的那台 VM：
-它住在另一台一直开着的小 VM 里，那边睡着时照样读写，也不会叫醒它（docs/storage-layer.md）。"""
+"""家目录文件服务的 HTTP 客户端（services/fileserver/r2api.py）。不经过沙箱，也不经过装沙箱的那台 VM：
+文件服务直接跑在这台 Mac 上，读写 R2；那台睡着时照样读写，也不会叫醒它（docs/storage-layer.md）。"""
 import json
 import logging
 import os
@@ -32,7 +32,7 @@ def request(path_qs: str, body: dict | None = None, timeout: float = 15, look: b
 
 
 def fetch(op: str, path: str = "") -> str:
-    """op = read / list / staged。不抛：出错时返回服务的报错原文或一句说明，用 ok() 判断。"""
+    """op = read / list。不抛：出错时返回服务的报错原文或一句说明，用 ok() 判断。"""
     try:
         return request(f"/{op}" + (f"?path={urllib.parse.quote(path)}" if path else ""))
     except urllib.error.HTTPError as e:
@@ -53,13 +53,13 @@ def is_missing_file(raw: str) -> bool:
     return raw.startswith('{"error": "not a file"')
 
 
-def write(path: str, content: str) -> str:
-    """交给文件服务排队写入，返回登记号；真正写进去要看 /staged 里的状态。"""
-    return json.loads(request("/write", {"path": path, "content": content}))["staged_id"]
+def write(path: str, content: str) -> None:
+    """写好了才返回；没写成就抛。"""
+    request("/write", {"path": path, "content": content})
 
 
 def archive(path: str, content: str) -> None:
-    """存一份档，不等写完；失败不影响调用方的正事。"""
+    """存一份档；失败不影响调用方的正事。"""
     try:
         write(path, content)
     except Exception as exc:

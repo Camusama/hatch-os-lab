@@ -1,6 +1,6 @@
 # Skill 是怎么执行的：要进 Box 吗？要先启动 VM 吗？
 
-> 2026-12-30 补：脚本型技能的文件也搬到了常开的存储 VM：沙箱睡着时能看、能改、能新建，**跑**的时候才叫醒它。工具 `read_home_file` / `write_home_file` 换成了 `read_file` / `write_file` / `edit_file` / `list_files` / `delete_file`，写入立刻落盘。检查点见 [storage-layer.md](storage-layer.md)。
+> 2026-12-30 补：脚本型技能的文件也搬到了 R2：沙箱睡着时能看、能改、能新建，**跑**的时候才叫醒它。工具 `read_home_file` / `write_home_file` 换成了 `read_file` / `write_file` / `edit_file` / `list_files` / `delete_file`，写入立刻落盘。检查点见 [storage-layer.md](storage-layer.md)。
 
 > **「/」菜单分两组（2026-12-30）**：说明书的开头写了 `machine: none` 的，进「不唤醒 VM」那组。这不只是标签：那一轮后台只给助手读存储的几个工具（`agent/nodes/quiet_turn.py`），没有跑命令的，所以机器一定不醒。脚本型的在「会唤醒 VM」那组。实测：整台计算 VM 睡着时跑 `/progress-check`，读完 12 个文件的进度，VM 没醒。例子在 `examples/home-skills/`。
 

@@ -1,0 +1,40 @@
+# 文件都直接在 Cloudflare R2（docs/storage-layer.md）。根目录 .env 里写
+#   COMPOSE_FILE='docker-compose.yml:docker-compose.override.yml:storage/r2.yml' 启用；VPS 不用它。
+services:
+  fileserver:
+    profiles: [home-in-this-vm]   # 不起。早先的文件服务，要自己的一块盘
+  runtime-cell:
+    environment:
+      HOME_API_URL: http://host.docker.internal:18083
+  files:   # 把 HatchOS VM 的文件从 R2 挂成普通文件夹
+    build: ./services/r2mount
+    image: hatchos/r2mount:1.0
+    container_name: hatch-files
+    restart: unless-stopped
+    init: true                # 收走死掉的挂载程序，不然看着还在
+    privileged: true          # 要挂 FUSE，还要让别的容器看到挂好的样子
+    stop_grace_period: 75s    # 停之前把没传完的传完
+    networks: [files]
+    environment:
+      FILES_URL: http://host.docker.internal:18084
+      HOME_API_TOKEN: ${HOME_API_TOKEN:?}
+    volumes:
+      - {type: bind, source: /mnt/hatch-files, target: /files, bind: {propagation: rshared}}
+      - r2mount_cache:/var/cache/hatch
+    healthcheck:
+      test: ["CMD", "sh", "-c", "mountpoint -q /files/sandbox/workspace && mountpoint -q /files/sandbox/skills && ls /files/sandbox/workspace >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 500ms
+  # 文件夹只在挂好之后才存在：没挂好就启动不了，不会悄悄写进这台机器自己的盘。
+  # 所以头一次要先 docker compose up -d --wait files，再起它
+  sandbox:
+    depends_on: {files: {condition: service_healthy}}
+    volumes: !override
+      - {type: bind, source: /mnt/hatch-files/sandbox/workspace, target: /workspace, bind: {create_host_path: false}}
+      - {type: bind, source: /mnt/hatch-files/sandbox/skills, target: /skills, bind: {create_host_path: false}}
+networks:
+  files: {}   # 只有挂载的那个容器接，沙箱够不着它
+volumes:
+  r2mount_cache: {}   # 读过的和还没传完的

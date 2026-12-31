@@ -67,7 +67,7 @@ class VM:
         return {n.lstrip("/"): (up == "true", health) for n, up, health in (r.split() for r in rows)}
 
     async def stop(self):
-        """记下现在谁在跑 → 收尾（卸家目录盘）→ 停整台 VM。里层本来就睡着的沙箱不记，醒来也不替它开。"""
+        """记下现在谁在跑 → 收尾（等 HatchOS VM 的文件都传到 R2）→ 停整台 VM。里层本来就睡着的沙箱不记，醒来也不替它开。"""
         up = sorted(n for n, (on, _) in (await self._containers()).items() if on)
         if self.cfg["identity"] not in up:
             raise VMError(f"这台 VM 里没有在跑的 {self.cfg['identity']}，不确定是不是它，不停")
@@ -114,8 +114,8 @@ class VM:
             late = self.cfg.get("start_last", [])
             down = [n for n in expected if not now[n][0]]
             sick = [n for n in expected if now[n][1] not in ("-", "healthy")]
-            if down and not started and not [n for n in down if n not in late]:
-                if await self._probes_answer():   # 依赖文件层的那几个，等文件层应答了再开
+            if down and not started and not [n for n in down + sick if n not in late]:
+                if await self._probes_answer():   # 要用文件的那几个，等文件挂好了再开
                     await self._must("docker", "start", *down)
                     started = True
                     continue
@@ -150,30 +150,39 @@ async def answers(port, path):
         return False
 
 
-class Storage:
-    """存储那台小 VM：和计算那台分开，一直开着，从不请它睡。这里只做一件事：发现它没开就开起来。
-    容器自己会跟着起（restart: unless-stopped），第一次安装和更新走 storage/up.sh。"""
+class FileService:
+    """文件服务（services/fileserver/r2api.py）：这台 Mac 上的一个小进程，直接读写 R2，不住在 VM 里。
+    这里只管它一直开着：没应答就（重新）起。平台层退出时它跟着退，下次一起回来。"""
 
-    def __init__(self, vm, cfg, log):
-        self.vm, self.log = vm, log
-        self.profile, self.probe = cfg["profile"], cfg["probe"]
-        self.ready_timeout_s = cfg.get("ready_timeout_s", 150)   # 上次没有好好收尾的话，租约要等 90 秒
-        self._lock = asyncio.Lock()
+    def __init__(self, cfg, log, state_dir):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        self.command = [part if str(part).startswith("-") else str(root / part) for part in cfg["command"]]
+        self.probe, self.log, self.out = cfg["probe"], log, pathlib.Path(state_dir) / "files.log"
+        self.ready_timeout_s = cfg.get("ready_timeout_s", 20)
+        self._child, self._lock = None, asyncio.Lock()
 
     async def ensure(self):
         if await answers(*self.probe):
             return
         async with self._lock:
+            if await answers(*self.probe):   # 排队等锁时别人已经起好了
+                return
+            await self._stop()
+            self.log("files_starting")
+            with open(self.out, "ab") as out:
+                self._child = await asyncio.create_subprocess_exec(
+                    *self.command, stdin=asyncio.subprocess.PIPE,   # 这头一断它就知道该退了
+                    stdout=out, stderr=out)
             deadline = time.monotonic() + self.ready_timeout_s
-            code, _ = await self.vm._run("colima", "status", self.profile, timeout=20)
-            if code:
-                if not (self.vm.home / self.profile / "colima.yaml").is_file():
-                    raise VMError("存储那台 VM 还没装过，先跑 storage/up.sh")
-                self.log("storage_starting")
-                await self.vm._must("colima", "start", self.profile, timeout=400)
-            while time.monotonic() < deadline:
+            while time.monotonic() < deadline and self._child.returncode is None:
                 if await answers(*self.probe):
-                    self.log("storage_ready")
+                    self.log("files_ready")
                     return
-                await asyncio.sleep(0.5)
-            raise VMError("存储层没有应答")
+                await asyncio.sleep(0.2)
+            raise VMError(f"文件服务没有起来，原因在 {self.out}")
+
+    async def _stop(self):
+        """还活着却不应答的，先收掉自己起的那一个。"""
+        if self._child and self._child.returncode is None:
+            self._child.kill()
+            await self._child.wait()

@@ -3,7 +3,7 @@
 两种用法，调用方自己挑：
 - 要办事的：先 ensure_awake / before(url)，等整台醒了再发请求，不拿自己的短超时去赌冷启动。
 - 只看一眼的（面板、设置页、协调器探活）：走 look(url) 换成观察口，睡着时直接连不上，绝不叫醒它。
-平台层只守本机 hatch 那台 VM 的三个口；文件服务在另一台一直开着的 VM 里（docs/storage-layer.md），直接连。别的地址（VPS 隧道、测试里的假服务）不归它管，一律当醒着。
+平台层只守本机 hatch 那台 VM 的三个口；文件服务直接跑在这台 Mac 上（docs/storage-layer.md），直接连。别的地址（VPS 隧道、测试里的假服务）不归它管，一律当醒着。
 """
 import http.client
 import json

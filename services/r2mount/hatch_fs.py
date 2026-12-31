@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""E2B 微型虚拟机里的挂载工具：把 R2 上的用户目录挂成 /workspace（rclone）。后台每次准备机器时把它写成 /usr/local/sbin/hatch-fs。
+"""把 R2 上的一个目录挂成普通文件夹（rclone）。两处在用：
+  E2B 的机器里    后台每次准备机器时把它写成 /usr/local/sbin/hatch-fs，挂成 /workspace
+  计算 VM 里      hatch-files 容器（keeper.py）用它，工作文件夹和技能库各挂一份；沙箱自己拿不到凭证，也管不着挂载
 
 hatch-fs ready | mount <凭证文件> | refresh | flush <最多等几秒> | release。只给 root 用。
 ready 答挂载凭证什么时候到期，没挂着答 0。后台有好几个副本都会来，谁先挂上算谁的。"""
@@ -12,7 +14,12 @@ import subprocess
 import sys
 import time
 
-WORK, RUN, CACHE = "/workspace", "/run/hatch", "/var/cache/hatch"
+WORK = os.environ.get("HATCH_FS_AT", "/workspace")
+FOR_OTHERS = "HATCH_FS_AT" in os.environ   # 挂给别的容器用：用它的程序在别的容器里，这里看不见
+OWNER = "0" if FOR_OTHERS else "1000"
+OWN = "/" + os.path.basename(WORK) if FOR_OTHERS else ""
+RUN, CACHE = "/run/hatch" + OWN, "/var/cache/hatch" + OWN
+RCLONE = f"^rclone mount .* {WORK} "   # 认出管这个目录的那个进程
 SOCK, CONF, UNTIL = f"{RUN}/rc.sock", f"{RUN}/rclone.conf", f"{RUN}/until"
 
 
@@ -21,11 +28,12 @@ def sh(*argv, **k):
 
 
 def mounted():
-    return os.path.ismount(WORK)
+    with open("/proc/self/mounts") as f:   # 不用 ismount：挂载程序死了它也说没挂
+        return any(line.split()[1] == WORK for line in f)
 
 
 def good_until():
-    if not mounted() or not os.path.exists(UNTIL):
+    if not mounted() or not os.path.exists(UNTIL) or sh("pgrep", "-f", RCLONE).returncode:   # 挂载程序死了，目录还会显示挂着
         return 0
     with open(UNTIL) as f:
         return int(f.read())
@@ -55,6 +63,8 @@ def in_use():
 def refresh():
     """外面改过文件：忘掉记着的目录和内容，下次重新要。正被用着的文件夹 rclone 不肯忘，那几层当场重新列。"""
     rc("vfs/forget")
+    if FOR_OTHERS:
+        rc("vfs/refresh", "recursive=true")   # 不知道哪些文件夹正被用着，就全部重新列；一次请求能列一千个
     for path in in_use():
         rc("vfs/refresh", *([f"dir={path}"] if path else []))   # 根要不带参数，写成 dir= 它不理
     with open("/proc/sys/vm/drop_caches", "w") as f:   # 内核自己也记着一份
@@ -85,10 +95,10 @@ def release(whatever=False):
     if sh("umount", WORK).returncode:
         sh("umount", "-l", WORK)
     for _ in range(50):
-        if sh("pgrep", "-x", "rclone").returncode:
+        if sh("pgrep", "-f", RCLONE).returncode:
             return
         time.sleep(0.1)
-    sh("pkill", "-KILL", "-x", "rclone")
+    sh("pkill", "-KILL", "-f", RCLONE)
 
 
 def lock_down():
@@ -105,7 +115,8 @@ def mount(path):
     with open(path) as f:
         c = json.load(f)
     os.unlink(path)
-    lock_down()
+    if not FOR_OTHERS:
+        lock_down()
     if good_until() - time.time() > c["renew_s"]:
         return
     release(whatever=True)
@@ -118,7 +129,7 @@ def mount(path):
         os.unlink(SOCK)
     subprocess.Popen(
         ["rclone", "mount", f"r2:{c['bucket']}/{c['prefix']}/", WORK, "--config", CONF, "--cache-dir", CACHE,
-         "--allow-other", "--uid", "1000", "--gid", "1000", "--umask", "022", "--file-perms", "0755", "--links",
+         "--allow-other", "--uid", OWNER, "--gid", OWNER, "--umask", "022", "--file-perms", "0755", "--links",
          "--vfs-cache-mode", "full", "--vfs-write-back", "200ms", "--vfs-handle-caching", "0s", "--vfs-cache-max-size", "4G",
          "--dir-cache-time", f"{c['dir_cache_s']}s", "--attr-timeout", "1s", "--transfers", "16",
          "--rc", "--rc-addr", f"unix://{SOCK}", "--rc-no-auth", "--log-file", "/var/log/hatch-rclone.log"],
@@ -132,7 +143,8 @@ def mount(path):
     with open(UNTIL, "w") as f:
         f.write(str(c["expires_at"]))
     os.listdir(WORK)   # 真的列一次：凭证不对在这里就露出来
-    sh("runuser", "-u", "user", "--", "sh", "-c", "mkdir -p /workspace/.hatch-skills && ln -sfn /workspace/.hatch-skills ~/.hatch-skills")
+    if not FOR_OTHERS:
+        sh("runuser", "-u", "user", "--", "sh", "-c", "mkdir -p /workspace/.hatch-skills && ln -sfn /workspace/.hatch-skills ~/.hatch-skills")
 
 
 os.makedirs(RUN, mode=0o700, exist_ok=True)

@@ -100,11 +100,8 @@ def _current(area: str, rel: str, seen: str) -> str:
     return sha
 
 
-def _written(path: str, pending: bool) -> str:
+def _written(path: str) -> str:
     where = path.strip()
-    if pending:
-        return (f"还没写好：文件服务收下了 {where}，但存文件的盘暂时没挂上，挂上就写进去。"
-                "这和沙箱是否休眠无关。照实告诉用户还没写好，稍后用 read_file 核对。")
     runctx.record_touch("fs", "write", where)
     return f"已写好：{where} 已经写进文件，现在就读得到。这一步没有用到沙箱。"
 
@@ -120,13 +117,13 @@ def write_file(path: str, content: str, seen: str = "", area: Area = "sandbox") 
         area, rel = _place(path, area)
         expected = _current(area, rel, seen) if seen else None
         file_points.before_change(area)
-        r = files_client.AREAS[area].write(rel, content, expected=expected, new=not seen)
+        files_client.AREAS[area].write(rel, content, expected=expected, new=not seen)
     except Conflict:
         why = CHANGED if seen else "已经有这个文件"
         return f"没有写成：{why}，内容没有动。先用 read_file 看现在的内容，把要改的合进去，再带上新的 seen 写。"
     except FilesError as e:
         return f"没有写成：{e}"
-    return _written(path, r["pending"])
+    return _written(path)
 
 
 @tool
@@ -144,12 +141,12 @@ def edit_file(path: str, old: str, new: str, area: Area = "sandbox") -> str:
             return f"没有改：要换的那段原文在文件里{'找不到' if not found else f'有 {found} 处'}，内容没有动。先用 read_file 看准再改。"
         gap = "" if old or not text or text.endswith("\n") else "\n"
         file_points.before_change(area)
-        r = files_client.AREAS[area].write(rel, text.replace(old, new, 1) if old else text + gap + new, expected=f["sha256"])
+        files_client.AREAS[area].write(rel, text.replace(old, new, 1) if old else text + gap + new, expected=f["sha256"])
     except Conflict:
         return "没有改：刚好有别人在改这个文件，内容没有被盖掉。重新读一遍再改。"
     except FilesError as e:
         return f"没有改：{e}"
-    return _written(path, r["pending"])
+    return _written(path)
 
 
 @tool

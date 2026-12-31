@@ -4,15 +4,17 @@
 """
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 from agent.storage import home_client
 
 PURPOSE_MAX = 120
+READERS = 8   # 一份说明书在 R2 上读一次要几十毫秒，一起读
 _MULTILINE_MARKS = ("", "|", ">", "|-", ">-")   # YAML 里这几种写法表示正文在后面缩进的几行
 
 
-def scan(skills_listing: str) -> list[tuple[str, str]]:
-    """skills/ 目录的列表原文 → 有说明书的技能 [(名字, 一句话用途)]。
+def manuals(skills_listing: str) -> list[tuple[str, str]]:
+    """skills/ 目录的列表原文 → 有说明书的技能 [(名字, 说明书全文)]。
     文件服务出错时抛异常，不当成「没有技能」。"""
     try:
         entries = json.loads(skills_listing)["entries"]
@@ -20,18 +22,22 @@ def scan(skills_listing: str) -> list[tuple[str, str]]:
         if "not a directory" in skills_listing[:200]:
             return []   # 还没有 skills/ 这个文件夹
         raise RuntimeError(skills_listing[:200])
+    names = [e.rstrip("/") for e in entries if e.endswith("/") and not e.startswith((".", "_"))]
+    with ThreadPoolExecutor(READERS) as pool:
+        texts = list(pool.map(lambda name: home_client.fetch("read", f"skills/{name}/SKILL.md"), names))
     out = []
-    for e in entries:
-        if not e.endswith("/") or e.startswith((".", "_")):
-            continue
-        name = e.rstrip("/")
-        text = home_client.fetch("read", f"skills/{name}/SKILL.md")
+    for name, text in zip(names, texts):
         if home_client.is_missing_file(text):
             continue   # 只有脚本、没有说明书的，不归这里管
         if not home_client.ok(text):
             raise RuntimeError(text[:200])
-        out.append((name, purpose(text)))
+        out.append((name, text))
     return out
+
+
+def scan(skills_listing: str) -> list[tuple[str, str]]:
+    """同上，换成 [(名字, 一句话用途)]。"""
+    return [(name, purpose(text)) for name, text in manuals(skills_listing)]
 
 
 def no_machine(text: str) -> bool:
@@ -43,8 +49,8 @@ def no_machine(text: str) -> bool:
 def menu() -> list[dict]:
     """输入框「/」菜单里不开机器的那一组：[{name, desc}]。只列名字能当命令打出来的。"""
     raw = home_client.fetch("list", "skills")
-    return [{"name": name, "desc": what} for name, what in scan(raw)
-            if re.fullmatch(r"[A-Za-z0-9_-]+", name) and no_machine(home_client.fetch("read", f"skills/{name}/SKILL.md"))]
+    return [{"name": name, "desc": purpose(text)} for name, text in manuals(raw)
+            if re.fullmatch(r"[A-Za-z0-9_-]+", name) and no_machine(text)]
 
 
 def purpose(text: str) -> str:

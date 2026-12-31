@@ -76,6 +76,7 @@ local = vm_local.LocalProvider()
 local._sandbox = lambda *a, **k: {"error": "host service unreachable", "status": 502}
 alive = {"up": False}
 local.is_up = lambda cell: alive["up"]
+local._with_files = lambda run: run()   # 挂文件那一半在 hatch_files_tests.py
 check("HatchOS VM 的容器没了：认得出是断了", local.exec("sandbox", "x").get("lost"), True)
 alive["up"] = True
 check("容器还在，只是没答上来：不说断了", "lost" in local.exec("sandbox", "x"), False)

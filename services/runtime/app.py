@@ -6,29 +6,27 @@
 - main agent 的本地代表：/chat 把问题经 Sentinel 送去 host services 推理
 - reviewer：/review 审查 peer 的对外提议，决定批不批（规则写死在代码里，
   对照原图 "verdict checked in code"）
-- outbox + mailbox：/inbox 收带 authd 证明的投递，验明才落盘到家目录
-家目录 /home 是持久卷：VM/容器重建后这些文件还在。
+- outbox + mailbox：/inbox 收带 authd 证明的投递，验明才记进家目录
+收件箱和聊天记录在家目录里（homelog.py），VM、容器重建后还在。
 """
 import json
 import os
 import threading
-import time
 import urllib.request
 from http.server import ThreadingHTTPServer
 
+import homelog
 from httpjson import JsonHandler
 
 SENTINEL = "http://sentinel:8002"
 AUTHD = "http://authd:8001"
-HOME = "/home"
-os.makedirs(HOME, exist_ok=True)
 
 BANNED = ["密钥", "secret", "密码"]  # reviewer 的写死规则：含这些词的对外消息一律扣下
 SENTINEL_TOKEN = os.environ.get("SENTINEL_TOKEN", "")   # 本 cell 的身份口令，sentinel 凭它认人
 
 
 SAFETY_TIMEOUT_S = 14   # 逐跳时限见 sentinel 的 forward.py
-_inbox_lock = threading.Lock()   # 查重和落盘是一步：同一条同时来两次也只收一次
+_inbox_lock = threading.Lock()   # 查重和记下是一步：同一条同时来两次也只收一次
 
 
 def call(url, obj, timeout=10):
@@ -40,27 +38,14 @@ def call(url, obj, timeout=10):
         return json.loads(r.read())
 
 
-def append_log(name, obj):
-    with open(os.path.join(HOME, name), "a") as f:
-        f.write(json.dumps({"ts": time.time(), **obj}, ensure_ascii=False) + "\n")
-
-
-def read_log(name):
-    path = os.path.join(HOME, name)
-    if not os.path.exists(path):
-        return []
-    with open(path) as f:
-        return [json.loads(x) for x in f if x.strip()]
-
-
 class Handler(JsonHandler):
     def do_GET(self):
         if self.path == "/health":
             self.send_json(200, {"service": "runtime-cell", "ok": True})
         elif self.path == "/inbox":
-            self.send_json(200, {"inbox": read_log("inbox.log")})
+            self.send_json(200, {"inbox": homelog.read("inbox.log")})
         elif self.path == "/chatlog":
-            self.send_json(200, {"chatlog": read_log("chat.log")})
+            self.send_json(200, {"chatlog": homelog.read("chat.log")})
         else:
             self.send_json(404, {"error": "not found"})
 
@@ -84,7 +69,7 @@ class Handler(JsonHandler):
             self.send_json(502, {"error": f"sentinel unreachable: {e}"})
             return
         reply = answer.get("reply", "")
-        append_log("chat.log", {"q": text, "a": reply})
+        homelog.append("chat.log", {"q": text, "a": reply})
         self.send_json(200, {"agent_reply": reply, "via": "sentinel -> hostsvc"})
 
     def _review(self, data):
@@ -121,10 +106,10 @@ class Handler(JsonHandler):
             return
         message_id = data.get("message_id")
         with _inbox_lock:   # 发件箱会重试：编号见过就是同一条，回「收到」但不再记一遍
-            seen = bool(message_id) and any(m.get("message_id") == message_id for m in read_log("inbox.log"))
+            seen = bool(message_id) and any(m.get("message_id") == message_id for m in homelog.read("inbox.log"))
             if not seen:
-                append_log("inbox.log", {"payload": payload, "proof_ok": True, "from": data.get("from", "bob"),
-                                         "message_id": message_id})
+                homelog.append("inbox.log", {"payload": payload, "proof_ok": True, "from": data.get("from", "bob"),
+                                             "message_id": message_id})
         self.send_json(200, {"received": True, "duplicate": seen})
 
 

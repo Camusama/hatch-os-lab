@@ -12,7 +12,6 @@ from agent.clients import platform_client
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
 DEFAULT_HOST = "unix://" + str(pathlib.Path.home() / ".colima-hatch/default/docker.sock")
-STORAGE_HOST = "unix://" + str(pathlib.Path.home() / ".colima-hatch/fs/docker.sock")   # 存储那台，一直开着；这里只看不动
 
 
 def env() -> dict:
@@ -30,11 +29,10 @@ def env() -> dict:
 
 
 def run(*args: str, timeout: float = 60, merge: bool = False, look: bool = False,
-        host: str = "", stdin: bytes | None = None) -> str:
+        stdin: bytes | None = None) -> str:
     """跑一条 docker 命令，返回 stdout（merge 时连 stderr 一起）；失败抛 RuntimeError。
-    整台 VM 睡着时先等它醒；look=True 是只看一眼的，不叫醒它，睡着就直接失败。
-    host：不看装沙箱的那台，改看这个落点。"""
-    where = {**env(), **({"DOCKER_HOST": host} if host else {})}
+    整台 VM 睡着时先等它醒；look=True 是只看一眼的，不叫醒它，睡着就直接失败。"""
+    where = env()
     if not look and where["DOCKER_HOST"] == DEFAULT_HOST:
         platform_client.ensure_awake()
     try:

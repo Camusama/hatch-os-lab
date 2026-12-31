@@ -5,7 +5,7 @@
 | 面板上的名字 | 代码里 | 是什么 | 文件在哪 |
 |---|---|---|---|
 | E2B | `microvm` | 外部服务 E2B 上用完就停的微型虚拟机（[microvm-sandbox.md](microvm-sandbox.md)） | R2，不开机器也能改 |
-| HatchOS VM | `sandbox` | 这台 Mac 上的完整 Linux。下文写的「沙箱」都指它 | 常开的存储 VM，不开机器也能改 |
+| HatchOS VM | `sandbox` | 这台 Mac 上的完整 Linux。下文写的「沙箱」都指它 | R2，不开机器也能改 |
 | 本地电脑 | `host` | 主人的 Mac，每条命令都要批 | 这台 Mac |
 | Sprites | `cloud` | Fly.io 的完整 Linux。下文写的「云端」都指它 | 那台机器自己的盘 |
 
@@ -25,7 +25,7 @@ Atlas Han（MiniMax）2026-12-29 的帖子 <https://x.com/atlashan01/status/2137
 |---|---|---|
 | 会话状态、Harness 常驻云端 | 对话在托管 Postgres，家目录在文件服务，编排后端常驻 | 编排后端跑在用户的 Mac 上，不在云上 |
 | 云上 Linux 沙箱 | 「沙箱」端：主沙箱 cell | **不是真云**：就是这台 Mac 上 Colima 里的一个容器 |
-| 云沙箱挂 NAS 做 workspace | `/workspace` 在常开的存储 VM 里，沙箱醒着时经 NFS 挂上，睡下放掉（2026-12-30 起，见 [storage-layer.md](storage-layer.md)） | 只在这台 Mac 上，没有离机备份。沙箱也**没有**挂家目录，命令看不到家目录的文件，只有助手的读写文件工具能碰 |
+| 云沙箱挂 NAS 做 workspace | `/workspace` 在 R2，沙箱醒着时挂上，睡下放掉（2026-12-30 起，见 [storage-layer.md](storage-layer.md)） | 断网就读写不了。沙箱也**没有**挂家目录，命令看不到家目录的文件，只有助手的读写文件工具能碰 |
 | 用户的本地电脑 | 「本地电脑」端：`vm_connector.py` + Mac 上的连接器（[local-connector.md](local-connector.md)） | 连接器是独立进程，主动连后端。目前只在后端和连接器同机时跑通过，跨网络还没做 |
 | 算力连接器 | provider 接口（`vm_base.VMProvider`） | 沙箱在后端进程里直接调，本地电脑经连接器 |
 | — | 「云端」端：Fly.io Sprites（[对照](sprites-comparison.md)） | 后端 `.env` 填了 `SPRITES_TOKEN`、云端认它才可选；没填标「未配置」，连不上标「连不上」。机器在跑第一条命令时才建。2026-12-29 在真机和真页面上跑通 |

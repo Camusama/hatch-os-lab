@@ -8,5 +8,4 @@ sed "s/^NFS_Core_Param {/&\n    Bind_addr = $ip;/" /app/ganesha.conf > /etc/gane
 /app/sandbox-files.sh mount
 cat /app/sandbox-export.conf >> /etc/ganesha/ganesha.conf
 /app/sandbox-files.sh serve &
-(while true; do python3 /app/microvm_api.py || true; echo "[microvm_api] 接口断了，重新起"; sleep 1; done) &   # 直接读写 R2，不碰盘
 exec /app/start-prod.sh
