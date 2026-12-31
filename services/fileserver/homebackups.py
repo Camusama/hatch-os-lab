@@ -9,7 +9,7 @@ import time
 from objectfiles import Objects
 from rules import refuse
 
-KEEP = 7                          # 留最近几份
+KEEP = 2                          # 留最近几份
 SIZE_MAX = 500 * 1024 * 1024      # 一份最大多少字节
 _NAME = re.compile(r"(\d{13}-[0-9a-f]{64})\.tar\.gz")
 _SHA = re.compile(r"[0-9a-f]{64}")
