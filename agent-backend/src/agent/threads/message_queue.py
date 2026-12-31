@@ -27,7 +27,7 @@ MAX_WAITING = 20       # 一条对话最多排几条
 _sweeping = threading.Lock()
 LOST_GRACE_S = 15      # 起了 run 却哪都查不到，过这么久才当它没起成
 # 页面接得上这一轮：和前端 lib/run-options.ts 的 RUN_OPTIONS 一致
-_STREAM = {"stream_mode": ["values"], "stream_subgraphs": True, "stream_resumable": True}
+_STREAM = {"stream_mode": ["values", "custom"], "stream_subgraphs": True, "stream_resumable": True}
 
 
 def add(tid: str, message_id: str, content, context: dict | None) -> tuple[dict, int]:

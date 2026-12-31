@@ -19,6 +19,7 @@ import { useQueryState } from "nuqs";
 import { getApiKey, setApiKey as storeApiKey } from "@/lib/api-key";
 import { resolveApiUrl } from "@/lib/resolve-api-url";
 import { ensureConversation } from "@/lib/api/hub";
+import { hear, isCommandOutput, type CommandOutput } from "@/lib/live-output";
 import { canRejoin, forgetRun, runningRun } from "@/lib/running-run";
 import { ConnectForm } from "@/components/connect-form";
 import { toast } from "sonner";
@@ -34,7 +35,7 @@ const useTypedStream = useStream<
       ui?: (UIMessage | RemoveUIMessage)[] | UIMessage | RemoveUIMessage;
       context?: Record<string, unknown>;
     };
-    CustomEventType: UIMessage | RemoveUIMessage;
+    CustomEventType: UIMessage | RemoveUIMessage | CommandOutput;
   }
 >;
 
@@ -165,7 +166,8 @@ const StreamSession = ({
       if (run && !canRejoin(error)) forgetRun(run.thread_id, run.run_id);
     },
     onCustomEvent: (event, options) => {
-      if (isUIMessage(event) || isRemoveUIMessage(event)) {
+      if (isCommandOutput(event)) hear(event);
+      else if (isUIMessage(event) || isRemoveUIMessage(event)) {
         options.mutate((prev) => {
           const ui = uiMessageReducer(prev.ui ?? [], event);
           return { ...prev, ui };
