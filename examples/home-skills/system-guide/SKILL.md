@@ -1,5 +1,5 @@
 ---
-description: 系统说明：讲清这套系统的四种机器有什么区别、文件存在哪、什么事要开机器；只翻随技能附带的资料
+description: 系统说明：讲清这套系统的三种机器有什么区别、文件存在哪、什么事要开机器；只翻随技能附带的资料
 machine: none
 ---
 # 系统说明
@@ -10,7 +10,7 @@ machine: none
 
 | 问的是 | 用 read_file 读 |
 |---|---|
-| 四种机器的区别、该选哪个 | skills/system-guide/references/machines.md |
+| 三种机器的区别、该选哪个 | skills/system-guide/references/machines.md |
 | 文件存在哪、谁看得到、怎么退回旧版本 | skills/system-guide/references/files.md |
 | 什么事要开机器、什么事不用 | skills/system-guide/references/when-to-wake.md |
 
