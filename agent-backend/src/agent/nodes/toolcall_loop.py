@@ -30,7 +30,7 @@ class ToolCallLoop:
 
     def call_model(self, state: ToolCallState, config):
         mail = mailbox.material(state["messages"], config.get("configurable", {}))
-        whose = profile.note(config.get("configurable", {}))
+        whose = profile.note(config.get("configurable", {}), state["messages"])
         msgs = [self.system, *([whose] if whose else []), *bound_tool_views(attachments.for_model([*state["messages"], *mail]))]
         note = wrapup_note(state.get("remaining_steps"))
         if note:   # 临近步数上限：不再绑定工具，模型只能用文字收尾

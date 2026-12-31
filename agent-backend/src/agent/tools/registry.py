@@ -7,7 +7,7 @@ TOOLS = spec.arm([
     voice.voice_agent,
     sandbox.create_checkpoint, sandbox.list_checkpoints, sandbox.restore_checkpoint,
     forks.fork_sandbox, forks.list_forks, forks.drop_fork,
-    home.list_home_skills, home.load_skill, home.fetch_url,
+    home.list_home_skills, home.load_skill, home.fetch_url, home.search_memory,
     files.list_files, files.read_file, files.write_file, files.edit_file, files.delete_file,
     dispatching.spawn_subconversation, dispatching.check_subconversations,
     dispatching.message_subconversation, dispatching.continue_subconversation,

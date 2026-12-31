@@ -8,6 +8,7 @@ AUTHD = "http://authd:8001"
 RUNTIME = "http://runtime-cell:8004"
 SENTINEL = "http://sentinel:8002"
 LOGINAGENT = "http://loginagent:8008"
+MEMORY = "http://memory:8010"
 PEERS = {"bob": "http://peer-bob:8005", "alice": "http://peer-alice:8005",
          "carol": "http://peer-carol:8005"}   # carol 是内部测试同伴，平时不起
 # edge 自己的身份口令：sentinel 只认口令，不看请求体里自报的 caller。

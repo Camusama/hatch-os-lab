@@ -30,6 +30,7 @@ const TOOL_LABEL: Record<string, string> = {
   restore_checkpoint: "恢复到留底",
   list_files: "查看文件夹",
   read_file: "读文件",
+  search_memory: "翻记忆",
   write_file: "写文件",
   edit_file: "改文件",
   delete_file: "删文件",

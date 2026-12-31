@@ -6,6 +6,9 @@ services:
   runtime-cell:
     environment:
       HOME_API_URL: http://host.docker.internal:18083
+  memory:
+    environment:
+      HOME_API_URL: http://host.docker.internal:18083
   files:   # 把 HatchOS VM 的文件从 R2 挂成普通文件夹
     build: ./services/r2mount
     image: hatchos/r2mount:1.0

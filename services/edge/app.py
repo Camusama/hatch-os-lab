@@ -18,7 +18,7 @@ from http.server import ThreadingHTTPServer
 
 import peer_session
 from httpjson import JsonHandler
-from upstream import LOGINAGENT, PEERS, RUNTIME, UpstreamDenied, ask_sentinel, call, sign
+from upstream import LOGINAGENT, MEMORY, PEERS, RUNTIME, UpstreamDenied, ask_sentinel, call, sign
 
 DELIVER_TOKEN = os.environ.get("EDGE_DELIVER_TOKEN", "")   # 只有 sentinel 持有，见 _deliver
 MAIN_AGENT_TOKEN = os.environ.get("MAIN_AGENT_TOKEN", "")
@@ -76,6 +76,9 @@ class Handler(JsonHandler):
         if self.path == "/chat":
             if self._is_main_agent():
                 self._relay(lambda: call(RUNTIME + "/chat", data))
+        elif self.path == "/memory/search":   # 记忆是主人的，同伴和 edge 同网，照样要验口令
+            if self._is_main_agent():
+                self._relay(lambda: call(MEMORY + "/search", data))
         elif self.path.startswith(("/ask-", "/propose-", "/send-")):
             self._to_peer(data)
         elif self.path == "/human-decision":

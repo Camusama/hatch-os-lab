@@ -93,6 +93,8 @@ def make_handler(s3, bucket: str, name: str):
         def get(self, path, query):
             if path == "/changed":
                 return 200, {"seconds_ago": time.monotonic() - self.files.changed_at}
+            if path == "/all":   # 记忆索引对账用：一次问清有哪些文件、各是哪一版
+                return 200, {"files": [{"name": o["name"], "etag": o["etag"]} for o in self.files.objects.under()[0]]}
             if path == "/where":
                 return 200, {"bucket": bucket, "prefix": self.files.objects.prefix}
             if path == "/read":

@@ -32,7 +32,7 @@ LangGraph 后端：agent-chat-ui 的另一半，兼安全盒（hatch-os-lab）�
 | 位置 | 管什么 | 文件 |
 |---|---|---|
 | 最外层 | 入口和装配 | `server.py` 进程入口，唯一会起后台值守的地方；`graph.py` 只装配；`state.py` 图里带着走的状态；`prompts.py` 系统提示词 |
-| `nodes/` | 模型和工具之间的循环 | `engines.py` 选循环 → `loop_omb.py`（现用）/ `toolcall_loop.py`（对照）；`loop_settings.py` 开关与上限、`call_order.py` 一次调好几个工具时的先后、`compaction.py` 历史压缩、`attachments.py` 上传的图片和 PDF 转成模型认得的内容、`loop_callbacks.py` 事件采集、`profile.py` 每次把人设和记忆带给模型、`quiet_turn.py` 让「不唤醒机器」的技能说到做到；`loop.spec.yaml` 循环的契约 |
+| `nodes/` | 模型和工具之间的循环 | `engines.py` 选循环 → `loop_omb.py`（现用）/ `toolcall_loop.py`（对照）；`loop_settings.py` 开关与上限、`call_order.py` 一次调好几个工具时的先后、`compaction.py` 历史压缩、`attachments.py` 上传的图片和 PDF 转成模型认得的内容、`loop_callbacks.py` 事件采集、`profile.py` 每次把人设和记忆带给模型、`recall.py` 说话前自动翻一翻笔记、`quiet_turn.py` 让「不唤醒机器」的技能说到做到；`loop.spec.yaml` 循环的契约 |
 | `tools/` | 助手能用的工具，只管说明和措辞，不写库 | `dispatching.py`、`sandbox.py`、`forks.py`、`home.py`、`files.py`、`peers.py`、`orders.py`、`voice.py`、`control.py`；性质用 `spec.py` 的 `@spec.declare` 声明，`registry.py` 统一套闸门，`mcp_tools.py` 接外部工具 |
 | `policy/` | 准不准做 | 纯函数：`approval.py`（与 sentinel 同一份）、`decisions.py`、`card_rules.py`（卡能批到什么范围、收不收）；`gate.py` 查库与弹卡，`approval_cards.py` 卡上的在哪跑 / 谁发起 / 期限，`approval_levels.py` 审批等级，`grants.py` 批文的范围、核销与撤销，`card_decisions.py` 一张卡只决定一次，`deny_ledger.py` 拒收账本 |
 | `subagents/` | 派出去的任务 | `dispatch.py` 派单护栏；`spawning.py` 派出 → `subconversations.py` 登记 → `runner.py` 跑和盯 → `child_questions.py` 提问与答复、`child_reports.py` 送回并唤醒；`mailbox.py` 两边的信箱；`teammates.py` 常驻队友、`custom_agents.py` 人格、`decide.py` 选帮手 |
@@ -41,7 +41,7 @@ LangGraph 后端：agent-chat-ui 的另一半，兼安全盒（hatch-os-lab）�
 | `storage/` | 固定存储，不开机器也能读写 | `home_client.py` 你的文件、`files_client.py` 四处文件的增删改查、`file_points.py` 每轮动文件之前记一版、`home_skills.py` 认说明书 |
 | `background/` | 后台值守 | `warden.py`、`warden_lease.py` 多个副本里只有一个在做、`pace.py` 多久看一次、`routines.py` 例行任务 |
 | `api/` | 给页面用的接口 | `hub.py` 只做 HTTP 转换，接口表是文件末尾的 `ROUTES`；`files_api.py` 文件页面的 `/hub/files/*`，不叫醒沙箱；`auth.py` 登录门、`thread_owner.py` 线程归属；各面板的现状：`system_view.py` 设置页、`arch_status.py` 架构面板与休眠、唤醒按钮、`arch_info.py` 架构弹窗、`storage_info.py` 工作文件夹存在哪的弹窗、`debug_view.py` 单条消息、`dispatch_info.py` 通信说明弹窗 |
-| `clients/` | 调别的服务 | `lg_client.py` 编排服务、`edge_client.py`、`voice_client.py`、`loginagent_client.py`、`controlplane_client.py`、`fetch.py` 取网址、`sprites_client.py` 云端机器的接口、`docker_cli.py`、`containers.py`、`platform_client.py` 平台层的控制口（要办事的先叫醒整台，只看的走观察口） |
+| `clients/` | 调别的服务 | `lg_client.py` 编排服务、`edge_client.py`、`voice_client.py`、`loginagent_client.py`、`controlplane_client.py`、`fetch.py` 取网址、`memory_client.py` 记忆索引（只看，不叫醒 VM）、`sprites_client.py` 云端机器的接口、`docker_cli.py`、`containers.py`、`platform_client.py` 平台层的控制口（要办事的先叫醒整台，只看的走观察口） |
 | `common/` | 各处都用的底座 | `db.py`、`lg_store.py`（LangGraph 内部表只在这里碰）、`schema.py` 版本核对、`checkpointer.py` 检查点存哪、`loop_events.py` 事件日志、`runctx.py` 当前 run、`env.py` |
 
 文件之间不许绕圈引用，新文件要放进上面某个文件夹并写进表里，每张表只有固定几个文件能写；这些连同函数长度、不许吞异常等规矩都由 `tests/layers_tests.py` 守着。测试：`tests/run_all.sh`（离线，约 12 秒）、`tests/run_db.sh`（一次性本地库）。

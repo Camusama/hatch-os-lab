@@ -58,7 +58,7 @@ class Engine(Protocol):
 
 def _plain_hook(state: dict, config: RunnableConfig) -> dict:
     mail = mailbox.material(state["messages"], (config or {}).get("configurable", {}))
-    whose = profile.note((config or {}).get("configurable", {}))
+    whose = profile.note((config or {}).get("configurable", {}), state["messages"])
     seen = {"llm_input_messages": [*([whose] if whose else []), *attachments.for_model([*state["messages"], *mail])]}
     return {**seen, "messages": mail} if mail else seen
 

@@ -5,7 +5,7 @@ import time
 
 from langchain_core.tools import tool
 
-from agent.clients import fetch
+from agent.clients import fetch, memory_client
 from agent.common import runctx
 from agent.storage import home_client, home_skills
 from agent.tools import spec
@@ -85,3 +85,22 @@ def fetch_url(url: str) -> str:
     _log.warning("fetch_url pid=%s host=%s ip=%s status=%s bytes=%s ms=%s", os.getpid(), host,
                  r["ip"], r["status"], len(r["body"].encode()), r["ms"])
     return f"已取到（{time.strftime('%Y-%m-%d %H:%M:%S %z')}）\n{r['body']}"
+
+
+@tool
+@spec.declare("read")
+def search_memory(query: str, among: str = "memory") -> str:
+    """按意思在用户记过的东西里找，答出自哪个文件第几行。用户问「我上次说的……」「我记过……吗」，又不知道在哪个文件时用它。
+    query 写成一句完整的话最准。among：memory 找记忆、备忘、笔记；tasks 找以前派出去的任务的回报。
+    不会叫醒机器；它说用不了时，用 list_files 和 read_file 直接翻 memory/、notes/。"""
+    if among not in ("memory", "tasks"):
+        return "among 只能是 memory 或 tasks。"
+    try:
+        found = memory_client.search(query, among=among)
+    except memory_client.Unavailable as exc:
+        return f"索引这会儿用不了：{exc}。改用 list_files 看 memory/ 和 notes/，再用 read_file 读，不要说没记过。"
+    if not found:
+        return "没有找到。"
+    runctx.record_touch("fs", "read", found[0]["path"])
+    return "按像不像排的，前面的不一定就是，对不上就说没找到：\n" + "\n".join(
+        f"- {f['path']} 第 {f['lines'][0]}–{f['lines'][1]} 行：{f['text']}" for f in found)

@@ -58,6 +58,27 @@ services:
     volumes:
       - state_data:/state
 
+  memory:   # 记忆索引：事实在家目录的 Markdown 里，这里和 postgres 都是能重建的
+    build: ./services/memory
+    image: hatchos/memory:1.0
+    restart: unless-stopped
+    container_name: hatch-memory
+    environment:
+      MEMORY_PG_DSN: postgresql://hatch:hatchlab-teaching@postgres:5432/hatch
+      HOME_API_URL: http://hatch-fileserver:8499
+      HOME_API_TOKEN: ${HOME_API_TOKEN:?}
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 768m
+    depends_on: {postgres: {condition: service_healthy}}
+    networks: [trusted]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8010/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+
   hostsvc:
     build: ./services/hostsvc
     image: hatchos/hostsvc:1.0
@@ -213,8 +234,7 @@ services:
   # 见 docs/persistence-and-recovery.md「单一事实源定版」。
   # 要用时：docker compose --profile offline-seed up -d postgres
   postgres:
-    profiles: [offline-seed]
-    image: postgres:16-alpine   # 起来之后用 db/migrate.py 建表
+    image: postgres:16-alpine   # VM 里的库：记忆的索引（memory 自己建表）。没配托管库的部署，对话等也放这里，用 db/migrate.py 建表
     container_name: hatch-postgres
     restart: unless-stopped
     environment:

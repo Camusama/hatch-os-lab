@@ -11,7 +11,7 @@ from langchain_core.messages import AIMessage, SystemMessage
 from agent.storage import home_client, home_skills
 
 _log = logging.getLogger(__name__)
-READ_ONLY = {"list_home_skills", "load_skill", "list_files", "read_file", "fetch_url"}
+READ_ONLY = {"list_home_skills", "load_skill", "list_files", "read_file", "search_memory", "fetch_url"}
 _COMMAND = re.compile(r"\s*/([A-Za-z0-9_-]+)(?:\s|$)")
 
 

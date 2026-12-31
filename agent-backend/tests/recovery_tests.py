@@ -107,13 +107,13 @@ check("没给它的工具硬调也不执行", [c["name"] for c in m.tool_calls],
 check("全拦下时给一句话，不留空白", bool(quiet_turn.hold(AIMessage("", tool_calls=[call("run_skill")])).content))
 
 # ---- 3 人设和记忆
-check("两份都没有：不加东西", profile.note({}), None)
+check("两份都没有：不加东西", profile.note({}, []), None)
 shelf.update({"PERSONA.md": "话少", "MEMORY.md": "喜欢表格" + "长" * 9000})
-said = profile.note({}).content
+said = profile.note({}, []).content
 check("两份都带上，太长的截断", ("话少" in said, "喜欢表格" in said, len(said) < 5000), (True, True, True))
-check("派出去的任务不带", profile.note({"subconversation_id": "s"}), None)
+check("派出去的任务不带", profile.note({"subconversation_id": "s"}, []), None)
 home_client.fetch = lambda op, path="": "家目录 API 出错：连不上"
-check("读不到就说读不到，不拦对话", "没读到" in profile.note({}).content)
+check("读不到就说读不到，不拦对话", "没读到" in profile.note({}, []).content)
 
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

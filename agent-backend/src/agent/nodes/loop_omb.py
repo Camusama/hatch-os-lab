@@ -43,7 +43,7 @@ def make_pre_model_hook(llm=None):
             _emit_compaction(thread_id, new_record, folded=len(view) - len(kept))
             view, summary = kept, new_record["summary"]
 
-        seen: list[BaseMessage] = [m for m in (profile.note(configurable),) if m]
+        seen: list[BaseMessage] = [m for m in (profile.note(configurable, state["messages"]),) if m]
         seen += [HumanMessage(content=summary, name="history_summary")] if summary else []
         seen += bound_tool_views(view)
         quiet = quiet_turn.skill_of(state["messages"])
