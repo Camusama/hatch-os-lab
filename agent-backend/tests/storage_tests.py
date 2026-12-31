@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import shutil
 import sys
 import tempfile
 import threading
@@ -281,4 +282,5 @@ check("下载只当附件存，不在本站打开", (got.text, got.headers["cont
 check("没有的地方、没有的文件", (page.get("/hub/files/nope/list").status_code, page.get(AT + "file", params={"path": "workspace/none"}).status_code), (404, 404))
 
 print("失败", BAD, flush=True)
-os._exit(bool(BAD))
+shutil.rmtree(TMP, ignore_errors=True)
+os._exit(bool(BAD))   # 有线程还开着，直接走；所以收尾要写在它前面

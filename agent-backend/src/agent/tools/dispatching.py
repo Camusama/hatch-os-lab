@@ -173,11 +173,11 @@ def ask_requester(question: str, default: str = "") -> str:
 @tool
 @spec.declare("internal")
 def stop_subconversation(sub_id: str) -> str:
-    """叫停一个正在运行的子对话（它会在下一步之前停下）。"""
+    """叫停一个正在运行的子对话，它正在跑的命令也一起停。"""
     status = subconversations.request_stop(sub_id)
     if status is None:
         return f"没有 {sub_id} 这个子对话。"
     if status != "running":
         return f"{sub_id} 已经是 {status} 状态，不在运行。"
     pace.wake("stop_subconversation")
-    return f"已发出叫停：{sub_id} 会在下一步之前停下并标为 cancelled。"
+    return f"已发出叫停：{sub_id} 几秒内停下并标为 cancelled，它正在跑的命令也一起停。"

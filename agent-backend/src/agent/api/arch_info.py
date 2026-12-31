@@ -5,7 +5,7 @@
 - 睡与醒分两层：里层是计算（主沙箱）和同伴的隔离环境，cells.py、warden.cell_sleep_round；外层是整台 VM，machine.py 和 platform-layer/
 - 后端跑在宿主机上，多副本，对话记录在托管数据库：cluster/run-cluster.sh、db.py
 - 命令通路：policy/gate.py 先问主人 → cells.ensure_awake 叫醒 → services/edge → services/sentinel 再核对 → services/sandbox
-- 三个算力端：computes.py；E2B 和 Sprites 共用 vm_rented.py
+- 三个算力端：computes.py；E2B 和 Sprites 共用 integrations/rented.py
 - 文件服务是 Mac 上的一个进程，直接读写 R2：services/fileserver/r2api.py
 """
 import logging

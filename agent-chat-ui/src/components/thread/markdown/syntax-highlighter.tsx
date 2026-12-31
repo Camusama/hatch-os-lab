@@ -2,7 +2,8 @@ import { PrismAsyncLight as SyntaxHighlighterPrism } from "react-syntax-highligh
 import tsx from "react-syntax-highlighter/dist/esm/languages/prism/tsx";
 import python from "react-syntax-highlighter/dist/esm/languages/prism/python";
 import { coldarkDark, coldarkCold } from "react-syntax-highlighter/dist/cjs/styles/prism";
-import { FC, useEffect, useState } from "react";
+import { FC } from "react";
+import { useIsDark } from "@/lib/use-is-dark";
 
 // Register languages you want to support
 SyntaxHighlighterPrism.registerLanguage("js", tsx);
@@ -15,20 +16,6 @@ interface SyntaxHighlighterProps {
   children: string;
   language: string;
   className?: string;
-}
-
-/** 跟随 <html class="dark">：深色用 coldarkDark，浅色用 coldarkCold。 */
-function useIsDark() {
-  const [dark, setDark] = useState(true);
-  useEffect(() => {
-    const el = document.documentElement;
-    const read = () => setDark(el.classList.contains("dark"));
-    read();
-    const mo = new MutationObserver(read);
-    mo.observe(el, { attributes: true, attributeFilter: ["class"] });
-    return () => mo.disconnect();
-  }, []);
-  return dark;
 }
 
 export const SyntaxHighlighter: FC<SyntaxHighlighterProps> = ({

@@ -5,7 +5,7 @@
   cloud    Sprites               一台云端整机，文件同样存在 R2，配好了才能选
 
 各端是独立的环境，文件互相看不见，也不同步；换端只换以后的命令在哪跑，不搬文件。
-E2B 和 Sprites 走同一套接法（vm_rented.py）：机器可以睡、可以换，文件一直在 R2。
+E2B 和 Sprites 走同一套接法（integrations/rented.py）：机器可以睡、可以换，文件一直在 R2。
 按对话存在 thread_compute；派出去的任务在登记时定死，之后主对话再切也不影响它。
 """
 import logging

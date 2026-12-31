@@ -1,4 +1,4 @@
-"""Fly.io Sprites 的 HTTP 客户端（Sprites 2，接口版本 2026-12-01）。只管发请求、认错误；怎么用它在 vm_sprites.py。
+"""Fly.io Sprites 的 HTTP 客户端（Sprites 2，接口版本 2026-12-01）。只管发请求、认错误；怎么用它在同一文件夹的 vm.py。
 
 文档：https://docs.fly.io/sprites/api/2026-12-01/index.md
 令牌只从环境变量 SPRITES_TOKEN 读（agent-backend/.env），不进日志，也不进报错文字。

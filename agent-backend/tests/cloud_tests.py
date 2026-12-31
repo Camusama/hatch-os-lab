@@ -2,6 +2,7 @@
 """云端（Sprites）的离线测试：假的云端接口按官方 OpenAPI（2026-12-01）的事件格式应答，命令在临时文件夹里真跑。
     cd agent-backend && env -i HOME=$HOME PATH=/usr/bin:/bin .venv/bin/python tests/cloud_tests.py
 测不到的：真机器的睡醒、出网规则真的拦不拦。那些在真账号上验。"""
+import atexit
 import functools
 import http.server
 import io
@@ -21,6 +22,7 @@ import urllib.parse
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "agent-backend" / "src"))
 TMP = pathlib.Path(tempfile.mkdtemp()).resolve()
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://secret@127.0.0.1:9/x", SPRITES_TOKEN="")
 from integrations import provider, rented
 from integrations.sprites import sprites_client
@@ -138,7 +140,7 @@ class Cloud(http.server.BaseHTTPRequestHandler):
         if name not in boxes:
             return self.reply(404, {"error": {"code": "not_found", "message": "no", "details": {}, "request_id": None}})
         box = boxes[name]
-        moved = {rented._RUN_PATH: f"{TMP}/bin/hatch-run", "/@w": str(box["dir"]), "/workspace": str(box["dir"]), "/run/hatch": f"{TMP}/run", "/var/cache/hatch": f"{TMP}/cache"}   # 别真碰这台电脑的这些地方
+        moved = {rented._RUN_PATH: f"{TMP}/bin/hatch-run", "/@w": str(box["dir"]), "/workspace": str(box["dir"]), "/tmp/hatch-": f"{TMP}/draft-", "/run/hatch": f"{TMP}/run", "/var/cache/hatch": f"{TMP}/cache"}   # 别真碰这台电脑的这些地方
         real = lambda text: functools.reduce(lambda t, d: t.replace(d, moved[d]), moved, text)  # noqa: E731
         if self.command == "DELETE":
             del boxes[name]
