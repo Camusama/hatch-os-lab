@@ -1,6 +1,6 @@
 "use client";
 
-import { loadArchInfo } from "@/lib/api/system";
+import { loadArchInfo, loadStorageInfo } from "@/lib/api/system";
 import { cn } from "@/lib/utils";
 import { InfoDialog, InfoPart, useLiveInfo } from "./info-dialog";
 
@@ -27,22 +27,31 @@ const THIRD_PARTY: Part = {
   ],
 };
 
-const loadInfo = () => loadArchInfo<Record<"vm" | "fs", Info>>();
+type WorkId = "work-sandbox" | "work-microvm" | "work-cloud" | "work-host";
+export type InfoId = "vm" | "fs" | WorkId;
 
-/** VM / 文件层行尾的 info 弹窗。内容全部来自后端 /hub/arch/info 现查的容器；查不到就说查不到。 */
-export function ArchInfo({ id, name }: { id: "vm" | "fs"; name: string }) {
+const isWork = (id: InfoId): id is WorkId => id.startsWith("work-");
+const loadInfo = () => loadArchInfo<Record<string, Info>>();
+const loadStorage = async () => {
+  const ends = await loadStorageInfo<Record<string, Info>>();
+  return Object.fromEntries(Object.entries(ends).map(([end, info]) => [`work-${end}`, info]));
+};
+
+/** 机器 / 存储行尾的 info 弹窗。内容来自后端现查的 /hub/arch/info、/hub/arch/storage；查不到就说查不到。 */
+export function ArchInfo({ id, name }: { id: InfoId; name: string }) {
+  const title = isWork(id) ? `${name}存在哪、从哪挂载、有什么用` : `${name}${/\w$/.test(name) ? " " : ""}是什么`;
   return (
-    <InfoDialog id={`arch-${id}`} title={`${name}${/\w$/.test(name) ? " " : ""}是什么`} hint="这是什么">
+    <InfoDialog id={`arch-${id}`} title={title} hint={isWork(id) ? "存在哪、从哪挂载、有什么用" : "这是什么"}>
       <InfoBody id={id} />
     </InfoDialog>
   );
 }
 
-function InfoBody({ id }: { id: "vm" | "fs" }) {
-  const { info: all, failed } = useLiveInfo(loadInfo);
+function InfoBody({ id }: { id: InfoId }) {
+  const { info: all, failed } = useLiveInfo(isWork(id) ? loadStorage : loadInfo);
   const info = all?.[id];
-  if (failed) return <div className="text-danger">暂时查不到容器信息</div>;
-  if (!info) return <div className="text-ink-tertiary">正在查容器…</div>;
+  if (failed) return <div className="text-danger">暂时查不到</div>;
+  if (!info) return <div className="text-ink-tertiary">正在查…</div>;
   if (info.error) return <div className="text-danger">{info.error}</div>;
   return (
     <div className="space-y-4">
@@ -74,8 +83,8 @@ function InfoBody({ id }: { id: "vm" | "fs" }) {
       )}
       {info.after?.map(textPart)}
       {id === "vm" && textPart(THIRD_PARTY)}
-      <InfoPart title="端口">{info.ports?.map(fact)}</InfoPart>
-      <InfoPart title="路径">{info.paths?.map(fact)}</InfoPart>
+      {info.ports && <InfoPart title="端口">{info.ports.map(fact)}</InfoPart>}
+      {info.paths && <InfoPart title={isWork(id) ? "具体地址" : "路径"}>{info.paths.map(fact)}</InfoPart>}
     </div>
   );
 }

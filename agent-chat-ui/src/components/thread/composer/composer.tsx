@@ -34,6 +34,7 @@ export function Composer({
       <SlashMenu
         matches={slash.matches}
         selected={slash.selected}
+        quietMissing={slash.quietMissing}
         onPick={draft.pickCommand}
       />
       <QueuedMessages

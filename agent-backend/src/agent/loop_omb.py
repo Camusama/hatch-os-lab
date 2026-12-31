@@ -15,7 +15,7 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig, RunnableLambda
 from langgraph.prebuilt.chat_agent_executor import AgentState
 
-from agent import attachments, call_order, dispatch, loop_events, mailbox
+from agent import attachments, call_order, dispatch, loop_events, mailbox, profile, quiet_turn
 from agent.compaction import bound_tool_views, fold_if_needed, view_from_record
 from agent.loop_callbacks import LoopEventHandler
 from agent.loop_settings import SETTINGS, tool_error_text, wrapup_note
@@ -46,8 +46,12 @@ def make_pre_model_hook(llm=None):
             _emit_compaction(thread_id, new_record, folded=len(view) - len(kept))
             view, summary = kept, new_record["summary"]
 
-        seen: list[BaseMessage] = [HumanMessage(content=summary, name="history_summary")] if summary else []
+        seen: list[BaseMessage] = [m for m in (profile.note(configurable),) if m]
+        seen += [HumanMessage(content=summary, name="history_summary")] if summary else []
         seen += bound_tool_views(view)
+        quiet = quiet_turn.skill_of(state["messages"])
+        if quiet:
+            seen.append(quiet_turn.note(quiet))
         note = wrapup_note(state.get("remaining_steps"))
         if note:   # 只加在视图末尾，不写进 state
             seen.append(SystemMessage(content=note))
@@ -77,10 +81,14 @@ def marking_model(llm, tools):
         return dispatch.mark_commentary(message, (config.get("configurable") or {}).get("thread_id"))
 
     marked = llm.bind_tools(tools) | RunnableLambda(mark) | RunnableLambda(call_order.hold_back)
+    reading = quiet_turn.only_reading(tools)   # 不唤醒机器的那种技能，这一轮只交这几个工具
+    quiet = (llm.bind_tools(reading) if reading else llm) | RunnableLambda(quiet_turn.hold) | RunnableLambda(call_order.hold_back)
 
     def pick(state, runtime):
         waiting = None if wrapup_note(state.get("remaining_steps")) else call_order.next_batch(state["messages"])
-        return RunnableLambda(lambda _: waiting) if waiting else marked
+        if waiting:
+            return RunnableLambda(lambda _: waiting)
+        return quiet if quiet_turn.skill_of(state["messages"]) else marked
     return pick
 
 

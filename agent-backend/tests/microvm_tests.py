@@ -31,6 +31,7 @@ def check(name, got, want=True):
 
 log = []                       # 先后发生了什么
 boxes: dict[str, str] = {}     # 平台上的机器：编号 → running / paused
+ghosts: list[str] = []         # 已经删了、名单里还留着的
 guest = {"until": 0, "left": 0, "failed": 0}
 answer = {"code": 0, "out": "ok\n", "err": ""}
 
@@ -60,7 +61,8 @@ class FakeSandbox:
 
     @staticmethod
     def list(query, **_):
-        rows = [types.SimpleNamespace(sandbox_id=i, started_at=i, state=types.SimpleNamespace(value=s)) for i, s in boxes.items()]
+        rows = [types.SimpleNamespace(sandbox_id=i, started_at="", state=types.SimpleNamespace(value="running")) for i in ghosts]
+        rows += [types.SimpleNamespace(sandbox_id=i, started_at=i, state=types.SimpleNamespace(value=s)) for i, s in boxes.items()]
         pages = types.SimpleNamespace(has_next=True)
 
         def items():
@@ -68,6 +70,9 @@ class FakeSandbox:
             return rows
         pages.next_items = items
         return pages
+
+    def is_running(self, request_timeout=None):
+        return boxes.get(self.sandbox_id) == "running"
 
     @staticmethod
     def kill(sandbox_id, **_):
@@ -85,6 +90,10 @@ class FakeSandbox:
                 guest["until"] = time.time() + 12 * 3600
             return types.SimpleNamespace(stdout={"ready": str(int(guest["until"])), "flush": json.dumps(guest)}.get(what, ""))
         log.append(("cmd", cmd, user, k["shell"]))
+        if answer.get("dies"):
+            boxes.clear()
+            on_stdout(answer["out"])
+            raise e2b.TimeoutException("The sandbox was not found")
         if answer.get("raise"):
             raise answer["raise"]
         on_stdout(answer["out"])
@@ -197,6 +206,21 @@ answer.update(code=0, err="", out="ok\n")
 boxes.clear()
 run()
 check("机器被删了：再建一台接着用", (len(FakeSandbox.created), "mount" in steps()), (2, True))
+boxes.clear()
+ghosts.append("dead")
+made_before = len(FakeSandbox.created)
+check("刚删掉的还留在名单里：不去连它，新建的那台也不扔", (run()["exit"], len(FakeSandbox.created) - made_before, len(boxes)), (0, 1, 1))
+ghosts.clear()
+boxes.clear()
+check("两条命令之间换过一台：只说一次", ("replaced" in run(), "replaced" in run()), (True, False))
+answer.update(dies=True, out="1\n2\n")
+r = run()
+check("跑到一半机器没了：说的是断了，不冒充超时，已有输出留着，不重跑",
+      (r.get("lost"), r["timed_out"], r["stdout"], r["error"], steps().count("cmd")), (True, False, "1\n2\n", "机器在命令跑到一半时没了", 1))
+del answer["dies"]
+answer["out"] = "ok\n"
+r = run()
+check("下一条在新的一台里跑，不再重复说断过", (r["exit"], "lost" in r, "replaced" in r), (0, False, False))
 
 # ---- 4 睡、醒、留底
 log.clear()

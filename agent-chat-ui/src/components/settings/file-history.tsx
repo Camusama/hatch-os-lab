@@ -12,7 +12,7 @@ import {
   type FileVersion,
 } from "@/lib/api/files";
 import { describeChanges } from "@/lib/file-changes";
-import { when } from "./file-row";
+import { when } from "@/lib/when";
 
 const HISTORY_OF: Record<Area, string> = {
   home: "你的文件",

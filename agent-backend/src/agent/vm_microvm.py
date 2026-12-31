@@ -72,6 +72,7 @@ class MicrovmProvider(VMProvider):
     def __init__(self):
         self._label = os.environ.get("E2B_SANDBOX_LABEL", "main")
         self._id = ""
+        self._replaced = False                    # 上次那台在外面没了，现在这台是新建的，还没说过
         self._listed_at = 0.0                     # 机器那边的目录列表至少新到什么时候（本机的单调钟）
         self._good_until: dict[str, float] = {}   # 机器编号 → 挂载凭证的到期时间
 
@@ -132,28 +133,31 @@ class MicrovmProvider(VMProvider):
                 return e2b.Sandbox.connect(self._id, timeout=timeout, **self._key())
             except e2b.NotFoundException:   # 在外面被删了
                 self._good_until.pop(self._id, None)
-                self._id = ""
+                self._id, self._replaced = "", True
+        box = self._oldest_alive(timeout) or self._create(timeout)
+        self._id = box.sandbox_id
+        return box
+
+    def _oldest_alive(self, timeout: int, unless: str = ""):
+        """名单里最早的、真的还在的那台，连上它。排到 unless 就不用再往后找。"""
         for found in self._found():
+            if found.sandbox_id == unless:
+                return None
             try:
-                box = e2b.Sandbox.connect(found.sandbox_id, timeout=timeout, **self._key())
-            except e2b.NotFoundException:
+                return _e2b().Sandbox.connect(found.sandbox_id, timeout=timeout, **self._key())
+            except _e2b().NotFoundException:
                 _log.info("名单里的 %s 已经删了，不用它", found.sandbox_id)   # 刚删掉的，名单里还会留一会儿
-                continue
-            self._id = box.sandbox_id
-            return box
-        return self._create(timeout)
+        return None
 
     def _create(self, timeout: int):
         host = urllib.parse.urlparse(files_client.microvm.mount(900)["endpoint"]).netloc
         made = _e2b().Sandbox.create(
             TEMPLATE, timeout=timeout, metadata={"hatch": self._label}, network=network(host),
             lifecycle={"on_timeout": "pause", "auto_resume": False}, **self._key())
-        first = self._found()
-        if first and first[0].sandbox_id != made.sandbox_id:   # 别的副本同时也建了：都用最早那台
+        earlier = self._oldest_alive(timeout, unless=made.sandbox_id)
+        if earlier:   # 别的副本同时也建了：都用最早那台
             made.kill()
-            made = _e2b().Sandbox.connect(first[0].sandbox_id, timeout=timeout, **self._key())
-        self._id = made.sandbox_id
-        return made
+        return earlier or made
 
     def _root(self, box, command: str, timeout: int = 90) -> str:
         try:
@@ -236,6 +240,7 @@ class MicrovmProvider(VMProvider):
         box = self._connect(timeout + _SLACK_S + _FLUSH_S + IDLE_S)
         self._make_ready(box)
         self._see_outside_changes(box)
+        replaced, self._replaced = self._replaced, False
         out, err, t0, code, problem = _Kept(), _Kept(), time.monotonic(), None, ""
         try:
             code = box.commands.run(cmd, user="user", timeout=timeout + _SLACK_S, retain_output=False,
@@ -251,11 +256,26 @@ class MicrovmProvider(VMProvider):
         timed_out = problem.startswith("timeout") or code in (124, 137) and ms >= timeout * 1000
         if timed_out:
             code, problem = None, f"timeout after {timeout}s"
-        problem = "；".join(p for p in (problem, self._unsaved(box)) if p)
+        unsaved = "" if problem and self._gone(box) else self._unsaved(box)
+        lost = bool(problem or unsaved) and self._gone(box)
+        if lost:
+            timed_out, unsaved, problem = False, "", "机器在命令跑到一半时没了"
+            self._good_until.pop(box.sandbox_id, None)
+            self._id = ""
+        problem = "；".join(p for p in (problem, unsaved) if p)
         a, b = out.text[:MAX_OUTPUT], err.text[:MAX_OUTPUT]
         return {"exit": code, "stdout": a, "stderr": b, "output": a + b, "timed_out": timed_out, "ms": ms,
                 "truncated": out.full or err.full or len(out.text) > MAX_OUTPUT or len(err.text) > MAX_OUTPUT,
-                **({"error": problem} if problem else {})}
+                **({"error": problem} if problem else {}), **({"lost": True} if lost else {}), **({"replaced": True} if replaced else {})}
+
+    @staticmethod
+    def _gone(box) -> bool:
+        """机器是不是真没了。问不到的不算：可能只是网络抖了一下。"""
+        try:
+            return not box.is_running(request_timeout=5)
+        except Exception as exc:
+            _log.warning("没问到 E2B 那台机器还在不在：%s", type(exc).__name__)
+            return False
 
     def _see_outside_changes(self, box) -> None:
         asked = time.monotonic()

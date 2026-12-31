@@ -8,7 +8,7 @@
 import contextlib
 import logging
 
-from agent import cells, db, file_points, files_client, grants, runctx, vmprovider
+from agent import cells, db, file_points, files_client, grants, recovery, runctx, vmprovider
 from agent.policy import approval
 
 _log = logging.getLogger(__name__)
@@ -92,7 +92,7 @@ def execute(env: str, cmd: str, session: str | None, timeout: int = approval.COM
     asked = {"cmd": cmd, "timeout": timeout}
     limit = approval.command_timeout(asked)
     return _call("host_exec" if env == "host" else "sandbox_exec", env, asked,
-                 lambda p, c: p.exec(c, cmd, session=session, timeout=limit), changes_files=True)
+                 lambda p, c: recovery.carry_on(env, p, c, p.exec(c, cmd, session=session, timeout=limit), cmd), changes_files=True)
 
 
 def skills(env: str = "main") -> dict:
@@ -106,7 +106,7 @@ def save_skill(name: str, content: str, env: str = "main") -> dict:
 
 def run_skill(env: str, name: str, args: str) -> dict:
     return _call("sandbox_skill_run", env, {"name": name, "args": args},
-                 lambda p, c: p.run_skill(c, name, args), changes_files=True)
+                 lambda p, c: recovery.carry_on(env, p, c, p.run_skill(c, name, args), f"{name} {args}".strip()), changes_files=True)
 
 
 def checkpoints(env: str = "main") -> dict:

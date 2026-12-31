@@ -1,6 +1,6 @@
 # 持久化与换机恢复：Muse 路线在本仓库的实现
 
-> 2026-12-30 补：家目录和沙箱文件的现状以 [storage-layer.md](storage-layer.md) 为准，下文讲卷 `home_data`、`home_staged`、`sandbox_ws` 的地方是旧布局。
+> 2026-12-30 补：家目录和沙箱文件的现状以 [storage-layer.md](storage-layer.md) 为准，下文讲卷 `home_data`、`home_staged`、`sandbox_ws` 的地方是旧布局。长任务中途机器断了，现在怎么接着做，见 [interrupted-tasks.md](interrupted-tasks.md)。
 
 > 回答四个问题：家目录和 postgres 怎么持久化、新 VM 怎么起来、长任务中途
 > VM 没了怎么恢复、文件都在哪。每个答案先给机制，再给本仓库的对应物；

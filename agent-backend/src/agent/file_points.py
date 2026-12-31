@@ -34,6 +34,13 @@ def before_change(area: str) -> None:
     _noted[run, area] = None
 
 
+def of_this_run(area: str) -> str | None:
+    """这一轮动手之前记的是哪一版。没记下来的是 None。"""
+    with db.connect() as c:
+        row = c.execute("select version_id from file_points where run_id=%s and area=%s", (runctx.turn_ref()[0], area)).fetchone()
+    return row[0] if row else None
+
+
 def since(thread_id: str, moment: str) -> list[dict]:
     """从 moment（ISO 时间）起，这条对话和它派出的任务第一次动手之前，每一处文件是哪一版。"""
     with db.connect() as c:

@@ -30,6 +30,8 @@ from agent import loop_events as ev  # noqa: E402
 from agent import compaction as C, loop_omb as L  # noqa: E402
 from agent.loop_settings import SETTINGS  # noqa: E402
 
+L.profile.note = lambda _conf: None   # 人设和记忆在 recovery_tests.py 里测，这里不去读真的
+
 RESULTS = []
 
 

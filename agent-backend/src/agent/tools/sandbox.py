@@ -38,8 +38,12 @@ def _said(r: dict) -> str:
 
 
 def _exec_error(r: dict) -> str:
-    """沙箱回了 error 又带着已有输出（超时、会话忙）时，把原因写进结果，别只剩 exit=None。"""
-    return f"\n[没有正常跑完：{r['error']}]" if r.get("error") else ""
+    """沙箱回了 error 又带着已有输出（超时、会话忙）时，把原因写进结果，别只剩 exit=None。机器断过的，连同怎么接着做一起说。"""
+    return (f"\n[没有正常跑完：{r['error']}]" if r.get("error") else "") + _recovery(r)
+
+
+def _recovery(r: dict) -> str:
+    return f"\n{r['recovery']}" if r.get("recovery") else ""
 
 
 @tool
@@ -64,7 +68,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout
         return asleep
     r = vmops.execute(env, command, _own_window(session), timeout)
     if "error" in r and "output" not in r:
-        return f"执行失败：{r['error']}"
+        return f"执行失败：{r['error']}{_recovery(r)}"
     _record_use(env, "exec", command)
     return (f"$ {command}\n{_said(r)}{_exec_error(r)}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · session={session} · env={env}]")
@@ -110,7 +114,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
         return asleep
     r = vmops.run_skill(env, name, skill_args)
     if "error" in r and "output" not in r:
-        return f"运行失败：{r['error']}"
+        return f"运行失败：{r['error']}{_recovery(r)}"
     _record_use(env, "skill", f"{name} {skill_args}".strip())
     return (f"$ skill {name} {skill_args}\n{_said(r)}{_exec_error(r)}"
             f"\n[exit={r.get('exit')} · {r.get('ms', '?')}ms · env={env}]")

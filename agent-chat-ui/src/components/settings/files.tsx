@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { listFiles, type Area, type FileItem } from "@/lib/api/files";
-import { FileEditor } from "./file-editor";
+import { FileEditor } from "@/components/files/file-editor";
 import { FileHistory } from "./file-history";
 import { FileRow } from "./file-row";
 import { NewEntry, type NewKind } from "./new-entry";

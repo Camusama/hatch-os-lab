@@ -2,68 +2,14 @@
 
 import { type CloudEnd, loadArch, sleepCloud, sleepVm, switchMachine } from "@/lib/api/system";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cn } from "@/lib/utils";
-import { ArchInfo } from "./arch-info";
-import { type Arch, CLOUD_STATE, type CloudState, FS_STATE, fsHint, MACHINE_STATE, MICROVM_HINT, machineHint, timeAgo, VM_STATE, vmHint } from "./arch-words";
+import { PlaceBox, RecentList, Row, RowButton } from "./arch-row";
+import { CutNote, StorageBox, WorkRow } from "./arch-storage";
+import { type Arch, CLOUD_STATE, type CloudState, FS_STATE, MACHINE_STATE, MICROVM_HINT, machineHint, VM_STATE, vmHint } from "./arch-words";
 import { type Compute, ComputeSwitch, type RecentActions } from "./compute-switch";
 
 const POLL_MS = 1000;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const NOTICE_MS = 8000;
-
-/** 一层一行：名字、说明图标、状态灯、状态；右边可以放按钮 */
-function Row({ id, name, state, dot, label, hint, children }: {
-  id: "machine" | "vm" | "fs" | "host" | "r2" | CloudEnd;
-  name: string;
-  state: string;
-  dot: string;
-  label: string;
-  hint: string;
-  children?: React.ReactNode;
-}) {
-  return (
-    <div data-testid={`arch-${id}`} data-state={state} className="flex items-center gap-2">
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 text-[13px] leading-5">
-          <span className="font-medium">{name}</span>
-          {(id === "vm" || id === "fs") && <ArchInfo id={id} name={name} />}
-          <span className={cn("size-2 shrink-0 rounded-full", dot)} />
-          <span aria-live="polite">{label}</span>
-        </div>
-        {hint && <div className="text-ink-tertiary text-[11px] leading-4">{hint}</div>}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-const ACTION_LABEL: Record<string, string> = { exec: "运行", skill: "技能", read: "读了", list: "看了目录", write: "写了", delete: "删了" };
-
-/** 最近 3 条真实动作，新的在上；后端执行成功才记，随状态一起刷新。太长的截断，完整命令在任务卡里。 */
-function RecentList({ id, title, items, empty }: { id: string; title?: string; items?: RecentActions; empty: string }) {
-  const heading = title && <div className="text-ink-tertiary text-[11px] leading-4">{title}</div>;
-  if (!items?.length)
-    return (
-      <div data-testid={`arch-${id}-recent`} className="text-ink-tertiary -mt-1.5 text-[11px] leading-4">
-        {title && `${title}：`}
-        {items ? empty : "最近的动作暂时读不到"}
-      </div>
-    );
-  return (
-    <div data-testid={`arch-${id}-recent`} className="-mt-1 space-y-0.5">
-      {heading}
-      <ul className="border-edge space-y-0.5 border-l-[0.5px] pl-2.5 text-[11px] leading-4">
-        {items.map((e) => (
-          <li key={e.id} className="flex items-baseline gap-1.5">
-            <span className="text-ink-tertiary shrink-0">{ACTION_LABEL[e.op] ?? e.op}</span>
-            <span className="text-ink-secondary min-w-0 flex-1 truncate font-mono">{e.detail}</span>
-            <span className="text-ink-tertiary shrink-0">{timeAgo(e.at)}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
 
 /** 只看这条对话（含它派出去的任务）在当前选中那一端的最近命令；没得选的对话按默认端（HatchOS VM）。 */
 function recentOf(arch: Arch | null): { id: string; title: string; items?: RecentActions } {
@@ -141,51 +87,17 @@ function useArch(threadId: string | null) {
   return { arch: failed ? null : arch, loading: !arch && !failed, refresh, follow, chosen };
 }
 
-/** 行尾的小按钮 */
-function RowButton({ id, disabled, onClick, children }: {
-  id: string;
-  disabled: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      data-testid={id}
-      disabled={disabled}
-      onClick={onClick}
-      className="ring-ink/20 hover:bg-ink/[0.05] shrink-0 rounded-md px-2.5 py-1 text-xs ring-[0.5px] disabled:opacity-40"
-    >
-      {children}
-    </button>
-  );
-}
-
 type Act = (request: () => Promise<unknown>) => void;
 
-/** 一台虚拟机一个框，框里是跑在它里面的东西 */
-function VmBox({ id, title, note, children }: { id: string; title: string; note: string; children: React.ReactNode }) {
-  return (
-    <div data-testid={`arch-box-${id}`} role="group" aria-label={title} className="border-ink/20 space-y-2.5 rounded-md border px-2.5 pt-2 pb-2.5">
-      <div className="text-ink-tertiary text-[11px] leading-4">
-        <span className="text-ink-secondary font-medium">{title}</span> · {note}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-/** HatchOS 这一端：计算 VM 和里面的沙箱，还有另一台单独常开、给它挂载的存储 VM */
-function HatchEnd({ arch, busy, act, follow, children }: {
+/** HatchOS 这一端的计算 VM，和里面的沙箱 */
+function HatchMachine({ arch, busy, act, follow }: {
   arch: Arch;
   busy: boolean;
   act: Act;
   follow: (request: () => Promise<unknown>) => Promise<void>;
-  /** 最近的命令，排在沙箱和文件之间 */
-  children: React.ReactNode;
 }) {
-  const { machine, vm, fs } = arch;
-  const compute = (
+  const { machine, vm } = arch;
+  return (
     <>
       {machine && (
         <Row
@@ -207,32 +119,17 @@ function HatchEnd({ arch, busy, act, follow, children }: {
           )}
         </Row>
       )}
-      <Row id="vm" name="HatchOS VM" state={vm.state} dot={VM_STATE[vm.state].dot} label={VM_STATE[vm.state].label} hint={vmHint(vm)}>
+      <Row id="vm" info="vm" name="HatchOS VM" state={vm.state} dot={VM_STATE[vm.state].dot} label={VM_STATE[vm.state].label} hint={vmHint(vm)}>
         <RowButton id="vm-sleep" disabled={busy || vm.state !== "running"} onClick={() => act(() => follow(sleepVm))}>
           休眠
         </RowButton>
       </Row>
-      {children}
-    </>
-  );
-  const files = (
-    <>
-      <Row id="fs" name="文件（FS）" state={fs.state} dot={FS_STATE[fs.state].dot} label={FS_STATE[fs.state].label} hint={fsHint(fs)} />
-      <RecentList id="fs" items={fs.recent} empty="还没有读写文件的记录" />
-    </>
-  );
-  // 没有平台层的部署只有一台机器，不分框
-  if (!machine) return <>{compute}{files}</>;
-  return (
-    <>
-      <VmBox id="compute" title="计算 VM" note="没活干就整台休眠">{compute}</VmBox>
-      <VmBox id="storage" title="存储 VM" note="另一台，一直开着">{files}</VmBox>
     </>
   );
 }
 
 /** 本地电脑这一端：连接器在不在线 */
-function HostEnd({ compute }: { compute: Compute }) {
+function HostRow({ compute }: { compute: Compute }) {
   const host = compute.options.find((o) => o.id === "host");
   const state = host?.ready ? FS_STATE.connected : FS_STATE.disconnected;
   return <Row id="host" name="本地电脑" state={host?.ready ? "connected" : "disconnected"} dot={state.dot} label={state.label} hint={host?.reason ?? ""} />;
@@ -251,11 +148,43 @@ function CloudRow({ end, machine, busy, onSleep }: { end: CloudEnd; machine: Clo
   );
 }
 
-/** E2B 的文件：存在 R2，经常开的文件服务看和改，和机器开没开无关 */
-function R2Row({ option }: { option?: Compute["options"][number] }) {
-  const state = option?.ready ? "connected" : "disconnected";
-  const { dot, label } = FS_STATE[state];
-  return <Row id="r2" name="文件（R2）" state={state} dot={dot} label={label} hint={option?.ready ? "不随机器休眠，在设置的「文件和技能」里能直接看和改" : (option?.reason ?? "")} />;
+const BOX: Record<string, { title: string; note: string }> = {
+  sandbox: { title: "计算 VM", note: "跑命令的，没活干就休眠" },
+  microvm: { title: "计算 · E2B", note: "跑命令的，用完就停" },
+  cloud: { title: "计算 · Sprites", note: "跑命令的，闲了就停" },
+  host: { title: "计算 · 本地电脑", note: "跑命令的，就是你的 Mac" },
+};
+/** 断开的记录写的是命令跑在哪；主机器和复制出来的都算 HatchOS VM 这一端 */
+const endOf = (env: string) => (env in BOX ? env : "sandbox");
+
+/** 选中那一端的两个框：上面是跑命令的机器，下面是一直开着的固定存储 */
+function EndBoxes({ threadId, arch, busy, act, follow }: {
+  threadId: string | null;
+  arch: Arch;
+  busy: boolean;
+  act: Act;
+  follow: (request: () => Promise<unknown>) => Promise<void>;
+}) {
+  const { compute } = arch;
+  const end = endOf(compute?.current ?? "sandbox");
+  const recent = recentOf(arch);
+  const cut = arch.cut && endOf(arch.cut.env) === end ? arch.cut : null;
+  const ownDisk = end === "cloud" || end === "host";
+  return (
+    <>
+      <PlaceBox id="compute" {...BOX[end]}>
+        {end === "host" && compute && <HostRow compute={compute} />}
+        {(end === "cloud" || end === "microvm") && (
+          <CloudRow end={end} machine={compute?.machine ?? "checking"} busy={busy} onSleep={() => act(() => follow(() => sleepCloud(end, threadId)))} />
+        )}
+        {end === "sandbox" && <HatchMachine arch={arch} busy={busy} act={act} follow={follow} />}
+        {ownDisk && <WorkRow arch={arch} end={end} />}
+        {cut && !cut.apart && <CutNote cut={cut} />}
+        <RecentList id={recent.id} title={recent.title} items={recent.items} empty="还没有记录" />
+      </PlaceBox>
+      <StorageBox arch={{ ...arch, cut }} end={end} />
+    </>
+  );
 }
 
 /** 架构状态：上面选这条对话的命令在哪跑，下面只列选中那一端的实况，全部来自后端 /hub/arch。 */
@@ -287,36 +216,16 @@ export function ArchStatus({ threadId }: { threadId: string | null }) {
   // 刚换了对话、新的还没读回来：不拿上一条对话的那一端冒充
   const stale = !!arch && arch.forThread !== threadId;
   const compute = arch?.compute;
-  const end = recentOf(arch);
-  const recent = <RecentList id={end.id} title={end.title} items={end.items} empty="还没有记录" />;
   return (
-    <section data-testid="arch-status" className="border-edge shrink-0 space-y-2.5 border-b-[0.5px] px-4 pt-4 pb-3.5">
+    <section data-testid="arch-status" className="border-edge max-h-[70%] shrink-0 space-y-2.5 overflow-y-auto overscroll-contain border-b-[0.5px] px-4 pt-4 pb-3.5">
       <h2 className="text-[15px] font-medium">架构状态</h2>
       <ComputeSwitch threadId={threadId} compute={compute} stale={stale} onSwitched={chosen} />
       {!arch || stale ? (
         <div data-testid="arch-pending" className="text-ink-tertiary text-[11px] leading-4">
           {loading || stale ? "读取中…" : "后台暂时查不到状态"}
         </div>
-      ) : compute?.current === "host" ? (
-        <>
-          <HostEnd compute={compute} />
-          {recent}
-        </>
-      ) : compute?.current === "cloud" || compute?.current === "microvm" ? (
-        <>
-          <CloudRow
-            end={compute.current}
-            machine={compute.machine ?? "checking"}
-            busy={busy}
-            onSleep={() => act(() => follow(() => sleepCloud(compute.current as CloudEnd, threadId)))}
-          />
-          {recent}
-          {compute.current === "microvm" && <R2Row option={compute.options.find((o) => o.id === "microvm")} />}
-        </>
       ) : (
-        <HatchEnd arch={arch} busy={busy} act={act} follow={follow}>
-          {recent}
-        </HatchEnd>
+        <EndBoxes threadId={threadId} arch={arch} busy={busy} act={act} follow={follow} />
       )}
       {notice && <div role="alert" className="text-danger text-xs">{notice}</div>}
     </section>

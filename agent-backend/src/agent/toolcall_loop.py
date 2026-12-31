@@ -13,7 +13,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.managed import RemainingSteps
 from langgraph.types import Send
 
-from agent import attachments, call_order, dispatch, mailbox
+from agent import attachments, call_order, dispatch, mailbox, profile, quiet_turn
 from agent.compaction import bound_tool_views
 from agent.loop_callbacks import LoopEventHandler
 from agent.loop_settings import SETTINGS, tool_error_text, wrapup_note
@@ -27,18 +27,23 @@ class ToolCallLoop:
     def __init__(self, llm, tools: list, prompt: str):
         self.llm = llm
         self.llm_with_tools = llm.bind_tools(tools)
+        self.llm_reading = llm.bind_tools(quiet_turn.only_reading(tools))
         self.tools = {t.name: t for t in tools}
         self.system = SystemMessage(content=prompt)
 
     def call_model(self, state: State, config):
         mail = mailbox.material(state["messages"], config.get("configurable", {}))
-        msgs = [self.system, *bound_tool_views(attachments.for_model([*state["messages"], *mail]))]
+        whose = profile.note(config.get("configurable", {}))
+        msgs = [self.system, *([whose] if whose else []), *bound_tool_views(attachments.for_model([*state["messages"], *mail]))]
         note = wrapup_note(state.get("remaining_steps"))
         if note:   # 临近步数上限：不再绑定工具，模型只能用文字收尾
             return {"messages": [*mail, self.llm.invoke([*msgs, SystemMessage(content=note)], config)]}
         waiting = None if mail else call_order.next_batch(state["messages"])
         if waiting:
             return {"messages": [waiting]}
+        quiet = quiet_turn.skill_of(state["messages"])
+        if quiet:
+            return {"messages": [*mail, call_order.hold_back(quiet_turn.hold(self.llm_reading.invoke([*msgs, quiet_turn.note(quiet)], config)))]}
         said = self.llm_with_tools.invoke(msgs, config)
         return {"messages": [*mail, call_order.hold_back(dispatch.mark_commentary(said, config.get("configurable", {}).get("thread_id")))]}
 

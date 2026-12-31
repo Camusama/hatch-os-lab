@@ -14,6 +14,7 @@
 3. docs/fs-as-state-guidance.md——Max Xu 存算分离文的对照成文（FS 即 State、OS 按需附着）。
 4. docs/efs-agentic-workspace-reference.md——火山引擎 EFS Agentic Workspace，Agent 存储交付的工业版实践。
 5. docs/meta-muse-internals-reference.md——Ensky Lin 整理的 Meta Muse 实测笔记，给 Meta 原文补上黑盒实测数字。
+6. docs/interrupted-tasks.md——长任务中途机器断了怎么接着做，哪一端能、哪一端不能，怎么真的断一次来验。
 
 ## 架构口径（定稿，旧讲法全作废）
 

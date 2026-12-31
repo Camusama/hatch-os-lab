@@ -13,7 +13,7 @@ import {
   type Area,
   type FileContent,
 } from "@/lib/api/files";
-import { when } from "./file-row";
+import { when } from "@/lib/when";
 
 /** 改了没保存的：关掉面板、切走再回来都还在。expected 是动手改的时候看到的那一版。 */
 const drafts = new Map<string, { text: string; expected: string }>();

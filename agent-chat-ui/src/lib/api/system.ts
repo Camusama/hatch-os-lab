@@ -107,6 +107,13 @@ export const switchCompute = (tid: string, compute: string) =>
   });
 export const loadArchInfo = <T>() =>
   api<T>("hub/arch/info", { timeoutMs: 20000 });
+/** 每一端的工作文件夹存在哪、从哪挂载 */
+export const loadStorageInfo = <T>() =>
+  api<T>("hub/arch/storage", { timeoutMs: 20000 });
+/** 只读存储、不唤醒机器的技能；后台保证那一轮没有能动机器的工具 */
+export const loadQuietSkills = async () =>
+  (await api<{ skills: { name: string; desc: string }[] }>("hub/skills/quiet"))
+    .skills;
 /** 整台 VM 的睡与醒，办完才返回，要几十秒 */
 export const switchMachine = (to: "wake" | "sleep") =>
   api(`hub/arch/machine/${to}`, { method: "POST", timeoutMs: 600000 });

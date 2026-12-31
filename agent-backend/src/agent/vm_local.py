@@ -108,7 +108,12 @@ class LocalProvider(VMProvider):
 
     def exec(self, cell: str, cmd: str, session: str | None = None,
              timeout: int = 15) -> dict:
-        return self._sandbox("/sandbox/exec", cell, {"cmd": cmd, "session": session, "timeout": timeout}, timeout)
+        return self._ran(cell, self._sandbox("/sandbox/exec", cell, {"cmd": cmd, "session": session, "timeout": timeout}, timeout))
+
+    def _ran(self, cell: str, r: dict) -> dict:
+        """没拿到结果时看一眼：沙箱还开着，是别处的问题；不在了，就是跑到一半断的。"""
+        cut = "error" in r and "output" not in r and self.is_up("sandbox" if cell == "sandbox" else self._env_of(cell)) is not True
+        return {**r, "error": "沙箱在命令跑到一半时断了", "lost": True} if cut else r
 
     # -- 技能库：主沙箱的在存储服务那边，复制出来的由它自己的守护进程管 --
     def skills(self, cell: str) -> list[dict]:
@@ -126,7 +131,7 @@ class LocalProvider(VMProvider):
         return self._sandbox("/sandbox/skills", cell, {"name": name, "content": content})
 
     def run_skill(self, cell: str, name: str, args: str = "", timeout: int = 15) -> dict:
-        return self._sandbox("/sandbox/skills/run", cell, {"name": name, "args": args, "timeout": timeout}, timeout)
+        return self._ran(cell, self._sandbox("/sandbox/skills/run", cell, {"name": name, "args": args, "timeout": timeout}, timeout))
 
     # -- 检查点：和文件在一起，只有主沙箱有 --
     def _files(self, cell: str) -> files_client.Area:

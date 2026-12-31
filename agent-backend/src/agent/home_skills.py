@@ -34,6 +34,19 @@ def scan(skills_listing: str) -> list[tuple[str, str]]:
     return out
 
 
+def no_machine(text: str) -> bool:
+    """说明书的元数据里写了 machine: none：全程只读存储，不开机器。写了就由 quiet_turn 管住，不只是嘴上说。"""
+    metadata, _ = _split_front_matter(text.lstrip("\ufeff").splitlines())
+    return any(re.fullmatch(r"machine:\s*[\"']?none[\"']?", ln.strip(), re.I) for ln in metadata)
+
+
+def menu() -> list[dict]:
+    """输入框「/」菜单里不开机器的那一组：[{name, desc}]。只列名字能当命令打出来的。"""
+    raw = home_client.fetch("list", "skills")
+    return [{"name": name, "desc": what} for name, what in scan(raw)
+            if re.fullmatch(r"[A-Za-z0-9_-]+", name) and no_machine(home_client.fetch("read", f"skills/{name}/SKILL.md"))]
+
+
 def purpose(text: str) -> str:
     """从说明书里取一句话用途。开头有 --- 元数据且写了 description 就用它；
     没有就用标题加正文第一段的头一句，所以现有的说明书不用改格式。"""

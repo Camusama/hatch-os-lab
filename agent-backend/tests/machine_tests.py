@@ -228,7 +228,7 @@ check("整台睡着：登记里写着醒着的 cell 不催协调器空转", ward
 
 # ---- 动手前：登记醒着但整台刚醒，要等里面能接话
 started = []
-P = type("P", (), {"start": lambda _s, c: started.append(c), "probe": lambda _s, c: {}, "wake_host": lambda _s, c: host.pop(), "read_files": lambda _s, c: unread[0]})
+P = type("P", (), {"start": lambda _s, c: started.append(c), "probe": lambda _s, c: {}, "wake_host": lambda _s, c: host.pop(), "is_up": lambda _s, c: True, "read_files": lambda _s, c: unread[0]})
 cells.vmprovider.provider_for = lambda c: P()
 cells.db.connect = lambda *a, **k: type("R", (Db,), {"fetchone": lambda _s: (1,)})()
 host, unread, timed = [True], [None], []

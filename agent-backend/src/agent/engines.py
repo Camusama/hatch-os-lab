@@ -32,7 +32,7 @@ from typing import Any, Protocol
 
 from langchain_core.runnables import RunnableConfig
 
-from agent import attachments, loop_settings, mailbox
+from agent import attachments, loop_settings, mailbox, profile
 
 DEFAULT_ENGINE = "langgraph"
 
@@ -57,7 +57,8 @@ class Engine(Protocol):
 
 def _plain_hook(state: dict, config: RunnableConfig) -> dict:
     mail = mailbox.material(state["messages"], (config or {}).get("configurable", {}))
-    seen = {"llm_input_messages": attachments.for_model([*state["messages"], *mail])}
+    whose = profile.note((config or {}).get("configurable", {}))
+    seen = {"llm_input_messages": [*([whose] if whose else []), *attachments.for_model([*state["messages"], *mail])]}
     return {**seen, "messages": mail} if mail else seen
 
 

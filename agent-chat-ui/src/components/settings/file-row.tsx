@@ -12,6 +12,7 @@ import {
   type Area,
   type FileItem,
 } from "@/lib/api/files";
+import { when } from "@/lib/when";
 
 const size = (n: number) =>
   n < 1024
@@ -19,8 +20,6 @@ const size = (n: number) =>
     : n < 1024 * 1024
       ? `${(n / 1024).toFixed(1)} KB`
       : `${(n / 1024 / 1024).toFixed(1)} MB`;
-export const when = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleString("zh-CN", { hour12: false });
 
 const ICON = { dir: Folder, file: File, link: Link2, other: File };
 

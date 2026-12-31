@@ -5,7 +5,6 @@ import { useHub } from "@/providers/hub";
 import type { MessageSender } from "../chat/use-message-sender";
 import {
   isKnownSlashCommand,
-  SLASH_COMMANDS,
   type SlashCommand,
 } from "./slash-commands";
 import { useAttachments } from "./use-attachments";
@@ -24,10 +23,15 @@ export function useDraft(sender: MessageSender) {
     e.preventDefault();
     if (empty) return;
     if (hub.pendingSideId) return; // 新侧聊还在对齐真实 id，避免发出去落到幽灵线程
-    if (input.trim().startsWith("/") && !isKnownSlashCommand(input)) {
+    // 名单还没读到时不拦：说不准是不是认得的，交给后台认
+    if (
+      input.trim().startsWith("/") &&
+      !slash.quietMissing &&
+      !isKnownSlashCommand(input, slash.commands)
+    ) {
       toast.error("未知技能命令", {
         description:
-          "可用：" + SLASH_COMMANDS.map((c) => "/" + c.name).join("  "),
+          "可用：" + slash.commands.map((c) => "/" + c.name).join("  "),
       });
       return;
     }

@@ -7,6 +7,7 @@ cell_activity.state 只有 running / sleeping；正在切换时另记 transition
 云端那台机器（CLOUD）的睡醒归平台，这里只在我们发出睡 / 醒命令、平台还没确认到位的那段记 transition。
 """
 import contextlib
+import contextvars
 import logging
 import os
 import time
@@ -18,6 +19,16 @@ CELL_WAKE_TIMEOUT = 30
 VM = "sandbox"            # 界面上说的「VM」：主沙箱 cell，命令都在它里面跑
 ASLEEP = "sleeping"
 TRANSITION_MAX_S = 100    # 启停各最多等 60 秒，唤醒再探活 30 秒；更老的切换标记当残留
+
+
+# 眼下这次工具调用有没有把一台「登记醒着、其实断了」的重新拉起来。ensure_awake 写，recovery.py 读
+_rescued: contextvars.ContextVar[bool] = contextvars.ContextVar("rescued", default=False)
+
+
+def take_rescued() -> bool:
+    was = _rescued.get()
+    _rescued.set(False)
+    return was
 
 
 def idle_minutes() -> float:
@@ -76,6 +87,22 @@ def _start_and_wait_ready(cell: str) -> str | None:
     return None
 
 
+def _make_sure_up(cell: str, host_was_asleep: bool, t0: float) -> str | None:
+    """登记醒着的，核一眼是不是真醒着：没走休眠流程就停了的（被杀、死机），重新拉起来，文件挂回原来那份。
+    整台刚醒时，容器跟着回来了，但里面的程序不一定已经能接话，也要等它。"""
+    died = not host_was_asleep and vmprovider.provider_for(cell).is_up(cell) is False
+    if not (died or host_was_asleep):
+        return None
+    failed = _start_and_wait_ready(cell)
+    if failed:
+        return failed
+    _attached(cell, "vm" if host_was_asleep else "cell", t0)
+    if died:
+        _log.warning("cell %s 登记醒着、其实断了，已重新拉起来", cell)
+        _rescued.set(True)
+    return None
+
+
 def ensure_awake(cell: str) -> str | None:
     """动一个 cell 之前先过这里。返回 None 表示放行，返回字符串是给模型的错误。
     running 时顺手刷活动时间：这条 update 与停机抢同一把行锁，
@@ -91,11 +118,7 @@ def ensure_awake(cell: str) -> str | None:
         with db.connect() as c:
             if c.execute("update cell_activity set last_activity_at=now(), updated_at=now() "
                          "where cell=%s and state='running' returning 1", (cell,)).fetchone():
-                # 登记醒着、整台刚醒：容器跟着回来了，但里面的程序不一定已经能接话
-                failed = _start_and_wait_ready(cell) if host_was_asleep else None
-                if host_was_asleep and not failed:
-                    _attached(cell, "vm", t0)
-                return failed
+                return _make_sure_up(cell, host_was_asleep, t0)
             row = c.execute("select state from cell_activity where cell=%s",
                             (cell,)).fetchone()
     except Exception as exc:

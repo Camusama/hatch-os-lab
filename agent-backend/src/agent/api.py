@@ -11,7 +11,8 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from agent import (approval_levels, arch_info, arch_status, computes, conversations, debug_view, deny_ledger, dispatch_info,
-                   engines, files_api, grants, link_api, message_queue, pace, routines, stopping, system_view, task_progress, tasks)
+                   engines, files_api, grants, home_skills, link_api, message_queue, pace, routines, stopping, storage_info, system_view,
+                   task_progress, tasks)
 
 STREAM_POLL_S = 1.0
 STREAM_PING_EVERY = 15   # 连续这么多轮没变化就发一次心跳，免得中间的代理断开连接
@@ -207,6 +208,18 @@ async def get_arch_info(req: Request):
     return await _json(arch_info.info)
 
 
+async def get_storage_info(req: Request):
+    return await _json(storage_info.folders)
+
+
+async def quiet_skills(req: Request):
+    """「/」菜单里不唤醒机器的那一组。"""
+    try:
+        return JSONResponse({"skills": await asyncio.to_thread(home_skills.menu)})
+    except RuntimeError as exc:
+        return JSONResponse({"error": f"技能清单读不到：{exc}"[:200]}, status_code=502)
+
+
 async def switch_compute(req: Request):
     body = await req.json()
     return await _json_with_status(computes.switch_by_owner, req.path_params["tid"], str(body.get("compute", "")))
@@ -283,6 +296,8 @@ ROUTES = [
     Route("/hub/arch", get_arch, methods=["GET"]),
     # info 弹窗：镜像、容器、端口、路径，现查容器
     Route("/hub/arch/info", get_arch_info, methods=["GET"]),
+    Route("/hub/arch/storage", get_storage_info, methods=["GET"]),
+    Route("/hub/skills/quiet", quiet_skills, methods=["GET"]),
     # 立刻让 VM 走正式休眠流程；有活在跑时 409
     Route("/hub/arch/vm/sleep", sleep_vm, methods=["POST"]),
     Route("/hub/arch/machine/wake", wake_machine, methods=["POST"]),

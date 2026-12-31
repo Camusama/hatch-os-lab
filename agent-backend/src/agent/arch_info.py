@@ -17,12 +17,12 @@ from agent import cells, computes, containers, edge_client, lifecycle, machine, 
 _log = logging.getLogger(__name__)
 
 # 一次读出：挂载表、监听端口、/run 下的套接字。全部只读。
-_LIVE = ("cat /proc/mounts; echo @@; cat /proc/net/tcp /proc/net/tcp6 2>/dev/null; echo @@; "
+LIVE = ("cat /proc/mounts; echo @@; cat /proc/net/tcp /proc/net/tcp6 2>/dev/null; echo @@; "
          "find /run -maxdepth 1 -type s 2>/dev/null; true")
 
 
 def parse_live(text: str) -> dict:
-    """纯函数：_LIVE 的输出 → {mounts: [(设备, 路径, 类型)], ports: [端口], sockets: [路径]}。
+    """纯函数：LIVE 的输出 → {mounts: [(设备, 路径, 类型)], ports: [端口], sockets: [路径]}。
     只在容器自己回环上听的端口（含 Docker 内置 DNS）不算服务端口。"""
     mounts, net, socks = text.split("@@")
     ports = set()
@@ -135,7 +135,7 @@ def vm_info() -> dict:
     # 睡着时容器里没有进程可查，端口由 sentinel 报：就是它转发命令时真正用的地址
     port = edge_client.request("/status", None, main_agent=True, method="GET", look=True)["sandbox"]["port"]
     if box["running"]:
-        now = "正在监听" if port in parse_live(containers.read_live(box["name"], _LIVE))["ports"] else "没有在监听"
+        now = "正在监听" if port in parse_live(containers.read_live(box["name"], LIVE))["ports"] else "没有在监听"
     else:
         now = "睡着，暂时没在监听"
     ports = [{"label": "命令入口", "value": _mapped(edge_port, front)},
@@ -174,14 +174,14 @@ def _runtime_mounts(awake: bool) -> list[dict]:
     rt = containers.inspect_all().get("runtime-cell") if awake else None
     if not rt or not rt["running"]:
         return []
-    live = parse_live(containers.read_live(rt["name"], _LIVE))
+    live = parse_live(containers.read_live(rt["name"], LIVE))
     return [{"label": f"{rt['name']} 的挂载", "value": f"{m[1]} ← {m[0]}"} for m in live["mounts"] if m[2].startswith("nfs")]
 
 
 def fs_info(awake: bool = True) -> dict:
     cs, at = containers.storage(), containers.storage_host()
     srv = cs["fileserver"]
-    live = parse_live(containers.read_live(srv["name"], _LIVE, at))
+    live = parse_live(containers.read_live(srv["name"], LIVE, at))
     disk = next((m for m in live["mounts"] if m[0] == srv["env"].get("DEV")), None)
     if not disk:
         raise LookupError("家目录的盘没有挂上")
@@ -204,6 +204,13 @@ def fs_info(awake: bool = True) -> dict:
             "不管对话选了在哪里跑命令，后台都读写这同一份家目录。",
             "命令本身看不到它：E2B、HatchOS VM、本地电脑和 Sprites 各用各的工作文件夹。",
             "HatchOS VM的工作文件夹和脚本技能也存在这台小 VM 里，但和家目录分开放。沙箱醒着时才挂上，睡下就放掉；它睡着时，照样能在设置的「文件和技能」里看和改。"]},
+        {"title": "人设和记忆", "lines": [
+            "家目录里的 PERSONA.md 和 MEMORY.md：每次说话前现读、现带给助手。换到哪一端、机器断没断，它都还是同一个助手。",
+            "在面板上点那两张卡片就能看和改，不会唤醒机器；机器里的命令看不到它们。"]},
+        {"title": "除了存文件，它还有什么用", "lines": [
+            "不唤醒机器的技能直接读它：输入框打「/」，上面那一组就是。",
+            "每轮对话第一次动文件之前自动记一版，改坏了能退回。",
+            "长任务中途机器断了能接着做：这一条靠的是工作文件夹，看「工作文件夹」那行的说明。"]},
         {"title": "文件存在哪", "lines": ["家目录是一块网络盘，数据存在 Cloudflare R2。小 VM 只是读写它的门，坏了重建一台，文件还在。"]}]
     took = lifecycle.recent()
     if took:

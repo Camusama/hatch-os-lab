@@ -231,12 +231,12 @@ class SpritesProvider(VMProvider):
             if exc.code == "exec_timeout":
                 return result(error=f"timeout after {timeout}s", timed_out=True)
             if exc.code == "exec_stream_lost":
-                return result(error="和 Sprites 的连接断了，命令可能跑完了也可能没有，没有重跑")
+                return result(error="和 Sprites 的连接断了，命令可能跑完了也可能没有，没有重跑", lost=True)
             if exc.status == 404:   # 机器在外面被删了：下次重新核对
                 self._ready.pop(name, None)
             raise
         except api.Unreachable as exc:
-            return result(error=f"{exc}。命令可能跑过也可能没有，没有重跑")
+            return result(error=f"{exc}。命令可能跑过也可能没有，没有重跑", lost=True)
         return result(error="Sprites 没有给出结果，命令可能跑过也可能没有，没有重跑")
 
     def _argv(self, name: str, cmd: str) -> list[str]:

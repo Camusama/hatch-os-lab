@@ -43,17 +43,24 @@ def _recents(c, tid: str, subs: list[str]) -> dict[str, list[dict]]:
     return {place: sorted(found, key=lambda r: -r["id"]) for place, found in out.items()}
 
 
+def _last_cut(c, tid: str, subs: list[str]) -> dict | None:
+    """这条对话（和它派出去的任务）最近一次机器断开又接上。没有就是 None。"""
+    row = c.execute("select ts, payload from loop_events where kind='cut_off' and (thread_id=%s or payload->>'sub_id' = any(%s)) "
+                    "order by id desc limit 1", (tid, subs)).fetchone()
+    return row and {"at": row[0].isoformat(), **{k: row[1].get(k) for k in ("env", "during", "command", "apart", "saved", "files", "seconds", "error")}}
+
+
 def _activity(tid: str) -> dict:
     """读不到就给 None，界面照实说读不到，不当成「没有动作」。
     各端的命令只列这条对话的（含它派出去的任务），别的对话在跑什么不混进来；文件层是大家共用的，不分对话。"""
     try:
         with db.connect() as c:
             subs = subconversations.ids_of(c, tid) if tid else []
-            return {"compute": computes.of_thread(c, tid) if tid else None,
+            return {"compute": computes.of_thread(c, tid) if tid else None, "cut": _last_cut(c, tid, subs) if tid else None,
                     **_recents(c, tid, subs)}
     except Exception as exc:
         _log.warning("读最近动作失败：%s", exc)
-        return dict.fromkeys(("compute", *PLACES))
+        return dict.fromkeys(("compute", "cut", *PLACES))
 
 
 def _records() -> dict[str, tuple]:
@@ -141,7 +148,7 @@ def arch_status(tid: str = "") -> dict:
             "compute": {"current": act["compute"], "options": ends,
                         "machine": _cloud(records, act["compute"]) if act["compute"] in vmprovider.CLOUD else None,
                         "recent": {end: act[end] for end in ("host", *vmprovider.CLOUD)}},
-            "fs": {**fs, "recent": act["fs"]}}
+            "cut": act["cut"], "fs": {**fs, "recent": act["fs"]}}
 
 
 def _busy() -> str | None:

@@ -113,6 +113,8 @@ class _Rows:
             return type("R", (), {"fetchall": lambda _s: [("kid",)]})()
         if "thread_compute" in q:
             return type("R", (), {"fetchone": lambda _s: ("host",)})()
+        if "cut_off" in q:
+            return type("R", (), {"fetchone": lambda _s: (_t, {"env": "microvm", "saved": 3, "during": True, "sub_id": "kid"})})()
         targets, tid, subs, most = a
         got = [(t, *r[:4]) for t in targets
                for r in [r for r in reversed(self.rows) if r[4] == t and (t == "fs" or r[5] in (tid, *subs))][:most]]
@@ -125,6 +127,7 @@ cells.db.connect = lambda *a, **k: _Rows([(i, _t, "exec", f"c{i}", "vm", "kid" i
     (7, _t, "exec", "y", "host", "别的对话"), (8, _t, "exec", "mac", "host", "t"), (9, _t, "read", "a.md", "fs", "别的对话")])
 _a = arch_status._activity("t")
 check("VM 只留最近 3 条、新的在前；算上派出去的任务，不算别的对话", [x["detail"] for x in _a["vm"]], ["c4", "c3", "c2"])
+check("断过一次的记录带给面板", (_a["cut"]["env"], _a["cut"]["saved"], arch_status._activity("")["cut"]), ("microvm", 3, None))
 check("本地电脑的命令单独一份，不混进 VM", ([x["detail"] for x in _a["host"]], _a["cloud"]), (["mac"], []))
 check("文件的记录不混进 VM，也不分对话", [x["detail"] for x in _a["fs"]], ["a.md"])
 check("没打开对话：不拿别的对话的命令充数", [arch_status._activity("")[k] for k in ("vm", "host", "cloud")], [[], [], []])
@@ -135,7 +138,7 @@ def _down(*a, **k):
 
 
 cells.db.connect = _down
-check("读不到就说读不到", arch_status._activity("t"), dict.fromkeys(("compute", "vm", "host", "cloud", "microvm", "fs")))
+check("读不到就说读不到", arch_status._activity("t"), dict.fromkeys(("compute", "cut", "vm", "host", "cloud", "microvm", "fs")))
 cells.db.connect = _real
 
 # ---- 动手前的唤醒：查不到睡醒登记就不放行，和审批的「查不到就拒绝」同向
@@ -168,9 +171,9 @@ class Db:
         return self
 
 
-started = []
+started, up = [], [True]
 Provider = type("Provider", (), {"wake_host": lambda _s, c: False, "start": lambda _s, c: started.append(c), "probe": lambda _s, c: {},
-                                "read_files": lambda _s, c: None})
+                                "read_files": lambda _s, c: None, "is_up": lambda _s, c: up[0]})
 timed = []
 cells.lifecycle.record = lambda what, scope, seconds: timed.append((what, scope))
 _provider_for, cells.vmprovider.provider_for = cells.vmprovider.provider_for, lambda c: Provider()
@@ -188,6 +191,14 @@ def wake(fn, name, db):
 
 
 check("醒着：放行，不重复启动", wake(cells.ensure_awake, "sandbox", Db({"sandbox": "running"})), (True, []))
+check("好好醒着的：没有断过", cells.take_rescued(), False)
+up[0] = False
+check("登记醒着、其实断了：重新拉起来再放行，并记住断过", (wake(cells.ensure_awake, "sandbox", Db({"sandbox": "running"})), cells.take_rescued(),
+      cells.take_rescued()), ((True, ["sandbox"]), True, False))
+up[0] = None
+check("看不清是不是断了：不乱启动", (wake(cells.ensure_awake, "sandbox", Db({"sandbox": "running"})), cells.take_rescued()), ((True, []), False))
+up[0] = True
+timed.clear()
 _db = Db({"sandbox": "sleeping"})
 check("睡着：先叫醒再放行", (wake(cells.ensure_awake, "sandbox", _db), _db.cells["sandbox"]), ((True, ["sandbox"]), "running"))
 check("只叫醒沙箱：耗时记在沙箱名下", timed, [("attach", "cell")])

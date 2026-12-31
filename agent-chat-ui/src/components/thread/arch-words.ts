@@ -9,6 +9,20 @@ type Machine = {
   error?: string | null;
   last_wake?: { ready_s?: number } | null;
 };
+/** 这条对话最近一次机器断开又接上；字段见后端 agent/recovery.py */
+export type Cut = {
+  at: string;
+  env: string;
+  /** 命令跑到一半断的；false 是两条命令之间断的 */
+  during: boolean;
+  /** 文件在不在固定存储里 */
+  apart: boolean;
+  /** 断的时候这一轮已经存好几个文件；没对出来是 null */
+  saved: number | null;
+  files: string[] | null;
+  seconds: number;
+  error: string | null;
+};
 export type Arch = {
   /** 这份数据是替哪条对话读的 */
   forThread?: string | null;
@@ -16,6 +30,7 @@ export type Arch = {
   machine?: Machine | null;
   vm: { state: VmState; last_activity_at?: string | null; idle_sleep_minutes?: number; recent?: RecentActions };
   compute?: Compute;
+  cut?: Cut | null;
   fs: {
     state: "connected" | "disconnected" | "asleep" | "waking" | "going_to_sleep";
     latency_ms?: number;
@@ -63,6 +78,19 @@ export const CLOUD_STATE: Record<CloudState | "checking", { label: string; dot: 
   unknown: { ...VM_STATE.unknown, hint: "后台暂时查不到它的状态" },
 };
 
+/** 工作文件夹这一行：在固定存储里的说挂没挂上，在机器自己盘上的照实说 */
+export const workFolder = (arch: Arch, end: string): { state: string; dot: string; label: string; hint: string } => {
+  if (end === "cloud" || end === "host")
+    return { state: "own-disk", dot: "bg-warning", label: "在机器自己的盘上", hint: "不在固定存储里：机器没了，这些文件也没了" };
+  if (end === "microvm") {
+    const ready = arch.compute?.options.find((o) => o.id === end);
+    if (!ready?.ready) return { state: "disconnected", ...FS_STATE.disconnected, hint: ready?.reason ?? "" };
+    return { state: "connected", ...FS_STATE.connected, hint: arch.compute?.machine === "running" ? "存在 R2，挂到 E2B 的 /workspace" : "存在 R2；机器没开着，照样能看、能改" };
+  }
+  if (arch.fs.state !== "connected") return { state: arch.fs.state, ...FS_STATE[arch.fs.state], hint: "" };
+  return { state: "connected", ...FS_STATE.connected, hint: arch.vm.state === "running" ? "存在存储 VM，挂到 HatchOS VM 的 /workspace" : "存在存储 VM；机器没开着，照样能看、能改" };
+};
+
 /** E2B 的文件不在机器里，睡着、没建都不影响 */
 export const MICROVM_HINT: Partial<Record<CloudState | "checking", string>> = {
   running: "闲置 2 分钟自动休眠",
@@ -101,7 +129,7 @@ export const vmHint = (vm: Arch["vm"]) => {
     case "sleeping":
       return "需要跑东西时会自动唤醒";
     case "stopped":
-      return "没有走休眠流程就停了，不会自动唤醒";
+      return "中途断了；下次要跑命令时会自动重新起来，文件不受影响";
     case "unknown":
       return "后台暂时查不到它的状态";
     default:

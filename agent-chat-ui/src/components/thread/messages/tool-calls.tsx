@@ -133,6 +133,16 @@ function ToolCallCard({
   );
 }
 
+/** 后端 agent/recovery.py 接在结果后面的那段说明 → 给人看的一句；没断过是空串 */
+function cutNotice(text: string): string {
+  const cut = /\[机器(中途断了|换过一台)：/.exec(text);
+  if (!cut) return "";
+  const kept = /已经存好、现在还在的文件有 (\d+) 个/.exec(text)?.[1];
+  const what =
+    cut[1] === "中途断了" ? "机器中途断了" : "机器断过，已换新的一台";
+  return `${what}。${kept ? `已经存好的 ${kept} 个文件还在，` : ""}从断的地方接着做`;
+}
+
 const COLLAPSED_LINES = 4;
 const COLLAPSED_CHARS = 400;
 
@@ -172,6 +182,7 @@ export function ToolResult({ message }: { message: ToolMessage }) {
     reworded ||
     brief.split("\n").length > COLLAPSED_LINES ||
     brief.length > COLLAPSED_CHARS;
+  const cut = cutNotice(raw);
   const toolName = message.name ? `${toolLabel(message.name)} · ` : "";
 
   return (
@@ -183,6 +194,14 @@ export function ToolResult({ message }: { message: ToolMessage }) {
       onToggle={collapsible ? () => setIsExpanded((o) => !o) : undefined}
     >
       <div className="px-3 pb-3">
+        {cut && (
+          <div
+            data-testid="tool-cut"
+            className="bg-success/10 border-success mb-2 rounded-md border-l-2 px-2 py-1.5 text-[12px] leading-5"
+          >
+            {cut}
+          </div>
+        )}
         <div className={cn(CODE_BOX, !isExpanded && "max-h-40")}>
           {collapsible && !isExpanded ? firstFewLines(brief) : raw}
         </div>
