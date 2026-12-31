@@ -38,7 +38,7 @@
 | hatchos/runtime-cell:1.0 | 218MB | python 运行时 + NFS 客户端 + runtime 程序 |
 | hatchos/peer-cell:1.0 | 116MB | peer 程序 + 传输层（bob/alice 共用一个镜像，靠环境变量分身） |
 | hatchos/sandbox:2.0 | 376MB | Debian + python + 沙箱守护进程 |
-| hatchos/tools:1.0 | 567MB | node、uv 等工具，只读挂进沙箱，自己不跑 |
+| hatchos/tools:1.1 | 内容 418MB | node、uv 等工具，灌进一个卷，只读挂进沙箱，自己不跑 |
 | hatchos/memory:1.0 | 785MB | 记忆索引服务 + 本机小模型 |
 | hatchos/edge:1.0 | 116MB | edge 程序 + 传输层 |
 | hatchos/sentinel:1.0 | 111MB | sentinel 程序 + PG 驱动 |

@@ -262,9 +262,9 @@ class LocalProvider(VMProvider):
                 "-v", f"{ws}:/workspace", "-v", f"{skills}:/skills"]
         for k, v in (svc.get("environment") or {}).items():
             args += ["-e", f"{k}={v}"]
-        for v in svc["volumes"]:   # 工具盘是只读镜像，跟着带上；工作文件夹和技能是上面那两份自己的，别的（安装包缓存）不带
-            if v["type"] == "image":
-                args += ["--mount", f"type=image,source={v['source']},target={v['target']}"]
+        for v in svc["volumes"]:   # 只读的（工具盘）跟着带上；工作文件夹和技能是上面那两份自己的，别的（家目录、安装包缓存）不带
+            if v.get("read_only"):
+                args += ["-v", f"{cfg['volumes'][v['source']]['name']}:{v['target']}:ro"]
         for key, flag in (("tmpfs", "--tmpfs"), ("cap_drop", "--cap-drop"), ("cap_add", "--cap-add"),
                           ("security_opt", "--security-opt"), ("dns", "--dns")):
             for value in svc.get(key) or []:

@@ -138,4 +138,19 @@ machine["apt"].add("jq")
 software.note("apt install jq")
 check("没装回来的还留在账本里", ledger(), {"apt": ["jq", "tree"], "pip": ["a==1"]})
 
+# ---- 挂载：整台睡醒之后都得还在
+import yaml
+ROOT = pathlib.Path(software.__file__).resolve().parents[2]
+
+
+class Loose(yaml.SafeLoader):   # compose 自己的标签（!override）按普通内容读
+    pass
+
+
+Loose.add_multi_constructor("!", lambda loader, _tag, node: loader.construct_sequence(node, deep=True))
+for name in ("docker-compose.yml", "storage/r2.yml", "storage/compute.yml"):
+    mounts = yaml.load((ROOT / name).read_text(encoding="utf-8"), Loose)["services"]["sandbox"]["volumes"]
+    check(f"{name}：不直接挂镜像（Docker 重启后不会重新挂上）", [m for m in mounts if isinstance(m, dict) and m["type"] == "image"], [])
+    check(f"{name}：工具盘只读，家目录是真磁盘", ("tools:/opt/tools:ro" in mounts, "cell_home:/root" in mounts), (True, True))
+
 sys.exit(bool(BAD))

@@ -189,16 +189,24 @@ services:
     cap_drop: [ALL]
     tmpfs: [/tmp, /mail]
 
-  tools:   # 只读工具盘，不是一个会跑的服务；写在这里是为了 docker compose build 一起造出来
-    profiles: [build-only]
+  # 只读工具盘：第一次起来时把镜像里的东西灌进卷，然后就退出，不是一直跑的服务。
+  # 内容变了，镜像和卷的版本号一起加一：旧卷不改写，沙箱换挂新卷。
+  # 不用「直接挂镜像」：Docker 重启后不会把它重新挂上，整台睡醒工具就没了（2026-12-31 撞上的，29.5.2）。
+  tools:
     build: ./services/tools
-    image: hatchos/tools:1.0
+    image: hatchos/tools:1.1
+    container_name: hatch-tools
+    network_mode: none
+    volumes:
+      - tools:/tools
 
   sandbox:   # 执行间：镜像只读 + 自己的可写层 + 只读工具盘 + 从外面挂来的文件夹（docs/muse-in-hatchos.md）
     build: ./services/sandbox
     image: hatchos/sandbox:2.0
     restart: unless-stopped
     container_name: hatch-sandbox
+    depends_on:
+      tools: {condition: service_completed_successfully}
     environment:
       HF_HOME: /workspace/.hfcache
     tmpfs: ["/tmp:exec,mode=1777", "/var/tmp:exec,mode=1777"]   # 在内存里，睡下就清空
@@ -213,7 +221,8 @@ services:
       - sandbox_ws:/workspace
       - sandbox_skills:/skills
       - cell_cache:/var/cache/hatch   # 下载过的安装包：换一台时不用重新下
-      - {type: image, source: "hatchos/tools:1.0", target: /opt/tools}
+      - tools:/opt/tools:ro
+      - cell_home:/root   # 家目录：真磁盘，权限位和硬链接都正常；装在 ~ 里的工具、命令行的登录文件，换容器、换机器都在
     networks: [sandboxzone]
 
   edge:
@@ -285,6 +294,8 @@ volumes:
   sandbox_skills: {}       # 技能库（存好的脚本，拿出来在 sandbox 里跑）
   checkpoints_data: {}   # sandbox 检查点（/workspace + /skills 的 tar 快照）
   cell_cache: {}         # 执行间下载过的安装包
+  cell_home: {}          # 执行间的家目录 ~，只在数据盘上
+  tools: {name: hatch-tools-1.1}   # 只读工具盘，版本号和镜像一致
   sandbox_versions: {}   # 上面两卷的历史版本
   home_versions: {}      # 家目录的历史版本
   home_checkpoints: {}   # 家目录检查点（/export/home 的 tar 快照）

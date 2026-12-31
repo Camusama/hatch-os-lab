@@ -11,7 +11,7 @@ if [ "$HB" = livedisk ]; then
   docker build -q -t hatchos/livedisk:v1 livedisk/v1 >/dev/null
   docker build -q -f livedisk/v1/fileserver/Dockerfile -t hatchos/fileserver-livedisk:1.0 . >/dev/null
 fi
-docker compose --profile build-only build -q   # 连只读工具盘一起
+docker compose build -q
 
 if [ "$HB" = livedisk ] && [ "${LIVEDISK_CREATE:-}" = 1 ]; then
   # init 是 create-only：卷已存在就在这一步失败退出，在跑的 fileserver 一根毫毛不动，也走不到 mkfs

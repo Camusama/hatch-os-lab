@@ -5,7 +5,9 @@ import { hasAssistantOutput } from "../message-content";
 import { AssistantMessage, AssistantMessageLoading } from "../messages/ai";
 import { HumanMessage } from "../messages/human";
 
-const isVisible = (m: Message) => !m.id?.startsWith(DO_NOT_RENDER_ID_PREFIX);
+/** 只给模型看的（人设、记忆、长对话的摘要）也会随流推过来，不是对话内容，不显示 */
+const forModelOnly = (m: Message) => m.type === "system" || (m.type === "human" && m.name === "history_summary");
+const isVisible = (m: Message) => !m.id?.startsWith(DO_NOT_RENDER_ID_PREFIX) && !forModelOnly(m);
 
 /** 当前对话的全部消息，以及空白提示、审批卡、等第一个字时的三个点。 */
 export function MessageList({

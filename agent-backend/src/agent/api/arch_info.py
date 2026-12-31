@@ -54,6 +54,7 @@ def _publisher(cs: dict, host_port: int) -> tuple[dict, dict]:
 
 # 每个容器一句大白话；compose 里新加的服务没写在这里，照样会列在「服务」里，只是没有说明
 _ROLES = {
+    "tools": "只读工具盘：把 node、uv 这些灌进一个卷就退出，停着是正常的",
     "edge": "入口，接后端发来的命令",
     "sentinel": "检查每条命令，合规矩才放行",
     "authd": "保管密码和连接密钥",

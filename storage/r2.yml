@@ -38,7 +38,8 @@ services:
       - {type: bind, source: /mnt/hatch-files/sandbox/workspace, target: /workspace, bind: {create_host_path: false}}
       - {type: bind, source: /mnt/hatch-files/sandbox/skills, target: /skills, bind: {create_host_path: false}}
       - cell_cache:/var/cache/hatch
-      - {type: image, source: "hatchos/tools:1.0", target: /opt/tools}
+      - tools:/opt/tools:ro
+      - cell_home:/root
 networks:
   files: {}   # 只有挂载的那个容器接，沙箱够不着它
 volumes:

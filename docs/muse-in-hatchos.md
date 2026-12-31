@@ -9,7 +9,8 @@ Muse 那一列来自 `docs/meta-muse-internals-reference.md`（社区实测和�
 |---|---|---|
 | 每个用户一台 VM，机器随时可以丢，盘才是本体 | 一台 Colima VM。系统盘随时换新，数据盘留着；用户的文件不在盘上，在 R2 | `platform-layer/vm.py` 的 `replace()` |
 | 执行间：命令在里面跑，能装软件 | `hatch-sandbox`：Debian，能用 apt、pip | `services/sandbox/` |
-| 只读的工具盘 | `hatchos/tools` 镜像，只读挂在 `/opt/tools` | `services/tools/Dockerfile` |
+| 只读的工具盘 | 一个带版本号的卷，由 `hatchos/tools` 镜像灌进去，只读挂在 `/opt/tools` | `services/tools/Dockerfile` |
+| 家目录 `~`：换机器后重新挂上 | 数据盘上的卷 `cell_home`，挂在 `/root` | `docker-compose.yml` |
 | 软件账本，换了新机器重装 | `/workspace/.hatch/software.json`，和文件一起存在 R2 | `services/sandbox/software.py` |
 | `/tmp` 在内存里 | 一样 | `docker-compose.yml` |
 | Sentinel：假 DNS，所有流量只有一个出口，往外传有额度 | `hatch-egress`：所有域名都解析到它自己；只放行名单；60 分钟内每个网站 2 MiB、一共 5 MiB | `services/egressgate/` |
@@ -25,6 +26,7 @@ Muse 那一列来自 `docs/meta-muse-internals-reference.md`（社区实测和�
 |---|---|---|
 | 工作文件、技能、家目录 | R2 | 在，机器没开着也能看 |
 | 镜像、容器、各个卷（密钥、索引、Dockge 的账号） | 数据盘 | 在 |
+| `~` 里的东西：npm 全局工具、`pip --user`、命令行的登录文件 | 数据盘 | 在，权限位也在 |
 | 装过的软件 | 容器里，另有账本在 R2 | 在。容器也换新时照账本装回来，约 3 秒（两三个小包） |
 | 正在跑的程序、`/tmp` | 内存 | 没了 |
 | 系统盘上手改的东西 | 系统盘 | 没了，这是有意的 |
@@ -33,6 +35,25 @@ Muse 那一列来自 `docs/meta-muse-internals-reference.md`（社区实测和�
 Muse 的公开数字是容器 13 秒起来、39 秒就绪，两边量法不同，只能当参考。
 
 索引整个删掉，会照 R2 里的文件自动重建（333 个文件，实测过）；重建期间搜索会明说「正在建」，助手改为直接翻文件。
+
+### 家目录为什么不放 R2
+
+R2 挂出来的文件夹记不住权限：设成 600，读回来是 755；硬链接也建不了。登录文件要求 600，很多工具会拒绝用。所以分两处：
+
+| | `/workspace` | `~`（`/root`） |
+|---|---|---|
+| 在哪 | R2 | 数据盘，真磁盘 |
+| 权限位、硬链接 | 没有 | 有 |
+| 机器没开着能不能看 | 能 | 不能 |
+| 数据盘坏了 | 不受影响 | 丢，没有别处的备份 |
+| 复制一台时 | 带过去 | 不带，免得登录信息跟着走 |
+
+实测（2026-12-31）：装一个 npm 全局工具、一个 `pip --user` 包，建一个 600 的文件和它的硬链接；整台睡醒、换一台新机器、只换容器，三次都原样还在。
+E2B 和 Sprites 没有这一块：E2B 换了机器 `~` 就没了，Sprites 的跟着它那台机器走。
+
+### 踩过的坑
+
+工具盘最早用的是 Docker 的「直接挂镜像」。重建容器没问题，但 Docker 自己重启后不会重新挂上，于是整台睡醒之后 node、npm、uv 全没了。现在改成卷。
 
 ## 三、记忆怎么找
 

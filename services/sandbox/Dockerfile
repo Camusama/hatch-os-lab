@@ -11,7 +11,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY . /app
 RUN python3 software.py baseline
-ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/tools/bin \
+# npm 装的全局工具进 ~/.local：工具盘是只读的，而家目录换机器也在
+ENV NPM_CONFIG_PREFIX=/root/.local \
+    PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/tools/bin \
     DEBIAN_FRONTEND=noninteractive PIP_CACHE_DIR=/var/cache/hatch/pip PIP_ROOT_USER_ACTION=ignore \
     PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
 # 停容器时发 SIGINT：Python 收到就正常退出。默认的 SIGTERM 对 1 号进程无效，会等满 10 秒被强杀（137）。

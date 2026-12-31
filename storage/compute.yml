@@ -11,7 +11,8 @@ services:
       - sandbox_files_ws:/workspace
       - sandbox_files_skills:/skills
       - cell_cache:/var/cache/hatch
-      - {type: image, source: "hatchos/tools:1.0", target: /opt/tools}
+      - tools:/opt/tools:ro
+      - cell_home:/root
 
 # actimeo=1：页面上改的，沙箱里最多晚 1 秒看到（打开文件时总会核对，不会读到旧内容）。
 # 名字和早先的本地卷 sandbox_ws、sandbox_skills 分开：那两卷是搬家前的旧数据，留着没动

@@ -175,8 +175,10 @@ class MicrovmProvider(RentedProvider):
             box = self._open(cell, 0)
             self._settle(box)
             box.pause(**self._key())
-            for _ in range(20):   # 平台的名单晚一点才跟上，跟上了才算睡下，免得面板又跳回醒着
-                if self.state(cell) != "running":
+            quiet = 0
+            for _ in range(20):   # 平台的名单晚一点才跟上，还会来回跳将近一秒；连着一秒多都说没在跑才算睡下，免得面板又跳回醒着
+                quiet = 0 if self.state(cell) == "running" else quiet + 1
+                if quiet == 5:
                     break
                 time.sleep(0.25)
         except Exception as exc:
