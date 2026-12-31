@@ -53,4 +53,4 @@ R2 里：`sandbox-users/main/` 是 E2B 的，`sprites/main/` 是 Sprites 的，�
 |---|---|---|
 | `services/r2mount/hatch_fs.py`（约 170 行） | 在机器里跑 rclone 挂载，等它传完 | 两家和 HatchOS VM 共用；挂载本身是 rclone |
 | `services/fileserver/r2api.py` 等 | 页面用的增删改查、历史版本、签临时凭证 | 薄薄一层，底下全是 S3 接口 |
-| `services/fileserver/` 里的 NFS、NBD 和 `livedisk/`、`storage/up.sh` | 以前自己模拟的那套 | 本机已不用，只有 VPS 部署还引用 |
+| `services/fileserver/own_disk/` 和 `livedisk/` | 以前自己模拟的那套 | 只给 VPS 部署用，本机不用 |

@@ -7,8 +7,8 @@ import { type Conversation } from "@/lib/api/hub";
 import { cn } from "@/lib/utils";
 import { useHub } from "@/providers/hub";
 import { SettingsPanel } from "@/components/settings-panel";
-import { COLUMN, drawerStyle } from "./side-drawer";
-import { CloseDrawerButton } from "./side-drawer-buttons";
+import { COLUMN, drawerStyle } from "@/components/thread/side-drawer";
+import { CloseDrawerButton } from "@/components/thread/side-drawer-buttons";
 import {
   ActivityMark,
   DeleteSideControl,

@@ -23,7 +23,7 @@ os.environ.update(HOME_API_TOKEN="t", R2_ACCOUNT_ID="acct", R2_ENDPOINT="https:/
                   R2_ACCESS_KEY_ID="main-id", R2_SECRET_ACCESS_KEY="main-secret-main-secret-main-secret")
 import r2api  # noqa: E402
 import objectversions  # noqa: E402
-from files import Refused  # noqa: E402
+from rules import Refused  # noqa: E402
 
 BAD = 0
 

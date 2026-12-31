@@ -68,7 +68,7 @@ VM 里只有 cell，所以「直读」是结构上自然的结果；OpenMausBot 
 文件服务 `hatch-fileserver` 有两张脸：
 
 - **NFS 导出**（M8）：给 VM 挂载的脸，VM 把家目录当本地盘；
-- **只读 HTTP API**（`services/fileserver/homeapi.py`，宿主机
+- **只读 HTTP API**（`services/fileserver/own_disk/homeapi.py`，宿主机
   127.0.0.1:18083，token 鉴权，只读、路径不得越出家目录）：
   给编排层的脸。
 

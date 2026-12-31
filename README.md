@@ -14,8 +14,8 @@
 把《How we built Muse Network》那张架构图做成一个能在本机跑起来、能动手拆的教学实现。
 
 - **服务代码尽量小**：`services/` 基本只用 Python 标准库（例外：psycopg 连库、cryptography 做加密通道、boto3 传快照），一个文件只管一类事，重点不在 agent 聪不聪明，在架构的骨架。
-- **隔离是真的**：网络分区、卷分区、只读 root、capabilities 全 drop，都是 Docker 层面真实生效的，不是画在注释里的假隔离。`demo.sh` 里有六个负面对照实验，逐项验证“没有路”。
-- **编排层在沙箱外**：主 agent（`agent-backend/`）跑在宿主机上，不在 compose 里；`teaching-orchestrator/` 是它最早的标准库教学版，演练脚本还在用。教学版只通过 edge 的 :18088 跟整套系统打交道，证明“agent 是服务、sandbox 是它用的工具”。
+- **隔离是真的**：网络分区、卷分区、只读 root、capabilities 全 drop，都是 Docker 层面真实生效的，不是画在注释里的假隔离。`examples/isolation/network.sh` 里有六个负面对照实验，逐项验证“没有路”。
+- **编排层在沙箱外**：主 agent（`agent-backend/`）跑在宿主机上，不在 compose 里；`examples/teaching-orchestrator/` 是它最早的标准库教学版，演练脚本还在用。教学版只通过 edge 的 :18088 跟整套系统打交道，证明“agent 是服务、sandbox 是它用的工具”。
 
 ---
 
@@ -69,7 +69,7 @@
 | 3 | Runtime cell | `hatch-runtime` 容器：主 agent 本地端 + reviewer + mailbox | ● | mailbox 带回执、按消息编号去重；持久发件箱在 sentinel 那边（`outbox` 表，送到为止、最多一天）；主 agent 本人（编排）在宿主机 LangGraph 后端，runtime 只是它的本地执行端，与原图三层划分一致 |
 | 4 | Peer cell（每对话一个） | `hatch-peer-bob`、`hatch-peer-alice` 两个容器 | ● | 各自独立网络（peerzone / peerzone2）、独立 share/mail 卷、只读根等硬化；原图是「来一个对话现造一个」，这里是预置两个（控制器现造未做） |
 | 5 | Peer 的两条单行道 | peer 只能经 edge/sentinel 转发提议与发信，无直连 runtime 的路由 | ◐ | 用 HTTP 经 sentinel 转发近似 SEQPACKET socketpair 的「提议→审查→放行」语义，通道技术不同 |
-| 6 | Peer → authd 无路 | 网络分区：peer 所在网络到不了 authd，探针实测 unreachable | ● | `demo.sh` 六个负面对照实验逐项验证「没有路」 |
+| 6 | Peer → authd 无路 | 网络分区：peer 所在网络到不了 authd，探针实测 unreachable | ● | `examples/isolation/network.sh` 六个负面对照实验逐项验证「没有路」 |
 | 7 | 混合 Noise + ML-KEM + AES-GCM | edge/peer 的 `transport.py`：X25519 + HKDF-SHA256（问、答各派生一把密钥）+ AES-256-GCM（cryptography 库） | ◐ | 标准原语、握手形状（票据+证明+序列）都在；没有混入 ML-KEM 后量子那一半 |
 | 8 | 对陌生人沉默 | 未知 connection / 坏证明 / 未知会话 → 零字节回应 | ● | M4 实测 |
 | 9 | BPF 只许 :443 | 对外只发布 edge 一个端口（:18088） | ◐ | 效果近似（对外面只有一个海关），没有真 BPF 程序 |
@@ -78,7 +78,7 @@
 | 12 | Sentinel 审查（scope/哈希绑定/内核身份） | `hatch-sentinel`：每 caller 一份 scope（读托管 PG，`policy.json` 只作引导）；`POST /human-decision` 审批绑内容哈希；全量审计链；沙箱伪造 caller 被拒 | ◐ | scope、哈希绑定、审计都是真的；**调用方身份靠各自的口令（`X-Caller-Token`）+ 网络位置，不是 cgroup 钉死 + 内核打戳——这是全工程最大的简化** |
 | 13 | 控制面只存元数据 | 宿主机 `controlplane/server.py`（:19090）：注册表只有连接元数据；同伴关系走「邀请 → 双方核对确认 → 激活 → 结束」，每段有代次（[docs/peer-lifecycle.md](docs/peer-lifecycle.md)） | ● | 用测试载荷 grep 验证注册表零内容命中；注册/签票/隔离/恢复四件事可操作，隔离 alice 后其实测发信失败（M5） |
 | 14 | 存储三隔间 | 10 个 Docker 卷分工：home_data / pg_data / authd_secrets / state_data / bob_share / alice_share / bob_mail / alice_mail / 家目录和沙箱的文件（2026-12-30 起都在 R2，见 [docs/storage-layer.md](docs/storage-layer.md)） | ● | 凭据卷只有 authd 挂载；状态卷在盒子外；家目录卷跨容器重建保留 |
-| 15 | 外置账本 + 换机续跑 | 宿主机 `teaching-orchestrator/orchestrator.py`（账本 `teaching-orchestrator/state.json`）+ LangGraph SQLite checkpointer | ● | M2 换代演练实测：先拆掉整套「VM」，编排层 6 次等待重试后恢复，3/3 载荷恰好送达一次；已知边界：杀掉瞬间正飞行的那一发（SendUnknown）未在真容器上构造出来，代码路径在，靠假故障测试覆盖 |
+| 15 | 外置账本 + 换机续跑 | 宿主机 `examples/teaching-orchestrator/orchestrator.py`（账本 `examples/teaching-orchestrator/state.json`）+ LangGraph SQLite checkpointer | ● | M2 换代演练实测：先拆掉整套「VM」，编排层 6 次等待重试后恢复，3/3 载荷恰好送达一次；已知边界：杀掉瞬间正飞行的那一发（SendUnknown）未在真容器上构造出来，代码路径在，靠假故障测试覆盖 |
 | — | 审批卡（用户在主聊天里批） | LangGraph `interrupt` + edge `/human-decision` + 主 agent 令牌 | ● | M1 四用例实测：普通消息直达、敏感消息触发审批卡、批准才送达、拒绝不送达 |
 | — | Sandbox（agent 的执行场地） | `hatch-sandbox` 容器（M6） | ● | 邻居只有 sentinel 和出口门；镜像只读、可写层用完就换、/tmp 在内存、工具盘只读，只留装软件要的权限；持久 shell 会话、技能存取、文件区；每次执行过 sentinel 审计；主 agent 经 `sandbox_exec` 工具调用。结论：不需要接 E2B 云——它的核心（隔离执行+会话+技能）本地已等价实现，它多出的 Firecracker/快照/云规模正是本工程已声明的简化项 |
 | — | host services（推理/安全桩） | `hatch-hostsvc` 容器 | ◐ | 只对 sentinel 开门；推理是桩（真模型在编排层经 magpie 接入），安全检查是真的小模型（经 magpie，没有结论就扣下） |
@@ -92,7 +92,7 @@
 - **写读分离**：只有用户本人在客户端直写（宿主机回环 :18081 的写入面 + `tools/vault_admin.py`）；agent 连写入面都够不到（网络分区）
 - **条目结构**：每条目一把 DEK，DEK 被 KEK 包裹；库文件里只有密文（实测 grep 明文零命中，含对照组）
 - **一次性令牌**：兑换令牌 ≤120 秒、绑定 条目 + origin + 兑换者 + 会话，origin 精确匹配（防钓鱼站点骗填）
-- **审计**：哈希链审计日志，每条回执可验；`demo-vault.sh` 验收全过（10 负面 + 3 正面用例，规格里列明）
+- **审计**：哈希链审计日志，每条回执可验；`examples/isolation/vault.sh` 验收全过（10 负面 + 3 正面用例，规格里列明）
 - **已声明的差距**：KEK 是一个文件（生产应进 HSM/安全芯片）；AEAD 是教学构造（生产换 AES-GCM/ChaCha20-Poly1305 标准库）；调用者身份靠约定（见 #12）
 
 ## 三、里程碑完成情况（2026-12-24，全部实测验收）
@@ -134,9 +134,9 @@
 ```bash
 tools/gen_secrets.sh             # 第一次用：生成根 .env 里的口令
 docker compose up -d --build     # 起整套“VM”
-python3 teaching-orchestrator/agent.py   # 教学版编排层走一遍五步（主 agent 见 agent-backend/README.md）
-bash demo.sh                     # 六个负面对照实验 + 审计日志
-bash demo-vault.sh               # 安全盒 v2 验收（含上面两项的回归）
+python3 examples/teaching-orchestrator/agent.py   # 教学版编排层走一遍五步（主 agent 见 agent-backend/README.md）
+bash examples/isolation/network.sh   # 六个负面对照实验 + 审计日志
+bash examples/isolation/vault.sh     # 安全盒 v2 验收（含上面两项的回归）
 docker compose down              # 停。注意：不带 -v 时家目录卷还在
 ```
 
@@ -145,10 +145,13 @@ docker compose down              # 停。注意：不带 -v 时家目录卷还�
 ```
 hatch-os-lab/
 ├─ docker-compose.yml        一台“VM”的全部定义：网络分区 + 卷分区 + 硬化
-├─ teaching-orchestrator/
+├─ examples/teaching-orchestrator/   教学版编排器
 │  ├─ agent.py               顺序执行的演示脚本（VM 之外，跑在宿主机上）
 │  └─ orchestrator.py        带账本的教学版：规划、agent loop、checkpoint 续跑、等 VM 回来
 ├─ agent-backend/            编排层：主 agent（LangGraph）
+│  └─ src/
+│     ├─ agent/              Agent 自己的事：想什么、准不准做、记在哪、派给谁
+│     └─ integrations/       外部的东西怎么用：E2B、Sprites、R2、HatchOS VM，各一个文件夹
 ├─ agent-chat-ui/            前端
 ├─ controlplane/             连接管理：同伴关系的生命周期、发票、隔离（宿主机 :19090）
 ├─ db/                       建表的唯一入口
@@ -171,8 +174,8 @@ hatch-os-lab/
 │  │  ├─ approval_store.py   批文：登记、核销
 │  │  ├─ sandbox_zone.py     认出沙箱区来的请求、env 对应哪台沙箱
 │  │  └─ forward.py          放行之后怎么转发
-│  ├─ sandbox/               Sandbox cell：app.py 路由，runner.py 跑命令，checkpoints.py 存档
-│  ├─ fileserver/            文件服务：r2api.py 直接读写 R2；homeapi.py 等是 VPS 还在用的老办法
+│  ├─ sandbox/               Sandbox cell：app.py 路由，runner.py 跑命令，software.py 装过的软件
+│  ├─ fileserver/            文件服务：r2api.py 直接读写 R2；own_disk/ 只给 VPS 用，文件在它自己的盘上
 │  ├─ r2mount/               把 R2 挂成沙箱里的普通文件夹
 │  ├─ egressgate/            出口门：沙箱出网的白名单代理
 │  ├─ runtime/               Runtime cell：主 agent 本地端 + reviewer + mailbox
@@ -180,8 +183,7 @@ hatch-os-lab/
 │  └─ hostsvc/               host services：推理的桩 + 安全检查（小模型），只对 sentinel 开门
 ├─ tools/vault_admin.py      模拟“用户本人在客户端直写”，走宿主机回环 :18081
 ├─ docs/secure-vault-spec.md 安全盒实现规格 v1.0
-├─ demo.sh                   负面对照实验
-└─ demo-vault.sh             安全盒 v2 验收
+└─ examples/isolation/       隔离和安全盒的对照实验
 ```
 
 ## 与原图的对应和简化
@@ -192,7 +194,7 @@ hatch-os-lab/
 | nspawn cell | Docker 容器 | 同为 namespace + cgroup 隔离；nspawn 是系统容器（有 init），这里是应用容器 |
 | Runtime / Peer cell | runtime / peer-bob / peer-alice | peer 在原图里是“一个 conversation 一个”由控制器现造；这里预置 Bob、Alice 两个，各自独立网络与卷，控制器现造未做 |
 | hatch-authd | authd + loginagent | 连接密钥已按连接分开（bob-link / alice-link）并有准入票据（M3/M4）；撤销是即时查，严于原图的 2.5 分钟节奏，见“安全盒 v2”一节 |
-| Sentinel 的内核打戳 / cgroup 钉身份 | 每个调用方一把口令 + scope | 这是本实现最大的简化：真系统靠内核认人，这里靠口令。自报的 caller 一律不认，`demo.sh` 实验 4 就是拿 Bob 的口令自报主 agent，被按 Bob 拒绝 |
+| Sentinel 的内核打戳 / cgroup 钉身份 | 每个调用方一把口令 + scope | 这是本实现最大的简化：真系统靠内核认人，这里靠口令。自报的 caller 一律不认，`examples/isolation/network.sh` 实验 4 就是拿 Bob 的口令自报主 agent，被按 Bob 拒绝 |
 | SEQPACKET socketpair 网关 | HTTP 经 sentinel 转发 | 语义近似（提议 -> 审查 -> 放行），通道技术不同 |
 | postgres（连接/规则/消息） | 托管 PG；审计日志在 sentinel 的 state 卷 | 状态在盒子外、持久层，结构位置一致 |
 | hybrid Noise 通道（ML-KEM-768 + P-521） | edge ↔ peer 的 X25519 + AES-GCM 通道 | 没有后量子那一半；其余服务间仍是明文 HTTP |
@@ -218,7 +220,7 @@ hatch-os-lab/
 authd 已按 docs/secure-vault-spec.md 第 11 节升级：条目化保险库（一條一钥、KEK 包裹）、
 使用面只出标签、一次性令牌 + 登录代理（services/loginagent）填充、写入面只走宿主机
 回环管理口（tools/vault_admin.py 模拟客户端直写）、哈希链审计、删除即时生效。
-验收脚本：bash demo-vault.sh（八步，含明文零命中对照实验）。
+验收脚本：bash examples/isolation/vault.sh（八步，含明文零命中对照实验）。
 
 ### 条目
 

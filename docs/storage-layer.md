@@ -104,6 +104,5 @@ launchctl kickstart -k gui/$(id -u)/com.marcus.hatch-platform   # 改了文件�
 
 - 存储 VM（`COLIMA_HOME=~/.colima-hatch`，profile `fs`，已停）和它盘上的沙箱文件、留底。
 - R2 上的活盘卷 `home-prod`（`vol/home-prod/`）和旧的 tar 快照。
-- 代码：`storage/{up.sh,docker-compose.yml,compute.yml}`，`services/fileserver/` 里的 NFS、NBD 部分。VPS 部署还用着后者。
 
-退回去：`.env` 的 `COMPOSE_FILE` 末尾改回 `storage/compute.yml`，代码退到 ecbe6a4，跑 `storage/up.sh`。**搬家之后新写的文件只在 R2 的新目录里，退回去之前要先抄回去。**存储 VM 那一版的设计和实测见 ecbe6a4 里的这篇文档。
+起它的代码 2026-12-31 已删。退回去：代码退到 ecbe6a4，`.env` 的 `COMPOSE_FILE` 末尾改回 `storage/compute.yml`，跑 `storage/up.sh`。**搬家之后新写的文件只在 R2 的新目录里，退回去之前要先抄回去。**存储 VM 那一版的设计和实测见 ecbe6a4 里的这篇文档。

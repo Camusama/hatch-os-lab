@@ -15,7 +15,7 @@ from pathlib import Path
 import checkpoints
 import r2snap
 import staging
-from files import Refused
+from rules import Refused
 from home_volume import HOME_LOCK, ROOT, VM_HEARTBEAT, require_mounted
 
 DRAIN_TIMEOUT_S = 30     # 建检查点前等暂存队列排空的上限

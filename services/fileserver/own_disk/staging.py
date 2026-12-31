@@ -10,7 +10,7 @@ import os
 import time
 from pathlib import Path
 
-from files import Refused
+from rules import Refused
 from home_volume import HOME, HOME_LOCK, home_mounted
 
 STAGED = Path("/export/.staged")

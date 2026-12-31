@@ -7,8 +7,8 @@ FROM hatchos/livedisk:v1
 RUN apt-get update && apt-get install -y --no-install-recommends \
       nfs-ganesha nfs-ganesha-vfs \
     && rm -rf /var/lib/apt/lists/*
-COPY services/fileserver/ganesha.conf /etc/ganesha/ganesha.conf
-COPY services/fileserver/homeapi.py services/fileserver/checkpoints.py /app/
+COPY services/fileserver/own_disk/ganesha.conf /etc/ganesha/ganesha.conf
+COPY services/fileserver/own_disk/homeapi.py services/fileserver/own_disk/checkpoints.py /app/
 COPY livedisk/v1/fileserver/start-prod.sh livedisk/v1/fileserver/prod-inside.sh /app/
 RUN mkdir -p /export/home /export/.checkpoints /var/run/ganesha \
     && chmod +x /app/start-prod.sh /app/prod-inside.sh

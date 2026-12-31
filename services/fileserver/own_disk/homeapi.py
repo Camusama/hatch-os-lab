@@ -17,7 +17,7 @@ from http.server import ThreadingHTTPServer
 import home_backup
 import staging
 import volume_watch
-from files import READ_MAX
+from rules import READ_MAX
 from filesapi import FilesHandler
 from home_volume import HOME, HOME_LOCK
 from versions import Versions

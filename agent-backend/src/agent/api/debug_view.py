@@ -170,7 +170,7 @@ def _run_rows(tid: str, runs: list[str], events: list[Event], checkpoints: list[
         rows.append(_clean({
             "run_id": run_id, "status": status, **_times(start, end),
             "outcome": end.payload.get("outcome") if end else None,
-            "engine": about.get("engine"), "loop": about.get("loop"), "model": about.get("model"),
+            "engine": about.get("engine"), "model": about.get("model"),
             "resume": about.get("resume"), "paused_for_approval": True if run_id in paused else None,
             "replica": meta.get("langgraph_api_url"),
             "attempt": meta.get("run_attempt"), "langgraph_version": meta.get("langgraph_version"),

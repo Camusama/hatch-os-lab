@@ -11,7 +11,7 @@ import os
 
 from agent import prompts
 from agent.common import runctx
-from agent.nodes import engines, loop_settings
+from agent.nodes import engines
 from agent.policy import gate
 from agent.subagents import dispatch
 from agent.subagents import runner as subagents
@@ -19,25 +19,18 @@ from agent.tools import mcp_tools
 from agent.tools.registry import TOOLS
 
 
-def _build_llm(base_url: str, api_key: str, model: str):
-    if loop_settings.agent_loop() == "omb":
-        from agent.nodes import loop_omb
-        return loop_omb.build_llm(base_url, api_key, model)   # 显式 timeout / max_retries
-    from langchain_openai import ChatOpenAI
-    return ChatOpenAI(base_url=base_url, api_key=api_key, model=model)
-
-
 @functools.lru_cache(maxsize=1)   # 护栏是就地套在工具上的，只能装配一次
 def build_graph():
     base_url, api_key, model = (os.environ.get(k) for k in ("LLM_BASE_URL", "LLM_API_KEY", "LLM_MODEL"))
     if not (base_url and api_key and model):
         return _demo_graph()
+    from agent.nodes import loop_omb   # 演示图用不着它
     mcp = mcp_tools.load_mcp_tools({t.name for t in TOOLS}, gate.exec_gate)
     extra = [t for ts in mcp.values() for t in ts]
     tools = dispatch.guard_tools(
         TOOLS + extra, {t.name for t in extra}, subagents.dispatch_scope,
         lambda: runctx.record_event("dispatch_required", budget=dispatch.BUDGET))
-    return engines.build_agent(_build_llm(base_url, api_key, model), tools, prompts.system_prompt(mcp))
+    return engines.build_agent(loop_omb.build_llm(base_url, api_key, model), tools, prompts.system_prompt(mcp))
 
 
 def _demo_graph():

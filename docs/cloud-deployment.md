@@ -98,7 +98,7 @@ postgres 只是镜像；sentinel 的执法读的就是这张表（经 grants
 ## R2 快照已接通（2026-12-26）
 
 家目录现在有定时的离机 tar 快照，由 fileserver 的 homeapi 打包并上传
-（`services/fileserver/r2snap.py`）。它和 livedisk 活盘是两回事：活盘是家目录本体，
+（`services/fileserver/own_disk/r2snap.py`）。它和 livedisk 活盘是两回事：活盘是家目录本体，
 快照是可以单独下载、用普通 tar 解开的时间点备份。
 
 - **桶**：`hatch-home-snapshots`。同桶还有 `vol/`（活盘）和 `cf-fs/`，快照代码只碰 `snapshots/`。

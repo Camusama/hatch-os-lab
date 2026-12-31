@@ -12,9 +12,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
-from files import refuse
 from objectfiles import FOLDER, LINK, ObjectFiles, Objects
-from versions import CACHES, ID_OK, KEEP, TREE_MAX
+from rules import CACHES, ID_OK, KEEP, TREE_MAX, refuse
 
 FILE_MAX = 200 * 1024 * 1024 - 1   # rclone 从 200 MiB 起分段上传，那种 ETag 抄一遍会变，认不出是同一份
 

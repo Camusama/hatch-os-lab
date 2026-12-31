@@ -16,9 +16,9 @@ import { useMessageSender } from "./chat/use-message-sender";
 import { useOpenConversation } from "./chat/use-open-conversation";
 import { useOpenFailed } from "./chat/open-status";
 import { useStreamErrorToast } from "./chat/use-stream-error-toast";
-import { ConversationRail } from "./conversation-rail";
+import { ConversationRail } from "@/components/thread/rail/conversation-rail";
 import { HEADER_H, useSideDrawer } from "./side-drawer";
-import { TaskPanel } from "./task-panel";
+import { TaskPanel } from "@/components/thread/tasks/task-panel";
 import { VoiceMode } from "./voice/voice-mode";
 
 /** 当前对话，以及换一条的唯一办法：换对话时成品栏一起收起，它的上下文不带过去。 */

@@ -13,7 +13,7 @@ from langchain_core.messages import BaseMessage
 from agent.background import pace
 from agent.common import loop_events
 from agent.nodes.compaction import message_text
-from agent.nodes.loop_settings import SETTINGS, agent_loop
+from agent.nodes.loop_settings import SETTINGS
 from agent.policy import deny_ledger
 from agent.subagents import dispatch
 from agent.threads import conversations
@@ -106,7 +106,7 @@ class LoopEventHandler(BaseCallbackHandler):
         text = typed or _last_posted_text(inputs)
         extra = {"resume": True} if type(inputs).__name__ == "Command" else {}
         loop_events.emit("run_started", tid, run_id=run_id, input=loop_events.preview(text), engine=self.engine,
-                         loop=agent_loop(), model=os.environ.get("LLM_MODEL"), **extra)
+                         model=os.environ.get("LLM_MODEL"), **extra)
         if text:
             loop_events.emit("message", tid, run_id=run_id, role="user", text=loop_events.preview(text))
 

@@ -148,7 +148,7 @@ class Loose(yaml.SafeLoader):   # compose 自己的标签（!override）按普�
 
 
 Loose.add_multi_constructor("!", lambda loader, _tag, node: loader.construct_sequence(node, deep=True))
-for name in ("docker-compose.yml", "storage/r2.yml", "storage/compute.yml"):
+for name in ("docker-compose.yml", "storage/r2.yml"):
     mounts = yaml.load((ROOT / name).read_text(encoding="utf-8"), Loose)["services"]["sandbox"]["volumes"]
     check(f"{name}：不直接挂镜像（Docker 重启后不会重新挂上）", [m for m in mounts if isinstance(m, dict) and m["type"] == "image"], [])
     check(f"{name}：工具盘只读，家目录是真磁盘", ("tools:/opt/tools:ro" in mounts, "cell_home:/root" in mounts), (True, True))

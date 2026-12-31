@@ -68,12 +68,7 @@ function Overview({ data }: { data: DebugData }) {
               ],
               ["开始", clock(r.started_at)],
               ["结束", clock(r.finished_at)],
-              [
-                "引擎",
-                [r.engine, r.loop && `loop=${r.loop}`]
-                  .filter(Boolean)
-                  .join(" · "),
-              ],
+              ["引擎", r.engine],
               ["配置的模型", r.model],
               ["副本", r.replica],
               ["LangGraph", r.langgraph_version],

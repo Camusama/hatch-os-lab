@@ -12,8 +12,8 @@
 装过的软件记账、换机器后装回来（software.py）；上网只有出口门一条路，改环境变量绕不过去。
 差别如实标注：这里是 Docker 容器（独立网络、只留装软件要的几项权限、限内存/CPU），不是 systemd-nspawn，
 里面的 root 没有再映射成普通账号。
-/workspace 和 /skills 是从常开的存储服务挂过来的，沙箱停掉就放掉；留底、历史版本也归
-那边管（services/fileserver/sandboxapi.py），所以沙箱睡着也能看、能改、能恢复。
+/workspace 和 /skills 是 R2 上的目录，由旁边的 hatch-files 容器挂过来，沙箱停掉就放掉；留底、历史版本也归
+那边管（services/fileserver/），所以沙箱睡着也能看、能改、能恢复。
 本服务只在 sandboxzone 网络里：谁想执行命令，都要先过 sentinel 的
 scope 与审计（见 sentinel 的 /call 转发）。fork 出来的沙箱也在这张网上，
 所以守护进程只认 sentinel 来的连接，别的沙箱直连一律拒绝。

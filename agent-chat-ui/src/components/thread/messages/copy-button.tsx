@@ -1,7 +1,7 @@
 import { type ComponentProps, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Copy, CopyCheck } from "lucide-react";
-import { TooltipIconButton } from "./tooltip-icon-button";
+import { TooltipIconButton } from "@/components/thread/tooltip-icon-button";
 
 const SHOW_COPIED_MS = 2000;
 

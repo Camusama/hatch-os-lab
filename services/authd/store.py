@@ -158,9 +158,6 @@ class Vault:
         self._save(rest + [entry] if len(rest) == len(self.entries)
                    else [entry if e["id"] == entry["id"] else e for e in self.entries])
 
-    def set_status(self, entry, status):
-        self.put({**entry, "status": status})
-
     def next_connection(self, name, generation):
         """这条连接新一代的条目：换一把新钥匙，上一代签过的东西全部验不过。只算不存。"""
         old = self.connection(name)

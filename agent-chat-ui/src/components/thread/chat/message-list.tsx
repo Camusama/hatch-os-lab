@@ -1,7 +1,7 @@
 import type { Checkpoint, Message } from "@langchain/langgraph-sdk";
 import { DO_NOT_RENDER_ID_PREFIX } from "@/lib/tool-responses";
 import { useStreamContext } from "@/providers/stream";
-import { hasAssistantOutput } from "../message-content";
+import { hasAssistantOutput } from "@/components/thread/messages/message-content";
 import { AssistantMessage, AssistantMessageLoading } from "../messages/ai";
 import { HumanMessage } from "../messages/human";
 

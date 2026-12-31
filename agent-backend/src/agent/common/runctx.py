@@ -2,7 +2,6 @@
 import logging
 import uuid
 
-from agent.nodes import loop_settings
 from integrations.hatchos import edge_client
 
 _log = logging.getLogger(__name__)
@@ -54,13 +53,8 @@ def turn_ref() -> tuple[str, int]:
         return str(uuid.uuid4()), 0
 
 
-EVENTS_ON = loop_settings.agent_loop() == "omb"
-
-
 def record_event_to(tid, kind, /, **payload) -> None:
-    """往指定线程写一条事件（仅 omb loop）；任何失败都不影响一轮。"""
-    if not EVENTS_ON:
-        return
+    """往指定线程写一条事件；任何失败都不影响一轮。"""
     try:
         from agent.common import loop_events
         loop_events.emit(kind, tid, **payload)
@@ -69,10 +63,8 @@ def record_event_to(tid, kind, /, **payload) -> None:
 
 
 def record_event(kind, /, **payload) -> None:
-    """同上，写到当前线程，并带上引擎名。"""
-    if EVENTS_ON:
-        from agent.nodes import engines
-        record_event_to(thread_id(), kind, engine=engines.ACTIVE, **payload)
+    """同上，写到当前线程。"""
+    record_event_to(thread_id(), kind, **payload)
 
 
 def record_touch(target: str, op: str, detail: str) -> None:

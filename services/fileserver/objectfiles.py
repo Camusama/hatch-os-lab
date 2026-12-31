@@ -1,4 +1,4 @@
-"""R2 上的一棵文件树：一个文件一个对象，接口和 files.Files 一样，所以共用同一套 HTTP。
+"""R2 上的一棵文件树：一个文件一个对象，接口和 own_disk/files.py 的 Files 一样，所以共用同一套 HTTP。
 
 机器醒着时把同一个目录挂成普通文件夹（services/r2mount，rclone）；页面和助手经这里直接读写 R2，不用开机器。
 和本地盘不同的地方：
@@ -13,7 +13,7 @@ import threading
 import time
 from contextlib import closing, nullcontext
 
-from files import HASH_MAX, HIDDEN, READ_MAX, WRITE_MAX, refuse
+from rules import HASH_MAX, HIDDEN, READ_MAX, WRITE_MAX, refuse
 
 LINK = ".rclonelink"
 FOLDER = {"ContentType": "application/x-directory"}

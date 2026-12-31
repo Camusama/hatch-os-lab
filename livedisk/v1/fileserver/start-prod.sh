@@ -1,6 +1,6 @@
 #!/bin/bash
 # 生产 fileserver 启动：先把 livedisk 卷挂到 /export/home，再起 fileserver 的两张脸
-# （Ganesha NFS + homeapi），顺序和理由同 services/fileserver/start.sh。
+# （Ganesha NFS + homeapi），顺序和理由同 services/fileserver/own_disk/start.sh。
 # 环境变量：VOL 卷名（如 home-prod），DEV nbd 设备（如 /dev/nbd0），R2_* 凭据。
 set -euo pipefail
 : "${VOL:?}" "${DEV:?}"

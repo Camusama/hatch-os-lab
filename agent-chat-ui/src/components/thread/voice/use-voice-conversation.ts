@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Message } from "@langchain/langgraph-sdk";
 import { speechToText } from "@/lib/api/voice";
-import { getContentString } from "../message-content";
+import { getContentString } from "@/components/thread/messages/message-content";
 import { ReplySpeaker } from "./reply-speaker";
 import { useUnreadReply } from "./use-unread-reply";
 import { UtteranceRecorder } from "./utterance-recorder";

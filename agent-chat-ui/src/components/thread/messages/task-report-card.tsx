@@ -2,7 +2,7 @@ import type { Message } from "@langchain/langgraph-sdk";
 import { plainResult, plainTaskText } from "@/lib/plain-words";
 import { cn } from "@/lib/utils";
 import { DebugButton } from "../debug/debug-button";
-import { MarkdownText } from "../markdown-text";
+import { MarkdownText } from "@/components/thread/markdown/markdown-text";
 
 /** 后端写回来的任务结果卡，字段见 agent/subagents/runner.py 的 _post_report */
 type TaskReport = {

@@ -1,4 +1,4 @@
-"""主 agent 的循环（AGENT_LOOP=omb）：以 OpenMausBot 的 loop 行为语义为准绳，对照表见 docs/loop-omb-mapping.md。
+"""主 agent 的循环：以 OpenMausBot 的 loop 行为语义为准绳，对照表见 docs/loop-omb-mapping.md。
 
 这里只做拼装，四条政策各在一处：
   1. 步数上限与临近上限时收尾、模型超时与重试   loop_settings.py

@@ -9,22 +9,7 @@ import shutil
 import threading
 from pathlib import Path
 
-READ_MAX = 512 * 1024        # 字节；再长只回前面这些，并写明 truncated
-WRITE_MAX = 256 * 1024       # 字节；再长拒收
-HASH_MAX = 64 * 1024 * 1024  # 再大的不算哈希，也就不能带哈希改
-HIDDEN = {"lost+found", ".vm-alive"}   # 文件系统自己的和早先的心跳，不是用户的文件
-
-
-class Refused(Exception):
-    """现在不能做，code 与 obj 就是要回给调用方的响应。"""
-
-    def __init__(self, code, obj):
-        super().__init__(obj["error"])
-        self.code, self.obj = code, obj
-
-
-def refuse(code, error, **more):
-    return Refused(code, {"error": error, **more})
+from rules import HASH_MAX, HIDDEN, READ_MAX, WRITE_MAX, Refused, refuse
 
 
 def sha256_of(path: Path) -> str | None:

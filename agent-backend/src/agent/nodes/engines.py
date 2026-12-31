@@ -30,11 +30,6 @@ from __future__ import annotations
 import os
 from typing import Any, Protocol
 
-from langchain_core.runnables import RunnableConfig
-
-from agent.nodes import attachments, loop_settings, profile
-from agent.subagents import mailbox
-
 DEFAULT_ENGINE = "langgraph"
 
 COMMON_CAPS = {
@@ -56,13 +51,6 @@ class Engine(Protocol):
     def build(self, llm: Any, tools: list, prompt: str) -> Any: ...
 
 
-def _plain_hook(state: dict, config: RunnableConfig) -> dict:
-    mail = mailbox.material(state["messages"], (config or {}).get("configurable", {}))
-    whose = profile.note((config or {}).get("configurable", {}), state["messages"])
-    seen = {"llm_input_messages": [*([whose] if whose else []), *attachments.for_model([*state["messages"], *mail])]}
-    return {**seen, "messages": mail} if mail else seen
-
-
 class LangGraphEngine:
     name = "langgraph"
     tool_node = "tools"
@@ -71,11 +59,8 @@ class LangGraphEngine:
                     "parallel_tool_calls": True, "loop_events": True}
 
     def build(self, llm, tools, prompt):
-        if loop_settings.agent_loop() == "omb":
-            from agent.nodes import loop_omb
-            return loop_omb.build_agent(llm, tools, prompt, engine=self.name)
-        from langgraph.prebuilt import create_react_agent
-        return create_react_agent(llm, tools=tools, prompt=prompt, pre_model_hook=_plain_hook)
+        from agent.nodes import loop_omb
+        return loop_omb.build_agent(llm, tools, prompt, engine=self.name)
 
 
 class ToolCallEngine:
@@ -115,7 +100,6 @@ def status() -> dict:
                       for n, x in ENGINES.items()],
         "switch": "环境变量 AGENT_ENGINE=" + "|".join(ENGINES) + "，重启编排副本生效"
                   "（run-cluster.sh stop && AGENT_ENGINE=… run-cluster.sh start）",
-        "agent_loop": loop_settings.agent_loop(),
         "gate": "policy/gate.py（两个引擎共用，装配时套在每个工具外面）",
         "replica_pid": os.getpid(),
     }

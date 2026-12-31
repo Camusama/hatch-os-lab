@@ -12,16 +12,14 @@ import os
 import shutil
 import urllib.parse
 
-from files import Files, Refused, refuse
 from httpjson import JsonHandler
-from versions import Versions
+from rules import Refused, refuse
 
 TOKEN = os.environ.get("HOME_API_TOKEN", "")
 
 
 class FilesHandler(JsonHandler):
-    files: Files
-    versions: Versions
+    files = versions = None   # 由各服务填：objectfiles / objectversions，或 own_disk 里的 Files / Versions
 
     def do_GET(self):
         self._answer(self.get, None)

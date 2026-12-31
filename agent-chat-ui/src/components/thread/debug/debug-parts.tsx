@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { codeBox } from "../code-box";
+import { codeBox } from "@/components/thread/markdown/code-box";
 
 export const milliseconds = (n?: number) =>
   n === undefined

@@ -1,5 +1,5 @@
 import { loadDispatchInfo } from "@/lib/api/hub";
-import { InfoDialog, InfoPart, useLiveInfo } from "../info-dialog";
+import { InfoDialog, InfoPart, useLiveInfo } from "@/components/thread/arch/info-dialog";
 
 /** 「任务」标题旁的 info 弹窗。文案和数字都来自后端 agent/api/dispatch_info.py。 */
 export function DispatchInfo() {

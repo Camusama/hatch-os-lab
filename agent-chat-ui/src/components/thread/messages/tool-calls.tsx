@@ -9,7 +9,7 @@ import {
 import { plainToolResult, toolLabel } from "@/lib/plain-words";
 import { isComplexValue } from "@/lib/is-complex-value";
 import { cn } from "@/lib/utils";
-import { codeBox } from "../code-box";
+import { codeBox } from "@/components/thread/markdown/code-box";
 
 /* 工具调用 / 工具结果：低调的折叠卡片（OMB ActivityRun 的视觉：card 底、0.5px 边、等宽小字）。 */
 

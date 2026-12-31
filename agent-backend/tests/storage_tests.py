@@ -60,7 +60,7 @@ for d in (workspace / "skills/deep", workspace / "workspace", library, workspace
 os.link(workspace / "skills/mine.py", workspace / "hard.py")
 (library / "weather.py").write_text("技能库里的")
 before = tree(workspace), tree(library)
-checkpoints = load("fileserver", "checkpoints")
+checkpoints = load("fileserver/own_disk", "checkpoints")
 store = checkpoints.Store(str(TMP / "ckpt"), "sbx", "sandbox", {"workspace": str(workspace), "skills": str(library)})
 made = store.create("留底")
 (workspace / "skills/mine.py").write_text("改乱了")
@@ -102,9 +102,10 @@ check("经软链接也出不去", files("escape"), 400)
 export = TMP / "export"
 (export / "home").mkdir(parents=True)
 os.environ["HOME_API_TOKEN"] = "t"
-files = load("fileserver", "files")
-home_volume = load("fileserver", "home_volume", export=export)
-staging = load("fileserver", "staging", export=export)
+load("fileserver", "rules")
+files = load("fileserver/own_disk", "files")
+home_volume = load("fileserver/own_disk", "home_volume", export=export)
+staging = load("fileserver/own_disk", "staging", export=export)
 clock = [1_800_000_000.0]
 real_time, staging.time = staging.time, type("Clock", (), {"time": staticmethod(lambda: clock[0]), "sleep": None})
 for n in range(40):
@@ -122,7 +123,7 @@ check("计算 VM 不在也照样落盘，并逐条说结果", (len(done), set(do
 check("落盘后留下的是最后写的那份", (export / "home/memory/notes.md").read_text(), "最后一版")
 
 # ---- 盘背后的进程死了：等网络回来再重启容器，正常卸载不误判
-volume_watch = load("fileserver", "volume_watch")
+volume_watch = load("fileserver/own_disk", "volume_watch")
 procs = TMP / "proc"
 for pid, stat in (("1", "1 (python3) S 0"), ("54", "54 (nbd-client) Z 1"), ("50", "50 (nbdkit) S 49")):
     (procs / pid).mkdir(parents=True)
@@ -140,12 +141,12 @@ check("没坏时不动；坏了等到连得上才退", steps, ["等"] * 4 + [("�
 
 # ---- 4 增删改查：经真的接口走一遍，沙箱的文件和家目录共用这一套
 load("fileserver", "httpjson")
-load("fileserver", "checkpoints")
-load("fileserver", "versions")
+load("fileserver/own_disk", "checkpoints")
+load("fileserver/own_disk", "versions")
 load("fileserver", "filesapi")
 BOX = TMP / "box"
 BOX.mkdir()
-sandboxapi = load("fileserver", "sandboxapi")
+sandboxapi = load("fileserver/own_disk", "sandboxapi")
 box = ThreadingHTTPServer(("127.0.0.1", 0), sandboxapi.make_handler(str(BOX.resolve()), lambda: True))
 threading.Thread(target=box.serve_forever, daemon=True).start()
 

@@ -39,7 +39,7 @@ if __name__ == "__main__":   # 要赶在 filesapi 读口令之前
             os.environ[key] = value.strip().strip("'\"")
 
 import objectversions
-from files import READ_MAX
+from rules import READ_MAX
 from filesapi import FilesHandler
 from objectfiles import FOLDER, ObjectFiles, Objects, bucket_client
 

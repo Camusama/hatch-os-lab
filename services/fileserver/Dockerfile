@@ -6,8 +6,8 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends nfs-ganesha nfs-ganesha-vfs python3 python3-pip \
  && rm -rf /var/lib/apt/lists/* \
  && pip install --break-system-packages --no-cache-dir boto3==1.40.0
-COPY ganesha.conf /etc/ganesha/ganesha.conf
-COPY *.py /app/
-COPY start.sh sandbox-files.sh /app/
-RUN mkdir -p /export/home /var/run/ganesha && chmod +x /app/start.sh /app/sandbox-files.sh
+COPY own_disk/ganesha.conf /etc/ganesha/ganesha.conf
+COPY *.py own_disk/*.py /app/
+COPY own_disk/*.sh /app/
+RUN mkdir -p /export/home /var/run/ganesha && chmod +x /app/*.sh
 CMD ["/app/start.sh"]

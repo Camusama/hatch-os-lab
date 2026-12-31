@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AGENT_LOOP=omb 的行为测试（对应 docs/loop-omb-mapping.md 的逐项）。
+"""主循环 loop_omb.py 的行为测试（对应 docs/loop-omb-mapping.md 的逐项）。
 
 用假模型驱动真实的 loop_omb.build_agent，不连 PG/网络：
     cd agent-backend

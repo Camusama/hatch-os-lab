@@ -7,7 +7,7 @@ import {
   XIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { CopyButton } from "../copy-button";
+import { CopyButton } from "./copy-button";
 import { DebugButton } from "../debug/debug-button";
 import { TooltipIconButton } from "../tooltip-icon-button";
 

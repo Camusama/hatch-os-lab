@@ -52,7 +52,7 @@ cell/provider 调用与托管 PG。
 | M-19 | 一次一回音：同一结果不二次投递 | I2、I3 | `_post_report` 只在终态路径调用一次；子对话状态落库先于回音 | 映射 | 验收里核对时间线只有一条 |
 | M-20 | 工具/技能结果的呈现：结果先回模型，UI 把工具活动折叠成 activity 行（`kind:"activity"`, `tool:{name}`），正文是 bot 的话 | messages.db `kind="activity"` | 提示词「【斜杠技能】…结果先回到你这里，由你用对话的方式回应…正文不能是原始输出转储，更不能贴 traceback」；前端不再直调 `/api/skills` 把 stdout 当正文，改为把 `/名字 参数` 当用户消息交给模型走 `run_skill` | 映射 | 由并行线程交付；原始输出留在工具调用详情（可展开）。验收见 acceptance 文档 |
 | M-21 | 唤醒/等待：requester 的 wake 是它自己的 resume 回合；不轮询 | §2「Wake」 | 主对话提示词「派出后结束这一轮，不要自己重复做同一件事，也不要轮询」；`wake=True` | 映射 | |
-| M-22 | 回合开关：新 loop 可并存、可切回 | — | `AGENT_LOOP=omb|legacy`（本机验收通过后默认已切为 omb；`AGENT_LOOP=legacy` 切回旧装配）；旧 `create_react_agent` 装配原样保留在 `graph.py::_make_agent` | 本项目工程护栏 | 开关在 `graph.py::_AGENT_LOOP`，`_EV_ON` 同步控制事件发射；legacy 路径零行为变化；另：omb 路径的工具异常由 `ToolNode(handle_tool_errors)` 转成一行 ToolMessage 回给模型（O6） |
+| M-22 | 回合开关：新 loop 可并存、可切回 | — | 已删（2026-12-31）：旧装配不再保留，要回退靠 Git；两个引擎仍可用 `AGENT_ENGINE` 切换 | 本项目工程护栏 | 工具异常由 `ToolNode(handle_tool_errors)` 转成一行 ToolMessage 回给模型（O6） |
 
 ## 二、OpenMausBot 不变量 I1–I10 对我们的意义
 

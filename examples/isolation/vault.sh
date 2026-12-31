@@ -1,9 +1,9 @@
 #!/bin/bash
 # 安全盒 v2 验收：逐条验证“只许用，不许读”
-# 用法：docker compose up -d --build 之后，在本目录执行 bash demo-vault.sh
+# 用法：docker compose up -d --build 之后，执行 bash examples/isolation/vault.sh
 # 每次运行会新增一条假登录并在最后删除它；任一项不符，退出码非 0
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../.."
 # docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
 
@@ -91,14 +91,14 @@ check "删除后经登录代理也被拒" \
 check "删除前发出的令牌也作废" "$(post loginagent http://authd:8001/redeem "$BODY")" "denied_revoked"
 
 run_regression() {
-  echo "== 8. 回归：demo.sh 六个实验 + agent.py 五步"
+  echo "== 8. 回归：network.sh 六个实验 + agent.py 五步"
   local out agent
-  out=$(bash demo.sh 2>&1); printf '%s\n' "$out" | sed 's/^/  | /'
+  out=$(bash examples/isolation/network.sh 2>&1); printf '%s\n' "$out" | sed 's/^/  | /'
   # 实验 1/2/3/4/6 各打印一次“结果：…（符合预期）”；实验 5 看真实的拒绝响应
   check "实验 1/2/3/4/6 全部符合预期" "$(grep -c '结果：.*符合预期' <<<"$out")" "5"
   check "实验 5 篡改被拒" "$out" "approval hash does not match payload"
-  if grep -q '失效！' <<<"$out"; then echo "  失败：demo.sh 报告了隔离失效"; FAILED=1; fi
-  if agent=$(python3 teaching-orchestrator/agent.py 2>&1); then echo "  通过：agent.py 退出码 0"
+  if grep -q '失效！' <<<"$out"; then echo "  失败：network.sh 报告了隔离失效"; FAILED=1; fi
+  if agent=$(python3 examples/teaching-orchestrator/agent.py 2>&1); then echo "  通过：agent.py 退出码 0"
   else echo "  失败：agent.py 退出码非 0"; FAILED=1; fi
   printf '%s\n' "$agent" | cut -c1-200 | sed 's/^/  | /'
   check "第 1 步推理" "$agent" "[模拟推理] 关于「什么是 cell？」"

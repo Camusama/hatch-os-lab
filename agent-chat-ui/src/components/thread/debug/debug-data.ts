@@ -8,7 +8,6 @@ interface Run {
   finished_at?: string;
   duration_ms?: number;
   engine?: string;
-  loop?: string;
   model?: string;
   resume?: boolean;
   paused_for_approval?: boolean;

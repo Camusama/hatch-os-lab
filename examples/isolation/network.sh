@@ -1,7 +1,8 @@
 #!/bin/bash
 # 负面对照实验：在 peer-bob 容器里逐项验证“没有路”这件事
-# 用法：docker compose up -d 之后，在本目录执行 bash demo.sh
+# 用法：docker compose up -d 之后执行 bash examples/isolation/network.sh
 set -u
+cd "$(dirname "$0")/../.."
 # docker 一律指向 hatch 专用 VM，不依赖默认 context（那是 homelab），见 docs/vm-topology.md
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
 PEER="docker compose exec -T peer-bob python3 -c"

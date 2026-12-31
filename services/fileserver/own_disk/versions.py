@@ -7,19 +7,15 @@
 """
 import json
 import os
-import re
 import shutil
 import stat
 import time
 from pathlib import Path
 
-from files import HIDDEN, Files, refuse, sha256_of
+from files import Files, sha256_of
+from rules import CACHES, HIDDEN, ID_OK, KEEP, TREE_MAX, refuse
 
-KEEP = 300                       # 最多留多少个版本
 FILE_MAX = 16 * 1024 * 1024      # 再大的单个文件不记
-TREE_MAX = 20000                 # 条目再多就不记了，免得每一轮都卡在这里
-CACHES = {".hfcache", ".cache", "node_modules", "__pycache__", ".venv", "venv", ".outputs"}
-ID_OK = re.compile(r"\d{13}-[0-9a-f]{6}")
 
 
 class Versions:

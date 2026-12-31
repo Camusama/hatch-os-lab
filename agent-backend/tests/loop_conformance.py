@@ -245,47 +245,34 @@ def t7_level_fail_closed():
           G.effective_level() is None and "level_unavailable" in out and not BODY, out)
 
 
-def t8_gate_events_and_switch():
-    """新增（对照表 §事件日志 / §开关）：omb 开启时闸门裁决进统一事件日志；开关选对实现。"""
+def t8_gate_events():
+    """新增（对照表 §事件日志）：闸门裁决进统一事件日志。"""
     import tempfile
     from pathlib import Path
     from agent.common import loop_events
     loop_events._FILE = Path(tempfile.mkdtemp(prefix="conf-ev-")) / "ev.jsonl"
-    old_on = runctx.EVENTS_ON
-    runctx.EVENTS_ON = True
-    try:
-        BODY.clear()
-        G.effective_level = lambda: "sealed"  # noqa: E731
-        ag = create_react_agent(FakeModel(messages=iter([
-            tc_ai("gated_exec", {"command": "echo hi"}, "c1"), AIMessage(content="f")])),
-            tools=[gated_exec], checkpointer=MemorySaver())
-        ag.invoke({"messages": [{"role": "user", "content": "go"}]},
-                  config={"configurable": {"thread_id": "t8a"}})
-        a = [r for r in loop_events.tail("t8a") if r["kind"] == "tool_gated"]
-        check("T8 sealed 拒绝写入 tool_gated(deny)",
-              len(a) == 1 and a[0]["payload"]["verdict"] == "deny" and a[0]["payload"]["action"] == "sandbox_exec",
-              json.dumps(a[0], ensure_ascii=False)[:150] if a else "")
-        G.effective_level = lambda: "ask"  # noqa: E731
-        G.standing_approval = lambda sha: False
-        G.remember_approval = lambda sha, action, content, scope: 1
-        ag = create_react_agent(FakeModel(messages=iter([
-            tc_ai("gated_exec", {"command": "echo hi"}, "c1"), AIMessage(content="f")])),
-            tools=[gated_exec], checkpointer=MemorySaver())
-        cfg = {"configurable": {"thread_id": "t8b"}}
-        ag.invoke({"messages": [{"role": "user", "content": "go"}]}, config=cfg)
-        ag.invoke(Command(resume={"decision": "approve"}), config=cfg)
-        vs = [r["payload"]["verdict"] for r in loop_events.tail("t8b") if r["kind"] == "tool_gated"]
-        check("T8 ask 档：先 ask、批准后 allow(owner_approved)，顺序正确", vs[:1] == ["ask"] and vs[-1] == "allow", f"verdicts={vs}")
-        os.environ["AGENT_LOOP"] = "omb"
-        omb = engines.build_agent(FakeModel(messages=iter([AIMessage(content="x")])), [gated_exec], "p")
-        os.environ["AGENT_LOOP"] = "legacy"
-        old = engines.build_agent(FakeModel(messages=iter([AIMessage(content="x")])), [gated_exec], "p")
-        check("T9 AGENT_LOOP 开关：omb 带显式 recursion_limit，legacy 保持旧装配",
-              omb.config.get("recursion_limit") is not None and not (old.config or {}).get("recursion_limit"),
-              f"omb={omb.config.get('recursion_limit')} legacy={(old.config or {}).get('recursion_limit')}")
-    finally:
-        runctx.EVENTS_ON = old_on
-        os.environ.pop("AGENT_LOOP", None)
+    BODY.clear()
+    G.effective_level = lambda: "sealed"  # noqa: E731
+    ag = create_react_agent(FakeModel(messages=iter([
+        tc_ai("gated_exec", {"command": "echo hi"}, "c1"), AIMessage(content="f")])),
+        tools=[gated_exec], checkpointer=MemorySaver())
+    ag.invoke({"messages": [{"role": "user", "content": "go"}]},
+              config={"configurable": {"thread_id": "t8a"}})
+    a = [r for r in loop_events.tail("t8a") if r["kind"] == "tool_gated"]
+    check("T8 sealed 拒绝写入 tool_gated(deny)",
+          len(a) == 1 and a[0]["payload"]["verdict"] == "deny" and a[0]["payload"]["action"] == "sandbox_exec",
+          json.dumps(a[0], ensure_ascii=False)[:150] if a else "")
+    G.effective_level = lambda: "ask"  # noqa: E731
+    G.standing_approval = lambda sha: False
+    G.remember_approval = lambda sha, action, content, scope: 1
+    ag = create_react_agent(FakeModel(messages=iter([
+        tc_ai("gated_exec", {"command": "echo hi"}, "c1"), AIMessage(content="f")])),
+        tools=[gated_exec], checkpointer=MemorySaver())
+    cfg = {"configurable": {"thread_id": "t8b"}}
+    ag.invoke({"messages": [{"role": "user", "content": "go"}]}, config=cfg)
+    ag.invoke(Command(resume={"decision": "approve"}), config=cfg)
+    vs = [r["payload"]["verdict"] for r in loop_events.tail("t8b") if r["kind"] == "tool_gated"]
+    check("T8 ask 档：先 ask、批准后 allow(owner_approved)，顺序正确", vs[:1] == ["ask"] and vs[-1] == "allow", f"verdicts={vs}")
 
 
 def main():
@@ -299,7 +286,7 @@ def main():
     t5_message_pairing(state1)
     t6_provider_boundary()
     t7_level_fail_closed()
-    t8_gate_events_and_switch()
+    t8_gate_events()
     failed = [r for r in RESULTS if not r[1]]
     print(f"\n== {len(RESULTS) - len(failed)}/{len(RESULTS)} PASS"
           + (f"，失败：{[f[0] for f in failed]}" if failed else "，全过"))

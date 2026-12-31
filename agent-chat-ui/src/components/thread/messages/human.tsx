@@ -1,7 +1,7 @@
 import { useStreamContext } from "@/providers/stream";
 import { Message } from "@langchain/langgraph-sdk";
 import { useState } from "react";
-import { getContentString } from "../message-content";
+import { getContentString } from "./message-content";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
 import { BranchSwitcher, MessageActions } from "./message-actions";

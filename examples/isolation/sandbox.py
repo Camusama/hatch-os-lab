@@ -6,7 +6,7 @@ import pathlib
 import urllib.request
 
 EDGE = "http://localhost:18088"
-ENV_FILE = pathlib.Path(__file__).resolve().parent / ".env"
+ENV_FILE = pathlib.Path(__file__).resolve().parents[2] / ".env"
 TOKEN = next((line.partition("=")[2].strip() for line in ENV_FILE.read_text().splitlines()
               if line.startswith("MAIN_AGENT_TOKEN=")), "")
 passed = 0

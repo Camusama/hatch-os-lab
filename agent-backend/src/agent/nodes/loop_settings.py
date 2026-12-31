@@ -1,16 +1,8 @@
-"""loop 的开关与上限：用哪套实现、最多几步、模型超时、什么时候压缩历史。
+"""loop 的上限：最多几步、模型超时、什么时候压缩历史。
 
 全部可由环境变量覆盖；默认值写死在这里，不跟框架 / SDK 的默认漂移。
 """
-import os
-
 from agent.common.env import env_float, env_int
-
-
-def agent_loop() -> str:
-    """omb = 按 OpenMausBot 的 loop 语义重做的实现（loop_omb.py）；
-    legacy = 旧实现（create_react_agent 原样）。对照表：docs/loop-omb-mapping.md"""
-    return os.environ.get("AGENT_LOOP", "omb").strip().lower()
 
 
 class LoopSettings:
@@ -44,7 +36,6 @@ class LoopSettings:
     deterministic_bytes = 3200                  # OMB: 确定性摘要上限
     thrash_ratio = 0.9                          # OMB foldThrashing：折完仍 ≥90% 视为无效
     tool_view_max_chars = 8000                  # 工具结果进模型视图的上限（全文留在 state/详情）
-
 
 
 SETTINGS = LoopSettings()

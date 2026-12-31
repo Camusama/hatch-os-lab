@@ -119,8 +119,7 @@ class Model(GenericFakeChatModel):
         return super()._generate(messages, *a, **kw)
 
 
-def sent_to_model(engine, loop):
-    os.environ["AGENT_LOOP"] = loop
+def sent_to_model(engine):
     GOT.clear()
     graph = engines.ENGINES[engine].build(Model(messages=iter([AIMessage(content="好")])), [], "你是助手")
     out = graph.invoke({"messages": [{"type": "human", "content": [picture(small)]}]},
@@ -129,7 +128,7 @@ def sent_to_model(engine, loop):
     return human.content[0].get("base64") == small, out["messages"][0].content[0].get("data") == small
 
 
-for engine, loop in (("langgraph", "omb"), ("toolcall", "omb"), ("langgraph", "legacy")):
-    check(f"{engine}/{loop}：模型收到换过的，对话里留着原件", sent_to_model(engine, loop), (True, True))
+for engine in engines.ENGINES:
+    check(f"{engine}：模型收到换过的，对话里留着原件", sent_to_model(engine), (True, True))
 print("失败", BAD, flush=True)
 sys.exit(bool(BAD))

@@ -5,11 +5,11 @@ import { useRememberedScroll } from "@/hooks/use-remembered-scroll";
 import { type HubTask, isFinished } from "@/lib/api/hub";
 import { cn } from "@/lib/utils";
 import { useHub } from "@/providers/hub";
-import { ArchStatus } from "./arch-status";
-import { COLUMN, drawerStyle } from "./side-drawer";
-import { CloseDrawerButton } from "./side-drawer-buttons";
-import { DispatchInfo } from "./tasks/dispatch-info";
-import { TaskCard } from "./tasks/task-card";
+import { ArchStatus } from "@/components/thread/arch/arch-status";
+import { COLUMN, drawerStyle } from "@/components/thread/side-drawer";
+import { CloseDrawerButton } from "@/components/thread/side-drawer-buttons";
+import { DispatchInfo } from "./dispatch-info";
+import { TaskCard } from "./task-card";
 
 /** 右栏：只显示当前对话派出的任务（任务名 / 真实状态 / 所属对话），状态实时变化，完成后带结果。1280 以下是抽屉。 */
 export function TaskPanel({
