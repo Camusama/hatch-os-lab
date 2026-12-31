@@ -54,7 +54,6 @@ def _publisher(cs: dict, host_port: int) -> tuple[dict, dict]:
 
 # 每个容器一句大白话；compose 里新加的服务没写在这里，照样会列在「服务」里，只是没有说明
 _ROLES = {
-    "tools": "只读工具盘：把 node、uv 这些灌进一个卷就退出，停着是正常的",
     "edge": "入口，接后端发来的命令",
     "sentinel": "检查每条命令，合规矩才放行",
     "authd": "保管密码和连接密钥",
@@ -66,6 +65,7 @@ _ROLES = {
     "runtime-cell": "收同伴发来的消息，记进收件箱",
     "memory": "按意思找记忆：把你的笔记切成小段记进索引，说话前先翻一翻",
     "postgres": "记忆的索引放在这里；事实在文件里，它丢了能照文件重建",
+    "tools": "只读工具盘：把 node、uv 这些灌进一个卷就退出，停着是正常的",
     cells.VM: "命令在这里面跑；面板上的「HatchOS VM」那一行指的就是它",
 }
 

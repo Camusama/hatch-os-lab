@@ -3,30 +3,15 @@
     cd agent-backend && .venv/bin/python ../tools/evidence/battery-v5-20261228/b18-model-check.py [每句次数] [只跑含这个字的句子]"""
 import glob, json, os, sys, threading, time, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from dotenv import load_dotenv
 load_dotenv(".env")
 HERE = os.path.dirname(os.path.abspath(__file__)); HOME = f"{HERE}/../../../skills-examples/home"
 FILES = {f"skills/{p.split('/')[-2]}/SKILL.md": open(p).read() for p in glob.glob(f"{HOME}/*/SKILL.md")}
 FILES["skills/weather-brief/SKILL.md"] = open(f"{HERE}/b16-SKILL-after.md").read()
 FILES["memory/notes.md"] = "# 备忘\n\n演练暗号词是：蓝色月亮。\n"
-STAGED = []
-class FS(BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
-    def do_GET(self):
-        u = urllib.parse.urlparse(self.path); p = urllib.parse.parse_qs(u.query).get("path", [""])[0]
-        if u.path == "/list": code, b = 200, json.dumps({"entries": sorted({k.split("/")[1] + "/" for k in FILES if k.startswith("skills/")})})
-        elif u.path == "/staged": code, b = 200, json.dumps({"staged": STAGED})
-        elif p in FILES: code, b = 200, FILES[p]
-        else: code, b = 404, '{"error": "not a file"}'
-        self.reply(code, b)
-    def do_POST(self):  # 只登记，不改内容：每次都从同一份备忘开始
-        d = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); i = str(len(STAGED) + 1)
-        STAGED.append({"id": i, "staged_id": i, "path": d["path"], "status": "applied", "content": d["content"]}); self.reply(200, json.dumps({"staged_id": i}))
-    def reply(self, code, b):
-        b = b.encode(); self.send_response(code); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
-srv = ThreadingHTTPServer(("127.0.0.1", 0), FS); threading.Thread(target=srv.serve_forever, daemon=True).start()
-os.environ["HOME_API_URL"] = os.environ["EDGE_URL"] = f"http://127.0.0.1:{srv.server_port}"
+WRITTEN = []
+import fake_home
+fake_home.start(FILES, WRITTEN)
 for k in ("DATABASE_URL", "MCP_CONFIG"): os.environ.pop(k, None)
 sys.path.insert(0, "src")
 import fake_vm
@@ -61,4 +46,8 @@ with ThreadPoolExecutor(4) as ex:
         ok = calls is not None and (not looked and not read if want is None else looked and read == ([] if want == "-" else [want]))
         bad += not ok
         print("过  " if ok else "不过", q, "|", " → ".join(n + (f"({a['name']})" if n == "load_skill" else "") for n, a in calls or []) or "没有操作", f"| {dt:.0f} 秒 |", str(ans).replace("\n", " / ")[:120], flush=True)
-print("不过的次数：", bad); os._exit(bool(bad))
+notes = [c for p, c in WRITTEN if p == "memory/notes.md"]
+if any("帮我记" in c[0] for c in CASES) and not (sys.argv[2:] or [""])[0]:
+    ok = bool(notes) and all("P2" in c and "蓝色月亮" in c for c in notes); bad += not ok
+    print("过  " if ok else "不过", f"备忘真写进去了 {len(notes)} 次，原有的还在", flush=True)
+print("不过的次数：", bad, flush=True); os._exit(bool(bad))

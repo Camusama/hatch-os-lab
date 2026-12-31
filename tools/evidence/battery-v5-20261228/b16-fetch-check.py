@@ -18,24 +18,14 @@ if len(sys.argv) < 2 or sys.argv[1] not in SCENES:
         print(p.communicate()[0], end="", flush=True); bad += p.returncode != 0
     print("不过的场景：", bad); sys.exit(bool(bad))
 from concurrent.futures import ThreadPoolExecutor
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from dotenv import load_dotenv
 load_dotenv(".env")
 scene, n = sys.argv[1], int(sys.argv[2]); q, notes = SCENES[scene]
 FILES = {"skills/weather-brief/SKILL.md": open(f"{HERE}/b16-SKILL-after.md").read(), "memory/notes.md": notes,
  "skills/loan-table/SKILL.md": "# 房贷还款表\n\n用户要还款表时用。\n\n1. 先读 memory/loan.md 拿到本金、年利率、年限。\n2. 用 python 跑一遍等额本息，算出月供和总利息，不许心算。\n3. 用两行回答：月供、总利息。\n",
  "memory/loan.md": "本金 450000，年利率 6.5%，30 年\n"}
-class FS(BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
-    def do_GET(self):
-        u = urllib.parse.urlparse(self.path); p = urllib.parse.parse_qs(u.query).get("path", [""])[0]
-        if u.path == "/sandbox/skills": code, b = 200, json.dumps({"skills": [{"name": "weather.py", "bytes": 900}]})
-        elif u.path == "/list": code, b = 200, json.dumps({"entries": ["loan-table/", "weather-brief/"]})
-        elif p in FILES: code, b = 200, FILES[p]
-        else: code, b = 404, '{"error": "not a file"}'
-        b = b.encode(); self.send_response(code); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
-srv = ThreadingHTTPServer(("127.0.0.1", 0), FS); threading.Thread(target=srv.serve_forever, daemon=True).start()
-os.environ["HOME_API_URL"] = os.environ["EDGE_URL"] = f"http://127.0.0.1:{srv.server_port}"
+import fake_home
+fake_home.start(FILES)
 for k in ("DATABASE_URL", "MCP_CONFIG"): os.environ.pop(k, None)
 sys.path.insert(0, "src")
 import fake_vm
