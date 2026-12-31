@@ -5,7 +5,7 @@
 - 睡与醒分两层：里层是计算（主沙箱）和同伴的隔离环境，cells.py、warden.cell_sleep_round；外层是整台 VM，machine.py 和 platform-layer/
 - 后端跑在宿主机上，多副本，对话记录在托管数据库：cluster/run-cluster.sh、db.py
 - 命令通路：policy/gate.py 先问主人 → cells.ensure_awake 叫醒 → services/edge → services/sentinel 再核对 → services/sandbox
-- 三个算力端：computes.py、vm_connector.py；本地电脑每条新命令都要批：policy/approval.py 的 host
+- 三个算力端：computes.py；E2B 和 Sprites 共用 vm_rented.py
 - 文件服务是 Mac 上的一个进程，直接读写 R2：services/fileserver/r2api.py
 """
 import logging
@@ -120,12 +120,10 @@ def _ends() -> list[dict]:
         {"label": "E2B", "value": "外部服务上的一台微型虚拟机，用到才开，闲两分钟就停。它的 /workspace 直接存在 Cloudflare R2，机器不开也能在设置的「文件和技能」里看和改；"
                                       "机器坏了、删了，再开一台，文件还在。" + ready["microvm"]},
         {"label": "HatchOS VM（默认）", "value": "就是上面「计算」里的 hatch-sandbox，一台完整的 Linux。它顶的是「云端电脑」的位置，但其实就在这台 Mac 上，不是真的云。"},
-        {"label": "本地电脑", "value": "经你 Mac 上的连接器跑，不在沙箱里，从 /Users/Shared/hatch-workspace 开始。用的是单独的低权限账号，看不到你的个人文件夹；"
-                                   "但它毕竟在你的电脑上，所以不管审批等级多松，每条新命令都要你先批准；选了「一律拒绝」就一条都不跑。"},
-        {"label": "Sprites", "value": "云端的一台机器。" + ready["cloud"]},
+        {"label": "Sprites", "value": "云端的一整台机器，闲下来自己睡。接法和 E2B 一样：/workspace 存在 R2，机器不开也能看和改；装好的软件留在它自己的盘上。" + ready["cloud"]},
         {"label": "文件", "value": "几端是各自独立的环境，文件互相看不见，也不做同步。切换只决定以后的命令在哪跑，不搬文件。"},
-        {"label": "本地电脑没有", "value": "脚本型技能、留底和恢复、复制一台。其余三端各做各的，只是 E2B 不能复制一台。"},
-        {"label": "怎么切", "value": "每条对话各选各的，新对话从 HatchOS VM开始；在哪条对话里切，就只换那一条，别的对话不变。在面板上点，或直接在对话里说。已经派出去的任务不受影响，还在派它时的那一端。"}]
+        {"label": "哪里不一样", "value": "脚本型技能、留底和恢复三端都有，各做各的；只是 E2B 不能复制一台。"},
+        {"label": "怎么切", "value": "每条对话各选各的，新对话从 HatchOS VM 开始；在哪条对话里切，就只换那一条，别的对话不变。在面板上点，或直接在对话里说。已经派出去的任务不受影响，还在派它时的那一端。"}]
 
 
 def vm_info() -> dict:
@@ -184,7 +182,7 @@ def fs_info() -> dict:
             "两样都不经过沙箱，也不经过装沙箱的那台 VM。Mac 断网时读写不了，会照实说。"]},
         {"title": "谁看得到它", "lines": [
             "不管对话选了在哪里跑命令，后台都读写这同一份家目录。",
-            "命令本身看不到它：E2B、HatchOS VM、本地电脑和 Sprites 各用各的工作文件夹。",
+            "命令本身看不到它：E2B、HatchOS VM 和 Sprites 各用各的工作文件夹。",
             "HatchOS VM 和 E2B 的工作文件夹也在 R2，但各在各的目录里，和家目录分开放。机器醒着时才挂上，睡下就放掉；机器睡着时，照样能在设置的「文件和技能」里看和改。"]},
         {"title": "人设和记忆", "lines": [
             "家目录里的 PERSONA.md 和 MEMORY.md：每次说话前现读、现带给助手。换到哪一端、机器断没断，它都还是同一个助手。",

@@ -1,5 +1,0 @@
-#!/bin/sh
-# sudo 规则只放行这一个文件，而且不许带参数。先套上隔离规则，再起执行器；命令起的子进程都继承这份规则。
-D=/usr/local/libexec/hatch-connector
-cd / || exit 1
-exec /usr/bin/sandbox-exec -f "$D/hatch-run.sb" /usr/bin/python3 -I "$D/hatch_run.py"

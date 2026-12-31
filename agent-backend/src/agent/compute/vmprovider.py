@@ -15,11 +15,12 @@
                                      （docs/vps-deploy.md）：docker 与各端点
                                      经 SSH 隧道，compose 定义叠 VPS 那层。
                   VM_BACKEND=sprites Fly.io Sprites provider：经官方 HTTP 接口用
-                                     云端整机（整机文件检查点、fork、
+                                     云端整机（文件在 R2；整机检查点、fork、
                                      闲置停转与按需唤醒都是平台原生能力）。
 
-按对话选端（computes.py）时另有三个去处，与 VM_BACKEND 无关：host 是本地电脑（vm_connector.py，经用户 Mac 上的连接器），
-cloud 是 Sprites 那台主机器，microvm 是 E2B 的微型虚拟机（vm_microvm.py，文件在 R2）。compute_target() 把端名翻成 (provider, cell)。
+按对话选端（computes.py）时另有两个去处，与 VM_BACKEND 无关：cloud 是 Sprites 那台主机器，microvm 是 E2B 的微型虚拟机。
+两家只各写怎么调自己的接口（vm_sprites.py、vm_microvm.py），挂 R2、存完才算、留底都是同一份 vm_rented.py。
+compute_target() 把端名翻成 (provider, cell)。
 
 provider 内部细节（接口路径、docker 参数、compose 服务名、检查点编号
 格式、Sprites 的 v1/v2 版本号）不得漏到接口以上：runtime 只拿不透明的
@@ -63,7 +64,6 @@ import os
 import time
 
 from agent.compute.vm_base import VMProvider
-from agent.compute.vm_connector import ConnectorProvider
 from agent.compute.vm_local import LocalProvider, VpsProvider
 from agent.compute.vm_microvm import MicrovmProvider
 from agent.compute.vm_sprites import SpritesProvider
@@ -71,7 +71,6 @@ from agent.compute.vm_sprites import SpritesProvider
 _local: LocalProvider | None = None
 _sprites: SpritesProvider | None = None
 _selected: VMProvider | None = None
-_host = ConnectorProvider()
 _microvm: MicrovmProvider | None = None
 CLOUD = ("cloud", "microvm")   # 外部服务上的两端：都要走网络去问，各有一台主机器
 _checked: dict[str, tuple[float, str]] = {}   # 端 → (什么时候查的, 不能用的原因)
@@ -136,29 +135,24 @@ def cloud_provider(compute: str) -> VMProvider:
 
 
 def compute_target(compute: str) -> tuple[VMProvider, str]:
-    """算力端（computes.py 的 host / cloud / microvm）→ (provider, 该 provider 认得的 cell)。没配好就抛异常，绝不落到别的端。"""
-    if compute not in ("host", *CLOUD):
+    """算力端（computes.py 的 cloud / microvm）→ (provider, 该 provider 认得的 cell)。没配好就抛异常，绝不落到别的端。"""
+    if compute not in CLOUD:
         raise RuntimeError(f"没有执行：没有 {compute} 这一端")
     why = missing(compute)
     if why:
         raise RuntimeError(f"没有执行：{why}")
-    return (_host, "host") if compute == "host" else (cloud_provider(compute), "sandbox")
+    return cloud_provider(compute), "sandbox"
 
 
 def missing(compute: str) -> str:
     """这个端没配好的原因，空 = 可以选。外部服务要走网络，结果记几分钟。"""
     if compute not in CLOUD:
-        return _host.missing() if compute == "host" else ""
+        return ""
     at, why = _checked.get(compute, (0.0, ""))
     if not at or time.monotonic() - at > (CLOUD_RETRY_S if why else CLOUD_CHECK_S):
         why = cloud_provider(compute).missing()
         _checked[compute] = (time.monotonic(), why)
     return why
-
-
-def host_refusal(cmd: str, timeout: int) -> str:
-    """本地电脑现在跑不了这条命令的原因，空 = 可以去问用户了。"""
-    return _host.refusal(cmd, timeout)
 
 
 def cloud_state(compute: str, max_age_s: float = CLOUD_LOOK_S) -> str:
@@ -187,9 +181,8 @@ def cloud_sleep(compute: str) -> str | None:
 
 def release_files(area: str) -> None:
     """这处文件要整个换成另一版：挂着它的那台机器先放开。"""
-    provider = cloud_provider("microvm")
-    if provider.files_area("sandbox") == area:
-        provider.release_files("sandbox")
+    if area in CLOUD:
+        cloud_provider(area).release_files("sandbox")
 
 
 def machine_of(env: str) -> tuple[VMProvider, str]:

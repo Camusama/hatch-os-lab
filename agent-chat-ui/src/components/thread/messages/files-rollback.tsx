@@ -12,6 +12,7 @@ import { describeChanges } from "@/lib/file-changes";
 const AREA_LABEL: Record<Area, string> = {
   home: "你的文件",
   sandbox: "HatchOS VM 的文件",
+  cloud: "Sprites 的文件",
   microvm: "E2B 的文件",
 };
 
@@ -112,6 +113,7 @@ export function FilesRollback({
         别的对话和你自己在这之后的改动也会一起退掉；退之前会先记一版，在设置的「文件和技能」里能再退回来。
         {picked.includes("sandbox") && "HatchOS VM 会先睡下，里面正在跑的会停。"}
         {picked.includes("microvm") && "E2B 里正在用这些文件的程序会停。"}
+        {picked.includes("cloud") && "Sprites 里正在用这些文件的程序会停。"}
       </p>
     </div>
   );

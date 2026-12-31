@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""算力端的离线测试：审批与换端的规矩（本地电脑端用替身，在临时文件夹里真跑）。连接器自己的在 connector_tests.py。不连 PG / Docker / 模型：
+"""算力端的离线测试：审批与换端的规矩（E2B 端用替身，在临时文件夹里真跑）。不连 PG / Docker / 模型：
     cd agent-backend && env -i HOME=$HOME PATH=/usr/bin:/bin .venv/bin/python tests/compute_tests.py
 授权与审计落库在 db_tests.py，真页面在 docs/acceptance-battery.md 的 B23–B25。"""
 import os
@@ -20,7 +20,7 @@ from langgraph.types import Command  # noqa: E402
 
 from agent.clients import lg_client
 from agent.common import runctx
-from agent.compute import cells, computes, forks, vm_connector, vmops, vmprovider  # noqa: E402
+from agent.compute import cells, computes, forks, vmops, vmprovider  # noqa: E402
 from agent.policy import approval as P, gate  # noqa: E402
 from agent.tools.registry import TOOLS  # noqa: E402
 
@@ -33,28 +33,19 @@ def check(name, got, want=True):
     print(("PASS  " if got == want else f"FAIL  {got!r} != {want!r}  ") + name, flush=True)
 
 
-# ---- 2 裁决：本地电脑端不管哪一档都要批，一律拒绝档不许批
-check("每一档没批过都要问，full 也不例外", [P.decide(x, "host")[0] for x in ("full", "approve-for-me", "ask")], ["ask"] * 3)
-check("批过才放", [P.decide(x, "host", True)[0] for x in ("full", "approve-for-me", "ask")], ["allow"] * 3)
-check("一律拒绝、查不到等级、查不到批文：拒", [P.decide("sealed", "host", True)[0], P.decide(None, "host", True)[0], P.decide("full", "host", None)[0]], ["deny"] * 3)
-check("执行层也按同一条规矩", P.decide_call("full", ["host_exec"], "host_exec")[0], "ask")
-check("没有单独授权就不许", P.decide_call("full", ["sandbox_exec"], "host_exec"), ("deny", "scope"))
-check("批文分端：沙箱批过的，在本地电脑要重新批", P.action_content("sandbox_exec", {"cmd": "ls"}) != P.action_content("host_exec", {"cmd": "ls"}, "host"))
-
 # ---- 3 从工具走一遍：过闸、弹卡、换端
-state = {"compute": "host", "level": "approve-for-me"}
+check("批文分端：在一端批过的，到另一端要重新批", P.action_content("sandbox_exec", {"cmd": "ls"}) != P.action_content("sandbox_exec", {"cmd": "ls"}, "microvm"))
+state = {"compute": "microvm", "level": "ask"}
 approved, authed, touched, limits = set(), [], [], []
 WS.mkdir()
 
 
-def fake_mac(_cell, cmd, session=None, timeout=15):
+def fake_run(_cell, cmd, session=None, timeout=15):
     p = subprocess.run(["/bin/bash", "-c", cmd], cwd=WS, capture_output=True, text=True)
     return {"exit": p.returncode, "output": p.stdout + p.stderr, "stdout": p.stdout, "stderr": p.stderr, "ms": 1}
 
 
-vmprovider._host.exec = fake_mac
-vmprovider._host.missing = lambda: state.get("off", "")
-vm_connector.links.sent_before = lambda key: state.get("sent")
+vmprovider._microvm = type("Rented", (), {"name": "e2b", "files_apart": lambda s, c: False, "exec": lambda s, *a, **k: fake_run(*a, **k), "missing": lambda s: ""})()
 computes.current = lambda: state["compute"]
 gate.effective_level = lambda: state["level"]
 gate.standing_approval = lambda sha: sha in approved
@@ -83,22 +74,16 @@ def start(tid, cmd, **args):
 
 
 card, _, resume = start("t1", "echo hi > mark; cat mark")
-check("默认档也先弹卡，卡上写明在哪跑，批之前没动", (card["content"][:10], "Mac" in card["reason"], (WS / "mark").exists()), ("[env=host]", True, False))
+check("问主人那一档先弹卡，卡上写明在哪跑，批之前没动", (card["content"][:13], card["where"], (WS / "mark").exists()), ("[env=microvm]", "microvm", False))
 out = resume(decision="approve", hash=card["hash"], scope="thread")
-check("批准后才跑，真落在专用文件夹", ("hi" in out, "env=host" in out, (WS / "mark").read_text()), (True, True, "hi\n"))
-check("授权与最近命令都记在本地电脑这一端", (authed[-1], touched[-1][0]), (("host", "host_exec", "host"), "host"))
+check("批准后才跑", ("hi" in out, "env=microvm" in out, (WS / "mark").read_text()), (True, True, "hi\n"))
+check("授权与最近命令都记在这一端", (authed[-1], touched[-1][0]), (("e2b", "sandbox_exec", "microvm"), "microvm"))
 card, out, _ = start("t2", "echo hi > mark; cat mark")
 check("同一条命令批到「本对话内」就不再问", (card, "hi" in out), (None, True))
 card, _, resume = start("t3", "echo no > nope")
 check("拒绝就不跑", ("owner_denied" in resume(decision="reject", hash=card["hash"]), (WS / "nope").exists()), (True, False))
 card, _, resume = start("t4", "echo no > nope")
-check("没带核对码的批准不算数", ("owner_denied" in resume(decision="approve"), (WS / "nope").exists()), (True, False))
-state["off"] = "连接器不在线"
-card, out, _ = start("t4b", "echo no > nope")
-check("连接器不在线：不弹卡让用户白批一次，说清原因", (card, "连接器不在线" in out, "没有去问用户" in out, (WS / "nope").exists()), (None, True, True, False))
-state["sent"] = "i1"
-check("这条之前已经发出去过：不说「没有执行」，照常往下走去取结果", start("t4c", "echo no > nope")[0] is not None)
-del state["off"], state["sent"]
+check("核对码对不上的批准不算数", ("owner_denied" in resume(decision="approve", hash="x"), (WS / "nope").exists()), (True, False))
 state["level"] = "sealed"
 n = len(authed)
 card, out, _ = start("t5", "echo no > nope")
@@ -107,30 +92,18 @@ check("一律拒绝档：不弹卡，直接拒，没有执行", (card, "sealed" 
 state.update(compute="sandbox", level="ask")
 card, _, resume = start("t6", "echo swap > nope")
 check("沙箱端的卡写的是沙箱", card["content"], "[env=main] echo swap > nope")
-state["compute"] = "host"   # 弹卡之后换了端
+state["compute"] = "microvm"   # 弹卡之后换了端
 check("弹卡之后换端：那张卡不作数，什么都没跑", ("owner_denied" in resume(decision="approve", hash=card["hash"]), (WS / "nope").exists()), (True, False))
 state.update(compute="sandbox", level="full")
 check("沙箱端照旧", ("BOX" in start("t7", "ls")[1], authed[-1]), (True, ("local", "sandbox_exec", "main")))
 start("t7b", "ls", timeout=999)
 check("时限默认 15 秒，最长 120", limits, [15, 120])
-check("时限写进批的内容：批了 15 秒不等于批了两分钟；默认的和以前一样", [P.action_content("sandbox_exec", {"cmd": "ls", "timeout": t}, "host") for t in (15, 60)], ["[env=host] ls", "[env=host timeout=60] ls"])
+check("时限写进批的内容：批了 15 秒不等于批了两分钟；默认的和以前一样", [P.action_content("sandbox_exec", {"cmd": "ls", "timeout": t}, "microvm") for t in (15, 60)], ["[env=microvm] ls", "[env=microvm timeout=60] ls"])
 state.update(level="ask")
 card = start("t7c", "sleep 50", timeout=60)[0]
 check("时限写在卡上", (card["timeout_s"], card["where"]), (60, "sandbox"))
 state.update(level="full")
-check("没切换就点名 host：不跑", "switch_compute" in start("t8", "ls", env="host")[1])
-
-state["compute"] = "host"
-for name, args in (("run_skill", {"name": "a"}), ("save_skill", {"name": "a", "content": "b"}), ("list_skills", {}), ("fork_sandbox", {"name": "a"}),
-                   ("create_checkpoint", {"target": "sandbox"}), ("list_checkpoints", {"target": "sandbox"}),
-                   ("restore_checkpoint", {"target": "sandbox", "checkpoint_id": "x"})):
-    forks.precheck = lambda *_a: None
-    check(f"本地电脑端没有 {name}，不会偷偷落到沙箱", "没有这个功能" in next(t for t in TOOLS if t.name == name).invoke(args))
-for path, runs in (("/workspace/a", False), ("memory/a", True)):
-    out = next(t for t in TOOLS if t.name == "read_file").invoke({"path": path})
-    check(f"在本地电脑端读 {path}：沙箱的不许冒充，家目录照旧", "在它自己那边" not in out, runs)
-check("点名沙箱那边的副本：不跑", "先切回 HatchOS VM" in start("t9", "ls", env="fork-12345678")[1])
-
+check("没切换就点名别的端：不跑", "switch_compute" in start("t8", "ls", env="microvm")[1])
 
 def down():
     raise OSError("库断了")
@@ -147,8 +120,8 @@ check("云端没配好：执行层直接报错", "未配置" in vmops.execute("c
 check("面板也选不了", computes.switch_by_owner.__name__ and (setattr(lg_client, "has_active_run", lambda t: False), setattr(lg_client, "get", lambda *a, **k: {}),
       computes.switch_by_owner("t", "cloud"))[2], ({"error": "Sprites 现在选不了：未配置：云端还没有建机器。"}, 409))
 lg_client.has_active_run = lambda t: True
-check("正在回复时不许切", computes.switch_by_owner("t", "host"), ({"error": computes.BUSY}, 409))
+check("正在回复时不许切", computes.switch_by_owner("t", "microvm"), ({"error": computes.BUSY}, 409))
 lg_client.has_active_run, lg_client.get = lambda t: False, lambda *a, **k: {"interrupts": [{"id": 1}]}
-check("停在审批卡上不许切", computes.switch_by_owner("t", "host")[1], 409)
+check("停在审批卡上不许切", computes.switch_by_owner("t", "microvm")[1], 409)
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

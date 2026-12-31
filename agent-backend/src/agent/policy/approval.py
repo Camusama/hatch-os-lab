@@ -21,8 +21,7 @@ DEFAULT_LEVEL = "approve-for-me"                       # 库读得到、但没�
 #   additive  只新增一份、不改现有内容（建存档）：ask 档不问，sealed 档照样不许
 #   write     会改用户的文件或机器
 #   external  会对外发出东西（消息、电话、网络请求、登录）
-#   host      直接在主人的电脑上跑，没有沙箱兜底：不管哪一档，没批过的都要先问，full 也不例外
-EFFECTS = ("read", "internal", "additive", "write", "external", "host")
+EFFECTS = ("read", "internal", "additive", "write", "external")
 
 # 动作 → 性质（sentinel 与 agent/compute/vmops.py 用）；表里没有的按 external
 ACTION_EFFECTS = {
@@ -34,7 +33,6 @@ ACTION_EFFECTS = {
                      "sandbox_checkpoint_restore", "sandbox_checkpoint_delete",
                      "home_checkpoint_restore", "home_checkpoint_delete",
                      "vm_fork", "vm_fork_drop"), "write"),
-    "host_exec": "host",
 }
 
 
@@ -64,7 +62,7 @@ def decide(level, effect, approved=False):
         return "deny", "level_unavailable"
     if level == "sealed":
         return "deny", "sealed"
-    if effect != "host" and (level != "ask" or effect == "additive"):
+    if level != "ask" or effect == "additive":
         return "allow", "level"
     if approved is None:
         return "deny", "approval_unavailable"
@@ -101,7 +99,7 @@ def command_timeout(payload):
 def action_content(action, payload, env="main"):
     """批文哈希的原文。命令与技能带 env：在一个环境里批过，换个环境要重新批。
     时限不是默认的也写进去：批的是跑 15 秒，不等于批了跑两分钟。"""
-    if action in ("sandbox_exec", "host_exec"):
+    if action == "sandbox_exec":
         limit = command_timeout(payload)
         longer = "" if limit == COMMAND_DEFAULT_S else f" timeout={limit}"
         return f"[env={env}{longer}] {payload.get('cmd', '')}"

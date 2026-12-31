@@ -36,7 +36,6 @@ run t_points tests/file_points_db_tests.py
 run t_reconnect tests/checkpointer_db_tests.py
 run t_queue tests/message_queue_db_tests.py
 run t_outbox tests/outbox_db_tests.py
-run t_connector tests/connector_db_tests.py
 run t_dialog1 tests/dialog_db_tests.py langgraph
 run t_dialog2 tests/dialog_db_tests.py toolcall
 wait

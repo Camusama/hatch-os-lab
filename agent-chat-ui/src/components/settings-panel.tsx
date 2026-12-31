@@ -47,7 +47,6 @@ import { FilesSection } from "./settings/files";
 import { FilesystemSection } from "./settings/filesystem";
 import { GeneralSection } from "./settings/general";
 import { HelpSection } from "./settings/help";
-import { LocalComputerSection } from "./settings/local-computer";
 import { PermissionsSection } from "./settings/permissions";
 import { SignoutSection } from "./settings/signout";
 import { VaultSection } from "./settings/vault";
@@ -149,12 +148,6 @@ const SECTIONS: Section[] = [
     label: "消息渠道",
     icon: MessageSquare,
     render: ({ sys }) => <ChannelsSection sys={sys} />,
-  },
-  {
-    id: "local-computer",
-    label: "本地电脑",
-    icon: Laptop,
-    render: () => <LocalComputerSection />,
   },
   {
     id: "devices",

@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
 from agent.api import system_view
+from agent.storage import files_client  # noqa: E402
 from agent.compute import vmprovider as V
 from agent.policy import deny_ledger
 from agent.policy import decisions as D  # noqa: E402
@@ -91,14 +92,14 @@ sprite._org, sprite._main, sprite._fly = "", "main-vm", "fly"
 h1, h2 = local.fork_handle("fork-12345678"), sprite.fork_handle("fork-12345678")
 check("句柄能认出主人", [(p.owns_handle(h1), p.owns_handle(h2)) for p in (local, sprite)], [(True, False), (False, True)])
 check("本地句柄能直接当 cell 用", local._env_of(h1), "fork-12345678")
-check("检查点编号各按各的格式", [local.parse_checkpoint(" 1798452610000-abcdef "), sprite.parse_checkpoint("v3"), local.parse_checkpoint("")],
-      ["1798452610000-abcdef", "v3", ""])
-for p, bad in ((local, "v3"), (sprite, "1798452610000-abcdef")):
+check("留底的编号是文件服务给的，两边一个格式", [p.parse_checkpoint(x) for p in (local, sprite) for x in (" 1798452610000-abcdef ", "")],
+      ["1798452610000-abcdef", ""] * 2)
+for p, bad in ((local, "v3"), (sprite, "v3")):
     try:
         p.parse_checkpoint(bad)
-        check(f"{p.name} 拒绝别家的编号", False)
+        check(f"{p.name} 拒绝别的格式", False)
     except ValueError:
-        check(f"{p.name} 拒绝别家的编号", True)
+        check(f"{p.name} 拒绝别的格式", True)
 ran = []
 store = {}
 
@@ -111,7 +112,10 @@ def fake_exec(cell, cmd, session=None, timeout=15):
 
 
 sprite.exec = fake_exec
-sprite.write_file = lambda cell, path, data: store.update({path.rsplit("/", 1)[1]: data})
+# 技能文件在 R2 的那个目录里，看和存不经过机器
+files_client.AREAS["cloud"] = type("Files", (), {
+    "write": lambda _s, path, text: store.update({path.rsplit("/", 1)[1]: text}),
+    "list_dir": lambda _s, path: {"items": [{"name": k, "size": len(v), "type": "file"} for k, v in store.items()]}})()
 check("云端也能存技能", sprite.save_skill("sandbox", "hi.py", "print(1)"), {"saved": "hi.py"})
 check("云端也能列技能", sprite.skills("sandbox"), [{"name": "hi.py", "bytes": 8}])
 check("云端也能跑技能（名字不带后缀）", (sprite.run_skill("sandbox", "hi", "a b")["output"], ran[-1][1]), ("ok", "python3 -P ~/.hatch-skills/hi.py a b"))

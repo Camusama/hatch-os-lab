@@ -227,49 +227,33 @@ q("alter table vm_audit_x rename to vm_audit")
 check("不存在的副本：不执行", ("error" in vmops.execute("fork-00000000", "ls", None), len(ran)), (True, 2))
 
 # ---- 算力端：按对话选、单独授权、审计写明在哪一端
-vmprovider._host.missing = lambda: ''   # CI 不在 Mac 上
+vmprovider.missing = lambda compute: ''   # 不去问外部服务
 q("insert into conversations (thread_id, kind, title) values ('k','side','换端的'), ('k2','side','没换的')")
 real_tid, real_sub = runctx.thread_id, runctx.sub_id
 here = lambda tid, sid="": (setattr(runctx, "thread_id", lambda: tid), setattr(runctx, "sub_id", lambda: sid))  # noqa: E731
 now = lambda tid, sid="": (here(tid, sid), computes.current())[1]  # noqa: E731
 check("默认是沙箱", now("k"), "sandbox")
-computes.switch("k", "host")
-check("切换只影响这条对话", (now("k"), now("k2")), ("host", "sandbox"))
+computes.switch("k", "cloud")
+check("切换只影响这条对话", (now("k"), now("k2")), ("cloud", "sandbox"))
 with db.connect() as c:
-    check("面板读到的也一样；不是界面上的对话没有", (computes.of_thread(c, "k"), computes.of_thread(c, "k2"), computes.of_thread(c, "nope")), ("host", "sandbox", None))
+    check("面板读到的也一样；不是界面上的对话没有", (computes.of_thread(c, "k"), computes.of_thread(c, "k2"), computes.of_thread(c, "nope")), ("cloud", "sandbox", None))
 sub("kid", "k")
-q("update subconversations set provenance='{\"compute\": \"host\"}' where id='kid'")
+q("update subconversations set provenance='{\"compute\": \"cloud\"}' where id='kid'")
 computes.switch("k", "sandbox")
-check("派出去的任务按派出时的端，主对话再切不影响它", (now("c-kid", "kid"), subconversations.agent_and_env("kid")[1], now("k")), ("host", "host", "sandbox"))
-# 面板的最近命令也按对话：A 在本地、B 在沙箱，各看各的；派出去的任务算在派它的那条里
-for t, target, cmd, sid in (("k", "host", "甲在本地", None), ("c-kid", "host", "甲派的任务", "kid"), ("k2", "vm", "乙在沙箱", None),
-                            ("c-kid", "host", "同一个队友替别的对话跑的", "别人的任务")):
+check("派出去的任务按派出时的端，主对话再切不影响它", (now("c-kid", "kid"), subconversations.agent_and_env("kid")[1], now("k")), ("cloud", "cloud", "sandbox"))
+# 面板的最近命令也按对话：A 在云端、B 在沙箱，各看各的；派出去的任务算在派它的那条里
+for t, target, cmd, sid in (("k", "cloud", "甲在云端", None), ("c-kid", "cloud", "甲派的任务", "kid"), ("k2", "vm", "乙在沙箱", None),
+                            ("c-kid", "cloud", "同一个队友替别的对话跑的", "别人的任务")):
     q("insert into loop_events (thread_id, kind, payload) values (%s, 'touched', %s)", t,
       json.dumps({"target": target, "op": "exec", "detail": cmd, "sub_id": sid}))
-seen = lambda t: {k: [x["detail"] for x in arch_status._activity(t)[k]] for k in ("vm", "host")}  # noqa: E731
-check("最近命令：甲只看到自己和它派的任务", seen("k"), {"vm": [], "host": ["甲派的任务", "甲在本地"]})
-check("最近命令：乙只看到自己的", seen("k2"), {"vm": ["乙在沙箱"], "host": []})
+seen = lambda t: {k: [x["detail"] for x in arch_status._activity(t)[k]] for k in ("vm", "cloud")}  # noqa: E731
+check("最近命令：甲只看到自己和它派的任务", seen("k"), {"vm": [], "cloud": ["甲派的任务", "甲在云端"]})
+check("最近命令：乙只看到自己的", seen("k2"), {"vm": ["乙在沙箱"], "cloud": []})
 q("insert into conversations (thread_id, kind, title) values ('k3','side','新开的')")
-check("别的对话切过之后，新对话仍从沙箱开始", (computes.switch("k", "host"), now("k3"), now("k2"))[1:], ("sandbox", "sandbox"))
+check("别的对话切过之后，新对话仍从沙箱开始", (computes.switch("k", "cloud"), now("k3"), now("k2"))[1:], ("sandbox", "sandbox"))
 computes.switch("k", "sandbox")
 runctx.thread_id, runctx.sub_id = real_tid, real_sub
-# 真连接器走一遍在 connector_db_tests.py；这里只看授权与审计
-vmprovider._host.exec = lambda c, cmd, session=None, timeout=15: {"exit": 0, "output": "hi\n", "ms": 1}
-n = len(ran)
-for lvl in ("full", "approve-for-me", "ask"):
-    q("update approval_levels set level=%s where subject='default'", lvl)
-    check(f"本地电脑，{lvl} 档没批过：执行层自己也不执行，审计写明端", ("error" in vmops.execute("host", "echo hi", None), last()),
-          (True, ("host_exec", "host", lvl, "ask", "needs_approval")))
-approve("[env=main] echo hi")
-check("沙箱那边批过的不算", "error" in vmops.execute("host", "echo hi", None))
-approve("[env=host] echo hi", "host")
-check("批过才跑，审计写明端", (vmops.execute("host", "echo hi", None)["output"], last(), q("select env from vm_audit order by id desc limit 1")),
-      ("hi\n", ("host_exec", "host", "ask", "allow", "exempt"), [("host",)]))
-q("update approval_levels set level='sealed' where subject='default'")
-check("一律拒绝：批过也不跑", ("error" in vmops.execute("host", "echo hi", None), last()[3:]), (True, ("deny", "sealed")))
-q("update approval_levels set level='approve-for-me' where subject='default'")
-check("全程没有碰沙箱后端", len(ran), n)
-computes.switch("k", "host")
+computes.switch("k", "cloud")
 conversations.delete_conversation("k")
 check("删对话：选的端一起删", q("select count(*) from thread_compute where thread_id='k'"), [(0,)])
 

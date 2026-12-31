@@ -29,7 +29,7 @@
 └─────────────────────────────────────────────────────────────┘
 ```
 
-> 2026-12-29 补：`VM_BACKEND` 选的是「沙箱」这一端用什么后端。按对话在沙箱、本地电脑、云端之间切换是另一层，见 [compute-switch.md](compute-switch.md)。
+> 2026-12-29 补：`VM_BACKEND` 选的是「沙箱」这一端用什么后端。按对话在 E2B、HatchOS VM、Sprites 之间切换是另一层，见 [compute-switch.md](compute-switch.md)。
 
 `vps` 模式的部署与切换见 [vps-deploy.md](vps-deploy.md)。
 

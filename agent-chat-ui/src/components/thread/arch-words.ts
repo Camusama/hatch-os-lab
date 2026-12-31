@@ -73,27 +73,23 @@ export const CLOUD_STATE: Record<CloudState | "checking", { label: string; dot: 
   waking: { ...VM_STATE.waking, hint: "" },
   going_to_sleep: { ...VM_STATE.going_to_sleep, hint: "" },
   checking: { label: "查看中…", dot: "bg-ink-tertiary/50", hint: "" },
-  absent: { label: "还没建", dot: "bg-ink-tertiary/50", hint: "跑第一条命令时会建" },
+  absent: { label: "还没建", dot: "bg-ink-tertiary/50", hint: "跑第一条命令时会开一台，文件不受影响" },
   unknown: { ...VM_STATE.unknown, hint: "后台暂时查不到它的状态" },
 };
 
-/** 工作文件夹这一行：在固定存储里的说挂没挂上，在机器自己盘上的照实说 */
+/** 工作文件夹这一行：在固定存储里，挂没挂上 */
 export const workFolder = (arch: Arch, end: string): { state: string; dot: string; label: string; hint: string } => {
-  if (end === "cloud" || end === "host")
-    return { state: "own-disk", dot: "bg-warning", label: "在机器自己的盘上", hint: "不在固定存储里：机器没了，这些文件也没了" };
-  if (end === "microvm") {
+  if (end !== "sandbox") {
     const ready = arch.compute?.options.find((o) => o.id === end);
     if (!ready?.ready) return { state: "disconnected", ...FS_STATE.disconnected, hint: ready?.reason ?? "" };
-    return { state: "connected", ...FS_STATE.connected, hint: arch.compute?.machine === "running" ? "存在 R2，挂到 E2B 的 /workspace" : "存在 R2；机器没开着，照样能看、能改" };
+    return { state: "connected", ...FS_STATE.connected, hint: arch.compute?.machine === "running" ? `存在 R2，挂到 ${end === "cloud" ? "Sprites" : "E2B"} 的 /workspace` : "存在 R2；机器没开着，照样能看、能改" };
   }
   if (arch.fs.state !== "connected") return { state: arch.fs.state, ...FS_STATE[arch.fs.state], hint: "" };
   return { state: "connected", ...FS_STATE.connected, hint: arch.vm.state === "running" ? "存在 R2，挂到 HatchOS VM 的 /workspace" : "存在 R2；机器没开着，照样能看、能改" };
 };
 
-/** E2B 的文件不在机器里，睡着、没建都不影响 */
 export const MICROVM_HINT: Partial<Record<CloudState | "checking", string>> = {
   running: "闲置 2 分钟自动休眠",
-  absent: "跑第一条命令时会开一台，文件不受影响",
 };
 
 export const timeAgo = (iso: string) => {

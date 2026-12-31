@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "agent-backend/src"))
 os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://secret@127.0.0.1:9/x")
 import e2b  # noqa: E402
 
-from agent.compute import cells, computes, forks, vm_microvm, vmops, vmprovider
+from agent.compute import cells, computes, forks, vm_microvm, vm_rented, vmops, vmprovider
 from agent.policy import approval, card_rules  # noqa: E402
 from agent.storage import files_client
 from agent.subagents import runner as subagents  # noqa: E402
@@ -165,7 +165,7 @@ check("建的时候就限好出网：白名单加 R2，其余全拒，不给 DNS
 check("闲置是停下，不是删掉；别的请求叫不醒它", made["lifecycle"], {"on_timeout": "pause", "auto_resume": False})
 gate = ast.parse((ROOT / "services/egressgate/app.py").read_text())
 listed = next(n.value for n in ast.walk(gate) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.count(",") > 3 and "pypi.org" in n.value)
-check("和 HatchOS VM 用同一份白名单", set(listed.replace(" ", "").split(",")), set(vm_microvm.EGRESS_ALLOW.split(",")))
+check("和 HatchOS VM 用同一份白名单", set(listed.replace(" ", "").split(",")), set(vm_rented.EGRESS_ALLOW.split(",")))
 check("先挂上再跑，跑完等传完", [s for s in steps() if s in ("mount", "cmd", "flush")], ["mount", "cmd", "flush"])
 check("用户的命令不是 root 跑的，时限交给机器里的 timeout", [(e[2], e[3][-1]) for e in log if e[0] == "cmd"], [("user", "15")])
 check("凭证只写进 root 才进得去的地方", {(e[1], e[2]) for e in log if e[0] == "write" and "TEMP" in e[3]}, {("/run/hatch/given", "root")})
@@ -201,7 +201,7 @@ del answer["raise"]
 guest["left"] = 2
 check("没传完就说没传完，不当成功", "还有 2 个文件没传完" in run()["error"])
 guest["left"] = 0
-answer.update(code=97, err=vm_microvm._NOT_MOUNTED)
+answer.update(code=97, err=vm_rented.NOT_MOUNTED)
 run()
 check("目录没挂上：命令没跑过，才敢挂好再来一次", steps().count("cmd"), 2)
 answer.update(code=0, err="", out="ok\n")
@@ -269,11 +269,13 @@ check("路径对得上 R2 目录里的位置", [file_tools._place(p, "microvm") 
 check("HatchOS VM 的照旧", file_tools._place("/workspace/a", "sandbox"), ("sandbox", "workspace/a"))
 check("两端同名的文件，批一端不等于批了另一端", file_tools._named("/workspace/a", "microvm") != file_tools._named("/workspace/a", "sandbox"))
 now["at"] = "cloud"
-check("Sprites 的文件不在存储服务那边，照旧不许", isinstance(file_tools._own_machine("/workspace/a"), str))
+check("Sprites 也一样，指它自己那一处", (file_tools._own_machine("/workspace/a"), file_tools._place("/skills/x.py", "cloud")), ({"area": "cloud"}, ("cloud", ".hatch-skills/x.py")))
+now["at"] = "host"
+check("当初派到的那一端已经去掉：说清楚，不落到别处", "已经去掉" in computes.pin_env())
 now["at"] = "microvm"
 check("不能复制一台，先说清楚，不让用户白批", "不能复制" in (forks.precheck("", "microvm") or ""))
 check("派出去的任务知道自己在哪", "E2B" in subagents._task_message("t", "", "microvm"))
-check("四端的名字", list(computes.LABEL.values()), ["E2B", "HatchOS VM", "本地电脑", "Sprites"])
+check("三端的名字", list(computes.LABEL.values()), ["E2B", "HatchOS VM", "Sprites"])
 
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

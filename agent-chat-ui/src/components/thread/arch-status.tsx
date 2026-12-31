@@ -3,9 +3,9 @@
 import { type CloudEnd, loadArch, sleepCloud, sleepVm, switchMachine } from "@/lib/api/system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlaceBox, RecentList, Row, RowButton } from "./arch-row";
-import { CutNote, StorageBox, WorkRow } from "./arch-storage";
-import { type Arch, CLOUD_STATE, type CloudState, FS_STATE, MACHINE_STATE, MICROVM_HINT, machineHint, VM_STATE, vmHint } from "./arch-words";
-import { type Compute, ComputeSwitch, type RecentActions } from "./compute-switch";
+import { CutNote, StorageBox } from "./arch-storage";
+import { type Arch, CLOUD_STATE, type CloudState, MACHINE_STATE, MICROVM_HINT, machineHint, VM_STATE, vmHint } from "./arch-words";
+import { ComputeSwitch, type RecentActions } from "./compute-switch";
 
 const POLL_MS = 1000;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -14,8 +14,6 @@ const NOTICE_MS = 8000;
 /** 只看这条对话（含它派出去的任务）在当前选中那一端的最近命令；没得选的对话按默认端（HatchOS VM）。 */
 function recentOf(arch: Arch | null): { id: string; title: string; items?: RecentActions } {
   switch (arch?.compute?.current) {
-    case "host":
-      return { id: "host", title: "这条对话在本地电脑上最近的命令", items: arch.compute.recent.host };
     case "microvm":
       return { id: "microvm", title: "这条对话在 E2B 里最近的命令", items: arch.compute.recent.microvm };
     case "cloud":
@@ -128,13 +126,6 @@ function HatchMachine({ arch, busy, act, follow }: {
   );
 }
 
-/** 本地电脑这一端：连接器在不在线 */
-function HostRow({ compute }: { compute: Compute }) {
-  const host = compute.options.find((o) => o.id === "host");
-  const state = host?.ready ? FS_STATE.connected : FS_STATE.disconnected;
-  return <Row id="host" name="本地电脑" state={host?.ready ? "connected" : "disconnected"} dot={state.dot} label={state.label} hint={host?.reason ?? ""} />;
-}
-
 /** 外部服务上的一端：那台机器的睡醒 */
 function CloudRow({ end, machine, busy, onSleep }: { end: CloudEnd; machine: CloudState | "checking"; busy: boolean; onSleep: () => void }) {
   const { dot, label, hint } = CLOUD_STATE[machine];
@@ -152,7 +143,6 @@ const BOX: Record<string, { title: string; note: string }> = {
   sandbox: { title: "计算 VM", note: "跑命令的，没活干就休眠" },
   microvm: { title: "计算 · E2B", note: "跑命令的，用完就停" },
   cloud: { title: "计算 · Sprites", note: "跑命令的，闲了就停" },
-  host: { title: "计算 · 本地电脑", note: "跑命令的，就是你的 Mac" },
 };
 /** 断开的记录写的是命令跑在哪；主机器和复制出来的都算 HatchOS VM 这一端 */
 const endOf = (env: string) => (env in BOX ? env : "sandbox");
@@ -169,16 +159,13 @@ function EndBoxes({ threadId, arch, busy, act, follow }: {
   const end = endOf(compute?.current ?? "sandbox");
   const recent = recentOf(arch);
   const cut = arch.cut && endOf(arch.cut.env) === end ? arch.cut : null;
-  const ownDisk = end === "cloud" || end === "host";
   return (
     <>
       <PlaceBox id="compute" {...BOX[end]}>
-        {end === "host" && compute && <HostRow compute={compute} />}
         {(end === "cloud" || end === "microvm") && (
           <CloudRow end={end} machine={compute?.machine ?? "checking"} busy={busy} onSleep={() => act(() => follow(() => sleepCloud(end, threadId)))} />
         )}
         {end === "sandbox" && <HatchMachine arch={arch} busy={busy} act={act} follow={follow} />}
-        {ownDisk && <WorkRow arch={arch} end={end} />}
         {cut && !cut.apart && <CutNote cut={cut} />}
         <RecentList id={recent.id} title={recent.title} items={recent.items} empty="还没有记录" />
       </PlaceBox>

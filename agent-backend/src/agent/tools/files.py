@@ -1,6 +1,6 @@
 """看和改文件的工具。只找常开的存储服务，不需要沙箱，也不会叫醒它。
 
-凭路径分：/workspace/… 和 /skills/… 是这条对话那台机器的（HatchOS VM 或 E2B，由 pin 定死），其余是用户的家目录（相对路径，如 memory/notes.md）。
+凭路径分：/workspace/… 和 /skills/… 是这条对话那台机器的（由 pin 定死是哪一台），其余是用户的家目录（相对路径，如 memory/notes.md）。
 改动都不会盖掉没看过的内容：整份重写要带上读到的那一版，局部改动由原文定位。
 """
 from typing import Annotated
@@ -15,7 +15,7 @@ from agent.tools import spec
 
 Area = Annotated[str, InjectedToolArg]   # /workspace 在哪一处由 pin 定死，不给模型填
 ON_MACHINE = ("workspace", "skills")
-_AT = {"microvm": {"workspace": "", "skills": ".hatch-skills"}}   # 那一处的根就是 /workspace；没写的两处按原名放
+_AT = dict.fromkeys(("microvm", "cloud"), {"workspace": "", "skills": ".hatch-skills"})   # 那一处的根就是 /workspace；没写的两处按原名放
 VIEW_MAX = 7000        # 一次给模型看多少字；比工具结果的上限小，免得中间被截掉还以为看全了
 SEEN_CHARS = 12
 CHANGED = "这个文件在你读过之后又被改过"
@@ -39,14 +39,14 @@ def _own_machine(path: str = "", **_) -> dict | str:
 
 def _named(path: str, area: str) -> str:
     """送审时写明是哪一端的：两端都有 /workspace，在一端批过的不能拿到另一端用。"""
-    return f"{path}（{computes.LABEL['microvm']}）" if area == "microvm" and path.strip().startswith("/") else path
+    return f"{path}（{computes.LABEL[area]}）" if area in _AT and path.strip().startswith("/") else path
 
 
 @tool
 @spec.declare("read", pin=_own_machine)
 def list_files(path: str = "", area: Area = "sandbox") -> str:
     """看一个文件夹里有什么。path 留空是用户的家目录（memory/、notes/、skills/ 等）；
-    /workspace 或 /skills 开头是这条对话那台机器里的（HatchOS VM 和 E2B 可以，别的端用 sandbox_exec）。不需要机器醒着，也不会叫醒它。"""
+    /workspace 或 /skills 开头是这条对话那台机器里的。不需要机器醒着，也不会叫醒它。"""
     try:
         area, rel = _place(path, area)
         items = files_client.AREAS[area].list_dir(rel)["items"]
@@ -74,7 +74,7 @@ def _window(text: str, start_line: int) -> tuple[str, int, int, int]:
 @tool
 @spec.declare("read", pin=_own_machine)
 def read_file(path: str, start_line: int = 1, area: Area = "sandbox") -> str:
-    """读一个文本文件，如 memory/notes.md（家目录）或 /workspace/a.py（这条对话的 HatchOS VM 或 E2B）。不需要沙箱醒着，也不会叫醒它。
+    """读一个文本文件，如 memory/notes.md（家目录）或 /workspace/a.py（这条对话那台机器的）。不需要沙箱醒着，也不会叫醒它。
     第一行方括号里是说明，不是文件内容；里面的「版本」在用 write_file 整份重写时要填进 seen。
     文件长就只给一段，接着看传 start_line。"""
     try:

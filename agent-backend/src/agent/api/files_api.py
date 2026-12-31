@@ -1,6 +1,6 @@
-"""文件页面的 HTTP 接口：/hub/files/{area}/*。area = home（你的文件）| sandbox（HatchOS VM 的工作文件夹和脚本技能）| microvm（E2B 的用户目录）。
+"""文件页面的 HTTP 接口：/hub/files/{area}/*。area = home（你的文件）| sandbox（HatchOS VM 的工作文件夹和脚本技能）| microvm（E2B）| cloud（Sprites）。
 
-全程只找存储服务，不叫醒机器；只有退回 E2B 的旧版本时，要让开着它的那台先放手。改动都带着页面看到的那一版，对不上回 409，不覆盖。
+全程只找存储服务，不叫醒机器；只有退回 E2B、Sprites 的旧版本时，要让开着它的那台先放手。改动都带着页面看到的那一版，对不上回 409，不覆盖。
 """
 import asyncio
 import json

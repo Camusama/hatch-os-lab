@@ -19,7 +19,7 @@ CALLER = "main-agent"
 
 
 def locate(env: str):
-    """env（main、fork-<id>，或算力端 host / cloud / microvm）→ (provider, 该 provider 认得的 cell 句柄)。句柄不透明，只原样传回去。"""
+    """env（main、fork-<id>，或算力端 cloud / microvm）→ (provider, 该 provider 认得的 cell 句柄)。句柄不透明，只原样传回去。"""
     if env == "main":
         return vmprovider.get_provider(), "sandbox"
     if not env.startswith("fork-"):
@@ -91,10 +91,9 @@ def _call(action: str, env: str, payload: dict, fn, changes_files: bool = False)
 
 
 def execute(env: str, cmd: str, session: str | None, timeout: int = approval.COMMAND_DEFAULT_S) -> dict:
-    """env=host 在主人的电脑上跑，是单独的动作：单独授权，没批过的一律不执行。"""
     asked = {"cmd": cmd, "timeout": timeout}
     limit = approval.command_timeout(asked)
-    return _call("host_exec" if env == "host" else "sandbox_exec", env, asked,
+    return _call("sandbox_exec", env, asked,
                  lambda p, c: recovery.carry_on(env, p, c, p.exec(c, cmd, session=session, timeout=limit), cmd), changes_files=True)
 
 

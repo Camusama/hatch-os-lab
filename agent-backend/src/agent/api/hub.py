@@ -13,7 +13,6 @@ from starlette.routing import Route
 from agent.api import arch_info, arch_status, debug_view, dispatch_info, files_api, storage_info, system_view
 from agent.background import pace, routines
 from agent.compute import computes
-from agent.connector import link_api
 from agent.nodes import engines
 from agent.policy import approval_levels, deny_ledger, grants
 from agent.storage import home_skills
@@ -313,4 +312,4 @@ ROUTES = [
 
 
 def build_app(lifespan=None) -> Starlette:
-    return Starlette(lifespan=lifespan, routes=ROUTES + files_api.ROUTES + link_api.ROUTES)
+    return Starlette(lifespan=lifespan, routes=ROUTES + files_api.ROUTES)

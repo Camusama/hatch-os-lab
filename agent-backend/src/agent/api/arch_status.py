@@ -17,7 +17,7 @@ from agent.subagents import subconversations
 
 _log = logging.getLogger(__name__)
 RECENT_MAX = 3
-PLACES = ("vm", "host", "cloud", "microvm", "fs")   # 动作记在哪一处
+PLACES = ("vm", "cloud", "microvm", "fs")   # 动作记在哪一处
 _pool = concurrent.futures.ThreadPoolExecutor(12, "arch")
 
 
@@ -143,7 +143,7 @@ def arch_status(tid: str = "") -> dict:
     return {"machine": whole, "vm": {**vm, "recent": act["vm"]},
             "compute": {"current": act["compute"], "options": ends,
                         "machine": _cloud(records, act["compute"]) if act["compute"] in vmprovider.CLOUD else None,
-                        "recent": {end: act[end] for end in ("host", *vmprovider.CLOUD)}},
+                        "recent": {end: act[end] for end in vmprovider.CLOUD}},
             "cut": act["cut"], "fs": {**fs, "recent": act["fs"]}}
 
 

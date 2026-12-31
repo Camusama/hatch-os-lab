@@ -37,7 +37,6 @@ class LocalProvider(VMProvider):
     local_resources = True
     _HANDLE = "hatch-sandbox-"   # fork 句柄 = 容器名
     _SKILL_FILE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")   # 口径同 services/sandbox/app.py
-    _CKPT = re.compile(r"[0-9]{13}-[0-9a-f]{6}")
 
     def __init__(self):
         self._mount = R2Mount(files_client.sandbox)

@@ -168,8 +168,8 @@ vmprovider.provider_for = lambda cell: type("P", (), {"stop": staticmethod(lambd
 files_client.sandbox.restore_version = lambda v: {"restored": v}
 back = http_.request("POST", "/hub/files/sandbox/versions/1-abc/restore", headers={"authorization": token()}, json={})
 check("主人在页面上退回沙箱文件，先让它睡下", (back.status_code, rows(None, "select state from cell_activity where cell='sandbox'")), (200, [("sleeping",)]))
-rows(OWNER, "insert into thread_compute (thread_id, compute) values (%s, 'host') returning 1", side["thread_id"])
-check("每条对话选的端：归主人，换个 UID 看不到", [rows(u, "select compute, owner_uid::text from thread_compute") for u in (OWNER, OTHER)], [[("host", OWNER)], []])
+rows(OWNER, "insert into thread_compute (thread_id, compute) values (%s, 'cloud') returning 1", side["thread_id"])
+check("每条对话选的端：归主人，换个 UID 看不到", [rows(u, "select compute, owner_uid::text from thread_compute") for u in (OWNER, OTHER)], [[("cloud", OWNER)], []])
 check("换个 UID 改不动", rows(OTHER, "update conversations set title='x' returning 1"), [])
 try:
     rows(OTHER, "insert into conversations (thread_id, kind, owner_uid) values ('z','side',%s) returning 1", OWNER)

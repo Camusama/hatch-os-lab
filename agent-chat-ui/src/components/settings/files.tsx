@@ -60,6 +60,15 @@ const PLACES: Place[] = [
       "E2B 里的 /workspace，存在 R2。不用开机器就能看和改，它下一条命令就看得到。脚本技能在 .hatch-skills 里。",
     create: ["file", "folder"],
   },
+  {
+    id: "cloud",
+    label: "Sprites 的文件",
+    area: "cloud",
+    root: "",
+    about:
+      "Sprites 里的 /workspace，存在 R2。不用开机器就能看和改，它下一条命令就看得到。脚本技能在 .hatch-skills 里。",
+    create: ["file", "folder"],
+  },
 ];
 
 const join = (folder: string, name: string) =>
@@ -71,8 +80,7 @@ export function FilesSection() {
   return (
     <div data-testid="files">
       <p className="text-muted-foreground mb-3 text-sm">
-        文件存在一直开着的地方，机器睡着也能看、能改，不会叫醒它。Sprites
-        和你自己电脑上的文件各在各处，不在这里。
+        文件存在一直开着的地方，机器睡着也能看、能改，不会叫醒它。
       </p>
       <div
         role="tablist"

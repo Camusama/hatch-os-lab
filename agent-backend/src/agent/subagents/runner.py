@@ -33,14 +33,12 @@ def dispatch_scope() -> str:
 
 
 _WHERE = {
-    "host": ("\n\n本任务的命令直接在用户自己的 Mac 上跑，不在沙箱里，从专用文件夹 /Users/Shared/hatch-workspace 开始。"
-             "照常用 sandbox_exec，不用传 env；每条新命令系统会先请用户批准，所以尽量合成少数几条。"
-             "脚本型技能、沙箱存档和复制在这里用不了；沙箱里的文件这里看不见。"),
     "microvm": "\n\n本任务的命令在 E2B（一台用完就停的微型虚拟机）上跑，从 /workspace 开始，照常用 sandbox_exec，不用传 env；每条命令独立，cwd 和变量不保留。"
                "/workspace 里的文件存在 R2，机器停了、换了都在，也能用 read_file、write_file 直接看和改；装过的包跟着机器走，可能要重装。"
                "不支持硬链接和文件权限位。只连得上少数几个网站（PyPI、Hugging Face 等）。它看不见家目录：要存进家目录的内容，用 write_file 写相对路径。",
     "cloud": "\n\n本任务的命令在 Sprites（云端机器）上跑，从 /workspace 开始，照常用 sandbox_exec，不用传 env；每条命令独立，cwd 和变量不保留；"
-             "文件和装好的包一直留在那台机器上。做有风险的改动前先用 create_checkpoint 留个底。本机沙箱里的文件那里看不见，它也看不见家目录：要存进家目录的内容，用 write_file 写。"}
+             "/workspace 里的文件存在 R2，也能用 read_file、write_file 直接看和改；装好的包留在那台机器上。不支持硬链接和文件权限位。"
+             "做有风险的改动前先用 create_checkpoint 留个底。别的端的文件那里看不见，它也看不见家目录：要存进家目录的内容，用 write_file 写相对路径。"}
 
 
 def _task_message(task: str, persona: str, sandbox_env: str) -> str:

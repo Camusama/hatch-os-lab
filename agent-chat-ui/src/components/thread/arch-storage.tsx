@@ -33,8 +33,8 @@ export function CutNote({ cut, up = false }: { cut: Cut; up?: boolean }) {
   );
 }
 
-/** 这一端的工作文件夹：在固定存储里的说挂到了哪，在机器自己盘上的照实说 */
-export function WorkRow({ arch, end }: { arch: Arch; end: string }) {
+/** 这一端的工作文件夹：挂到了哪 */
+function WorkRow({ arch, end }: { arch: Arch; end: string }) {
   const { state, dot, label, hint } = workFolder(arch, end);
   return <Row id="work" info={`work-${end}` as "work-sandbox"} name="工作文件夹" state={state} dot={dot} label={label} hint={hint} />;
 }
@@ -42,12 +42,11 @@ export function WorkRow({ arch, end }: { arch: Arch; end: string }) {
 /** 固定存储：不管命令在哪一端跑，它都一直开着。机器断了，从这里接着做 */
 export function StorageBox({ arch, end }: { arch: Arch; end: string }) {
   const { fs, cut } = arch;
-  const up = end === "microvm" ? arch.compute?.machine === "running" : arch.vm.state === "running";
-  const holdsWork = end === "sandbox" || end === "microvm";
+  const up = end === "sandbox" ? arch.vm.state === "running" : arch.compute?.machine === "running";
   return (
-    <PlaceBox id="storage" title="固定存储" note={holdsWork ? "一直开着，机器断了从这里接着做" : "一直开着，换到哪一端都在"}>
-      {holdsWork && <WorkRow arch={arch} end={end} />}
-      {holdsWork && cut?.apart && <CutNote cut={cut} up={up} />}
+    <PlaceBox id="storage" title="固定存储" note="一直开着，机器断了从这里接着做">
+      <WorkRow arch={arch} end={end} />
+      {cut?.apart && <CutNote cut={cut} up={up} />}
       <Row id="fs" info="fs" name="你的文件" state={fs.state} dot={FS_STATE[fs.state].dot} label={FS_STATE[fs.state].label} hint={fsHint(fs)} />
       <ProfileCards />
       <RecentList id="fs" title="最近读写" items={fs.recent} empty="还没有读写文件的记录" />

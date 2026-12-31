@@ -111,7 +111,7 @@ class _Rows:
         if "subconversations" in q:
             return type("R", (), {"fetchall": lambda _s: [("kid",)]})()
         if "thread_compute" in q:
-            return type("R", (), {"fetchone": lambda _s: ("host",)})()
+            return type("R", (), {"fetchone": lambda _s: ("cloud",)})()
         if "cut_off" in q:
             return type("R", (), {"fetchone": lambda _s: (_t, {"env": "microvm", "saved": 3, "during": True, "sub_id": "kid"})})()
         targets, tid, subs, most = a
@@ -123,13 +123,13 @@ class _Rows:
 _t = _dt.datetime(2026, 12, 28, tzinfo=_dt.timezone.utc)
 _real = cells.db.connect
 cells.db.connect = lambda *a, **k: _Rows([(i, _t, "exec", f"c{i}", "vm", "kid" if i == 3 else "t") for i in range(5)] + [(6, _t, "exec", "x", "vm", "别的对话"),
-    (7, _t, "exec", "y", "host", "别的对话"), (8, _t, "exec", "mac", "host", "t"), (9, _t, "read", "a.md", "fs", "别的对话")])
+    (7, _t, "exec", "y", "cloud", "别的对话"), (8, _t, "exec", "spr", "cloud", "t"), (9, _t, "read", "a.md", "fs", "别的对话")])
 _a = arch_status._activity("t")
 check("VM 只留最近 3 条、新的在前；算上派出去的任务，不算别的对话", [x["detail"] for x in _a["vm"]], ["c4", "c3", "c2"])
 check("断过一次的记录带给面板", (_a["cut"]["env"], _a["cut"]["saved"], arch_status._activity("")["cut"]), ("microvm", 3, None))
-check("本地电脑的命令单独一份，不混进 VM", ([x["detail"] for x in _a["host"]], _a["cloud"]), (["mac"], []))
+check("Sprites 的命令单独一份，不混进 VM", ([x["detail"] for x in _a["cloud"]], _a["microvm"]), (["spr"], []))
 check("文件的记录不混进 VM，也不分对话", [x["detail"] for x in _a["fs"]], ["a.md"])
-check("没打开对话：不拿别的对话的命令充数", [arch_status._activity("")[k] for k in ("vm", "host", "cloud")], [[], [], []])
+check("没打开对话：不拿别的对话的命令充数", [arch_status._activity("")[k] for k in ("vm", "microvm", "cloud")], [[], [], []])
 
 
 def _down(*a, **k):
@@ -137,7 +137,7 @@ def _down(*a, **k):
 
 
 cells.db.connect = _down
-check("读不到就说读不到", arch_status._activity("t"), dict.fromkeys(("compute", "cut", "vm", "host", "cloud", "microvm", "fs")))
+check("读不到就说读不到", arch_status._activity("t"), dict.fromkeys(("compute", "cut", "vm", "cloud", "microvm", "fs")))
 cells.db.connect = _real
 
 # ---- 动手前的唤醒：查不到睡醒登记就不放行，和审批的「查不到就拒绝」同向

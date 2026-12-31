@@ -1,8 +1,9 @@
-"""文件服务：三处文件都直接存在 Cloudflare R2，一个文件一个对象。跑在 Mac 上的一个小进程，机器全关着也能增删改查。
+"""文件服务：四处文件都直接存在 Cloudflare R2，一个文件一个对象。跑在 Mac 上的一个小进程，机器全关着也能增删改查。
 
   你的文件（home）        人设、记忆、备忘、说明书型技能。不挂进任何跑命令的机器
   HatchOS VM（sandbox）   workspace/ 和 skills/，机器醒着时挂成 /workspace、/skills
   E2B（microvm）          机器开着时挂成 /workspace
+  Sprites（cloud）        同上
 
 各听一个只在本机回环的口，都要口令。增删改查和历史版本见 filesapi.py，另有：
   GET  /read ?path=             原文，最多 512 KB
@@ -55,7 +56,8 @@ class Area:
 
 AREAS = {"home": Area(18083, "home/main/", mountable=False),
          "sandbox": Area(18084, "hatchos-vm/main/", ("workspace", "skills")),
-         "microvm": Area(18085, "sandbox-users/main/")}
+         "microvm": Area(18085, "sandbox-users/main/"),
+         "cloud": Area(18086, "sprites/main/")}
 
 
 def _b64(data: bytes) -> str:

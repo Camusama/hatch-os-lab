@@ -1,6 +1,6 @@
 # E2B：用完就停的微型虚拟机，文件在 R2（2026-12-30）
 
-命令在哪跑的第四个选项。机器是租来的、随时可以没有；文件一直在 R2，不开机器也能增删改查。
+命令在哪跑的一个选项。和 Sprites 共用同一套接法，见 [rented-machines.md](rented-machines.md)。机器是租来的、随时可以没有；文件一直在 R2，不开机器也能增删改查。
 
 ## 一、思路从哪来
 
@@ -18,7 +18,8 @@
 | 部分 | 在哪 |
 |---|---|
 | 机器的开、停、跑命令 | `agent-backend/src/agent/compute/vm_microvm.py` |
-| 机器里的挂载工具 | `services/r2mount/hatch_fs.py`，和 HatchOS VM 共用（每次准备机器时写进去） |
+| 挂 R2、存完才算、留底（和 Sprites 共用） | `agent-backend/src/agent/compute/vm_rented.py` |
+| 机器里的挂载工具 | `services/r2mount/hatch_fs.py`，和 HatchOS VM、Sprites 共用（每次准备机器时写进去） |
 | 模板（装了 rclone 等工具，没有密钥） | `services/microvm/build_template.py`，改了才要重建 |
 | 不开机器的增删改查、历史版本、临时凭证 | `services/fileserver/` 的 `objectfiles.py`、`objectversions.py`、`r2api.py` |
 

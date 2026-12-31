@@ -13,7 +13,7 @@ from agent.tools import spec
 @tool
 @spec.declare("write", content=lambda name, from_checkpoint, env, **_: vmops.content_of(
                   "vm_fork", {"name": name, "checkpoint": from_checkpoint.strip()}, env),
-              precheck=lambda from_checkpoint, **_: forks.precheck(from_checkpoint, computes.machine_env()), pin=computes.pin_machine,
+              precheck=lambda from_checkpoint, **_: forks.precheck(from_checkpoint, computes.machine_env()), pin=computes.pin_env,
               track=("fork", lambda name="", from_checkpoint="", **_: f"fork 沙箱 {name}"[:200],
                      lambda out: out.startswith("已建好独立沙箱")))
 def fork_sandbox(name: str, from_checkpoint: str = "", env: Annotated[str, InjectedToolArg] = "main") -> str:

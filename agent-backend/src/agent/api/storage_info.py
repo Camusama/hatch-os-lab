@@ -53,38 +53,27 @@ def _hatch() -> dict:
                   *(paths or [{"label": "挂载", "value": "机器没醒着，现在没有挂"}])]}
 
 
-def _e2b() -> dict:
+def _rented(name: str, area, back: str, gone: str) -> dict:
+    """外部服务上的两端：接法是同一套（compute/vm_rented.py），只是机器不同。"""
     return {"parts": [
-        {"title": "存在哪", "lines": ["在 Cloudflare R2 的一个专用目录里，不在 E2B 的机器上，也不在这台 Mac 上。"]},
+        {"title": "存在哪", "lines": [f"在 Cloudflare R2 的一个专用目录里，不在 {name} 的机器上，也不在这台 Mac 上。"]},
         {"title": "从哪挂到哪", "lines": [
-            "从 R2 直接挂到 E2B 机器里的 /workspace，用起来就是普通文件夹。",
+            f"从 R2 直接挂到 {name} 机器里的 /workspace，用起来就是普通文件夹。E2B 和 Sprites 用的是同一套挂法。",
             "机器只拿到一份 12 小时就过期的临时凭证，只能碰这一个目录；R2 的主密钥不进机器。",
             "每条命令跑完，等改动都传到 R2 才算完；没传完会说。"]},
         _USES,
-        _when_cut("换一台全新的 E2B 机器，通常几秒，挂上同一个目录。", "断的那一刻还没传到 R2 的内容会丢，通常是最后一两个文件，助手会先查它们。"),
-        {"title": "做不到的", "lines": ["开着的程序和装过的软件包不在里面，换了机器就没了。"]}],
-        "paths": [{"label": "R2 里的位置", "value": files_client.microvm.where()},
+        _when_cut(back, "断的那一刻还没传到 R2 的内容会丢，通常是最后一两个文件，助手会先查它们。"),
+        {"title": "做不到的", "lines": [gone]}],
+        "paths": [{"label": "R2 里的位置", "value": area.where()},
                   {"label": "机器里的位置", "value": "/workspace"}]}
 
 
-def _own_disk(where: str, path: str, cut: list[str]) -> dict:
-    return {"parts": [
-        {"title": "存在哪", "lines": [where, "不在固定存储里，也没有从别处挂载。"]},
-        {"title": "所以这几件事做不到", "lines": [
-            "机器不开着，就看不到也改不了这里的文件；「不唤醒机器」的技能也读不到它们。",
-            "不会自动记版本。"]},
-        {"title": "中途断了会怎样", "lines": cut},
-        {"title": "想要断了也保得住", "lines": ["在上面换到 HatchOS VM 或 E2B，它们的文件在固定存储里。",
-                                       "人设、记忆和「你的文件」不受影响：它们一直在固定存储里，换到哪一端都带着。"]}],
-        "paths": [{"label": "位置", "value": path}]}
-
-
 _FOLDERS = {
-    "sandbox": _hatch, "microvm": _e2b,
-    "cloud": lambda: _own_disk("在 Sprites 那台机器自己的盘上。", "Sprites 机器里的 /workspace", [
-        "机器只是睡了、重启了、连接断了：文件还在它的盘上，助手会先看做到哪了再接着做。", "机器被删了：文件跟着没。"]),
-    "host": lambda: _own_disk("在你这台 Mac 自己的硬盘上。", "/Users/Shared/hatch-workspace", [
-        "连接断了或 Mac 重启了：文件还在硬盘上，重新连上后助手先看做到哪了再接着做，每条新命令照样要你批。", "硬盘坏了：文件跟着没。"])}
+    "sandbox": _hatch,
+    "microvm": lambda: _rented("E2B", files_client.microvm, "换一台全新的 E2B 机器，通常几秒，挂上同一个目录。",
+                               "开着的程序和装过的软件包不在里面，换了机器就没了。"),
+    "cloud": lambda: _rented("Sprites", files_client.cloud, "Sprites 把同一台机器叫醒，通常几秒，挂回同一个目录；机器被删了就另建一台。",
+                             "开着的程序和装过的软件包不在里面：软件留在 Sprites 那台机器自己的盘上，睡了醒了都在，机器被删了才没。")}
 
 
 def _folder(end: str) -> dict:

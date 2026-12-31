@@ -1,4 +1,4 @@
-"""三处文件的增删改查：你的文件（home）、HatchOS VM 的文件（sandbox）和 E2B 的文件（microvm），都在 R2。
+"""四处文件的增删改查：你的文件（home），HatchOS VM（sandbox）、E2B（microvm）、Sprites（cloud）各自的文件，都在 R2。
 都经文件服务（services/fileserver/r2api.py）直接读写 R2，不经过机器，机器睡着也照样用，不会叫醒它们。
 
 改动要带「我看到的是哪一版」（expected）或「我以为还没有」（new）；对不上就不动，抛 Conflict。
@@ -123,7 +123,7 @@ class Area:
 
 
 class MountedArea(Area):
-    """会挂进机器的那两处：机器凭一份临时凭证挂上它。"""
+    """会挂进机器的那几处：机器凭一份临时凭证挂上它。"""
 
     def mount(self, ttl_s: int) -> dict:
         """只能读写这个目录、到点作废的凭证。正在整个换版本时要等换完。"""
@@ -141,4 +141,5 @@ def _id(raw: str) -> str:
 home = Area(home_client.url)
 sandbox = MountedArea(lambda: os.environ.get("SANDBOX_FILES_URL", "http://localhost:18084"))
 microvm = MountedArea(lambda: os.environ.get("MICROVM_FILES_URL", "http://localhost:18085"))
-AREAS = {"home": home, "sandbox": sandbox, "microvm": microvm}
+cloud = MountedArea(lambda: os.environ.get("CLOUD_FILES_URL", "http://localhost:18086"))
+AREAS = {"home": home, "sandbox": sandbox, "microvm": microvm, "cloud": cloud}

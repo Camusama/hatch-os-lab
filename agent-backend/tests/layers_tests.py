@@ -60,7 +60,7 @@ check("没有 import 环", sorted(m for m in graph if m in reach(m)), [])
 LOW = ("common.db", "common.env", "clients.lg_client", "common.lg_store", "clients.edge_client", "storage.home_client", "clients.voice_client", "clients.loginagent_client",
        "clients.controlplane_client", "clients.docker_cli", "clients.containers", "common.schema", "compute.vmprovider", "common.loop_events", "nodes.loop_settings",
        "policy.approval", "policy.decisions", "compute.vmops", "compute.cells", "threads.conversations", "threads.tasks", "subagents.subconversations", "subagents.teammates",
-       "subagents.custom_agents", "storage.home_skills", "storage.files_client", "storage.file_points", "compute.recovery", "subagents.mailbox", "connector.links", "connector.link_rules", "clients.platform_client", "compute.machine")
+       "subagents.custom_agents", "storage.home_skills", "storage.files_client", "storage.file_points", "compute.recovery", "subagents.mailbox", "clients.platform_client", "compute.machine")
 HIGH = {f"agent.{m}" for m in ("api.hub", "graph", "server", "api.auth", "background.warden", "subagents.runner", "subagents.spawning", "subagents.child_reports",
                                "tools.registry")}
 check("底层模块不碰接口层与装配层",
@@ -76,10 +76,10 @@ def text(m): return files[m].read_text()
 
 check("动 VM 只经 vmops（授权 + 审计）；睡醒与只读查看除外",
       sorted(m for m in graph if "agent.compute.vmprovider" in graph[m]),
-      ["agent.api.arch_info", "agent.api.arch_status", "agent.compute.cells", "agent.compute.computes", "agent.compute.forks", "agent.compute.vmops", "agent.connector.link_api"])
-check("各后端的实现只有注册表认识", sorted(m for m in graph if graph[m] & {"agent.compute.vm_local", "agent.compute.vm_sprites", "agent.compute.vm_connector", "agent.compute.vm_microvm"}),
+      ["agent.api.arch_info", "agent.api.arch_status", "agent.compute.cells", "agent.compute.computes", "agent.compute.forks", "agent.compute.vmops"])
+check("各后端的实现只有注册表认识", sorted(m for m in graph if graph[m] & {"agent.compute.vm_local", "agent.compute.vm_sprites", "agent.compute.vm_microvm"}),
       ["agent.compute.vmprovider"])
-check("只有 docker_cli 起子进程；云端走 HTTP，用户电脑上的命令由连接器跑", sorted(m for m in files if "subprocess" in text(m)),
+check("只有 docker_cli 起子进程；云端走 HTTP", sorted(m for m in files if "subprocess" in text(m)),
       ["agent.clients.docker_cli"])
 check("云端的接口只有它的 provider 用", sorted(m for m in graph if "agent.clients.sprites_client" in graph[m]), ["agent.compute.vm_sprites"])
 # 「Sprites」单独成词是给人看的显示名，允许；代码里的标识（sprites、vm_sprites、SpritesProvider……）不允许
@@ -92,7 +92,7 @@ check("单个文件不超过 400 行", sorted(m for m in files if text(m).count(
 
 # ---- 工具只管说明和措辞；决策不碰 I/O；接口只做转换
 NOT_FOR_TOOLS = {f"agent.{m}" for m in ("common.db", "clients.lg_client", "common.lg_store", "clients.docker_cli", "compute.vmprovider", "compute.vm_base", "compute.vm_local",
-                                        "compute.vm_sprites", "compute.vm_connector", "compute.vm_microvm")}
+                                        "compute.vm_sprites", "compute.vm_rented", "compute.vm_microvm")}
 check("工具不直接碰库、编排服务和 VM 后端",
       {m: sorted(graph[m] & NOT_FOR_TOOLS) for m in files if m.startswith("agent.tools.") and graph[m] & NOT_FOR_TOOLS}, {})
 trees = {m: ast.parse(text(m)) for m in files}
@@ -124,7 +124,7 @@ WRITERS = {
     "agent_tasks": "threads.conversations threads.maintenance threads.tasks", "agent_task_events": "threads.conversations threads.maintenance threads.tasks",
     "approval_levels": "policy.approval_levels policy.gate threads.conversations", "approved_commands": "policy.approval policy.grants",
     "card_decisions": "policy.card_decisions",
-    "connector_audit": "connector.links", "connector_codes": "connector.links", "connector_invokes": "connector.links", "connector_nodes": "connector.links",
+    
     "cell_activity": "background.warden compute.cells compute.forks", "conversations": "threads.conversations", "decide_log": "subagents.decide", "dispatch_mail": "subagents.mailbox", "file_points": "storage.file_points", "forks": "compute.forks",
     "loop_events": "common.loop_events threads.conversations", "pace_state": "background.pace", "queued_messages": "threads.conversations threads.message_queue", "routine_state": "background.routines", "routines": "background.routines",
     "subconversations": "policy.gate subagents.child_reports subagents.subconversations threads.conversations threads.maintenance", "teammates": "subagents.teammates",

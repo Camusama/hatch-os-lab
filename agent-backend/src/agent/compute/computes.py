@@ -2,11 +2,10 @@
 
   microvm  E2B                   外部服务上的微型虚拟机，用完就停；文件不在机器里，存在 R2，配好了才能选
   sandbox  HatchOS VM（默认）    本机的一个容器，完整的 Linux
-  host     本地电脑              经连接器在用户的 Mac 上跑，不在沙箱里
-  cloud    Sprites               一台云端整机，配好了才能选
+  cloud    Sprites               一台云端整机，文件同样存在 R2，配好了才能选
 
 各端是独立的环境，文件互相看不见，也不同步；换端只换以后的命令在哪跑，不搬文件。
-Sprites 的工作区就在那台机器自己的盘上，睡了醒了都在，由平台保管；E2B 的机器可以随时换，文件一直在 R2。
+E2B 和 Sprites 走同一套接法（vm_rented.py）：机器可以睡、可以换，文件一直在 R2。
 按对话存在 thread_compute；派出去的任务在登记时定死，之后主对话再切也不影响它。
 """
 import logging
@@ -18,8 +17,8 @@ from agent.subagents import subconversations
 
 _log = logging.getLogger(__name__)
 DEFAULT = "sandbox"
-LABEL = {"microvm": "E2B", "sandbox": "HatchOS VM", "host": "本地电脑", "cloud": "Sprites"}
-_AREA = {"main": "sandbox", "microvm": "microvm"}   # 命令跑的环境 → 它的 /workspace 在 files_client 的哪一处
+LABEL = {"microvm": "E2B", "sandbox": "HatchOS VM", "cloud": "Sprites"}
+_AREA = {"main": "sandbox", "microvm": "microvm", "cloud": "cloud"}   # 命令跑的环境 → 它的 /workspace 在 files_client 的哪一处
 BUSY = "这条对话正在回复，或停着等你批准。等它结束再切。"
 
 
@@ -51,8 +50,8 @@ def _home_of(env: str) -> str | None:
 
 def wrong_end(env: str, compute: str) -> str | None:
     """这台复制出来的机器不在这一端时，给出原因。"""
-    owner = "sandbox" if compute == "host" else _home_of(env)
-    if compute == "host" or owner and owner != compute:
+    owner = _home_of(env)
+    if owner and owner != compute:
         return f"没有执行：这条对话现在用的是 {LABEL[compute]}，{env} 是 {LABEL[owner]} 那边的。要用它，先切回 {LABEL[owner]}。"
     return None
 
@@ -65,6 +64,8 @@ def _pick(env: str) -> tuple[str, str | None]:
     except Exception as exc:
         _log.warning("查不到这条对话用哪个算力端，不执行：%s", exc)
         return env, "后台暂时查不到这条对话的命令该在哪跑，为安全起见没有执行。可以稍后再试。"
+    if compute not in LABEL:
+        return env, "没有执行：这个任务当初派到的那一端已经去掉了。照实告诉用户，要做的话重新派一次。"
     if env.startswith("fork-"):
         return env, wrong_end(env, compute)
     if compute == DEFAULT:
@@ -75,45 +76,25 @@ def _pick(env: str) -> tuple[str, str | None]:
     return compute, None
 
 
-def pin_env(env: str = "main", command: str = "", timeout: int = 15, **_) -> dict | str:
-    """给「跑命令」用：过闸之前把端定下来，审批卡上写的和真正执行的是同一个端。"""
+def pin_env(env: str = "main", **_) -> dict | str:
+    """给要动机器的工具用：过闸之前把端定下来，审批卡上写的和真正执行的是同一个端。"""
     where, refusal = _pick(env)
-    if refusal or where != "host":
-        return refusal or {"env": where}
-    why = vmprovider.host_refusal(command, timeout)
-    if why:
-        return (f"没有执行，也没有去问用户：{LABEL['host']}现在用不了（{why}）。照实告诉用户。"
-                "家目录的文件不受影响，照样能用 read_file、write_file 看和改。")
-    return {"env": where}
-
-
-def pin_machine(env: str = "main", **_) -> dict | str:
-    """给本地电脑没有的能力用：脚本型技能、存档、复制。其余几端各在自己那台上做。"""
-    where, refusal = _pick(env)
-    if refusal:
-        return refusal
-    if where == "host":
-        return (f"没有执行：{LABEL['host']}上没有这个功能，{'、'.join(v for k, v in LABEL.items() if k != 'host')} 才有。"
-                "告诉用户要先切过去；用户同意再切，不要自己切。")
-    return {"env": where}
+    return refusal or {"env": where}
 
 
 def pin_files() -> dict | str:
-    """给不经机器、直接改 /workspace 的工具用：这条对话那台机器的文件在存储服务的哪一处。文件跟着机器走的不行。"""
+    """给不经机器、直接改 /workspace 的工具用：这条对话那台机器的文件在存储服务的哪一处。复制出来的不行：文件在它自己盘上。"""
     where, refusal = _pick("main")
     if refusal:
         return refusal
-    area = _AREA.get(where)
-    if not area:
-        return f"没有执行：这条对话现在用的是 {LABEL[where]}，它的文件在它自己那边，用 sandbox_exec 看和改；家目录的文件写相对路径。"
     fork = subconversations.agent_and_env(runctx.sub_id())[1] if runctx.sub_id() else ""
     if fork.startswith("fork-"):
         return f"没有执行：这个任务用的是复制出来的 {fork}，它的文件用 sandbox_exec（带 env）看和改。"
-    return {"area": area}
+    return {"area": _AREA[where]}
 
 
 def machine_env() -> str:
-    """闸门之前的只读预查用：现在说的是哪台机器。查不到按 HatchOS VM 算，真正动手前 pin_machine 会再查、查不到就不做。"""
+    """闸门之前的只读预查用：现在说的是哪台机器。查不到按 HatchOS VM 算，真正动手前 pin_env 会再查、查不到就不做。"""
     try:
         now = current()
     except Exception:

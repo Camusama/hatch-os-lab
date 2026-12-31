@@ -49,16 +49,15 @@ def _recovery(r: dict) -> str:
 
 
 @tool
-@spec.declare(lambda env, **_: "host" if env == "host" else "write",
+@spec.declare("write",
               content=lambda command, env, timeout, **_: approval.action_content(
                   "sandbox_exec", {"cmd": command, "timeout": timeout}, env or "main"),
               pin=computes.pin_env)
 def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout: int = 15, **_extra) -> str:
     """执行一条 shell 命令。在哪跑由这条对话现在的算力端决定，结果末尾的 env 写明是哪一端：
     main = 沙箱（默认；隔离的执行面，独立网络，碰不到密钥与家目录）；
-    host = 用户自己的 Mac（不在沙箱里，从专用文件夹 /Users/Shared/hatch-workspace 开始，每条新命令系统会先请用户批准；
-    每条命令各自独立，cwd、变量、后台进程都不保留）；cloud = Sprites 云端机器（hostname 答 hatch-sbx- 开头的名字，就是它；从 /workspace 开始，每条命令独立，cwd、变量不保留；
-    文件和装好的包都在它自己的盘上，睡了醒了都在；它看不见家目录）。换端用 switch_compute。
+    cloud = Sprites 云端机器（hostname 答 hatch-sbx- 开头的名字，就是它；从 /workspace 开始，每条命令独立，cwd、变量不保留；
+    /workspace 的文件存在 R2，装好的包在它自己的盘上，睡了醒了都在；它看不见家目录）。换端用 switch_compute。
     timeout 是最多跑几秒，默认 15，最长 120；估计要跑更久才加大，要用户批准的会写在卡上。
     session 只对沙箱有意义，是这条对话自己的持久会话：同一 session 里
     cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
@@ -78,7 +77,7 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout
 
 @tool
 @spec.declare("write", content=lambda name, content, env, **_: vmops.content_of(
-    "sandbox_skill_save", {"name": name, "content": content}, env), pin=computes.pin_machine)
+    "sandbox_skill_save", {"name": name, "content": content}, env), pin=computes.pin_env)
 def save_skill(name: str, content: str, env: Where = "main") -> str:
     """把一个脚本存进技能库（持久存储），以后用 run_skill 在沙箱里跑。
     name 带扩展名：.py 用 python3 跑，其余按 shell 脚本跑。"""
@@ -104,7 +103,7 @@ def _skill_args(skill_args: str, extra: dict) -> str:
 @tool
 @spec.declare("write", content=lambda name, skill_args, env, **kw: approval.action_content(
     "sandbox_skill_run", {"name": name, "args": _skill_args(skill_args, kw)}, env or "main"),
-              pin=computes.pin_machine)
+              pin=computes.pin_env)
 def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> str:
     """在沙箱里运行技能库中的一个技能，skill_args 是传给技能脚本的命令行参数字符串（参数名不能叫 args：LangChain 会把它改名成 v__args 导致参数丢失）。
     env 选在哪个沙箱里跑：main 是主沙箱，fork-<id> 是 fork_sandbox 建的独立沙箱
@@ -123,7 +122,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", **_extra) -> s
 
 
 @tool
-@spec.declare("read", pin=computes.pin_machine)
+@spec.declare("read", pin=computes.pin_env)
 def list_skills(env: Where = "main") -> str:
     """列出技能库里已保存的脚本型技能（<名>.py），要用 run_skill 才跑得起来。
     HatchOS VM 和 E2B 的技能库不用叫醒机器就能看；Sprites 的在它自己机器上，会叫醒它。
@@ -143,7 +142,7 @@ CHECKPOINT_TARGETS = ("sandbox", "home")
 
 def _pin_target(target: str, **_) -> dict | str:
     """家目录的存档与算力端无关；sandbox 指这条对话用的那台机器（按这条对话选的那一端）。"""
-    return computes.pin_machine() if target == "sandbox" else {}
+    return computes.pin_env() if target == "sandbox" else {}
 
 
 def _home_checkpoints(do, *args) -> dict:

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """把 R2 上的一个目录挂成普通文件夹（rclone）。两处在用：
-  E2B 的机器里    后台每次准备机器时把它写成 /usr/local/sbin/hatch-fs，挂成 /workspace
+  E2B、Sprites 的机器里    后台每次准备机器时把它写成 /usr/local/sbin/hatch-fs，挂成 /workspace
   计算 VM 里      hatch-files 容器（keeper.py）用它，工作文件夹和技能库各挂一份；沙箱自己拿不到凭证，也管不着挂载
 
 hatch-fs ready | mount <凭证文件> | refresh | flush <最多等几秒> | release。只给 root 用。
@@ -9,6 +9,7 @@ import fcntl
 import glob
 import json
 import os
+import pwd
 import re
 import subprocess
 import sys
@@ -16,7 +17,6 @@ import time
 
 WORK = os.environ.get("HATCH_FS_AT", "/workspace")
 FOR_OTHERS = "HATCH_FS_AT" in os.environ   # 挂给别的容器用：用它的程序在别的容器里，这里看不见
-OWNER = "0" if FOR_OTHERS else "1000"
 OWN = "/" + os.path.basename(WORK) if FOR_OTHERS else ""
 RUN, CACHE = "/run/hatch" + OWN, "/var/cache/hatch" + OWN
 RCLONE = f"^rclone mount .* {WORK} "   # 认出管这个目录的那个进程
@@ -102,7 +102,8 @@ def release(whatever=False):
 
 
 def lock_down():
-    """命令用的账号不能变成 root：不然它读得到凭证，也能把目录卸掉。"""
+    """E2B：命令用的账号不能变成 root，不然它读得到凭证，也能把目录卸掉。
+    Sprites 是整机，装系统软件要 root，就不收：那份凭证本来也只能碰这一个目录、到点作废，历史版本它够不着。"""
     with open("/etc/sudoers") as f:
         lines = f.readlines()
     with open("/etc/sudoers", "w") as f:
@@ -115,7 +116,9 @@ def mount(path):
     with open(path) as f:
         c = json.load(f)
     os.unlink(path)
-    if not FOR_OTHERS:
+    who = c.get("user", "root")
+    owner = pwd.getpwnam(who)
+    if who == "user":
         lock_down()
     if good_until() - time.time() > c["renew_s"]:
         return
@@ -129,7 +132,7 @@ def mount(path):
         os.unlink(SOCK)
     subprocess.Popen(
         ["rclone", "mount", f"r2:{c['bucket']}/{c['prefix']}/", WORK, "--config", CONF, "--cache-dir", CACHE,
-         "--allow-other", "--uid", OWNER, "--gid", OWNER, "--umask", "022", "--file-perms", "0755", "--links",
+         "--allow-other", "--uid", str(owner.pw_uid), "--gid", str(owner.pw_gid), "--umask", "022", "--file-perms", "0755", "--links",
          "--vfs-cache-mode", "full", "--vfs-write-back", "200ms", "--vfs-handle-caching", "0s", "--vfs-cache-max-size", "4G",
          "--dir-cache-time", f"{c['dir_cache_s']}s", "--attr-timeout", "1s", "--transfers", "16",
          "--rc", "--rc-addr", f"unix://{SOCK}", "--rc-no-auth", "--log-file", "/var/log/hatch-rclone.log"],
@@ -144,7 +147,7 @@ def mount(path):
         f.write(str(c["expires_at"]))
     os.listdir(WORK)   # 真的列一次：凭证不对在这里就露出来
     if not FOR_OTHERS:
-        sh("runuser", "-u", "user", "--", "sh", "-c", "mkdir -p /workspace/.hatch-skills && ln -sfn /workspace/.hatch-skills ~/.hatch-skills")
+        sh("runuser", "-u", who, "--", "sh", "-c", "mkdir -p /workspace/.hatch-skills && ln -sfn /workspace/.hatch-skills ~/.hatch-skills")
 
 
 os.makedirs(RUN, mode=0o700, exist_ok=True)

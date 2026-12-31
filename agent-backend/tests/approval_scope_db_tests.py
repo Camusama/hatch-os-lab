@@ -72,11 +72,10 @@ class VM(vmprovider.VMProvider):
 
 
 vmprovider.get_provider = lambda: VM("local")
-vmprovider.compute_target = lambda env: (VM("host"), "host")
 
 
 @tool
-@spec.declare(lambda env, **_: "host" if env == "host" else "write",
+@spec.declare("write",
               content=lambda command, env, **_: approval.action_content("sandbox_exec", {"cmd": command}, env))
 def run(command: str, env: str = "main") -> str:
     """跑命令"""
@@ -175,19 +174,6 @@ check("一次性的不列", {x["scope"] for x in grants.listing()}, {"always", "
 check("撤销", (grants.revoke(item["id"]), grants.revoke(item["id"])), (True, False))
 check("撤销即时生效：下一次就问，列表里也没了", (len(Turn("乙", "uname").cards()), [x["id"] for x in grants.listing() if x["id"] == item["id"]]), (1, []))
 check("撤销之后，拿着旧编号去 sentinel 也不认", approval_store.spend_command(item["id"], approval.digest("[env=main] uname")), False)
-
-# ---- 本地电脑端
-t = Turn("甲", "sw_vers", env="host")
-check("本地电脑：只给前两种", [o["scope"] for o in t.cards()[0].value["options"]], ["once", "thread"])
-t.approve("always")
-check("本地电脑：硬塞「以后都允许」也只算这一次", (t.ran(), len(Turn("甲", "sw_vers", env="host").cards())), (["sw_vers"], 1))
-try:
-    q("insert into approved_commands (cmd_sha256, scope, place) values ('x','always','host')")
-    check("库里也不收本地电脑的长期放行", False)
-except Exception as exc:
-    check("库里也不收本地电脑的长期放行", "approved_commands_host" in str(exc))
-Turn("甲", "sw_vers", env="host").approve("thread")
-check("本地电脑：本对话内不再问，沙箱那边不算批过", (Turn("甲", "sw_vers", env="host").ran(), len(Turn("甲", "sw_vers").cards())), (["sw_vers"], 1))
 
 # ---- 卡上写的
 v = Turn("甲", "pwd").cards()[0].value

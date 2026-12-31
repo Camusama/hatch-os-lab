@@ -61,7 +61,7 @@ check("放宽与改严", [P.is_loosening(*x) for x in (("ask", "full"), ("ask", 
 check("没有漏声明的工具", spec.undeclared(g.TOOLS), [])
 eff = {t.name: spec.SPECS[t.name].effect for t in g.TOOLS}
 check("写文件、存技能是「写」", {eff[n] for n in ("write_file", "edit_file", "delete_file", "save_skill", "run_skill")}, {"write"})
-check("跑命令：沙箱里是「写」，在主人电脑上单独一类", [eff["sandbox_exec"](env=e) for e in ("main", "fork-1", "cloud", "host")], ["write"] * 3 + ["host"])
+check("跑命令：在哪一端都是「写」", eff["sandbox_exec"], "write")
 check("打电话是对外，查状态是只读", [eff["voice_agent"](action=a) for a in ("call", "status")], ["external", "read"])
 asked = []
 gate.exec_gate = lambda a, c, e: asked.append((a, c, e)) or "拦下"

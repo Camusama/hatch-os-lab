@@ -1,72 +1,67 @@
 """Sprites provider：云端的一台整机，经官方 HTTP 接口用（sprites_client.py）。对照与实测见 docs/sprites-comparison.md。
 
-- 机器是沙箱的家：按名字取那一台，没有才建。工作区就在它自己的盘上，睡了醒了都在，不搬进搬出。
+- 主机器按名字取那一台，没有才建。装过的软件在它自己的盘上；/workspace 在 R2，和 E2B 同一套（vm_rented.py）。
 - 睡与醒归平台：闲置多久睡、睡时留什么，都用平台默认的；命令来了自动醒。这里没有计时、保活。
-- 留底与恢复：平台的检查点，整台机器的文件都在里面。复制：从检查点另开一台。
+- 留底：文件在 R2 留一版，软件用平台的检查点，两份用同一个编号对上；恢复时一起退。
+- 复制：从检查点另开一台，文件抄一份放在它自己盘上，不挂 R2。
 - 命令：每条独立，从 /workspace 开始；时限由云端执行，到点真停掉。
-- 出网：和本机出口门同一份白名单，由平台在机器外面执行。没核对过白名单的机器不跑命令。
+- 出网：和本机出口门同一份白名单，主机器再加 R2，由平台在机器外面执行。没核对过白名单的机器不跑命令。
 """
 import base64
-import contextlib
 import hashlib
 import json
+import logging
 import os
 import re
 import time
 import urllib.parse
 
 from agent.clients import sprites_client as api
-from agent.compute.vm_base import VMProvider
+from agent.compute.vm_rented import EGRESS_ALLOW, GUARD, RentedProvider
 
+_log = logging.getLogger(__name__)
 WORKDIR = "/workspace"
 MAX_OUTPUT = 8000          # 每路最多给回多少字，与本地沙箱一致
 _KEEP_BYTES = 256 * 1024   # 收输出时每路最多留多少，免得刷屏的命令撑爆内存
 _ARG_MAX = 8000            # 接口每个参数最多 8192 字节，再长改用脚本文件
 _CHECK_S = 600             # 多久重新核对一次出网规则
 _NET_SLACK_S = 45          # 叫醒加往返的余量：让云端先报超时
-# 与 services/egressgate/app.py 的默认白名单同一份，tests/cloud_tests.py 守着
-EGRESS_ALLOW = ("wttr.in,api.frankfurter.app,api.frankfurter.dev,huggingface.co,*.huggingface.co,"
-                "pypi.org,files.pythonhosted.org")
+# 挂载要用的工具，机器里没有才装一次，留在它的盘上。装的时候临时放行这几个下载源，装完收回
+_TOOLS_FROM = ("archive.ubuntu.com", "security.ubuntu.com", "downloads.rclone.org")
+_RCLONE = "rclone-v1.76.1-linux-amd64"   # 和 services/r2mount/Dockerfile、services/microvm/build_template.py 同一版
+_RCLONE_SHA256 = "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31"
+_HAS_TOOLS = "command -v rclone && command -v fusermount3 && command -v fuser"
+_INSTALL = ("set -e; export DEBIAN_FRONTEND=noninteractive; apt-get update -q; "
+            "apt-get install -yq --no-install-recommends fuse3 psmisc; cd /tmp; "
+            f"curl -fsSL --retry 3 -o rclone.zip https://downloads.rclone.org/v1.76.1/{_RCLONE}.zip; "
+            f"echo '{_RCLONE_SHA256}  rclone.zip' | sha256sum -c --status; "
+            f"unzip -qjo rclone.zip {_RCLONE}/rclone -d /usr/local/bin; rm rclone.zip")
+_FRESH = "rm -rf /run/hatch /var/cache/hatch"   # 盘是从检查点来的：上面的凭证和没传完的缓存都是旧的，不能用
+_PAIRED = "hatch:"   # 平台检查点的备注以它开头，后面是文件那一份的编号
 _READ = ("import base64,sys; f=open(sys.argv[1],'rb'); f.seek(int(sys.argv[2])); "
          "print(end=base64.b64encode(f.read(int(sys.argv[3]))).decode())")
 _UP = {"running": "running", "warm": "sleeping", "suspended": "sleeping", "cold": "sleeping"}
 
 
-def egress_rules() -> list[dict]:
-    names = os.environ.get("SPRITES_EGRESS_ALLOW", EGRESS_ALLOW).split(",")
+def egress_rules(*more: str) -> list[dict]:
+    names = [*os.environ.get("SPRITES_EGRESS_ALLOW", EGRESS_ALLOW).split(","), *more]
     allow = [{"domain": d.strip().lower(), "action": "allow"} for d in names if d.strip()]
     return [*allow, {"domain": "*", "action": "deny"}]   # 空表也不等于放开
-
-
-def _same_rules(have, want) -> bool:
-    """平台可能补上空字段，只比有值的；多一条少一条都不算同一份。"""
-    def norm(rules):
-        return sorted(json.dumps({k: v for k, v in r.items() if v}, sort_keys=True) for r in rules or [])
-    return norm(have) == norm(want)
 
 
 def _cut(text: str) -> tuple[str, bool]:
     return text[:MAX_OUTPUT], len(text) > MAX_OUTPUT
 
 
-def _drain(events, *want: str) -> dict | None:
-    """把一个操作的进度流读完，返回最后一条（或指定类型里的那条）。报错在 stream 里就抛了。"""
-    last = None
-    for event in events:
-        if not want or event.get("type") in want:
-            last = event
-    if want and last is None:
-        raise RuntimeError("Sprites 没有说完就断了，结果不明")
-    return last
-
-
-class SpritesProvider(VMProvider):
+class SpritesProvider(RentedProvider):
     """cell 名："sandbox" 是主机器（SPRITES_MAIN_CELL），"sprite:<名>" 是复制出来的。"""
 
     name = "sprites"
-    USER = "sprite"   # 机器里跑命令的账号
+    AREA = "cloud"
+    USER = "sprite"
 
     def __init__(self):
+        super().__init__()
         self._main = os.environ.get("SPRITES_MAIN_CELL", "hatch-sbx-main")
         self._ready: dict[str, float] = {}   # 机器名 → 上次核对完的时间
 
@@ -86,7 +81,7 @@ class SpritesProvider(VMProvider):
             return "未配置：Sprites 不认这个访问令牌" if exc.status in (401, 403) else str(exc)
         except api.Unreachable:
             return "Sprites 没有响应"
-        return ""   # 机器还没建也算配好：第一条命令会建
+        return self.files_missing()   # 机器还没建也算配好：第一条命令会建
 
     # -- 机器 --
     def info(self, cell: str, timeout: float = 20) -> dict | None:
@@ -133,32 +128,39 @@ class SpritesProvider(VMProvider):
                     raise
             else:
                 try:
-                    self._lock_down(name)
+                    self._lock_down(cell)
                 except Exception:
                     self.destroy(cell)
                     raise
             info = self.info(cell) or {}
-        self._make_ready(cell)
+        self._check(cell)
         return {"name": self.resolve(cell), "status": info.get("status")}
 
-    def _lock_down(self, name: str) -> None:
-        api.call("POST", api.sprite(name, "/policy/network"), {"rules": egress_rules()}, timeout=120)
+    def _rules(self, cell: str, *more: str) -> list[dict]:
+        return egress_rules(*((self.r2_host(),) if self.files_apart(cell) else ()), *more)
+
+    def _allow(self, cell: str, *more: str) -> None:
+        api.call("POST", api.sprite(self.resolve(cell), "/policy/network"), {"rules": self._rules(cell, *more)}, timeout=120)
+
+    def _lock_down(self, cell: str) -> None:
+        name = self.resolve(cell)
+        self._allow(cell)
         cents = int(os.environ.get("SPRITES_SPEND_LIMIT_CENTS", "500"))
         if cents:   # 要整个组织的令牌才设得了；用收窄的令牌时填 0，到 Fly 后台去设
             api.call("PUT", api.sprite(name), {"spend_limit": {"amount_cents": cents}})
 
-    def _make_ready(self, cell: str) -> None:
+    def _check(self, cell: str) -> None:
         """跑命令之前：出网规则对得上，工作文件夹在。规则查不到就抛，不跑。"""
         name = self.resolve(cell)
         at = self._ready.get(name)
         if at is not None and time.monotonic() - at < _CHECK_S:
             return
         have = api.call("GET", api.sprite(name, "/policy/network")) or {}
-        if not _same_rules(have.get("rules"), egress_rules()):
-            api.call("POST", api.sprite(name, "/policy/network"), {"rules": egress_rules()}, timeout=120)
+        if not api.same_rules(have.get("rules"), self._rules(cell)):
+            self._allow(cell)
         for wait in (1, 3, 0):   # 刚建好的机器偶尔先回 503。这一句重复跑没有副作用才重试，用户的命令不重试
             try:
-                r = self._run(name, ["sh", "-c", f"mkdir -p {WORKDIR} && chown sprite {WORKDIR}"], 30, user="root", dir_="/")
+                r = self._run(name, ["sh", "-c", f"mountpoint -q {WORKDIR} || {{ mkdir -p {WORKDIR} && chown sprite {WORKDIR}; }}"], 30, user="root", dir_="/")
                 break
             except api.SpritesError as exc:
                 if exc.status != 503 or not wait:
@@ -172,17 +174,19 @@ class SpritesProvider(VMProvider):
         try:
             if self.info(cell) is None:
                 self.create(cell)
-            _drain(api.stream("POST", api.sprite(self.resolve(cell), "/start"), {}, timeout=120), "sprite_resumed", "vm")
+            api.drain(api.stream("POST", api.sprite(self.resolve(cell), "/start"), {}, timeout=120), "sprite_resumed", "vm")
         except RuntimeError as exc:
             return None if getattr(exc, "code", "") == "already_running" else str(exc)
         return None
 
     def stop(self, cell: str) -> str | None:
-        """让平台现在就睡，和它闲置时自己睡是同一种睡法。文件本来就在它的盘上，没有要收尾的。"""
+        """先把改动传完，再让平台现在就睡，和它闲置时自己睡是同一种睡法。"""
         try:
             if self.state(cell) in ("absent", "sleeping"):
                 return None
-            _drain(api.stream("POST", api.sprite(self.resolve(cell), "/suspend"), {}, timeout=120), "sprite_stopped")
+            if self.files_apart(cell):
+                self._settle(self.resolve(cell))
+            api.drain(api.stream("POST", api.sprite(self.resolve(cell), "/suspend"), {}, timeout=120), "sprite_stopped")
         except RuntimeError as exc:
             return str(exc)
         return None
@@ -246,24 +250,72 @@ class SpritesProvider(VMProvider):
         self.put(name, path, cmd.encode())
         return ["bash", "-l", path]
 
-    def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15) -> dict:
-        """session 不起作用：每条命令独立，cwd 和变量不保留。"""
-        name = self.resolve(cell)
+    # -- 接上 vm_rented 那一套：这一家的机器对象就是它的名字 --
+    def _open(self, cell: str, timeout: int) -> str:
+        """核对过出网规则的主机器。睡着的不用叫，下一个请求会叫醒它。"""
         try:
-            self._make_ready(cell)
+            self._check(cell)
         except api.SpritesError as exc:
             if exc.status != 404 or cell != "sandbox":
                 raise
+            self._replaced = self.resolve(cell) in self._good_until   # 刚才还在用的那台没了
+            self._good_until.pop(self.resolve(cell), None)
             self.create(cell)   # 主机器第一次用时才建；复制出来的没了就是没了
+        return self.resolve(cell)
+
+    def _id(self, box: str) -> str:
+        return box
+
+    def _root(self, box: str, command: str, timeout: int = 90) -> str:
+        return self.must(box, ["sh", "-c", command], user="root", timeout=timeout)
+
+    def _put(self, box: str, path: str, text: str) -> None:
+        draft = "/tmp/hatch-" + os.urandom(6).hex()   # 文件接口写不进 /run 这类另挂的目录，先放在盘上再搬
+        self.put(box, draft, text.encode())
+        self._root(box, f"mv {draft} {path} && chmod 600 {path}")
+
+    def _before_mount(self, box: str) -> None:
+        if self._run(box, ["sh", "-c", _HAS_TOOLS], 30, user="root", dir_="/")["exit"] == 0:
+            return
+        self._allow("sandbox", *_TOOLS_FROM)
+        try:
+            self._root(box, _INSTALL, 240)
+        finally:
+            self._allow("sandbox")
+
+    def _gone(self, box: str) -> bool:
+        try:
+            return self.info("sandbox", timeout=5) is None
+        except RuntimeError as exc:
+            _log.warning("没问到 Sprites 那台机器还在不在：%s", exc)
+            return False
+
+    def _command(self, box: str, cmd: str, timeout: int) -> dict:
+        argv = ["sh", "-c", GUARD.replace("/workspace", WORKDIR) + '"$@"', "hatch", *self._argv(box, cmd)]
+        r = self._run(box, argv, timeout, dir_="/")
+        r.pop("raw")
+        return r
+
+    def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15) -> dict:
+        """主机器的工作文件夹在 R2；复制出来的在它自己盘上，直接跑。"""
+        if self.files_apart(cell):
+            try:
+                return super().exec(cell, cmd, session, timeout)
+            except api.SpritesError as exc:
+                if exc.status != 404:
+                    raise
+                return super().exec(cell, cmd, session, timeout)   # 机器在外面被删了，命令没跑过：另建一台再来
+        self._check(cell)
+        name = self.resolve(cell)
         r = self._run(name, self._argv(name, cmd), timeout)
         r.pop("raw")
         return r
 
     # -- 在机器里做的小活：不给用户看，出错就抛 --
-    def must(self, name: str, argv: list[str], user: str = "") -> str:
-        r = self._run(name, argv, 60, user=user, dir_="/")
+    def must(self, name: str, argv: list[str], user: str = "", timeout: int = 60) -> str:
+        r = self._run(name, argv, timeout, user=user, dir_="/")
         if r.get("error") or r["exit"] != 0:
-            raise RuntimeError(r.get("error") or r["stderr"][:200] or f"exit {r['exit']}")
+            raise RuntimeError(r.get("error") or r["stderr"].strip()[-300:] or f"exit {r['exit']}")
         return r["raw"]
 
     def put(self, name: str, path: str, data: bytes) -> None:
@@ -280,45 +332,38 @@ class SpritesProvider(VMProvider):
 
     # -- 文件 --
     def write_file(self, cell: str, path: str, data: bytes) -> None:
-        name = self.resolve(cell)
-        self.put(name, path, data)
-        self.must(name, ["chown", "sprite", path], user="root")
+        """文件接口写不进挂载的目录，也会把文件写成 root 的：先放 /tmp，再用命令的账号抄过去。"""
+        name, draft = self.resolve(cell), f"/tmp/hatch-{hashlib.sha256(path.encode()).hexdigest()[:16]}"
+        self.put(name, draft, data)
+        self.must(name, ["sh", "-c", 'mkdir -p "$(dirname "$2")" && cat "$1" > "$2"', "hatch", draft, path])
+        self.must(name, ["rm", "-f", draft], user="root")
 
     def read_file(self, cell: str, path: str) -> bytes:
         return self.read(self.resolve(cell), path)
 
     # -- 留底与恢复 --
-    def checkpoint(self, cell: str, name: str = "") -> dict:
-        self.create(cell)
-        made = ""
-        for event in api.stream("POST", api.sprite(self.resolve(cell), "/checkpoint"), {"comment": name.encode()[:500].decode(errors="ignore")}, timeout=180):
-            found = re.search(r"ID:\s*(\S+)", str(event.get("data", "")))
-            made = found[1] if found else made
-        if not made:
-            raise RuntimeError("Sprites 没有说留底的编号，不能确定留成了，先列一下看看")
-        return {"id": made, "target": "sandbox", "name": name,
-                "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    def _paired(self, name: str, checkpoint_id: str) -> str:
+        """和文件那一份配对的平台检查点，没有是空串。"""
+        rows = api.call("GET", api.sprite(name, "/checkpoints")) or []
+        return next((c["id"] for c in rows if (c.get("comment") or "").split(" ")[0] == _PAIRED + checkpoint_id), "")
 
-    def list_checkpoints(self, cell: str) -> list[dict]:
-        if self.info(cell) is None:
-            return []
-        rows = api.call("GET", api.sprite(self.resolve(cell), "/checkpoints")) or []
-        return [{"id": c["id"], "target": "sandbox", "name": c.get("comment") or "", "created_at": c.get("create_time")}
-                for c in rows]
+    def checkpoint(self, cell: str, name: str = "") -> dict:
+        box = self._open(cell, 180)
+        self._settle(box)
+        made = self.area.checkpoint(name)
+        api.checkpoint(box, f"{_PAIRED}{made['id']} {name}")
+        return made
 
     def restore(self, cell: str, checkpoint_id: str) -> dict:
-        """整台退回去，留底之后的改动全没了。"""
+        """文件退回那一版；那时一起留了软件的，整台也退回去。"""
+        self.release_files(cell)
         name = self.resolve(cell)
-        if self.state(cell) == "sleeping":   # 实测：睡着时直接恢复会等一分多钟再失败，先叫醒只要一两秒
-            err = self.start(cell)
-            if err:
-                raise RuntimeError(f"没有恢复：Sprites 机器没叫醒（{err}）")
-        _drain(api.stream("POST", api.sprite(name, "/restore"), {"id": checkpoint_id}, timeout=300), "restore")
-        self._ready.pop(name, None)
-        files = None
-        with contextlib.suppress(RuntimeError, ValueError):   # 只是报个数，恢复本身已经成功
-            files = int(self.must(name, ["sh", "-c", f"find {WORKDIR} -type f | wc -l"]))
-        return {"restored": checkpoint_id, "files": files}
+        machine = self._paired(name, checkpoint_id) if self.info(cell) else ""
+        if machine:
+            api.drain(api.stream("POST", api.sprite(name, "/restore"), {"id": machine}, timeout=300), "restore")
+            self._ready.pop(name, None)
+            self._root(name, _FRESH)
+        return self.area.restore_checkpoint(checkpoint_id)
 
     # -- 复制 --
     def fork_handle(self, fork_id: str) -> str:
@@ -329,17 +374,20 @@ class SpritesProvider(VMProvider):
 
     def parse_checkpoint(self, raw: str) -> str:
         cid = raw.strip()
-        if cid and not re.fullmatch(r"v[0-9]+", cid):
-            raise ValueError("from_checkpoint 格式不对：从 list_checkpoints 取版本号（如 v3），或留空。")
+        if cid and not self._CKPT.fullmatch(cid):
+            raise ValueError("from_checkpoint 格式不对：从 list_checkpoints 取编号，或留空。")
         return cid
 
     def fork(self, cell: str, handle: str, from_checkpoint: str = "") -> str:
-        """平台只能从检查点复制：没指定就先给现在的样子留一个底。出网规则会跟过去，花费上限要重新设。"""
-        source = self.parse_checkpoint(from_checkpoint) or self.checkpoint(cell, "复制前自动留底")["id"]
-        name = self.resolve(handle)
-        _drain(api.stream("POST", api.sprite(self.resolve(cell), "/fork"), {"id": source, "new_sprite_name": name},
-                          timeout=300), "fork")
-        self._lock_down(name)
+        """平台只能从检查点复制：没指定就先给现在的样子留一个底。出网规则会跟过去，再收紧一次；花费上限要重新设。"""
+        files = self.parse_checkpoint(from_checkpoint) or self.checkpoint(cell, "复制前自动留底")["id"]
+        source, name = self.resolve(cell), self.resolve(handle)
+        machine = self._paired(source, files) or api.checkpoint(source, "复制用")
+        api.drain(api.stream("POST", api.sprite(source, "/fork"), {"id": machine, "new_sprite_name": name}, timeout=300), "fork")
+        self._lock_down(handle)
+        self.put(name, "/tmp/files.tar.gz", self.area.checkpoint_archive(files))
+        self._root(name, f"{_FRESH}; rm -rf {WORKDIR} && mkdir -p {WORKDIR} && tar -xzf /tmp/files.tar.gz -C {WORKDIR} && "
+                         f"chown -R sprite: {WORKDIR} && rm /tmp/files.tar.gz", 240)
         return handle
 
     def destroy_fork(self, handle: str) -> None:

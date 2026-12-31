@@ -1,6 +1,8 @@
 # 与 Fly.io Sprites 的对照
 
 > Sprites 是 Fly.io 的 agent 沙箱产品（持久文件系统、检查点、休眠唤醒、Fork）。本项目多处行为以它为参照。本对照的 Sprites 侧数字来自 2026-12-26 在用户账号上的真实 demo 实测（`sprites-demo/`，全程 35 秒、全部断言 PASS）；本项目侧数字来自各批次的真实验收记录。宣传数字与实测数字分开标注，不混用。
+>
+> **2026-12-31 起**：`/workspace` 改放 R2，和 E2B 同一套接法，不开机器也能看和改；它自己的盘只留装过的软件。下文讲「文件在它自己盘上」的是在那之前，现状见 [rented-machines.md](rented-machines.md)。
 
 ## 行为对照
 

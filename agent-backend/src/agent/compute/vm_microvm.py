@@ -1,43 +1,22 @@
-"""微型虚拟机 provider：E2B 上的一台沙箱，经官方 SDK 用。文件不在机器里，在 R2 上的用户目录。
+"""E2B provider：微型虚拟机，经官方 SDK 用。文件在 R2，挂载、留底都在 vm_rented.py，这里只有 E2B 特有的。
 
 - 机器随时可以没有：闲置就停（E2B 的 pause），被删了下一条命令再建一台。装过的包跟着机器走，会没；文件不会。
-- /workspace 就是 R2 上那个目录（services/r2mount/hatch_fs.py 挂上），页面和助手不开机器也能改同一份（services/fileserver/r2api.py）。
-- 每条命令跑完等改动都传到 R2 才算完；没传完会在结果里说。命令开始前，外面改过文件的先让机器重新列目录。
-- 挂载用的凭证是临时的：只能碰这个目录，到点作废。命令用的账号读不到它。
-- 出网：和另外两端同一份白名单，再加 R2；由平台在机器外面执行。不放行任何 DNS 服务器，名字写在 /etc/hosts。
+- 出网：和另外几端同一份白名单，再加 R2；由平台在机器外面执行。不放行任何 DNS 服务器，名字写在 /etc/hosts。
 """
-import json
 import logging
 import os
-import pathlib
 import shlex
 import time
-import urllib.parse
-import uuid
 
-from agent.compute.r2_mount import FLUSH_S, R2Mount
-from agent.compute.vm_base import VMProvider
-from agent.storage import files_client
+from agent.compute.vm_rented import EGRESS_ALLOW, GUARD, RentedProvider, plain
 
 _log = logging.getLogger(__name__)
-TEMPLATE = "hatch-sandbox"  # services/microvm/build_template.py 建的
-_FS_TOOL = pathlib.Path(__file__).resolve().parents[4] / "services/r2mount/hatch_fs.py"
-_FS_PATH = "/usr/local/sbin/hatch-fs"
-_RUN = "/run/hatch"         # 只有 root 进得去：临时凭证和 rclone 的控制口都在里面
-_DIR_CACHE_S = 30           # 目录列表缓存几秒。平时靠 refresh 看到外面的改动，这是兜底；调短了 git 这类要翻很多文件夹的会很慢
-_NOT_MOUNTED = "hatch: workspace is not mounted"
-# 跑用户命令的外壳：目录没挂上就不跑，免得写进机器自己的盘；到时限真停掉
-_SHELL = ("mountpoint -q /workspace || { echo '" + _NOT_MOUNTED + "' >&2; exit 97; }; "
-          "cd /workspace && exec timeout -k 2 \"$1\" bash -lc \"$2\"")
+TEMPLATE = "hatch-sandbox"  # services/microvm/build_template.py 建的，挂载要用的工具已经装在里面
+_SHELL = GUARD + "timeout -k 2 \"$1\" bash -lc \"$2\""   # 到时限真停掉
 IDLE_S = 120                # 闲置多久停机：醒来只要半秒，不用久等
-CREDENTIAL_S = 12 * 3600
-_RENEW_S = 3600             # 凭证剩不到这么久就换一份
 _SLACK_S = 15               # 让机器里先报超时
 MAX_OUTPUT = 8000           # 每路最多给回多少字，与另外几端一致
 _KEEP = 256 * 1024
-# 与 services/egressgate/app.py 的默认白名单同一份，tests/microvm_tests.py 守着
-EGRESS_ALLOW = ("wttr.in,api.frankfurter.app,api.frankfurter.dev,huggingface.co,*.huggingface.co,"
-                "pypi.org,files.pythonhosted.org")
 _ALSO_NAMED = ("cdn-lfs.huggingface.co",)   # 通配的那条要写得出具体名字才解析得了
 _ANY_IP = "1.1.1.1"         # 平台按名字转发，填哪个公网地址都行（E2B 文档「Resolving names with no DNS server」）
 
@@ -64,17 +43,17 @@ class _Kept:
         self.text += part[:max(room, 0)]
 
 
-class MicrovmProvider(VMProvider):
+class MicrovmProvider(RentedProvider):
     """只有一台主机器，cell 名 "sandbox"。凭 metadata 认它，不记编号。"""
 
     name = "e2b"
+    AREA = "microvm"
+    USER = "user"
 
     def __init__(self):
+        super().__init__()
         self._label = os.environ.get("E2B_SANDBOX_LABEL", "main")
-        self._id = ""
-        self._replaced = False                    # 上次那台在外面没了，现在这台是新建的，还没说过
-        self._mount = R2Mount(files_client.microvm)
-        self._good_until: dict[str, float] = {}   # 机器编号 → 挂载凭证的到期时间
+        self._main = ""
 
     def manages(self, cell: str) -> bool:
         return cell == "sandbox"
@@ -94,11 +73,7 @@ class MicrovmProvider(VMProvider):
         except Exception as exc:
             _log.warning("E2B 没查成：%s", type(exc).__name__)
             return "E2B 没有响应"
-        try:
-            files_client.microvm.changed_ago()
-        except files_client.FilesError:
-            return "存它文件的服务没有响应"
-        return ""
+        return self.files_missing()
 
     # -- 机器 --
     def _found(self) -> list:
@@ -125,17 +100,21 @@ class MicrovmProvider(VMProvider):
         state = self.state(cell)
         return {"ok": True, "status": state} if state in ("running", "sleeping") else {"error": f"E2B 沙箱的状态是 {state}"}
 
-    def _connect(self, timeout: int):
+    def _id(self, box) -> str:
+        return box.sandbox_id
+
+    def _open(self, cell: str, timeout: int):
         """连上主机器，睡着的会醒，没有就建。"""
         e2b = _e2b()
-        if self._id:
+        timeout += _SLACK_S + IDLE_S
+        if self._main:
             try:
-                return e2b.Sandbox.connect(self._id, timeout=timeout, **self._key())
+                return e2b.Sandbox.connect(self._main, timeout=timeout, **self._key())
             except e2b.NotFoundException:   # 在外面被删了
-                self._good_until.pop(self._id, None)
-                self._id, self._replaced = "", True
+                self._good_until.pop(self._main, None)
+                self._main, self._replaced = "", True   # 上一台没了，这条要在新的一台里跑
         box = self._oldest_alive(timeout) or self._create(timeout)
-        self._id = box.sandbox_id
+        self._main = box.sandbox_id
         return box
 
     def _oldest_alive(self, timeout: int, unless: str = ""):
@@ -150,9 +129,8 @@ class MicrovmProvider(VMProvider):
         return None
 
     def _create(self, timeout: int):
-        host = urllib.parse.urlparse(files_client.microvm.mount(900)["endpoint"]).netloc
         made = _e2b().Sandbox.create(
-            TEMPLATE, timeout=timeout, metadata={"hatch": self._label}, network=network(host),
+            TEMPLATE, timeout=timeout, metadata={"hatch": self._label}, network=network(self.r2_host()),
             lifecycle={"on_timeout": "pause", "auto_resume": False}, **self._key())
         earlier = self._oldest_alive(timeout, unless=made.sandbox_id)
         if earlier:   # 别的副本同时也建了：都用最早那台
@@ -165,27 +143,20 @@ class MicrovmProvider(VMProvider):
         except _e2b().CommandExitException as exc:
             raise RuntimeError((exc.stderr or exc.stdout or f"exit {exc.exit_code}").strip()[-300:]) from None
 
-    def _make_ready(self, box) -> None:
-        """目录挂着、凭证还够用。不够就换一份重新挂；还在用这个目录的后台程序会停。"""
-        if self._good_until.get(box.sandbox_id, 0) - time.time() > _RENEW_S:
-            return
-        until = int(self._root(box, f"[ -x {_FS_PATH} ] && {_FS_PATH} ready || echo 0"))   # 别的副本可能已经挂好了
-        if until - time.time() > _RENEW_S:
-            self._good_until[box.sandbox_id] = until
-            return
-        given = {**files_client.microvm.mount(CREDENTIAL_S), "dir_cache_s": _DIR_CACHE_S, "renew_s": _RENEW_S}
-        letter = f"{_RUN}/given-{uuid.uuid4().hex[:8]}.json"
-        host = urllib.parse.urlparse(given["endpoint"]).netloc
-        names = [d for d in network(host)["allow_out"] if "*" not in d] + list(_ALSO_NAMED)
-        self._root(box, f"install -d -m700 {_RUN} && : > /etc/resolv.conf && sed -i '/# hatch$/d' /etc/hosts && "
+    def _forget(self, box) -> None:
+        super()._forget(box)
+        self._main = ""
+
+    def _put(self, box, path: str, text: str) -> None:
+        box.files.write(path, text, user="root")
+
+    def _before_mount(self, box) -> None:
+        names = [d for d in network(self.r2_host())["allow_out"] if "*" not in d] + list(_ALSO_NAMED)
+        self._root(box, ": > /etc/resolv.conf && sed -i '/# hatch$/d' /etc/hosts && "
                         f"echo {shlex.quote(f'{_ANY_IP} ' + ' '.join(names) + ' # hatch')} >> /etc/hosts")
-        box.files.write(_FS_PATH, _FS_TOOL.read_text(), user="root")
-        box.files.write(letter, json.dumps(given), user="root")
-        self._root(box, f"chmod 755 {_FS_PATH} && {_FS_PATH} mount {letter}")
-        self._good_until[box.sandbox_id] = given["expires_at"]
 
     def create(self, cell: str) -> dict:
-        box = self._connect(IDLE_S)
+        box = self._open(cell, 0)
         self._make_ready(box)
         return {"name": box.sandbox_id, "status": "running"}
 
@@ -193,7 +164,7 @@ class MicrovmProvider(VMProvider):
         try:
             self.create(cell)
         except Exception as exc:
-            return _plain(exc)
+            return plain(exc)
         return None
 
     def stop(self, cell: str) -> str | None:
@@ -201,16 +172,15 @@ class MicrovmProvider(VMProvider):
         try:
             if self.state(cell) != "running":
                 return None
-            box = self._connect(IDLE_S)
-            if box.sandbox_id in self._good_until:
-                self._mount.flush(self._tool(box))
+            box = self._open(cell, 0)
+            self._settle(box)
             box.pause(**self._key())
             for _ in range(20):   # 平台的名单晚一点才跟上，跟上了才算睡下，免得面板又跳回醒着
                 if self.state(cell) != "running":
                     break
                 time.sleep(0.25)
         except Exception as exc:
-            return _plain(exc)
+            return plain(exc)
         return None
 
     def destroy(self, cell: str) -> str | None:
@@ -219,28 +189,16 @@ class MicrovmProvider(VMProvider):
             for found in self._found():
                 _e2b().Sandbox.kill(found.sandbox_id, **self._key())
                 self._good_until.pop(found.sandbox_id, None)
-            self._id = ""
+            self._main = ""
         except Exception as exc:
-            return _plain(exc)
+            return plain(exc)
         return None
 
     def list_cells(self) -> list[str]:
         return [s.sandbox_id for s in self._found()]
 
     # -- 命令 --
-    def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15) -> dict:
-        """session 不起作用：每条命令独立，cwd 和变量不保留。"""
-        r = self._exec_once(cmd, timeout)
-        if r["exit"] == 97 and _NOT_MOUNTED in r["stderr"]:   # 目录没挂上，命令没有跑：挂好再来
-            self._good_until.pop(self._id, None)
-            r = self._exec_once(cmd, timeout)
-        return r
-
-    def _exec_once(self, cmd: str, timeout: int) -> dict:
-        box = self._connect(timeout + _SLACK_S + FLUSH_S + IDLE_S)
-        self._make_ready(box)
-        self._mount.see_outside_changes(self._tool(box))
-        replaced, self._replaced = self._replaced, False
+    def _command(self, box, cmd: str, timeout: int) -> dict:
         out, err, t0, code, problem = _Kept(), _Kept(), time.monotonic(), None, ""
         try:
             code = box.commands.run(cmd, user="user", timeout=timeout + _SLACK_S, retain_output=False,
@@ -251,22 +209,15 @@ class MicrovmProvider(VMProvider):
         except _e2b().TimeoutException:
             problem = f"timeout after {timeout}s"
         except Exception as exc:
-            problem = f"{_plain(exc)}。命令可能跑过也可能没有，没有重跑"
+            problem = f"{plain(exc)}。命令可能跑过也可能没有，没有重跑"
         ms = int((time.monotonic() - t0) * 1000)
         timed_out = problem.startswith("timeout") or code in (124, 137) and ms >= timeout * 1000
         if timed_out:
             code, problem = None, f"timeout after {timeout}s"
-        unsaved = "" if problem and self._gone(box) else self._unsaved(box)
-        lost = bool(problem or unsaved) and self._gone(box)
-        if lost:
-            timed_out, unsaved, problem = False, "", "机器在命令跑到一半时没了"
-            self._good_until.pop(box.sandbox_id, None)
-            self._id = ""
-        problem = "；".join(p for p in (problem, unsaved) if p)
         a, b = out.text[:MAX_OUTPUT], err.text[:MAX_OUTPUT]
         return {"exit": code, "stdout": a, "stderr": b, "output": a + b, "timed_out": timed_out, "ms": ms,
                 "truncated": out.full or err.full or len(out.text) > MAX_OUTPUT or len(err.text) > MAX_OUTPUT,
-                **({"error": problem} if problem else {}), **({"lost": True} if lost else {}), **({"replaced": True} if replaced else {})}
+                **({"error": problem} if problem else {})}
 
     @staticmethod
     def _gone(box) -> bool:
@@ -277,70 +228,9 @@ class MicrovmProvider(VMProvider):
             _log.warning("没问到 E2B 那台机器还在不在：%s", type(exc).__name__)
             return False
 
-    def _tool(self, box):
-        """在那台机器里跑挂载工具的办法，给 R2Mount 用。"""
-        return lambda command, timeout: self._root(box, f"{_FS_PATH} {command}", timeout)
-
-    def _unsaved(self, box) -> str:
-        """改动都到 R2 了是空串，否则说清楚。"""
-        try:
-            return self._mount.flush(self._tool(box))
-        except Exception as exc:
-            self._good_until.pop(box.sandbox_id, None)   # 下次重新挂
-            return f"没能确认改动都存好了（{_plain(exc)}）"
-
-    # -- 脚本型技能：也在用户目录里，看和存不用开机 --
-    def skills(self, cell: str) -> list[dict]:
-        try:
-            items = files_client.microvm.list_dir(self.SKILLS_DIR)["items"]
-        except files_client.FilesError as exc:
-            if exc.code == 404:
-                return []
-            raise
-        return [{"name": i["name"], "bytes": i["size"]} for i in items if i["type"] == "file"]
-
-    def save_skill(self, cell: str, name: str, content: str) -> dict:
-        self._check_skill_name(name)
-        files_client.microvm.write(f"{self.SKILLS_DIR}/{name}", content)
-        return {"saved": name}
-
-    # -- 留底：和文件在一起，不用开机 --
-    def files_apart(self, cell: str) -> bool:
-        return True
-
-    def files_area(self, cell: str) -> str:
-        return "microvm"
-
-    def checkpoint(self, cell: str, name: str = "") -> dict:
-        return files_client.microvm.checkpoint(name)
-
-    def list_checkpoints(self, cell: str) -> list[dict]:
-        return files_client.microvm.checkpoints()
-
-    def release_files(self, cell: str) -> None:
-        """整个目录要换掉之前先让机器放开它，用着它的程序会停；下一条命令再挂上，那时要等换完才拿得到凭证。
-        睡着的也要叫醒来放：它内存里可能还开着旧文件，醒来会写回去。"""
-        state = self.state(cell)
-        if state == "absent":
-            return
-        if state == "unknown":
-            raise RuntimeError("查不到 E2B 那台机器的状态，没有动它的文件")
-        box = self._connect(IDLE_S)
-        self._good_until.pop(box.sandbox_id, None)
-        self._root(box, f"[ ! -x {_FS_PATH} ] || {_FS_PATH} release")
-
-    def restore(self, cell: str, checkpoint_id: str) -> dict:
-        self.release_files(cell)
-        return files_client.microvm.restore_checkpoint(checkpoint_id)
-
     # -- 复制：没有。文件只有一份，复制出来的会和主机器抢着写 --
     def parse_checkpoint(self, raw: str) -> str:
         raise ValueError("E2B 这一端不能复制一台。")
 
     def owns_handle(self, handle: str) -> bool:
         return False
-
-
-def _plain(exc: Exception) -> str:
-    """SDK 的报错可能很长，只留头一句；里面不会有 key，它只放在请求头里。"""
-    return (str(exc).strip() or type(exc).__name__).splitlines()[0][:200]

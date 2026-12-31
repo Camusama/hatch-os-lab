@@ -10,10 +10,10 @@ _ON_VM = re.compile(r"(?:fork_sandbox|drop_fork|sandbox) ")   # 复制电脑、�
 
 
 def place_of(content: str) -> str | None:
-    """这个动作在哪一端跑：sandbox / host / cloud / microvm；和在哪跑无关的（写你的文件、对外发消息）是 None。"""
+    """这个动作在哪一端跑：sandbox / cloud / microvm；和在哪跑无关的（写你的文件、对外发消息）是 None。"""
     env = _ENV.match(content)
     if env:
-        return env[1] if env[1] in ("host", "cloud", "microvm") else "sandbox"
+        return env[1] if env[1] in ("cloud", "microvm") else "sandbox"
     return "sandbox" if _ON_VM.match(content) else None
 
 
@@ -23,11 +23,6 @@ def timeout_of(content: str) -> int | None:
     if not env or _ON_VM.match(content[env.end():].lstrip()):   # 云端的复制与恢复也写了 env，但不是跑命令
         return None
     return int(env[2] or approval.COMMAND_DEFAULT_S)
-
-
-def scopes_for(place: str | None) -> tuple[str, ...]:
-    """直接在主人电脑上跑的，不给「以后都允许」。"""
-    return ("once", "thread") if place == "host" else tuple(SCOPES)
 
 
 def when(stamp: str) -> dt.datetime:

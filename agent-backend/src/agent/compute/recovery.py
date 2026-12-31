@@ -2,7 +2,7 @@
 
 机器和文件分开放，所以机器没了不等于活白干了：先重新起一台、挂回同一份文件，再对照这一轮动手前记的那一版
 （file_points），把「已经存好的文件」交给模型，让它接着做，不从头来。命令本身绝不自动重跑：不知道它跑到了哪一步。
-只有文件在常开存储里的两端（HatchOS VM、E2B）做得到；Sprites 和本地电脑的文件在它们自己的盘上，照实说。
+三端的文件都在常开的存储里；只有复制出来的那台，文件在它自己盘上，照实说。
 """
 import logging
 import time
@@ -16,7 +16,7 @@ SHOW = 20
 LOST, REPLACED = "lost", "replaced"   # provider 在结果里报的：跑到一半没了；上次那台没了，这条是在新的一台里跑的
 # 每一处存储里的路径 → 机器里看到的路径；都不是的（系统自己记账用的）不给人看
 _SEEN_AS = {"sandbox": (("workspace/", "/workspace/"), ("skills/", "/skills/")),
-            "microvm": ((".hatch-skills/", "/skills/"), (".hatch", None), ("", "/workspace/"))}
+            **dict.fromkeys(("microvm", "cloud"), ((".hatch-skills/", "/skills/"), (".hatch", None), ("", "/workspace/")))}
 
 
 def _path_in_machine(area: str, path: str) -> str | None:

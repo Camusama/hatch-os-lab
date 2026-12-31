@@ -12,7 +12,6 @@ from agent.policy import approval, card_rules
 
 _log = logging.getLogger(__name__)
 ASK_REASON = "当前审批等级 ask：该动作需主人批准"
-HOST_REASON = "这条命令会直接在你的 Mac 上跑，不在沙箱里，所以不管什么等级都要你先批准"
 
 
 def _level_in(c, tid: str, sub_id: str) -> str:
@@ -77,12 +76,11 @@ def remember_approval(sha: str, action: str, content: str, scope: str) -> int | 
         return None
 
 
-def _approves(answer, sha: str, effect: str) -> bool:
-    """这个答复批的是不是眼前这一条。带了核对码就必须对得上：弹卡之后内容可能变了（比如换了算力端）。
-    在主人电脑上跑的，必须带核对码。"""
+def _approves(answer, sha: str) -> bool:
+    """这个答复批的是不是眼前这一条。带了核对码就必须对得上：弹卡之后内容可能变了（比如换了算力端）。"""
     if not isinstance(answer, dict) or answer.get("decision") != "approve":
         return False
-    return answer.get("hash", None if effect == "host" else sha) == sha
+    return answer.get("hash", sha) == sha
 
 
 def _ask_owner(action: str, content: str, sha: str, facts: dict) -> tuple[str, str]:
@@ -90,15 +88,15 @@ def _ask_owner(action: str, content: str, sha: str, facts: dict) -> tuple[str, s
     主人点了之后从头重跑，interrupt 直接返回他的决定。"""
     from langgraph.types import interrupt
     place = card_rules.place_of(content)
-    scopes = card_rules.scopes_for(place)
+    scopes = tuple(card_rules.SCOPES)
     try:
         answer = interrupt({"type": "approval_request", "action": action,
                             "content": content, "hash": sha, **approval_cards.facts(place, scopes), "timeout_s": card_rules.timeout_of(content),
-                            "reason": HOST_REASON if facts["effect"] == "host" else ASK_REASON})
+                            "reason": ASK_REASON})
     except BaseException:
         runctx.record_event("tool_gated", verdict="ask", **facts)
         raise
-    if not _approves(answer, sha, facts["effect"]):
+    if not _approves(answer, sha):
         return "deny", "owner_denied"
     scope = card_rules.chosen_scope(answer)
     facts["scope"] = scope = scope if scope in scopes else "once"   # 没给的范围不认，只当作一次
@@ -132,7 +130,7 @@ def exec_gate(action: str, content: str, effect: str = "external") -> str | None
     facts = {"action": action, "level": level, "effect": effect}
     if where := re.match(r"\[env=([^\]\s]+)", content):
         facts["env"] = where[1]
-    if level == "ask" or effect == "host":
+    if level == "ask":
         facts["hash"] = sha[:16]
     if verdict == "ask":
         verdict, reason = _ask_owner(action, content, sha, facts)

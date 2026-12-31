@@ -90,6 +90,8 @@ class VMProvider:
         return base64.b64decode("".join(parts))
 
     # ---- 检查点 ----
+    _CKPT = re.compile(r"[0-9]{13}-[0-9a-f]{6}")   # 文件服务给的留底编号
+
     def files_apart(self, cell: str) -> bool:
         """文件不在机器里、在常开的存储服务那边：看和改都不用叫醒它，恢复前要让它先睡下。"""
         return False

@@ -6,7 +6,7 @@ import type { RecentActions } from "./compute-switch";
 
 /** 一层一行：名字、说明图标、状态灯、状态；右边可以放按钮 */
 export function Row({ id, info, name, state, dot, label, hint, children }: {
-  id: "machine" | "vm" | "fs" | "host" | "work" | CloudEnd;
+  id: "machine" | "vm" | "fs" | "work" | CloudEnd;
   /** 有说明弹窗的才给 */
   info?: InfoId;
   name: string;

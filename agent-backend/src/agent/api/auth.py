@@ -4,13 +4,12 @@ langgraph.json 的 http.app 指向 server.py 的 app（= api/hub.py 的接口套
 最外层，所以 /hub/*、/threads、/runs、/docs、/info 等全部端点都先过这里；业务代码不改。
 只放行 GET /ok（存活探测，只回 {"ok":true}）和 CORS 预检（OPTIONS，不执行任何处理函数）。
 
-三种身份：
+两种身份：
   Authorization: Bearer <Supabase JWT>  用户。验签（项目公钥 JWKS）、验 iss/aud/exp，
       再查邮箱白名单和主人 UID，通过后把 UID 放进 db.current_uid，数据层据此走 RLS。
   Authorization: Internal <令牌>        本栈自己的进程互调（派子对话、补登记线程、语音慢脑），
       不带 UID，数据层按后台身份执行。令牌只在 .env 里，
       由 lg_client.py 显式带上；别处发出的请求不会带。
-  Authorization: Connector <口令>       用户 Mac 上的连接器，只进得了 /link/*，进不了别的；/link/pair 只认请求里的一次性配对码。
 
 配置缺失一律拒绝，不回落成放行；登录公钥拉不到也拒绝，但回 503 而不是「令牌无效」。凭证验完就从请求头里摘掉，不进 run 配置、检查点和日志。
 """
@@ -26,11 +25,9 @@ import os
 import jwt
 
 from agent.common import db
-from agent.connector import links
 
 _log = logging.getLogger(__name__)
 OPEN_PATHS = {"/ok"}
-PAIR_PATH = "/link/pair"   # 还没有口令，凭一次性配对码；links.pair 自己验
 
 
 class Denied(Exception):
@@ -90,12 +87,6 @@ class AuthMiddleware:
                       if k == b"authorization"), "")
         scheme, _, token = given.partition(" ")
         scheme, token = scheme.lower(), token.strip()
-        if scope["path"].startswith("/link/"):   # 连接器专用：别的身份进不来，它也去不了别处
-            if scope["path"] != PAIR_PATH:
-                scope["link_node"] = await asyncio.to_thread(links.identify, token) if scheme == "connector" and token else None
-                if not scope["link_node"]:
-                    raise Denied(401, "unknown_connector")
-            return None
         if scheme == "internal" and _is_internal(token):
             return None
         if scheme == "bearer" and token:

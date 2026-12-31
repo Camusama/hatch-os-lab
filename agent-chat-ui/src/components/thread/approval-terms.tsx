@@ -5,7 +5,7 @@ export type ApprovalScope = "once" | "thread" | "always";
 
 /** 卡上除了「做什么」以外的几项，全由后端给（agent/policy/approval_cards.py）；改版前弹的旧卡没有。 */
 export type ApprovalTerms = {
-  where?: "sandbox" | "host" | "cloud" | "microvm" | null;
+  where?: "sandbox" | "cloud" | "microvm" | null;
   /** 命令最多跑几秒；不是跑命令的没有 */
   timeout_s?: number | null;
   origin?: { kind: "conversation" | "task"; title?: string };

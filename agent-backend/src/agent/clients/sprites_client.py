@@ -5,6 +5,7 @@
 """
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -104,3 +105,32 @@ def stream(method: str, path: str, body=None, timeout: float = 30):
 
 def sprite(name: str, tail: str = "") -> str:
     return f"/sprites/{urllib.parse.quote(name, safe='')}{tail}"
+
+
+def same_rules(have, want) -> bool:
+    """平台可能补上空字段，只比有值的；多一条少一条都不算同一份。"""
+    def norm(rules):
+        return sorted(json.dumps({k: v for k, v in r.items() if v}, sort_keys=True) for r in rules or [])
+    return norm(have) == norm(want)
+
+
+def drain(events, *want: str) -> dict | None:
+    """把一个操作的进度流读完，返回最后一条（或指定类型里的那条）。报错在 stream 里就抛了。"""
+    last = None
+    for event in events:
+        if not want or event.get("type") in want:
+            last = event
+    if want and last is None:
+        raise RuntimeError("Sprites 没有说完就断了，结果不明")
+    return last
+
+
+def checkpoint(name: str, comment: str) -> str:
+    """留一个检查点：整块盘。→ 它的编号。"""
+    made = ""
+    for event in stream("POST", sprite(name, "/checkpoint"), {"comment": comment.encode()[:500].decode(errors="ignore")}, timeout=180):
+        found = re.search(r"ID:\s*(\S+)", str(event.get("data", "")))
+        made = found[1] if found else made
+    if not made:
+        raise RuntimeError("Sprites 没有说留底的编号，不能确定留成了，先列一下看看")
+    return made
