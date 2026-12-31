@@ -48,3 +48,4 @@ Atlas Han（MiniMax）2026-12-29 的帖子 <https://x.com/atlashan01/status/2137
 ## 五、测试
 
 `agent-backend/tests/compute_tests.py`、`cloud_tests.py`、`microvm_tests.py`（离线）、`db_tests.py` 的「算力端」一段（真库）；界面上是电池 B23、B25、B28。
+三种机器同一套真机检查：`agent-backend/.venv/bin/python tools/machine_check.py`，约一分钟。改了任何一家的实现都要跑；会让机器睡一次、留底再退回，别在有任务跑着时用。

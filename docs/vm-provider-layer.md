@@ -36,6 +36,6 @@ E2B 和 Sprites 共用 `rented.py`：挂 R2、命令跑完等改动存好才算�
 
 1. 在 `integrations/` 下建一个文件夹，实现 `provider.py`；租来的机器继承 `RentedVM`，只写怎么连、怎么跑一条、怎么放一个文件。
 2. 在 `agent/compute/providers.py` 登记端名。
-3. 跑真机测试（见 [compute-switch.md](compute-switch.md)）。
+3. 跑真机检查 `tools/machine_check.py`，三种机器同一套用例（见 [compute-switch.md](compute-switch.md)）。
 
 HatchOS VM 也可以装在远端 VPS 上：`VM_BACKEND=vps`，见 [vps-deploy.md](vps-deploy.md)。
