@@ -168,27 +168,31 @@ services:
     cap_drop: [ALL]
     tmpfs: [/tmp, /mail]
 
-  sandbox:
+  tools:   # 只读工具盘，不是一个会跑的服务；写在这里是为了 docker compose build 一起造出来
+    profiles: [build-only]
+    build: ./services/tools
+    image: hatchos/tools:1.0
+
+  sandbox:   # 执行间：镜像只读 + 自己的可写层 + 只读工具盘 + 从外面挂来的文件夹（docs/muse-in-hatchos.md）
     build: ./services/sandbox
-    image: hatchos/sandbox:1.0
+    image: hatchos/sandbox:2.0
     restart: unless-stopped
     container_name: hatch-sandbox
     environment:
-      PYTHONPATH: /opt/pylibs
       HF_HOME: /workspace/.hfcache
-      HTTP_PROXY: http://egress-gate:3128
-      HTTPS_PROXY: http://egress-gate:3128
-      http_proxy: http://egress-gate:3128
-      https_proxy: http://egress-gate:3128
-      NO_PROXY: hatch-sentinel,sentinel,localhost,127.0.0.1
-    read_only: true
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:exec,mode=1777", "/var/tmp:exec,mode=1777"]   # 在内存里，睡下就清空
     cap_drop: [ALL]
-    mem_limit: 512m
-    cpus: 1.0
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID, KILL, SETGID, SETUID]   # 装软件要的，别的都不给
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
+    cpus: 1.5
+    pids_limit: 512
+    dns: [198.18.0.2]   # 出口门。解析到的都是它自己的地址，见 services/egressgate/names.py
     volumes:
       - sandbox_ws:/workspace
       - sandbox_skills:/skills
+      - cell_cache:/var/cache/hatch   # 下载过的安装包：换一台时不用重新下
+      - {type: image, source: "hatchos/tools:1.0", target: /opt/tools}
     networks: [sandboxzone]
 
   edge:
@@ -231,7 +235,11 @@ services:
     image: hatchos/egressgate:1.0
     restart: unless-stopped
     container_name: hatch-egress
-    networks: [sandboxzone, wan]
+    environment:
+      EGRESS_IP: 198.18.0.2
+    networks:
+      sandboxzone: {ipv4_address: 198.18.0.2}
+      wan: {}
 
 networks:
   trusted: {}    # runtime / authd / loginagent / sentinel / edge：可信区内部网
@@ -239,7 +247,9 @@ networks:
   peerzone2: {internal: true}  # alice / sentinel / edge
   peerzone3: {internal: true}  # carol（测试同伴）/ sentinel / edge
   hostzone: {}   # hostsvc / sentinel：host services 只对 sentinel 开门
-  sandboxzone: {internal: true}   # sandbox / sentinel / egress-gate：沙箱出网只能经出口门（白名单+IP 检查）
+  sandboxzone:      # sandbox / sentinel / egress-gate：沙箱出网只能经出口门（白名单+IP 检查）
+    internal: true
+    ipam: {config: [{subnet: 198.18.0.0/24, ip_range: 198.18.0.128/25}]}   # 保留段；前一半留给出口门的固定地址
   wan: {}        # 只有出口门接这张网，替沙箱区连外网
 
 volumes:
@@ -254,6 +264,7 @@ volumes:
   sandbox_ws: {}       # sandbox 的工作区（任务产物）
   sandbox_skills: {}       # 技能库（存好的脚本，拿出来在 sandbox 里跑）
   checkpoints_data: {}   # sandbox 检查点（/workspace + /skills 的 tar 快照）
+  cell_cache: {}         # 执行间下载过的安装包
   sandbox_versions: {}   # 上面两卷的历史版本
   home_versions: {}      # 家目录的历史版本
   home_checkpoints: {}   # 家目录检查点（/export/home 的 tar 快照）

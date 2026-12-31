@@ -53,7 +53,7 @@ check(f"函数不超过 {MAX_FUNCTION_LINES} 行",
 check(f"嵌套不超过 {MAX_NESTING} 层", [name for name, n in functions if nesting(n) > MAX_NESTING], [])
 
 # ---- 2 每个镜像都带全了自己 import 的本地文件，没有用不到的
-for service in sorted(p for p in SERVICES.iterdir() if p.is_dir()):
+for service in sorted(p for p in SERVICES.iterdir() if p.is_dir() and any(p.glob("*.py"))):   # 工具盘没有代码
     local = {f.stem for f in service.glob("*.py")}
     imported = {alias.name for f in service.glob("*.py") for n in ast.walk(sources[f])
                 if isinstance(n, ast.Import) for alias in n.names}

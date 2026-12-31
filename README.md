@@ -80,7 +80,7 @@
 | 14 | 存储三隔间 | 10 个 Docker 卷分工：home_data / pg_data / authd_secrets / state_data / bob_share / alice_share / bob_mail / alice_mail / 家目录和沙箱的文件（2026-12-30 起都在 R2，见 [docs/storage-layer.md](docs/storage-layer.md)） | ● | 凭据卷只有 authd 挂载；状态卷在盒子外；家目录卷跨容器重建保留 |
 | 15 | 外置账本 + 换机续跑 | 宿主机 `teaching-orchestrator/orchestrator.py`（账本 `teaching-orchestrator/state.json`）+ LangGraph SQLite checkpointer | ● | M2 换代演练实测：先拆掉整套「VM」，编排层 6 次等待重试后恢复，3/3 载荷恰好送达一次；已知边界：杀掉瞬间正飞行的那一发（SendUnknown）未在真容器上构造出来，代码路径在，靠假故障测试覆盖 |
 | — | 审批卡（用户在主聊天里批） | LangGraph `interrupt` + edge `/human-decision` + 主 agent 令牌 | ● | M1 四用例实测：普通消息直达、敏感消息触发审批卡、批准才送达、拒绝不送达 |
-| — | Sandbox（agent 的执行场地） | `hatch-sandbox` 容器（M6） | ● | 唯一邻居是 sentinel；只读根 + tmpfs、cap_drop ALL、512MB/1CPU；持久 shell 会话、技能存取、文件区；每次执行过 sentinel 审计；主 agent 经 `sandbox_exec` 工具调用。结论：不需要接 E2B 云——它的核心（隔离执行+会话+技能）本地已等价实现，它多出的 Firecracker/快照/云规模正是本工程已声明的简化项 |
+| — | Sandbox（agent 的执行场地） | `hatch-sandbox` 容器（M6） | ● | 邻居只有 sentinel 和出口门；镜像只读、可写层用完就换、/tmp 在内存、工具盘只读，只留装软件要的权限；持久 shell 会话、技能存取、文件区；每次执行过 sentinel 审计；主 agent 经 `sandbox_exec` 工具调用。结论：不需要接 E2B 云——它的核心（隔离执行+会话+技能）本地已等价实现，它多出的 Firecracker/快照/云规模正是本工程已声明的简化项 |
 | — | host services（推理/安全桩） | `hatch-hostsvc` 容器 | ◐ | 只对 sentinel 开门；推理是桩（真模型在编排层经 magpie 接入），安全检查是真的小模型（经 magpie，没有结论就扣下） |
 | — | postgres（系统状态） | `hatch-postgres` 容器 + 独立卷 `pg_data`（M7 进栈）：连接/授权/规则/消息四张表 | ● | 数据真在 postgres 里、独立卷持久、换机演练中被恢复核对读回；这个容器现在只用于离线播种和演练，系统状态的权威是托管 PG，sentinel 的策略与批文都读那里；sentinel 审计仍在 state 卷 |
 

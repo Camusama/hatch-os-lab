@@ -37,7 +37,7 @@ NOT_MOUNTED = "hatch: workspace is not mounted"
 GUARD = "mountpoint -q /workspace || { echo '" + NOT_MOUNTED + "' >&2; exit 97; }; cd /workspace && exec "
 # 与 services/egressgate/app.py 的默认白名单同一份，测试守着
 EGRESS_ALLOW = ("wttr.in,api.frankfurter.app,api.frankfurter.dev,huggingface.co,*.huggingface.co,"
-                "pypi.org,files.pythonhosted.org")
+                "pypi.org,files.pythonhosted.org,deb.debian.org,registry.npmjs.org")
 
 
 def plain(exc: Exception) -> str:

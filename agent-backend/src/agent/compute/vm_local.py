@@ -251,7 +251,8 @@ class LocalProvider(VMProvider):
         svc = cfg["services"]["sandbox"]
         unknown = {k for k, v in svc.items() if v} - {
             "build", "image", "container_name", "networks", "volumes", "environment",
-            "depends_on", "restart", "read_only", "tmpfs", "cap_drop", "mem_limit", "cpus"}
+            "depends_on", "restart", "read_only", "tmpfs", "cap_drop", "cap_add", "security_opt", "dns",
+            "mem_limit", "cpus", "pids_limit"}
         if unknown:
             raise RuntimeError(f"compose 的 sandbox 定义有 fork 还不支持的字段：{sorted(unknown)}")
         args = ["run", "-d", "--name", f"hatch-sandbox-{hexid}",
@@ -261,13 +262,17 @@ class LocalProvider(VMProvider):
                 "-v", f"{ws}:/workspace", "-v", f"{skills}:/skills"]
         for k, v in (svc.get("environment") or {}).items():
             args += ["-e", f"{k}={v}"]
-        for t in svc.get("tmpfs") or []:
-            args += ["--tmpfs", t]
-        for c in svc.get("cap_drop") or []:
-            args += ["--cap-drop", c]
+        for v in svc["volumes"]:   # 工具盘是只读镜像，跟着带上；工作文件夹和技能是上面那两份自己的，别的（安装包缓存）不带
+            if v["type"] == "image":
+                args += ["--mount", f"type=image,source={v['source']},target={v['target']}"]
+        for key, flag in (("tmpfs", "--tmpfs"), ("cap_drop", "--cap-drop"), ("cap_add", "--cap-add"),
+                          ("security_opt", "--security-opt"), ("dns", "--dns")):
+            for value in svc.get(key) or []:
+                args += [flag, value]
         if svc.get("read_only"):
             args.append("--read-only")
-        for key, flag in (("restart", "--restart"), ("mem_limit", "--memory"), ("cpus", "--cpus")):
+        for key, flag in (("restart", "--restart"), ("mem_limit", "--memory"), ("cpus", "--cpus"),
+                          ("pids_limit", "--pids-limit")):
             if svc.get(key):
                 args += [flag, str(svc[key])]
         return args + [svc["image"]]

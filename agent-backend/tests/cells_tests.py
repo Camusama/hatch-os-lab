@@ -235,7 +235,7 @@ def _c(name, up=True, **kw):
 
 
 _cs = {"peer-bob": _c("peer-bob"), "new-thing": _c("new-thing"), "sentinel": _c("sentinel"),
-       "sandbox": _c("sandbox", up=False, env={"HTTP_PROXY": "http://egress-gate:3128"}),
+       "sandbox": _c("sandbox", up=False),
        "egress-gate": _c("egress"), "runtime-cell": _c("runtime", up=False),
        "edge": _c("edge", ports=[{"host_ip": "127.0.0.1", "host_port": 17088, "container_port": 8006}])}
 _saved = (arch_info.containers, arch_info.edge_client, arch_info._ends, arch_info._port_of)

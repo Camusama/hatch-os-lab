@@ -8,8 +8,10 @@
 - 技能（skill）是存在持久存储里的脚本，拿出来就能在沙箱里跑
 - 每次执行都被外面的 sentinel 审计（请求只能从 sentinel 进来）
 
-教学简化，如实标注：隔离用容器（独立网络、只读根、cap 全丢、限内存/CPU），
-不是 Firecracker microVM；没有模板快照与 pause/resume。
+对应 Muse 的 runtime cell：镜像只读，命令写的进可写层；工具盘 /opt/tools 只读；/tmp 在内存里；
+装过的软件记账、换机器后装回来（software.py）；上网只有出口门一条路，改环境变量绕不过去。
+差别如实标注：这里是 Docker 容器（独立网络、只留装软件要的几项权限、限内存/CPU），不是 systemd-nspawn，
+里面的 root 没有再映射成普通账号。
 /workspace 和 /skills 是从常开的存储服务挂过来的，沙箱停掉就放掉；留底、历史版本也归
 那边管（services/fileserver/sandboxapi.py），所以沙箱睡着也能看、能改、能恢复。
 本服务只在 sandboxzone 网络里：谁想执行命令，都要先过 sentinel 的
@@ -21,10 +23,12 @@ scope 与审计（见 sentinel 的 /call 转发）。fork 出来的沙箱也在�
 import os
 import re
 import socket
+import subprocess
 import time
 from http.server import ThreadingHTTPServer
 
 import runner
+import software
 from httpjson import JsonHandler
 
 SKILLS_DIR = "/skills"
@@ -75,7 +79,8 @@ class Handler(JsonHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            self.send_json(200, {"service": "sandbox", "ok": True, "sessions": runner.alive_sessions()})
+            self.send_json(200, {"service": "sandbox", "ok": True, "sessions": runner.alive_sessions(),
+                                 "software": software.describe()})
         elif self.path == "/skills":
             self.send_json(200, {"skills": list_skills()})
         elif self.path == "/journal" or self.path.startswith("/journal?"):
@@ -91,10 +96,12 @@ class Handler(JsonHandler):
 
     def do_POST(self):
         data = self.read_json()
+        if self.path in ("/exec", "/skills/run"):
+            software.wait_checked()
         if self.path == "/exec":
             result = runner.run_command(data.get("cmd", ""), data.get("session"),
                                         data.get("timeout", runner.DEFAULT_TIMEOUT_S))
-            self.send_json(200, runner.clip(result))
+            self._send_result(data.get("cmd", ""), result)
         elif self.path == "/skills":
             self._save_skill(data)
         elif self.path == "/skills/run":
@@ -140,12 +147,21 @@ class Handler(JsonHandler):
         result = runner.run_command(f"{interpreter} {path} {args}", data.get("session"),
                                     data.get("timeout", runner.DEFAULT_TIMEOUT_S),
                                     label=f"skill:{name} {args}".strip())
-        self.send_json(200, runner.clip(result))
+        self._send_result(f"{name} {args}", result)
+
+    def _send_result(self, cmd, result):
+        try:
+            software.note(cmd)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:   # 命令已经跑完了，记账失败不能算它失败
+            print(f"[software] 没记上：{exc}", flush=True)
+        clipped = runner.clip(result)
+        self.send_json(200, {**clipped, "output": clipped["output"] + software.remark()})
 
 
 if __name__ == "__main__":
     os.makedirs(runner.WORKSPACE, exist_ok=True)
     os.makedirs(SKILLS_DIR, exist_ok=True)
+    software.start()
     print("sandbox up", flush=True)
     try:
         ThreadingHTTPServer(("0.0.0.0", 8009), Handler).serve_forever()

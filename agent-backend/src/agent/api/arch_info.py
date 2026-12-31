@@ -142,11 +142,9 @@ def vm_info() -> dict:
     ports = [{"label": "命令入口", "value": _mapped(edge_port, front)},
              {"label": f"{box['name']} 的端口", "value": f"容器内 {port}（{now}）"},
              {"label": f"{box['name']} 对外", "value": "、".join(map(_mapped, box["ports"])) or "没有映射宿主机端口"}]
-    name, gate = box["name"], None
-    proxy = urllib.parse.urlparse(box["env"].get("HTTP_PROXY", ""))
-    if proxy.hostname in cs:
-        gate = cs[proxy.hostname]
-        ports.append({"label": "上网出口", "value": f"{gate['name']} 容器内 {proxy.port}"})
+    name, gate = box["name"], cs.get("egress-gate")
+    if gate:
+        ports.append({"label": "上网出口", "value": f"{gate['name']}，网页的 80 和 443，别的端口不通"})
     direct = ["你说的话先到后端，由它判断要做什么。大多数事不用计算：",
               "只聊天：后端直接回答。",
               "读写、改文件：后端直接找文件服务，不会叫醒沙箱。",
