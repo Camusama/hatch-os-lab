@@ -4,7 +4,6 @@ import logging
 from agent.common import lg_store, loop_events
 from agent.threads.conversations import kept_threads, purge_threads
 
-
 _log = logging.getLogger(__name__)
 LIVE = "(select thread_id from conversations)"   # 现存的对话
 ACTIVE_WINDOW = "10 minutes"                     # 刚有动静的线程可能是进行中的，不碰

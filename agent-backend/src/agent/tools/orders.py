@@ -3,8 +3,8 @@ import urllib.error
 
 from langchain_core.tools import tool
 
-from agent.clients import loginagent_client
 from agent.tools import spec
+from integrations.hatchos import loginagent_client
 
 
 @tool

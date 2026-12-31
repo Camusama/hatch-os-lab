@@ -17,16 +17,17 @@
 import json
 import logging
 import pathlib
+import re
 import time
 import urllib.parse
 import uuid
 
-from agent.compute.r2_mount import FLUSH_S, R2Mount
-from agent.compute.vm_base import VMProvider
-from agent.storage import files_client
+from integrations.provider import VMProvider
+from integrations.r2 import files_client
+from integrations.r2.r2_mount import FLUSH_S, R2Mount
 
 _log = logging.getLogger(__name__)
-_FS_TOOL = pathlib.Path(__file__).resolve().parents[4] / "services/r2mount/hatch_fs.py"
+_FS_TOOL = pathlib.Path(__file__).resolve().parents[3] / "services/r2mount/hatch_fs.py"
 _FS_PATH = "/usr/local/sbin/hatch-fs"
 _RUN = "/run/hatch"         # 只有 root 进得去：临时凭证和 rclone 的控制口都在里面
 _DIR_CACHE_S = 30           # 目录列表缓存几秒。平时靠 refresh 看到外面的改动，这是兜底；调短了 git 这类要翻很多文件夹的会很慢
@@ -45,7 +46,7 @@ def plain(exc: Exception) -> str:
     return (str(exc).strip() or type(exc).__name__).splitlines()[0][:200]
 
 
-class RentedProvider(VMProvider):
+class RentedVM(VMProvider):
     AREA = ""    # 文件在哪一处（files_client.AREAS 的名字）
     USER = ""    # 机器里跑命令的账号
 
@@ -134,9 +135,14 @@ class RentedProvider(VMProvider):
         return {**r, "replaced": True} if replaced else r
 
     # -- 脚本型技能：也在用户目录里，看和存不用开机 --
+    SKILLS_DIR = ".hatch-skills"
+    _SKILL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+
+    def _check_skill_name(self, name: str) -> None:
+        if not self._SKILL_NAME.fullmatch(name):
+            raise ValueError("bad skill name")
+
     def skills(self, cell: str) -> list[dict]:
-        if not self.files_apart(cell):
-            return super().skills(cell)
         try:
             items = self.area.list_dir(self.SKILLS_DIR)["items"]
         except files_client.FilesError as exc:
@@ -146,11 +152,19 @@ class RentedProvider(VMProvider):
         return [{"name": i["name"], "bytes": i["size"]} for i in items if i["type"] == "file"]
 
     def save_skill(self, cell: str, name: str, content: str) -> dict:
-        if not self.files_apart(cell):
-            return super().save_skill(cell, name, content)
         self._check_skill_name(name)
         self.area.write(f"{self.SKILLS_DIR}/{name}", content)
         return {"saved": name}
+
+    def run_skill(self, cell: str, name: str, args: str = "", timeout: int = 15) -> dict:
+        self._check_skill_name(name)
+        have = {s["name"] for s in self.skills(cell)}
+        name = name if name in have else name + ".py"
+        if name not in have:
+            return {"error": f"no such skill: {name}"}
+        run = "python3 -P" if name.endswith(".py") else "sh"
+        # args 按 shell 参数串解释，和 HatchOS VM 一样：能调技能的人本来就能直接跑命令
+        return self.exec(cell, f"{run} ~/{self.SKILLS_DIR}/{name} {args}", timeout=timeout)
 
     # -- 留底：和文件在一起，不用开机 --
     def files_apart(self, cell: str) -> bool:

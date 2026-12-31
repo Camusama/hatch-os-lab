@@ -9,10 +9,10 @@ import time
 import urllib.error
 import uuid
 
-from agent.clients import lg_client
 from agent.common import db, runctx
 from agent.subagents import dispatch, mailbox
 from agent.threads import conversations
+from integrations import lg_client
 
 _log = logging.getLogger(__name__)
 

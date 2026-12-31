@@ -18,9 +18,9 @@ import logging
 import re
 import time
 
-from agent.clients import lg_client
 from agent.common import db
 from agent.policy import card_rules
+from integrations import lg_client
 
 _log = logging.getLogger(__name__)
 RUNS = re.compile(r"/threads/([^/]+)/runs(?:/stream|/wait)?/?")

@@ -3,7 +3,7 @@ import json
 import os
 import urllib.request
 
-from agent.clients import platform_client
+from integrations.hatchos import platform_client
 
 URL = os.environ.get("LOGINAGENT_URL", "http://localhost:18082")
 

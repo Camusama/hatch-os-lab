@@ -10,7 +10,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 
-from agent.clients import lg_client
+from integrations import lg_client
 
 
 class Scripted(GenericFakeChatModel):

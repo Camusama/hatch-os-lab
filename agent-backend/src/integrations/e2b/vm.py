@@ -1,4 +1,4 @@
-"""E2B provider：微型虚拟机，经官方 SDK 用。文件在 R2，挂载、留底都在 vm_rented.py，这里只有 E2B 特有的。
+"""E2B：微型虚拟机，经官方 SDK 用。文件在 R2，挂载、留底都在 rented.py，这里只有 E2B 特有的。
 
 - 机器随时可以没有：闲置就停（E2B 的 pause），被删了下一条命令再建一台。装过的包跟着机器走，会没；文件不会。
 - 出网：和另外几端同一份白名单，再加 R2；由平台在机器外面执行。不放行任何 DNS 服务器，名字写在 /etc/hosts。
@@ -8,7 +8,7 @@ import os
 import shlex
 import time
 
-from agent.compute.vm_rented import EGRESS_ALLOW, GUARD, RentedProvider, plain
+from integrations.rented import EGRESS_ALLOW, GUARD, RentedVM, plain
 
 _log = logging.getLogger(__name__)
 TEMPLATE = "hatch-sandbox"  # services/microvm/build_template.py 建的，挂载要用的工具已经装在里面
@@ -22,7 +22,7 @@ _ANY_IP = "1.1.1.1"         # 平台按名字转发，填哪个公网地址都�
 
 
 def _e2b():
-    import e2b   # 没配 key 的部署不用装载它
+    import e2b  # 没配 key 的部署不用装载它
     return e2b
 
 
@@ -43,7 +43,7 @@ class _Kept:
         self.text += part[:max(room, 0)]
 
 
-class MicrovmProvider(RentedProvider):
+class E2BVM(RentedVM):
     """只有一台主机器，cell 名 "sandbox"。凭 metadata 认它，不记编号。"""
 
     name = "e2b"
@@ -54,9 +54,6 @@ class MicrovmProvider(RentedProvider):
         super().__init__()
         self._label = os.environ.get("E2B_SANDBOX_LABEL", "main")
         self._main = ""
-
-    def manages(self, cell: str) -> bool:
-        return cell == "sandbox"
 
     @staticmethod
     def _key() -> dict:
@@ -195,9 +192,6 @@ class MicrovmProvider(RentedProvider):
         except Exception as exc:
             return plain(exc)
         return None
-
-    def list_cells(self) -> list[str]:
-        return [s.sandbox_id for s in self._found()]
 
     # -- 命令 --
     def _command(self, box, cmd: str, timeout: int) -> dict:

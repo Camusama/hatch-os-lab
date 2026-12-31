@@ -3,7 +3,7 @@ import json
 import os
 import urllib.request
 
-from agent.clients import edge_client, platform_client
+from integrations.hatchos import edge_client, platform_client
 
 DEFAULT_URL = "http://localhost:19090"
 

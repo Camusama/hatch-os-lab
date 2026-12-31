@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """云端（Sprites）的离线测试：假的云端接口按官方 OpenAPI（2026-12-01）的事件格式应答，命令在临时文件夹里真跑。
     cd agent-backend && env -i HOME=$HOME PATH=/usr/bin:/bin .venv/bin/python tests/cloud_tests.py
-测不到的：真机器的睡醒、出网规则真的拦不拦。那些在真账号上用 tools/vm_provider_drill.py 验。"""
+测不到的：真机器的睡醒、出网规则真的拦不拦。那些在真账号上验。"""
 import functools
 import http.server
 import io
@@ -22,10 +22,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "agent-backend" / "src"))
 TMP = pathlib.Path(tempfile.mkdtemp()).resolve()
 os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://secret@127.0.0.1:9/x", SPRITES_TOKEN="")
-from agent.clients import sprites_client
-from agent.compute import computes, forks, vm_sprites, vmops, vmprovider  # noqa: E402
+from integrations.sprites import sprites_client
+from agent.compute import computes, forks, providers, vmops
+from integrations.sprites import shell, vm  # noqa: E402
 from agent.policy import approval, card_rules  # noqa: E402
-from agent.storage import files_client  # noqa: E402
+from integrations.r2 import files_client  # noqa: E402
 
 BAD = 0
 
@@ -50,7 +51,7 @@ boxes, calls, faults = {}, [], {}
 for tool in ("chown", "mountpoint"):
     (TMP / "bin" / tool).write_text("#!/bin/sh\nexit 0\n")
     (TMP / "bin" / tool).chmod(0o755)
-vm_sprites.WORKDIR = "/@w"
+shell.WORKDIR = "/@w"
 
 
 class Files:
@@ -202,8 +203,8 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 sprites_client.API = f"http://127.0.0.1:{server.server_port}/v1"
 
 # ---- 1 没配好
-P = vm_sprites.SpritesProvider()
-vmprovider._sprites = P
+P = vm.SpritesVM()
+providers.sprites = lambda: P
 check("没填令牌：未配置", P.missing(), "未配置：还没有填 Sprites 的访问令牌")
 check("没填令牌：执行层不跑，也不落到别的端", "未配置" in vmops.execute("cloud", "ls", None)["error"])
 os.environ["SPRITES_TOKEN"] = "wrong-secret"
@@ -221,14 +222,14 @@ check("命令真跑，两路分开，退出码原样", (r["stdout"], r["stderr"]
 box = boxes["hatch-sbx-main"]
 ops = [(m, op) for m, _n, op, _b in calls]
 check("先上出网规则和花费上限，才第一次开机", (box["made"]["start"], ops.index(("POST", "policy/network")) < ops.index(("POST", "exec")), box["cap"]), (False, True, 500))
-check("装挂载工具时临时放行的下载源，装完收回；只多放行 R2", (guest["tools"], box["rules"]), (True, vm_sprites.egress_rules("acct.r2.example")))
+check("装挂载工具时临时放行的下载源，装完收回；只多放行 R2", (guest["tools"], box["rules"]), (True, vm.egress_rules("acct.r2.example")))
 check("最后一条规则是全拒", box["rules"][-1], {"domain": "*", "action": "deny"})
 gate = re.search(r'"EGRESS_ALLOW",\s*((?:"[^"]*"\s*)+)\)', (ROOT / "services/egressgate/app.py").read_text())
-check("白名单和本机出口门同一份", "".join(re.findall(r'"([^"]*)"', gate[1])), vm_sprites.EGRESS_ALLOW)
+check("白名单和本机出口门同一份", "".join(re.findall(r'"([^"]*)"', gate[1])), vm.EGRESS_ALLOW)
 box["rules"] = []
 P._ready.clear()
 P.exec("sandbox", "true")
-check("规则被人撤了：跑命令前补回去", box["rules"], vm_sprites.egress_rules("acct.r2.example"))
+check("规则被人撤了：跑命令前补回去", box["rules"], vm.egress_rules("acct.r2.example"))
 P._ready.clear()
 faults["policy/network"] = (503, {"error": "down", "code": "control_plane_unavailable"})
 calls.clear()
@@ -245,10 +246,10 @@ check("输出太长：截断并写明", (len(r["stdout"]), r["truncated"]), (800
 check("超过单个参数上限的命令改走脚本文件", P.exec("sandbox", "echo start #" + "x" * 9000)["stdout"], "start\n")
 faults["exec"] = (200, {"type": "exec_status"}, {"type": "stdout", "data": "half"}, {"type": "error", "error": {"code": "exec_stream_lost", "message": "", "details": {}, "request_id": None}})
 calls.clear()
-r = P._run("hatch-sbx-main", ["true"], 5)
+r = shell.run("hatch-sbx-main", ["true"], 5)
 check("断线：说结果不明，不重跑", (r["exit"], "没有重跑" in r["error"], len(calls)), (None, True, 1))
 faults["exec"] = (403, {"error": {"code": "sprite_spend_limit_reached", "message": "x", "details": {}, "request_id": None}})
-check("到花费上限：照实说", "花费上限" in raises(lambda: P._run("hatch-sbx-main", ["true"], 5)))
+check("到花费上限：照实说", "花费上限" in raises(lambda: shell.run("hatch-sbx-main", ["true"], 5)))
 faults.clear()
 
 # ---- 3 睡与醒
@@ -298,7 +299,7 @@ def watched(method, path, *a, **k):
 
 
 sprites_client.stream = watched
-vmprovider._checked.clear()
+providers._checked.clear()
 check("让它睡：平台确认之前一直是正在休眠", (cells.sleep_cloud("cloud"), seen, arch_status._cloud(arch_status._records(), "cloud")),
       (None, [("suspend", "sprite_status", "going_to_sleep"), ("suspend", "sprite_stopped", "going_to_sleep")], "sleeping"))
 seen.clear()
@@ -355,26 +356,26 @@ check("恢复：内容回来，后建的没了", (back["restored"], P.exec("sand
 P.stop("sandbox")
 check("睡着时恢复：先叫醒再恢复", P.restore("sandbox", v["id"])["restored"], v["id"])
 P._ready.clear()
-runs, plain = [], P._run
+runs, plain = [], shell.run
 def flaky(*a, **k):
     runs.append(a[1])
     if len(runs) == 1:
         raise sprites_client.SpritesError(503, "sprite_unavailable", "")
     return plain(*a, **k)
-P._run = flaky
+shell.run = flaky
 check("刚建好回 503：只重试准备那一句，用户的命令只跑一次", (P.exec("sandbox", "echo once")["stdout"], sum("echo once" in str(r) for r in runs)), ("once\n", 1))
-P._run = plain
+shell.run = plain
 check("恢复不存在的编号：报错，不当成功", "no such checkpoint" in raises(lambda: P.restore("sandbox", "1798800099999-abcdef")))
 h = P.fork("sandbox", P.fork_handle("fork-12345678"))
 P.exec(h, "rm 清单")
 check("复制的那台删了，原来那台还在", (P.exec(h, "ls 清单")["exit"] != 0, P.exec("sandbox", "cat 清单")["stdout"]), (True, "牛奶 鸡蛋 面包"))
-check("复制的那台也有出网规则和花费上限", (boxes["hatch-sandbox-12345678"]["rules"], boxes["hatch-sandbox-12345678"]["cap"]), (vm_sprites.egress_rules(), 500))
+check("复制的那台也有出网规则和花费上限", (boxes["hatch-sandbox-12345678"]["rules"], boxes["hatch-sandbox-12345678"]["cap"]), (vm.egress_rules(), 500))
 check("刚复制出来是停着的，也算能用", "error" in P.probe(h), False)
 P.destroy_fork(h)
 check("删两次都算成功；没了就不会偷偷重建", (P.destroy(h), bool(raises(lambda: P.exec(h, "true"))), "hatch-sandbox-12345678" in boxes), (None, True, False))
 data = os.urandom(400_000)
-P.write_file("sandbox", "/@w/r.bin", data)
-check("二进制文件逐字节进出", P.read_file("sandbox", "/@w/r.bin") == data)
+shell.write_as_user("hatch-sbx-main", "/@w/r.bin", data)
+check("二进制文件逐字节写进去", (boxes["hatch-sbx-main"]["dir"] / "r.bin").read_bytes() == data)
 
 # ---- 6 审批与路由：云端的动作在云端做，批文和沙箱的不通用
 for action, body in (("vm_fork", {"name": "a", "checkpoint": "v1"}), ("sandbox_checkpoint_restore", {"checkpoint_id": "v1"}),
@@ -384,7 +385,7 @@ for action, body in (("vm_fork", {"name": "a", "checkpoint": "v1"}), ("sandbox_c
     check(f"{action}：沙箱的原文没变", vmops.content_of(action, body), approval.action_content(action, body))
 check("只有跑命令的卡写时限", [card_rules.timeout_of(vmops.content_of(*a, "cloud")) for a in (("sandbox_exec", {"cmd": "ls"}), ("vm_fork", {"name": "a"}))], [15, None])
 computes.current = lambda: "cloud"
-vmprovider._checked.clear()   # 前面没填令牌时查的那次不算数了
+providers._checked.clear()   # 前面没填令牌时查的那次不算数了
 check("留底、技能、复制定在云端", computes.pin_env(), {"env": "cloud"})
 check("复制前的预查按云端的编号格式", (forks.precheck("1798800000000-abcdef", "cloud"), "格式不对" in forks.precheck("v3", "cloud")), (None, True))
 computes._home_of = lambda env: "sandbox"

@@ -1,7 +1,7 @@
 """可插拔 agent 引擎：主对话的「模型 ↔ 工具」循环按接口隔离，配置切换，业务代码不动。
 
 分层（别和别的层搞混）：
-  - VM_BACKEND                 算力/沙箱层（vmprovider.py），不是本层；
+  - VM_BACKEND                 算力/沙箱层（providers.py），不是本层；
   - decide() 多供应商兜底链       决策模型层（decide.py），不是本层；
   - LLM_BASE_URL / LLM_MODEL      换端点换模型，引擎无关；
   - AGENT_ENGINE（本模块）         换「谁来跑循环」。

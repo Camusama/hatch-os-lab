@@ -9,9 +9,10 @@ from langchain_core.tools import InjectedToolArg, tool
 
 from agent.common import runctx
 from agent.compute import computes
-from agent.storage import file_points, files_client
-from agent.storage.files_client import Conflict, FilesError
+from agent.files import file_points
 from agent.tools import spec
+from integrations.r2 import files_client
+from integrations.r2.files_client import Conflict, FilesError
 
 Area = Annotated[str, InjectedToolArg]   # /workspace 在哪一处由 pin 定死，不给模型填
 ON_MACHINE = ("workspace", "skills")

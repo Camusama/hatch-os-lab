@@ -18,9 +18,9 @@ _dir = tempfile.mkdtemp(prefix="pl", dir="/tmp")   # unix 套接字的路径不�
 os.environ["PLATFORM_SOCK"] = f"{_dir}/s"
 from agent.api import arch_info, arch_status
 from agent.background import warden
-from agent.clients import docker_cli, edge_client, platform_client
+from integrations.hatchos import docker_cli, edge_client, platform_client
 from agent.compute import cells, machine
-from agent.storage import home_client  # noqa: E402
+from integrations.r2 import home_client  # noqa: E402
 
 BAD = 0
 
@@ -160,7 +160,7 @@ check("整台醒着、文件服务真坏了：照实说未连接", arch_status._
 home_client.request = real_request
 
 looked = []
-cells.vmprovider.provider_for = lambda c: type("P", (), {"is_up": lambda _s, _c: looked.append(c) or True})()
+cells.providers.hatchos = lambda: type("P", (), {"is_up": lambda _s, _c: looked.append(c) or True})()
 for state, want in (("asleep", "sleeping"), ("waking", "waking"), ("going_to_sleep", "going_to_sleep")):
     given(state)
     rec = {cells.VM: ("running", None, None, None, None, None)}
@@ -240,7 +240,7 @@ check("整台睡着：登记里写着醒着的 cell 不催协调器空转", ward
 # ---- 动手前：登记醒着但整台刚醒，要等里面能接话
 started = []
 P = type("P", (), {"start": lambda _s, c: started.append(c), "probe": lambda _s, c: {}, "wake_host": lambda _s, c: host.pop(), "is_up": lambda _s, c: True, "read_files": lambda _s, c: unread[0]})
-cells.vmprovider.provider_for = lambda c: P()
+cells.providers.hatchos = lambda: P()
 cells.db.connect = lambda *a, **k: type("R", (Db,), {"fetchone": lambda _s: (1,)})()
 host, unread, timed = [True], [None], []
 cells.lifecycle.record = lambda what, scope, seconds: timed.append((what, scope, seconds >= 0))

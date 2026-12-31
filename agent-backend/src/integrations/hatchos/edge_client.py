@@ -1,14 +1,16 @@
 """edge 的 HTTP 客户端：进沙箱、找 peer、动检查点都走这一个门。出错不抛，返回带 error 的字典。"""
+import contextvars
 import json
 import os
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from agent.clients import platform_client
-from agent.common import runctx
+from integrations.hatchos import platform_client
 
 DEFAULT_URL = "http://localhost:18088"
+# 这次调用凭哪条批文放行的。Agent 的闸门放进来（runctx.use_approval），这里只负责带给 sentinel，它自己还要核一遍
+approval: contextvars.ContextVar[int | None] = contextvars.ContextVar("approval_id", default=None)
 
 
 def url() -> str:
@@ -21,8 +23,8 @@ def request(path: str, obj: dict | None, main_agent: bool = False,
     headers = {"Content-Type": "application/json"}
     if main_agent:   # 除了 /health 都是主 agent 专属，要带口令
         headers["X-Main-Agent-Token"] = os.environ.get("MAIN_AGENT_TOKEN", "")
-        if runctx.approval_id():   # sentinel 自己还要核一遍批文，告诉它是哪一条
-            headers["X-Approval-Id"] = str(runctx.approval_id())
+        if approval.get():
+            headers["X-Approval-Id"] = str(approval.get())
     req = urllib.request.Request((platform_client.look(url()) if look else url()) + path, method=method, headers=headers,
                                  data=None if obj is None else json.dumps(obj).encode())
     try:

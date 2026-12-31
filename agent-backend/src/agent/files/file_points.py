@@ -6,7 +6,7 @@ import logging
 from datetime import datetime, timezone
 
 from agent.common import db, runctx
-from agent.storage import files_client
+from integrations.r2 import files_client
 
 _log = logging.getLogger(__name__)
 _noted: dict[tuple[str, str], None] = {}   # 这几轮已经记过的 (run, 哪一处)，免得每条命令都去扫一遍

@@ -14,9 +14,9 @@
 
 ## 二、接口
 
-`compute/vm_rented.py` 写一遍共用的，每家只接上几个动作：
+`integrations/rented.py` 写一遍共用的，每家只接上几个动作：
 
-| 每家自己写的 | E2B（`vm_microvm.py`） | Sprites（`vm_sprites.py`） |
+| 每家自己写的 | E2B（`integrations/e2b/vm.py`） | Sprites（`integrations/sprites/vm.py`） |
 |---|---|---|
 | 连上主机器，没有就建 | SDK `connect` / `create` | HTTP `GET/POST /sprites` |
 | 用 root 跑一句、放一个小文件 | `commands.run`、`files.write` | `/exec`、`/fs/write` |

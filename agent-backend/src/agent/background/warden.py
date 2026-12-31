@@ -10,11 +10,12 @@ import time
 import uuid
 
 from agent.background import pace, routines, warden_lease
-from agent.clients import edge_client, lg_client
 from agent.common import db
 from agent.compute import cells, machine
 from agent.subagents import child_reports, subconversations
 from agent.threads import message_queue
+from integrations import lg_client
+from integrations.hatchos import edge_client
 
 _log = logging.getLogger(__name__)
 CELL_CHECK_S = 60

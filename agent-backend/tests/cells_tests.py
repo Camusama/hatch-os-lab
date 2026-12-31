@@ -175,10 +175,10 @@ Provider = type("Provider", (), {"wake_host": lambda _s, c: False, "start": lamb
                                 "read_files": lambda _s, c: None, "is_up": lambda _s, c: up[0]})
 timed = []
 cells.lifecycle.record = lambda what, scope, seconds: timed.append((what, scope))
-_provider_for, cells.vmprovider.provider_for = cells.vmprovider.provider_for, lambda c: Provider()
-# 云端 provider 一装配就要找它的命令行工具，CI 上没有；这里只需要知道占不占本机资源
-_by_handle = cells.vmprovider.by_handle
-cells.vmprovider.by_handle = lambda h: type("P", (), {"local_resources": h.startswith("hatch-")})
+_hatchos, cells.providers.hatchos = cells.providers.hatchos, lambda: Provider()
+# 这里只需要知道占不占本机资源
+_by_handle = cells.providers.by_handle
+cells.providers.by_handle = lambda h: type("P", (), {"local_resources": h.startswith("hatch-")})
 cells.pace.wake = lambda why: None
 
 
@@ -209,8 +209,8 @@ check("本机副本睡着：叫醒", wake(forks.awake, "fork-1", Db({"fork-1": "
 check("副本不挂这份文件，不记耗时", len(timed), 1)
 check("云端副本自己管睡醒，本来就没有登记：照常放行", wake(forks.awake, "fork-2", Db({}, {"fork-2": "cloud-machine"})), (True, []))
 check("已删除的副本：交给后面说「不存在」", wake(forks.awake, "fork-3", Db()), (True, []))
-cells.db.connect, cells.vmprovider.provider_for = _real, _provider_for
-cells.vmprovider.by_handle = _by_handle
+cells.db.connect, cells.providers.hatchos = _real, _hatchos
+cells.providers.by_handle = _by_handle
 
 from agent.threads import task_progress  # noqa: E402
 _long = "python3 -c \"print('a', 'b')\"\n" + "x" * 500

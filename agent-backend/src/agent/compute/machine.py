@@ -8,10 +8,11 @@ import datetime as dt
 import logging
 import time
 
-from agent.clients import edge_client, lg_client, platform_client
 from agent.common import db
 from agent.common.env import env_float
 from agent.compute import cells, lifecycle
+from integrations import lg_client
+from integrations.hatchos import edge_client, platform_client
 
 _log = logging.getLogger(__name__)
 BUSY_MAX_AGE_S = 900      # 与协调器判 stalled 的 15 分钟一致，更老的 busy 当残留

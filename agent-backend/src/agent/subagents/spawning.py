@@ -6,11 +6,12 @@ import uuid
 from dataclasses import dataclass
 
 from agent.background import pace
-from agent.clients import lg_client
 from agent.common import db, runctx
 from agent.compute import computes
 from agent.policy import decisions, gate
-from agent.subagents import custom_agents, decide, dispatch, runner as subagents, subconversations, teammates
+from agent.subagents import custom_agents, decide, dispatch, subconversations, teammates
+from agent.subagents import runner as subagents
+from integrations import lg_client
 
 _log = logging.getLogger(__name__)
 

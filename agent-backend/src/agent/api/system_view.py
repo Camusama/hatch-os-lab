@@ -12,10 +12,11 @@ import urllib.error
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
-from agent.clients import containers, controlplane_client, docker_cli, edge_client, lg_client
 from agent.common import db, lg_store
 from agent.compute import machine
-from agent.storage import files_client
+from integrations import lg_client
+from integrations.hatchos import containers, controlplane_client, docker_cli, edge_client
+from integrations.r2 import files_client
 
 _log = logging.getLogger(__name__)
 LOG_LINES = 150

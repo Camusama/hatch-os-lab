@@ -15,7 +15,7 @@ sys.path[:0] = [str(ROOT / "agent-backend/src"), str(ROOT / "services/runtime")]
 
 import homelog  # noqa: E402
 
-from agent.compute import vm_local  # noqa: E402
+from integrations.hatchos import vm, vm_files  # noqa: E402
 
 BAD = 0
 
@@ -48,9 +48,9 @@ class Docker:
         return {"ready": str(int(time.time() + self.left_s)), "refresh": "", "flush": json.dumps(self.flushed)}[argv[4]]
 
 
-docker = vm_local.docker_cli = Docker()
-P = vm_local.LocalProvider()
-P._mount.area = type("Area", (), {"ago": 0, "changed_ago": lambda self: self.ago})()
+docker = vm.docker_cli = vm_files.docker_cli = Docker()
+P = vm.HatchOSVM()
+P._files._mount.area = type("Area", (), {"ago": 0, "changed_ago": lambda self: self.ago})()
 P._sandbox = lambda path, *a, **k: docker.did.append("跑" if path == "/sandbox/exec" else "等它应答") or {"exit": 0, "output": "好"}
 P._compose = lambda verb, cell: docker.did.append(verb)
 P.is_up = lambda cell: True
@@ -62,23 +62,23 @@ def ran():
 
 
 check("头一条命令：问一次凭证，列一次目录，跑，等改动存好", ran(), ({"exit": 0, "output": "好"}, ["ready", "refresh", "跑", "flush"]))
-P._mount.area.ago = 1e9
+P._files._mount.area.ago = 1e9
 check("外面没改过：不重复问，也不重新列", ran()[1], ["跑", "flush"])
-P._mount.area.ago = 0
+P._files._mount.area.ago = 0
 check("页面上刚改过：先重新列，命令才看得到", ran()[1], ["refresh", "跑", "flush"])
-P._mount.area.ago = 1e9
+P._files._mount.area.ago = 1e9
 docker.flushed = {"left": 1, "failed": 1}
 check("没传完：结果照给，另说一声", ran()[0], {"exit": 0, "output": "好", "error": "还有 2 个文件没传完，机器开着时会接着传"})
 docker.flushed = {"left": 0, "failed": 0}
 docker.files = docker.clock + 1
 docker.clock += 1
 check("挂载的容器自己重启过：沙箱手里那份作废了，跟着重启再跑", ran()[1], ["ready", "重启沙箱", "等它应答", "跑", "flush"])
-docker.left_s, P._mounted = 7200, ("", 0)
+docker.left_s, P._files._mounted = 7200, ("", 0)
 check("还剩两小时、沙箱开着：先不换，免得打断别的命令", "重新挂" in ran()[1], False)
 docker.did.clear()
 P.start("sandbox")
 check("沙箱停着时剩不到一天就换，换好才启动", [d for d in docker.did if d != "ready"], ["重新挂", "start"])
-docker.left_s, P._mounted = 60, ("", 0)
+docker.left_s, P._files._mounted = 60, ("", 0)
 check("快到期了：换一份，沙箱跟着重启，再跑", [d for d in ran()[1] if d != "ready"], ["重新挂", "重启沙箱", "等它应答", "跑", "flush"])
 docker.running, real = False, docker.run
 

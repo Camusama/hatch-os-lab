@@ -5,7 +5,7 @@ Muse 的做法是推理前自动召回。这里只带笔记和备忘；人设和
 """
 import logging
 
-from agent.clients import memory_client
+from integrations.hatchos import memory_client
 
 _log = logging.getLogger(__name__)
 ALIKE = 0.86          # 实测：真有关的在 0.86 以上，不相干的在 0.853 以下（docs/muse-in-hatchos.md）

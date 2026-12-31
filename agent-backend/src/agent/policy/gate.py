@@ -7,8 +7,7 @@ import logging
 import re
 
 from agent.common import db, runctx
-from agent.policy import approval_cards, deny_ledger, grants
-from agent.policy import approval, card_rules
+from agent.policy import approval, approval_cards, card_rules, deny_ledger, grants
 
 _log = logging.getLogger(__name__)
 ASK_REASON = "当前审批等级 ask：该动作需主人批准"

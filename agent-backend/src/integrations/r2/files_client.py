@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from agent.storage import home_client
+from integrations.r2 import home_client
 
 _SAYS = {"not a file": "没有这个文件", "not a directory": "没有这个文件夹", "not found": "没有这个文件",
          "path not allowed": "这个位置不能改", "path outside home": "这个位置在允许的范围外面",

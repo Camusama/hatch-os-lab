@@ -24,8 +24,8 @@ loop 层的契约。先立规，再让实现对着规走：本文件用规范语
 - **向上**：loop 只经 LangGraph API（threads / runs / state）被驱动和
   观察；`configurable.thread_id` 定位对话，`configurable.subconversation_id`
   标识被派出的 run。中断负载经 state 的 interrupts 暴露给前端。
-- **向下**：VM 消费只经 `agent.vmprovider` 注册表
-  （`get_provider / provider_for / local_provider / sprites_provider`）
+- **向下**：VM 消费只经 `agent/compute/providers.py`
+  （端名 → 那一家的实现）
   与 `VMProvider` 接口。loop 与 runtime 的代码、以及给模型看的
   prompt / 工具 docstring 里，**不得**出现具体 provider 的实现细节
   （docker / compose / fly / 检查点编号格式）。
@@ -101,7 +101,7 @@ stalled = 协调器判定 tick_at 超过 15 分钟无心跳（只标记，不杀
    活动时间；sleeping 才走 provider start + probe 轮询，30 秒上限，
    失败返回给模型的错误字符串、本次操作不执行）；message_peer 先经
    edge 向 sentinel propose。
-6. **执行**：经 edge/sentinel，或经 vmprovider 接口（sprites 路径）。
+6. **执行**：经 edge/sentinel，或经 VMProvider 接口（sprites 路径）。
 7. **回填**：结果字符串包成 ToolMessage。每个 tool_call 必须恰好配一条
    同 tool_call_id 的 ToolMessage（INV-03）；常驻 thread 被中途叫停时，
    `_settle_thread` 在下一轮派发前给悬空的 tool_call 补占位 ToolMessage，

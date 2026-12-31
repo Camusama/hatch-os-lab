@@ -7,7 +7,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from agent.clients import platform_client
+from integrations.hatchos import platform_client
 
 _log = logging.getLogger(__name__)
 DEFAULT_URL = "http://localhost:18083"

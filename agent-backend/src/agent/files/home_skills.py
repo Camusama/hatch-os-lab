@@ -6,7 +6,7 @@ import json
 import re
 from concurrent.futures import ThreadPoolExecutor
 
-from agent.storage import home_client
+from integrations.r2 import home_client
 
 PURPOSE_MAX = 120
 READERS = 8   # 一份说明书在 R2 上读一次要几十毫秒，一起读

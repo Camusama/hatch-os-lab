@@ -17,7 +17,7 @@ spec:
   layers:
     above: 对外只经 LangGraph API（threads / runs / state）被驱动与观察
     this: loop 层（本 spec）
-    below: VM 消费只经 agent.vmprovider 注册表与 VMProvider 接口
+    below: VM 消费只经 agent/compute/providers.py 与 integrations/provider.py 的 VMProvider 接口
 
 states:
   run: # 单个 run 的状态机（SM-01）
@@ -53,7 +53,7 @@ step_anatomy: # 单步解剖（SM-02），一个「步」= 模型调用 + 其后
   - phase: tool_prelude
     rule: 工具自有前置：按需唤醒 cell（_ensure_cell_awake）/ reviewer 提议（message_peer）等
   - phase: execute
-    rule: 真正执行（经 edge/sentinel，或经 vmprovider 接口）
+    rule: 真正执行（经 edge/sentinel，或经 VMProvider 接口）
   - phase: refill
     rule: 结果字符串包装成 ToolMessage 回填历史；tool_call 与 tool 结果必须成对（INV-03）
 
@@ -63,7 +63,7 @@ policies:
     current: loop_settings.py recursion_limit，默认 150（AGENT_RECURSION_LIMIT）；剩 6 步时提示模型收尾
   timeouts: # 全部为代码实测常量，source 是定义位置
     - {name: edge_http_default_s, value: 15, source: "edge_client.py request 的 timeout 默认值"}
-    - {name: checkpoint_api_s, value: 140, source: "vm_local.py / tools/sandbox.py CHECKPOINT_TIMEOUT_S"}
+    - {name: checkpoint_api_s, value: 140, source: "tools/sandbox.py CHECKPOINT_TIMEOUT_S"}
     - {name: subagent_http_s, value: 600, source: "lg_client.py post 的 timeout 默认值"}
     - {name: cell_wake_s, value: 30, source: "cells.py CELL_WAKE_TIMEOUT"}
     - {name: fork_health_s, value: 30, source: "forks.py HEALTH_TIMEOUT"}
@@ -146,7 +146,7 @@ invariants:
     text: loop 必然终止：模型给出无 tool_calls 的回复、步数上限触发、或异常上抛，三者必居其一，不存在静默死循环（上限显式配置，见 policies.step_limit）
     test: [T3, T4]
   - id: INV-05
-    text: VM 消费只经 vmprovider 接口：provider 为 sprites 时 main 的 exec 走 provider.exec，不走 edge 路径；换 provider 不改 loop 代码
+    text: VM 消费只经 VMProvider 接口；换一家机器不改 loop 代码
     test: T6
   - id: INV-06
     text: 登记库不可达时查不到等级或批文，写与对外的动作一律拒绝（fail-closed，reason=level_unavailable / approval_unavailable）；只读与内部登记不受影响。编排层与 sentinel 用同一份裁决 policy/approval.py

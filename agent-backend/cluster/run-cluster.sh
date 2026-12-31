@@ -4,7 +4,7 @@
 # 一个，其余副本能续跑它的线。用 法：bash cluster/run-cluster.sh [stop]
 cd "$(dirname "$0")/.." || exit 1
 export PATH=/opt/homebrew/bin:$HOME/.local/bin:$PATH
-# hatch 栈的 docker 一律指向专用 VM ~/.colima-hatch（双保险：vmprovider 里也有同一默认值）。
+# hatch 栈的 docker 一律指向专用 VM ~/.colima-hatch（双保险：integrations/hatchos/docker_cli.py 里也有同一默认值）。
 # 不改系统默认 docker context——那是 homelab 的日常指向。
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima-hatch/default/docker.sock}"
 

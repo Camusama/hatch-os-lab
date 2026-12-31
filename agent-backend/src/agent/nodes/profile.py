@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from langchain_core.messages import SystemMessage
 
 from agent.nodes import recall
-from agent.storage import home_client
+from integrations.r2 import home_client
 
 _log = logging.getLogger(__name__)
 PERSONA, MEMORY = "PERSONA.md", "MEMORY.md"

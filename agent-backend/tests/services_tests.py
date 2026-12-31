@@ -117,7 +117,7 @@ check("问答、提议、发送、收件记录：带口令照常，路由到对�
 check("带了口令、没有这个 peer：404", (status("GET", "/received-nobody", main), status("POST", "/ask-nobody", main)), (404, 404))
 check("口令不对也是 403", status("GET", "/inbox", {"X-Main-Agent-Token": "x"}), 403)
 
-calls = [(f.name, ast.unparse(n)) for f in (ROOT / "agent-backend/src/agent").rglob("*.py") for n in ast.walk(ast.parse(f.read_text()))
+calls = [(f.name, ast.unparse(n)) for f in (ROOT / "agent-backend/src").rglob("*.py") for n in ast.walk(ast.parse(f.read_text()))
          if isinstance(n, ast.Call) and ast.unparse(n.func) == "edge_client.request"]
 check("后端找 edge 都带口令", (len(calls) > 8, [c for c in calls if "main_agent=" not in c[1]]), (True, []))
 scripts = {f.relative_to(ROOT).as_posix(): f.read_text() for g in ("*.sh", "deploy/vps/*.sh") for f in ROOT.glob(g)}

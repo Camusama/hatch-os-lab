@@ -9,10 +9,10 @@ import contextlib
 import logging
 
 from agent.common import db, runctx
-from agent.compute import cells, recovery, vmprovider
-from agent.policy import grants
-from agent.policy import approval
-from agent.storage import file_points, files_client
+from agent.compute import cells, providers, recovery
+from agent.files import file_points
+from agent.policy import approval, grants
+from integrations.r2 import files_client
 
 _log = logging.getLogger(__name__)
 CALLER = "main-agent"
@@ -20,22 +20,20 @@ CALLER = "main-agent"
 
 def locate(env: str):
     """env（main、fork-<id>，或算力端 cloud / microvm）→ (provider, 该 provider 认得的 cell 句柄)。句柄不透明，只原样传回去。"""
-    if env == "main":
-        return vmprovider.get_provider(), "sandbox"
     if not env.startswith("fork-"):
-        return vmprovider.compute_target(env)
+        return providers.machine_of(env)
     with db.connect() as c:
         row = c.execute("select container from forks where id=%s and status='running'", (env,)).fetchone()
     if not row:
         raise LookupError(f"环境 {env} 不存在或已删除")
-    return vmprovider.by_handle(row[0]), row[0]
+    return providers.by_handle(row[0]), row[0]
 
 
 def content_of(action: str, payload: dict, env: str = "main") -> str:
     """送审和核对批文用的原文。不在 HatchOS VM 里做的一律写明在哪一端：那边批过的复制、恢复，到别的端要重新批。
     （approval.py 与 sentinel 是同一份，外部服务不经过 sentinel，所以这一条加在这里。）"""
     text = approval.action_content(action, payload, env)
-    return text if env not in vmprovider.CLOUD or text.startswith("[env=") else f"[env={env}] {text}"
+    return text if env not in providers.CLOUD or text.startswith("[env=") else f"[env={env}] {text}"
 
 
 def _authorize(backend: str, action: str, env: str, payload: dict) -> str | None:
@@ -145,7 +143,7 @@ def fork(handle: str, name: str, from_checkpoint: str, env: str = "main") -> dic
 
 
 def drop_fork(fork_id: str, handle: str) -> dict:
-    refused = _authorize(vmprovider.by_handle(handle).name, "vm_fork_drop", fork_id, {"fork_id": fork_id})
+    refused = _authorize(providers.by_handle(handle).name, "vm_fork_drop", fork_id, {"fork_id": fork_id})
     if refused:
         return {"error": refused, "refused": True}
     return destroy(handle)
@@ -154,7 +152,7 @@ def drop_fork(fork_id: str, handle: str) -> dict:
 def destroy(handle: str) -> dict:
     """只拆机器，不再授权：给「建到一半失败」的清理用。"""
     try:
-        vmprovider.by_handle(handle).destroy_fork(handle)
+        providers.by_handle(handle).destroy_fork(handle)
         return {}
     except Exception as exc:
         return {"error": str(exc)[:300]}

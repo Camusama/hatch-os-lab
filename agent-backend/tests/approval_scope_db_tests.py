@@ -27,7 +27,7 @@ from langgraph.types import Command  # noqa: E402
 from lg_fake import Scripted  # noqa: E402
 
 from agent.common import db
-from agent.compute import vmops, vmprovider
+from agent.compute import providers, vmops
 from agent.policy import deny_ledger
 from agent.policy import approval, card_rules  # noqa: E402
 from agent.threads import conversations  # noqa: E402
@@ -60,7 +60,7 @@ def sentinel_allows(env, cmd):
     return approval_store.spend_command(runctx.approval_id(), digest)
 
 
-class VM(vmprovider.VMProvider):
+class VM(providers.VMProvider):
     def __init__(self, name):
         self.name = name
 
@@ -71,7 +71,7 @@ class VM(vmprovider.VMProvider):
         return {"exit": 0, "output": "ok", "ms": 1}
 
 
-vmprovider.get_provider = lambda: VM("local")
+providers.hatchos = lambda: VM("local")
 
 
 @tool
@@ -189,7 +189,7 @@ import importlib.util  # noqa: E402
 import time  # noqa: E402
 from http.server import ThreadingHTTPServer  # noqa: E402
 
-from agent.clients import edge_client  # noqa: E402
+from integrations.hatchos import edge_client  # noqa: E402
 
 
 def load(service):
@@ -224,7 +224,7 @@ class Chain(VM):
         return r
 
 
-vmprovider.get_provider = lambda: Chain("local")
+providers.hatchos = lambda: Chain("local")
 check("这时 sentinel 自己也按「都先问」", sentinel.policy_store.caller_level("main-agent"), "ask")
 t = Turn("乙", "hostname")
 check("全链路只这一次：批了就跑一次，三处都过", (t.approve().ran(), boxed, trail[-1]["verdict"]), (["hostname"], ["hostname"], "ALLOW"))

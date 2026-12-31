@@ -7,9 +7,9 @@ import json
 import logging
 
 from agent.api import arch_info
-from agent.clients import containers
 from agent.compute import machine
-from agent.storage import files_client
+from integrations.hatchos import containers
+from integrations.r2 import files_client
 
 _log = logging.getLogger(__name__)
 
@@ -71,7 +71,7 @@ def _hatch() -> dict:
 
 
 def _rented(name: str, area, back: str, gone: str) -> dict:
-    """外部服务上的两端：接法是同一套（compute/vm_rented.py），只是机器不同。"""
+    """外部服务上的两端：接法是同一套（integrations/rented.py），只是机器不同。"""
     return {"parts": [
         {"title": "存在哪", "lines": [f"在 Cloudflare R2 的一个专用目录里，不在 {name} 的机器上，也不在这台 Mac 上。"]},
         {"title": "从哪挂到哪", "lines": [

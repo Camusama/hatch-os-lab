@@ -15,7 +15,7 @@ import index
 import source
 from langchain_core.messages import AIMessage, HumanMessage
 
-from agent.clients import memory_client, platform_client
+from integrations.hatchos import memory_client, platform_client
 from agent.nodes import recall
 from agent.tools import home
 BAD = 0

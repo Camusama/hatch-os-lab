@@ -8,7 +8,8 @@ import re
 
 from langchain_core.messages import AIMessage, SystemMessage
 
-from agent.storage import home_client, home_skills
+from agent.files import home_skills
+from integrations.r2 import home_client
 
 _log = logging.getLogger(__name__)
 READ_ONLY = {"list_home_skills", "load_skill", "list_files", "read_file", "search_memory", "fetch_url"}

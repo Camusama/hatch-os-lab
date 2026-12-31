@@ -9,7 +9,8 @@ import time
 
 from agent.common import runctx
 from agent.compute import cells
-from agent.storage import file_points, files_client
+from agent.files import file_points
+from integrations.r2 import files_client
 
 _log = logging.getLogger(__name__)
 SHOW = 20

@@ -13,8 +13,9 @@ from starlette.routing import Route
 
 from agent.common import db
 from agent.compute import cells
-from agent.storage import file_points, files_client
-from agent.storage.files_client import FilesError
+from agent.files import file_points
+from integrations.r2 import files_client
+from integrations.r2.files_client import FilesError
 
 CHUNK = 64 * 1024
 

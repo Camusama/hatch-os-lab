@@ -18,9 +18,9 @@ from langgraph.checkpoint.memory import MemorySaver  # noqa: E402
 from langgraph.prebuilt import create_react_agent  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 
-from agent.clients import lg_client
+from integrations import lg_client
 from agent.common import runctx
-from agent.compute import cells, computes, forks, vmops, vmprovider  # noqa: E402
+from agent.compute import cells, computes, forks, providers, vmops  # noqa: E402
 from agent.policy import approval as P, gate  # noqa: E402
 from agent.tools.registry import TOOLS  # noqa: E402
 
@@ -45,13 +45,13 @@ def fake_run(_cell, cmd, session=None, timeout=15):
     return {"exit": p.returncode, "output": p.stdout + p.stderr, "stdout": p.stdout, "stderr": p.stderr, "ms": 1}
 
 
-vmprovider._microvm = type("Rented", (), {"name": "e2b", "files_apart": lambda s, c: False, "exec": lambda s, *a, **k: fake_run(*a, **k), "missing": lambda s: ""})()
+providers.e2b = lambda: type("Rented", (), {"name": "e2b", "files_apart": lambda s, c: False, "exec": lambda s, *a, **k: fake_run(*a, **k), "missing": lambda s: ""})()
 computes.current = lambda: state["compute"]
 gate.effective_level = lambda: state["level"]
 gate.standing_approval = lambda sha: sha in approved
 gate.remember_approval = lambda sha, action, content, scope: (scope != "once" and approved.add(sha)) or 1
 vmops._authorize = lambda backend, action, env, payload: authed.append((backend, action, env))
-vmprovider.get_provider = lambda: type("Box", (), {"name": "local", "files_apart": lambda s, c: False, "exec": lambda s, c, cmd, session=None, timeout=15: limits.append(timeout) or {"exit": 0, "output": "BOX", "ms": 1}})()
+providers.hatchos = lambda: type("Box", (), {"name": "local", "files_apart": lambda s, c: False, "exec": lambda s, c, cmd, session=None, timeout=15: limits.append(timeout) or {"exit": 0, "output": "BOX", "ms": 1}})()
 forks.awake = cells.touch = lambda *_a: None
 runctx.record_touch = lambda target, op, detail: touched.append((target, detail))
 exec_tool = next(t for t in TOOLS if t.name == "sandbox_exec")
@@ -113,8 +113,8 @@ computes.current = down
 check("查不到该在哪跑：不猜，不跑", "没有执行" in start("t10", "ls")[1])
 
 # ---- 4 云端没配好就不许选、不许跑，也不落到别的端
-vmprovider._checked["cloud"] = (time.monotonic(), "未配置：云端还没有建机器")
-vmprovider._checked["microvm"] = (time.monotonic(), "未配置：还没有填 E2B 的 API key")
+providers._checked["cloud"] = (time.monotonic(), "未配置：云端还没有建机器")
+providers._checked["microvm"] = (time.monotonic(), "未配置：还没有填 E2B 的 API key")
 check("云端如实标未配置", [(o["id"], o["ready"], o["reason"]) for o in computes.options() if o["id"] == "cloud"], [("cloud", False, "未配置：云端还没有建机器")])
 check("云端没配好：执行层直接报错", "未配置" in vmops.execute("cloud", "ls", None)["error"])
 check("面板也选不了", computes.switch_by_owner.__name__ and (setattr(lg_client, "has_active_run", lambda t: False), setattr(lg_client, "get", lambda *a, **k: {}),

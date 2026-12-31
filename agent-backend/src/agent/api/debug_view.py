@@ -14,8 +14,8 @@ import datetime as dt
 import urllib.error
 from typing import NamedTuple
 
-from agent.clients import lg_client
 from agent.common import db, lg_store, loop_events
+from integrations import lg_client
 
 
 class Event(NamedTuple):

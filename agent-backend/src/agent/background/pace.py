@@ -32,9 +32,9 @@ import time
 
 import psycopg
 
-from agent.clients import lg_client
 from agent.common import db, loop_events
 from agent.common.env import env_float
+from integrations import lg_client
 
 _log = logging.getLogger(__name__)
 CHANNEL = "pace_wake"

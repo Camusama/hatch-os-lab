@@ -4,16 +4,15 @@
 """
 import concurrent.futures
 import contextvars
-import json
 import logging
 import time
 import urllib.error
 
-from agent.clients import platform_client
 from agent.common import db
-from agent.compute import cells, computes, machine, vmprovider
-from agent.storage import home_client
+from agent.compute import cells, computes, machine, providers
 from agent.subagents import subconversations
+from integrations.hatchos import platform_client
+from integrations.r2 import home_client
 
 _log = logging.getLogger(__name__)
 RECENT_MAX = 3
@@ -73,14 +72,14 @@ def _records() -> dict[str, tuple]:
     with db.connect() as c:
         rows = c.execute("select cell, state, transition, extract(epoch from now() - transition_at)::float8, "
                          "extract(epoch from now() - updated_at)::float8, last_activity_at, updated_at "
-                         "from cell_activity where cell = any(%s)", ([cells.VM, *vmprovider.CLOUD],)).fetchall()
+                         "from cell_activity where cell = any(%s)", ([cells.VM, *providers.CLOUD],)).fetchall()
     return {r[0]: r[1:] for r in rows}
 
 
 def _vm(records: dict[str, tuple]) -> dict:
     state, transition, age, _, used, changed = records.get(cells.VM) or (None,) * 6
     whole = machine.state()
-    shown = (vm_state(state, transition, age, vmprovider.provider_for(cells.VM).is_up(cells.VM)) if whole == "awake"
+    shown = (vm_state(state, transition, age, providers.hatchos().is_up(cells.VM)) if whole == "awake"
              else machine.cell_state(state, whole))
     return {"cell": cells.VM, "idle_sleep_minutes": cells.idle_minutes(), "state": shown,
             "last_activity_at": used and used.isoformat(), "changed_at": changed and changed.isoformat()}
@@ -93,7 +92,7 @@ def _cloud(records: dict[str, tuple], compute: str) -> str:
     if transition and age is not None and age < cells.TRANSITION_MAX_S:
         return vm_state(None, transition, age, None)
     # 切换完之前看到的不算数。登记读不到就按平常的记几秒
-    return vmprovider.cloud_state(compute) if since_change is None else vmprovider.cloud_state(compute, max_age_s=since_change)
+    return providers.cloud_state(compute) if since_change is None else providers.cloud_state(compute, max_age_s=since_change)
 
 
 def _fs() -> dict:
@@ -142,8 +141,8 @@ def arch_status(tid: str = "") -> dict:
         _records_and_vm, lambda: _activity(tid), _fs, machine.view, computes.options)
     return {"machine": whole, "vm": {**vm, "recent": act["vm"]},
             "compute": {"current": act["compute"], "options": ends,
-                        "machine": _cloud(records, act["compute"]) if act["compute"] in vmprovider.CLOUD else None,
-                        "recent": {end: act[end] for end in vmprovider.CLOUD}},
+                        "machine": _cloud(records, act["compute"]) if act["compute"] in providers.CLOUD else None,
+                        "recent": {end: act[end] for end in providers.CLOUD}},
             "cut": act["cut"], "fs": {**fs, "recent": act["fs"]}}
 
 
@@ -184,10 +183,10 @@ def renew_machine() -> tuple[dict, int]:
 
 def sleep_cloud(compute: str, tid: str) -> tuple[dict, int]:
     """界面上让外部服务那一端的机器睡下。平台闲置一会儿自己也会停，这只是提前。"""
-    if compute not in vmprovider.CLOUD:
+    if compute not in providers.CLOUD:
         return {"error": "没有这一端。"}, 404
     try:
-        why = vmprovider.missing(compute)
+        why = providers.missing(compute)
         if why:
             return {"error": why}, 409
         now = _cloud(_records(), compute)

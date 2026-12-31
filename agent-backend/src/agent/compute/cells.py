@@ -1,7 +1,7 @@
 """cell 的睡与醒。
 
 睡只有 sleep_cell 一条路：协调器的闲置休眠、tools/cell_sleep_drill.py、界面上的「休眠」按钮都走它。
-启停与探测的机器活一律经 agent.vmprovider。
+启停与探测的机器活一律经 providers.py。
 cell_activity.state 只有 running / sleeping；正在切换时另记 transition（waking / sleeping），只供显示，
 不参与任何放行判断。
 云端那台机器（CLOUD）的睡醒归平台，这里只在我们发出睡 / 醒命令、平台还没确认到位的那段记 transition。
@@ -14,7 +14,7 @@ import time
 
 from agent.background import pace
 from agent.common import db
-from agent.compute import lifecycle, vmprovider
+from agent.compute import lifecycle, providers
 
 _log = logging.getLogger(__name__)
 CELL_WAKE_TIMEOUT = 30
@@ -39,7 +39,7 @@ def idle_minutes() -> float:
 
 def probe(cell: str) -> dict:
     """经 provider 接口探一个 cell，返回里没有 error 就是通了。"""
-    return vmprovider.provider_for(cell).probe(cell)
+    return providers.hatchos().probe(cell)
 
 
 def touch(cell: str) -> None:
@@ -73,7 +73,7 @@ def _mark_waking(cell: str) -> None:
 def _start_and_wait_ready(cell: str) -> str | None:
     """启动并等到探得通。成功返回 None，否则返回给模型看的原因。"""
     t0 = time.monotonic()
-    err = vmprovider.provider_for(cell).start(cell)
+    err = providers.hatchos().start(cell)
     if err:
         _log.warning("cell %s 唤醒失败：%s", cell, err)
         return f"cell 唤醒失败：{cell} 启动不了（{err}），本次操作没有执行。"
@@ -82,7 +82,7 @@ def _start_and_wait_ready(cell: str) -> str | None:
             _log.warning("cell %s 唤醒超时", cell)
             return f"cell 唤醒超时：{cell} 在 {CELL_WAKE_TIMEOUT} 秒内没有就绪，本次操作没有执行。"
         time.sleep(0.5)
-    err = vmprovider.provider_for(cell).read_files(cell)
+    err = providers.hatchos().read_files(cell)
     if err:
         _log.warning("cell %s 醒了但读不到文件：%s", cell, err)
         return f"{cell} 醒了，但它的文件没有挂好（{err}），本次操作没有执行。"
@@ -92,7 +92,7 @@ def _start_and_wait_ready(cell: str) -> str | None:
 def _make_sure_up(cell: str, host_was_asleep: bool, t0: float) -> str | None:
     """登记醒着的，核一眼是不是真醒着：没走休眠流程就停了的（被杀、死机），重新拉起来，文件挂回原来那份。
     整台刚醒时，容器跟着回来了，但里面的程序不一定已经能接话，也要等它。"""
-    died = not host_was_asleep and vmprovider.provider_for(cell).is_up(cell) is False
+    died = not host_was_asleep and providers.hatchos().is_up(cell) is False
     if not (died or host_was_asleep):
         return None
     failed = _start_and_wait_ready(cell)
@@ -112,7 +112,7 @@ def ensure_awake(cell: str) -> str | None:
     查不到登记就不放行，和审批一样：不知道它醒没醒，也没占住那把锁，可能正打在停机途中。"""
     t0 = time.monotonic()
     try:
-        host_was_asleep = vmprovider.provider_for(cell).wake_host(cell)
+        host_was_asleep = providers.hatchos().wake_host(cell)
     except RuntimeError as exc:
         _log.warning("cell %s 所在的机器没叫醒：%s", cell, exc)
         return f"{exc}，本次操作没有执行。"
@@ -180,7 +180,7 @@ def files_let_go(area: str):
     """这处文件要整个换成另一版：挂着它的那台机器先睡下或放手。家目录没有机器挂着。"""
     if area == "sandbox":
         return held_asleep(VM)
-    vmprovider.release_files(area)
+    providers.release_files(area)
     return contextlib.nullcontext()
 
 
@@ -206,11 +206,11 @@ def _cloud_switching(compute: str, kind: str):
 
 def wake_cloud(compute: str) -> str | None:
     """在外部服务的机器上动手之前：睡着就先叫醒，等平台说醒好了再放行。没配好、还没建的不在这里管，执行时会说清楚。
-    compute 是端名（vmprovider.CLOUD），也是 cell_activity 里只记 transition 的那一行。"""
-    if vmprovider.missing(compute) or vmprovider.cloud_state(compute, max_age_s=0) != "sleeping":
+    compute 是端名（providers.CLOUD），也是 cell_activity 里只记 transition 的那一行。"""
+    if providers.missing(compute) or providers.cloud_state(compute, max_age_s=0) != "sleeping":
         return None
     with _cloud_switching(compute, "waking"):
-        err = vmprovider.cloud_start(compute)
+        err = providers.cloud(compute).start("sandbox")
     if err:
         _log.warning("%s 的机器唤醒失败：%s", compute, err)
         return f"要用的那台机器没有叫醒（{err}），本次操作没有执行。"
@@ -220,7 +220,7 @@ def wake_cloud(compute: str) -> str | None:
 def sleep_cloud(compute: str) -> str | None:
     """让那台机器现在就睡，等平台说睡下了才返回。成功是 None，否则是原因。"""
     with _cloud_switching(compute, "sleeping"):
-        return vmprovider.cloud_sleep(compute)
+        return providers.cloud(compute).stop("sandbox")
 
 
 def sleep_cell(cell: str, idle_s: float) -> tuple[bool, str | None]:
@@ -240,7 +240,7 @@ def sleep_cell(cell: str, idle_s: float) -> tuple[bool, str | None]:
                              "for update skip locked", args).fetchone():
                 return False, None
             t0 = time.monotonic()
-            err = vmprovider.provider_for(cell).stop(cell)
+            err = providers.hatchos().stop(cell)
             if err:
                 return False, err
             took = time.monotonic() - t0

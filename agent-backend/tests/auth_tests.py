@@ -160,11 +160,11 @@ for t in ("pace_state", "cell_activity"):
 check("主人 /hub/pace 有档位", get("/hub/pace", token()).json()["tier"], "idle")
 # 页面上退回沙箱的文件：请求带着主人的身份，睡醒登记照样要改得动
 from agent.api import files_api
-from agent.compute import vmprovider
-from agent.storage import files_client  # noqa: E402
+from agent.compute import providers
+from integrations.r2 import files_client  # noqa: E402
 
 rows(None, "insert into cell_activity (cell, state) values ('sandbox','running') on conflict (cell) do update set state='running', last_activity_at=now() - interval '1 hour' returning 1")
-vmprovider.provider_for = lambda cell: type("P", (), {"stop": staticmethod(lambda c: None)})
+providers.hatchos = lambda: type("P", (), {"stop": staticmethod(lambda c: None)})
 files_client.sandbox.restore_version = lambda v: {"restored": v}
 back = http_.request("POST", "/hub/files/sandbox/versions/1-abc/restore", headers={"authorization": token()}, json={})
 check("主人在页面上退回沙箱文件，先让它睡下", (back.status_code, rows(None, "select state from cell_activity where cell='sandbox'")), (200, [("sleeping",)]))

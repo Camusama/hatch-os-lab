@@ -45,7 +45,7 @@ os.environ["HOME_API_URL"] = f"http://127.0.0.1:{srv.server_port}"
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull   # 别把模拟动作写进真的事件日志
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from agent.clients import edge_client
+from integrations.hatchos import edge_client
 from agent.common import db, runctx
 from agent.compute import cells, forks
 from agent.policy import deny_ledger as L

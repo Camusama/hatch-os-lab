@@ -3,10 +3,10 @@ import logging
 import time
 
 from agent.background import pace
-from agent.clients import lg_client
 from agent.common import db, loop_events, runctx
-from agent.storage import home_client
 from agent.threads import conversations
+from integrations import lg_client
+from integrations.r2 import home_client
 
 _log = logging.getLogger(__name__)
 ROUTINE_MAX_ATTEMPTS = 3      # 一轮最多试几次；用完就停到下个正常周期，不无限重试

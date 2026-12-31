@@ -8,7 +8,7 @@ import os
 import pathlib
 import subprocess
 
-from agent.clients import platform_client
+from integrations.hatchos import platform_client
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[4]
 DEFAULT_HOST = "unix://" + str(pathlib.Path.home() / ".colima-hatch/default/docker.sock")

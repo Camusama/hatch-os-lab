@@ -7,10 +7,9 @@
 import logging
 import re
 
-from agent.clients import lg_client
 from agent.common import db, lg_store
 from agent.policy import card_decisions, grants
-
+from integrations import lg_client
 
 _log = logging.getLogger(__name__)
 TITLE_MAX = 80

@@ -16,10 +16,10 @@ import time
 import urllib.error
 
 from agent.background import pace
-from agent.clients import lg_client
 from agent.common import db
 from agent.policy import card_decisions
 from agent.threads import conversations
+from integrations import lg_client
 
 _log = logging.getLogger(__name__)
 SETTLE_S = 10          # 前一轮报完「结束」到编排服务真的放手，最多等这么久

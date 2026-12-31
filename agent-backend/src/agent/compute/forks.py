@@ -1,6 +1,6 @@
 """复制出来的 VM（fork）：数量上限、登记、唤醒、清理。
 
-机器怎么复制归 vmprovider；动机器一律经 vmops（授权 + 审计）。forks 表里的 container
+机器怎么复制归各端自己（integrations/）；动机器一律经 vmops（授权 + 审计）。forks 表里的 container
 是 provider 给的不透明句柄，这里只存、只原样传回去。
 """
 import logging
@@ -10,9 +10,8 @@ import uuid
 
 from agent.background import pace
 from agent.common import db, runctx
-from agent.compute import cells, vmops, vmprovider
-from agent.policy import deny_ledger
-from agent.policy import decisions
+from agent.compute import cells, providers, vmops
+from agent.policy import decisions, deny_ledger
 
 _log = logging.getLogger(__name__)
 HEALTH_TIMEOUT = 30
@@ -52,7 +51,7 @@ def _needs_record(c, env: str) -> bool:
     """没有睡醒登记算不算异常。云端的机器自己管睡醒，本来就不登记；
     已删除或不存在的，交给 vmops.locate 说清楚，它只认在用的，不会放行。"""
     row = c.execute("select container from forks where id=%s and status='running'", (env,)).fetchone()
-    return bool(row) and vmprovider.by_handle(row[0]).local_resources
+    return bool(row) and providers.by_handle(row[0]).local_resources
 
 
 def awake_for_files(env: str) -> str | None:
@@ -65,7 +64,7 @@ def awake(env: str) -> str | None:
     fork 醒来要占内存，所以受同时运行上限约束：已有别的醒着就拒绝，不硬起。"""
     if env == "main":
         return cells.ensure_awake(cells.VM)
-    if env in vmprovider.CLOUD:
+    if env in providers.CLOUD:
         return cells.wake_cloud(env)
     if not env.startswith("fork-"):
         return None
@@ -99,7 +98,7 @@ def _latched(why: str) -> str:
 def precheck(from_checkpoint: str, env: str = "main") -> str | None:
     """闸门之前先只读查格式和上限：注定被拒的 fork 不该让用户批一张卡。"""
     try:
-        provider, _ = vmprovider.machine_of(env)
+        provider, _ = providers.machine_of(env)
     except RuntimeError as exc:
         return str(exc)
     latched = deny_ledger.fork_latch_check(runctx.thread_id())
@@ -154,7 +153,7 @@ def _wait_healthy(provider, handle: str) -> None:
 
 def create(name: str, from_checkpoint: str, env: str = "main") -> str:
     """把 env 那台机器（main 沙箱 / cloud 云端）复制一台，返回给模型看的结果。先登记再动机器：半途死掉也查得到有哪些东西要清。"""
-    provider, _ = vmprovider.machine_of(env)
+    provider, _ = providers.machine_of(env)
     checkpoint = provider.parse_checkpoint(from_checkpoint)
     fork_id = f"fork-{uuid.uuid4().hex[:8]}"
     handle = provider.fork_handle(fork_id)
@@ -175,7 +174,7 @@ def create(name: str, from_checkpoint: str, env: str = "main") -> str:
         left = _remove(fork_id, "failed", vmops.destroy)
         return f"fork 失败：{exc}。" + (left or "已清理。")
     return (f"已建好独立沙箱 {fork_id}（{name}），来源："
-            f"{'检查点 ' + checkpoint if checkpoint else '这台机器现在的样子' if env in vmprovider.CLOUD else '主沙箱当前状态'}，"
+            f"{'检查点 ' + checkpoint if checkpoint else '这台机器现在的样子' if env in providers.CLOUD else '主沙箱当前状态'}，"
             f"用时 {time.monotonic() - t0:.1f} 秒。调用 sandbox_exec / run_skill 时传 "
             f"env=\"{fork_id}\"；用完 drop_fork。")
 

@@ -29,7 +29,6 @@ import time
 
 from agent.common.env import env_int
 
-
 # 每轮最多容忍的拒收次数（含短路的原样重试）。超过后返回 exhausted，模型必须收尾。
 DENY_MAX_PER_TURN = env_int("DENY_MAX_PER_TURN", 3)
 _TTL_S = 3600  # 账本条目过期（防止泄漏），不是语义的一部分

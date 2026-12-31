@@ -16,9 +16,11 @@ sys.path.insert(0, str(ROOT / "agent-backend/src"))
 os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://secret@127.0.0.1:9/x")
 import e2b  # noqa: E402
 
-from agent.compute import cells, computes, forks, vm_microvm, vm_rented, vmops, vmprovider
+from agent.compute import cells, computes, forks, providers, vmops
+from integrations import rented
+from integrations.e2b import vm
 from agent.policy import approval, card_rules  # noqa: E402
-from agent.storage import files_client
+from integrations.r2 import files_client
 from agent.subagents import runner as subagents  # noqa: E402
 from agent.tools import files as file_tools  # noqa: E402
 
@@ -128,9 +130,9 @@ class FakeArea:
 
 fake = types.SimpleNamespace(**{n: getattr(e2b, n) for n in dir(e2b) if n.endswith("Exception")}, Sandbox=FakeSandbox,
                              SandboxQuery=lambda metadata: metadata, Template=types.SimpleNamespace(exists=lambda *a, **k: True))
-vm_microvm._e2b = lambda: fake
+vm._e2b = lambda: fake
 area = files_client.microvm = files_client.AREAS["microvm"] = FakeArea()
-P = vm_microvm.MicrovmProvider()
+P = vm.E2BVM()
 steps = lambda: [e[0] for e in log]  # noqa: E731
 
 
@@ -165,7 +167,7 @@ check("建的时候就限好出网：白名单加 R2，其余全拒，不给 DNS
 check("闲置是停下，不是删掉；别的请求叫不醒它", made["lifecycle"], {"on_timeout": "pause", "auto_resume": False})
 gate = ast.parse((ROOT / "services/egressgate/app.py").read_text())
 listed = next(n.value for n in ast.walk(gate) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.count(",") > 3 and "pypi.org" in n.value)
-check("和 HatchOS VM 用同一份白名单", set(listed.replace(" ", "").split(",")), set(vm_rented.EGRESS_ALLOW.split(",")))
+check("和 HatchOS VM 用同一份白名单", set(listed.replace(" ", "").split(",")), set(rented.EGRESS_ALLOW.split(",")))
 check("先挂上再跑，跑完等传完", [s for s in steps() if s in ("mount", "cmd", "flush")], ["mount", "cmd", "flush"])
 check("用户的命令不是 root 跑的，时限交给机器里的 timeout", [(e[2], e[3][-1]) for e in log if e[0] == "cmd"], [("user", "15")])
 check("凭证只写进 root 才进得去的地方", {(e[1], e[2]) for e in log if e[0] == "write" and "TEMP" in e[3]}, {("/run/hatch/given", "root")})
@@ -176,7 +178,7 @@ area.ago = 0.0
 run()
 check("外面刚改过文件：先刷新再跑", steps(), ["connect", "refresh", "cmd", "flush"])
 area.ago = 9999.0
-other = vm_microvm.MicrovmProvider()
+other = vm.E2BVM()
 log.clear()
 other.exec("sandbox", "ls")
 check("后台的另一个副本：认得出已经挂好，不重新挂（不会停掉后台程序）", ("ready" in steps(), "mount" in steps(), len(FakeSandbox.created)), (True, False, 1))
@@ -201,7 +203,7 @@ del answer["raise"]
 guest["left"] = 2
 check("没传完就说没传完，不当成功", "还有 2 个文件没传完" in run()["error"])
 guest["left"] = 0
-answer.update(code=97, err=vm_rented.NOT_MOUNTED)
+answer.update(code=97, err=rented.NOT_MOUNTED)
 run()
 check("目录没挂上：命令没跑过，才敢挂好再来一次", steps().count("cmd"), 2)
 answer.update(code=0, err="", out="ok\n")
@@ -241,9 +243,9 @@ P.state = real_state
 check("看技能库不用开机", (P.skills("sandbox"), log.clear() or P.skills("sandbox"), steps()), ([], [], []))
 
 # ---- 5 接进助手：认端、审批、文件工具
-vmprovider._microvm = P
-vmprovider._checked.clear()
-check("端名找得到它，不落到别的端", (vmprovider.compute_target("microvm"), vmprovider.machine_of("microvm")), ((P, "sandbox"),) * 2)
+providers.e2b = lambda: P
+providers._checked.clear()
+check("端名找得到它，不落到别的端", providers.machine_of("microvm"), (P, "sandbox"))
 P.stop("sandbox")
 marks = []
 

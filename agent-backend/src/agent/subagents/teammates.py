@@ -1,10 +1,10 @@
 """常驻队友：具名 agent 复用同一条 thread，所以记得以前的任务；同一队友的多个任务排队一个个做。"""
 import time
 
-from agent.clients import lg_client
 from agent.common import db
 from agent.subagents import subconversations
 from agent.threads import stopping
+from integrations import lg_client
 
 MAX_MESSAGES = 80        # 常驻 thread 超过这么多条消息就换一条新的
 QUEUE_POLL_S = 3

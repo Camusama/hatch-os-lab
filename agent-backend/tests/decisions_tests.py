@@ -10,8 +10,8 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
 from agent.api import system_view
-from agent.storage import files_client  # noqa: E402
-from agent.compute import vmprovider as V
+from integrations.r2 import files_client  # noqa: E402
+from agent.compute import providers as V
 from agent.policy import deny_ledger
 from agent.policy import decisions as D  # noqa: E402
 from agent.threads import tasks  # noqa: E402
@@ -82,13 +82,13 @@ check("几份日志按时间合并并标来源", system_view.merge_logs(
     [("副本 1", ["\x1b[2m2026-01-01T00:00:01Z a", "  续行", "2026-01-01T00:00:05Z c"]), ("副本 2", ["2026-01-01T00:00:03Z b"])]),
       ["[副本 1] 2026-01-01T00:00:01Z a", "[副本 1]   续行", "[副本 2] 2026-01-01T00:00:03Z b", "[副本 1] 2026-01-01T00:00:05Z c"])
 
-# ---- 两个 provider 的接口一样全；句柄各认各的
+# ---- 三端的接口一样全（E2B 不能复制）；句柄各认各的
 ABSTRACT = {n for n, f in vars(V.VMProvider).items() if callable(f) and "NotImplementedError" in (f.__code__.co_names if hasattr(f, "__code__") else ())}
-for cls in (V.LocalProvider, V.SpritesProvider):
-    check(f"{cls.name}：接口方法都实现了", sorted(n for n in ABSTRACT if getattr(cls, n) is getattr(V.VMProvider, n)), [])
-local = V.LocalProvider()
-sprite = V.SpritesProvider.__new__(V.SpritesProvider)
-sprite._org, sprite._main, sprite._fly = "", "main-vm", "fly"
+for cls in (V.HatchOSVM, V.SpritesVM, V.E2BVM):
+    check(f"{cls.name}：接口方法都实现了", sorted(n for n in ABSTRACT if getattr(cls, n) is getattr(V.VMProvider, n)),
+          sorted({"fork", "fork_handle", "destroy_fork"} if cls is V.E2BVM else ()))
+local = V.HatchOSVM()
+sprite = V.SpritesVM()
 h1, h2 = local.fork_handle("fork-12345678"), sprite.fork_handle("fork-12345678")
 check("句柄能认出主人", [(p.owns_handle(h1), p.owns_handle(h2)) for p in (local, sprite)], [(True, False), (False, True)])
 check("本地句柄能直接当 cell 用", local._env_of(h1), "fork-12345678")

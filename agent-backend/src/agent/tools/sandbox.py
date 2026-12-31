@@ -8,8 +8,8 @@ from langchain_core.tools import InjectedToolArg, tool
 from agent.common import runctx
 from agent.compute import cells, computes, forks, vmops
 from agent.policy import approval
-from agent.storage import files_client, home_client
 from agent.tools import spec
+from integrations.r2 import files_client, home_client
 
 # 在哪台机器上做由 pin 定死，不给模型填
 Where = Annotated[str, InjectedToolArg]

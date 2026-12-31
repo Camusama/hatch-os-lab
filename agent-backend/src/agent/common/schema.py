@@ -1,6 +1,6 @@
 """启动时核对库的版本。运行时从不建表：建表只有 db/migrate.py 一个入口。"""
-from agent.clients import docker_cli
 from agent.common import db
+from integrations.hatchos import docker_cli
 
 
 def missing() -> list[str]:

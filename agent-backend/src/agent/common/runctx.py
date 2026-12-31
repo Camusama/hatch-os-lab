@@ -1,9 +1,9 @@
 """当前这次 run 的上下文（线程、派单登记、轮次）和统一事件日志的写入口。"""
-import contextvars
 import logging
 import uuid
 
 from agent.nodes import loop_settings
+from integrations.hatchos import edge_client
 
 _log = logging.getLogger(__name__)
 
@@ -25,16 +25,13 @@ def sub_id() -> str:
     return _configurable().get("subconversation_id", "")
 
 
-# 眼下这次工具调用凭哪条批文放行的（grants.py）。闸门写，执行层和 edge_client 读
-_approval: contextvars.ContextVar[int | None] = contextvars.ContextVar("approval_id", default=None)
-
-
 def approval_id() -> int | None:
-    return _approval.get()
+    """眼下这次工具调用凭哪条批文放行的（grants.py）。闸门写，执行层读；edge_client 会把它带给 sentinel。"""
+    return edge_client.approval.get()
 
 
 def use_approval(grant_id: int | None) -> None:
-    _approval.set(grant_id)
+    edge_client.approval.set(grant_id)
 
 
 def ask_key(sha: str) -> str:

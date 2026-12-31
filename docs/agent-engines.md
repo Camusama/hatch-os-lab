@@ -31,5 +31,5 @@ AGENT_ENGINE=toolcall bash cluster/run-cluster.sh start   # 约 1 分钟，期�
 
 - Claude Code / Codex / Grok / Copilot 这类 CLI 原生引擎及其原生子 agent 继承。
 - 运行时热切换（需重启副本）；已在跑的 run 不会换引擎。
-- `VM_BACKEND=local|sprites` 是算力层，不在本项范围。
+- `VM_BACKEND=local|vps` 是算力层，不在本项范围。
 - 模型对“你是什么引擎”的自述不可信（它只知道自己的模型名），验收以状态 API/设置页为准。

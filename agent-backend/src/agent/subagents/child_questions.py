@@ -5,11 +5,11 @@
 """
 import logging
 
-from agent.clients import lg_client
 from agent.common import db, runctx
 from agent.policy import decisions
 from agent.subagents import child_reports, dispatch, mailbox
 from agent.threads import conversations
+from integrations import lg_client
 
 _log = logging.getLogger(__name__)
 

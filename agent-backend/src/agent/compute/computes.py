@@ -10,10 +10,10 @@ E2B 和 Sprites 走同一套接法（vm_rented.py）：机器可以睡、可以�
 """
 import logging
 
-from agent.clients import lg_client
 from agent.common import db, runctx
-from agent.compute import vmprovider
+from agent.compute import providers
 from agent.subagents import subconversations
+from integrations import lg_client
 
 _log = logging.getLogger(__name__)
 DEFAULT = "sandbox"
@@ -42,7 +42,7 @@ def _home_of(env: str) -> str | None:
     try:
         with db.connect() as c:
             row = c.execute("select container from forks where id=%s", (env,)).fetchone()
-        return vmprovider.compute_of_handle(row[0]) if row else None
+        return providers.compute_of_handle(row[0]) if row else None
     except Exception as exc:
         _log.warning("查不到 %s 归哪一端：%s", env, exc)
         return None
@@ -99,21 +99,21 @@ def machine_env() -> str:
         now = current()
     except Exception:
         return "main"
-    return now if now in vmprovider.CLOUD else "main"
+    return now if now in providers.CLOUD else "main"
 
 
 def options() -> list[dict]:
     """各端此刻能不能选。"""
     out = []
     for name, label in LABEL.items():
-        why = vmprovider.missing(name)
+        why = providers.missing(name)
         out.append({"id": name, "label": label, "ready": not why, "reason": why})
     return out
 
 
 def cloud_name() -> str:
     """Sprites 主机器的名字，和命令里 hostname 答的一致，免得助手认不出自己在哪。"""
-    return vmprovider.cloud_name()
+    return providers.cloud_name()
 
 
 def of_thread(c, tid: str) -> str | None:
@@ -127,7 +127,7 @@ def switch(tid: str, compute: str) -> None:
     """切换。选不了抛 Unavailable。"""
     if compute not in LABEL:
         raise Unavailable(f"只能选 {' / '.join(LABEL)}。")
-    why = vmprovider.missing(compute)
+    why = providers.missing(compute)
     if why:
         raise Unavailable(f"{LABEL[compute]} 现在选不了：{why}。")
     with db.connect() as c:

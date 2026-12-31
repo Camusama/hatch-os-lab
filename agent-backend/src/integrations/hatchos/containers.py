@@ -1,11 +1,11 @@
 """整套栈的容器现状，只读，也不会叫醒整台 VM：界面的架构弹窗、设置页的设备 / 存储 / 日志用。
 
-与 vmprovider 分开：那边是「怎么用一台 VM」的通用接口，这里只回答「本机（或 VPS）上
+与 vm.py 分开：那边是「怎么用一台 VM」的通用接口，这里只回答「本机（或 VPS）上
 这一份 compose 现在长什么样」，换成云端 VM 时没有对应物。
 """
 import json
 
-from agent.clients import docker_cli
+from integrations.hatchos import docker_cli
 
 _LABEL = "com.docker.compose."
 # 容器环境变量里有口令，只有这几个允许带出去

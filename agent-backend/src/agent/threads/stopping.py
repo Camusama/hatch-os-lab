@@ -10,9 +10,9 @@ import re
 import time
 import urllib.error
 
-from agent.clients import lg_client
 from agent.nodes import engines
 from agent.threads import conversations
+from integrations import lg_client
 
 _log = logging.getLogger(__name__)
 _RUN_ID = re.compile(r"[0-9a-f-]{36}")

@@ -13,9 +13,9 @@ from starlette.routing import Route
 from agent.api import arch_info, arch_status, debug_view, dispatch_info, files_api, storage_info, system_view
 from agent.background import pace, routines
 from agent.compute import computes
+from agent.files import home_skills
 from agent.nodes import engines
 from agent.policy import approval_levels, deny_ledger, grants
-from agent.storage import home_skills
 from agent.threads import conversations, message_queue, stopping, task_progress, tasks
 
 STREAM_POLL_S = 1.0

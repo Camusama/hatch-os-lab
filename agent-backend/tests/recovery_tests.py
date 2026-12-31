@@ -15,9 +15,11 @@ os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage  # noqa: E402
 
 from agent.common import runctx
-from agent.compute import cells, recovery, vm_local
+from agent.compute import cells, recovery
+from integrations.hatchos import vm
 from agent.nodes import profile, quiet_turn
-from agent.storage import file_points, files_client, home_client, home_skills  # noqa: E402
+from agent.files import file_points, home_skills
+from integrations.r2 import files_client, home_client  # noqa: E402
 from agent.tools import sandbox as sandbox_tools  # noqa: E402
 
 BAD = 0
@@ -72,11 +74,11 @@ check("文件在机器自己盘上的：不说保得住", "被删了就没了" i
 cells._rescued.set(True)
 check("睡醒那边拉起来过的，也算", "换过一台" in recovery.carry_on("fork-1", Box(apart=False), "h", dict(fine), "x")["recovery"])
 
-local = vm_local.LocalProvider()
+local = vm.HatchOSVM()
 local._sandbox = lambda *a, **k: {"error": "host service unreachable", "status": 502}
 alive = {"up": False}
 local.is_up = lambda cell: alive["up"]
-local._with_files = lambda run: run()   # 挂文件那一半在 hatch_files_tests.py
+local._files.around = lambda run: run()   # 挂文件那一半在 hatch_files_tests.py
 check("HatchOS VM 的容器没了：认得出是断了", local.exec("sandbox", "x").get("lost"), True)
 alive["up"] = True
 check("容器还在，只是没答上来：不说断了", "lost" in local.exec("sandbox", "x"), False)

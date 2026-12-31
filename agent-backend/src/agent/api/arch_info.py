@@ -12,9 +12,9 @@ import logging
 import os
 import urllib.parse
 
-from agent.clients import containers, edge_client, platform_client
-from agent.compute import cells, computes, lifecycle, machine, vmprovider
-from agent.storage import files_client, home_client
+from agent.compute import cells, computes, lifecycle, machine
+from integrations.hatchos import containers, edge_client, platform_client
+from integrations.r2 import files_client, home_client
 
 _log = logging.getLogger(__name__)
 
@@ -129,8 +129,6 @@ def _ends() -> list[dict]:
 
 
 def vm_info() -> dict:
-    if vmprovider.provider_for(cells.VM) is not vmprovider.local_provider():
-        raise LookupError("VM 不在本栈的容器里")
     cs = containers.inspect_all()
     box, sentinel = cs[cells.VM], cs["sentinel"]
     front = _port_of("EDGE_URL", edge_client.DEFAULT_URL)

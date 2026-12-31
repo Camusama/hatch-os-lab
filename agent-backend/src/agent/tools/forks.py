@@ -6,7 +6,6 @@ from langchain_core.tools import InjectedToolArg, tool
 
 from agent.compute import computes, forks, vmops
 from agent.policy import approval
-from agent.policy import approval
 from agent.tools import spec
 
 

@@ -22,11 +22,11 @@ def check(name, got, want=True):
 
 
 files = {".".join(p.relative_to(SRC).with_suffix("").parts).removesuffix(".__init__"): p
-         for p in (SRC / "agent").rglob("*.py")}
+         for top in ("agent", "integrations") for p in (SRC / top).rglob("*.py")}
 
 
 def deps(mod: str) -> set[str]:
-    """本模块 import 的 agent.* 模块，函数里的延迟 import 也算。"""
+    """本模块 import 的 agent.*、integrations.* 模块，函数里的延迟 import 也算。"""
     out = set()
     pkg = mod if files[mod].name == "__init__.py" else mod.rpartition(".")[0]
     for n in ast.walk(ast.parse(files[mod].read_text())):
@@ -41,7 +41,7 @@ def deps(mod: str) -> set[str]:
         else:
             continue
         out |= {x for x in names if x in files}
-    return out - {mod, "agent"}
+    return out - {mod, "agent", "integrations"}
 
 
 graph = {m: deps(m) for m in files}
@@ -57,17 +57,19 @@ def reach(m: str) -> set[str]:
 
 
 check("没有 import 环", sorted(m for m in graph if m in reach(m)), [])
-LOW = ("common.db", "common.env", "clients.lg_client", "common.lg_store", "clients.edge_client", "storage.home_client", "clients.voice_client", "clients.loginagent_client",
-       "clients.controlplane_client", "clients.docker_cli", "clients.containers", "common.schema", "compute.vmprovider", "common.loop_events", "nodes.loop_settings",
-       "policy.approval", "policy.decisions", "compute.vmops", "compute.cells", "threads.conversations", "threads.tasks", "subagents.subconversations", "subagents.teammates",
-       "subagents.custom_agents", "storage.home_skills", "storage.files_client", "storage.file_points", "compute.recovery", "subagents.mailbox", "clients.platform_client", "compute.machine")
+check("集成不认识 Agent：只管外部服务怎么用，不知道谁在用", {m: sorted(d for d in graph[m] if d.startswith("agent")) for m in graph
+                                      if m.startswith("integrations") and any(d.startswith("agent") for d in graph[m])}, {})
+LOW = [f"agent.{m}" for m in (
+    "common.db", "common.env", "common.lg_store", "common.schema", "common.loop_events", "nodes.loop_settings", "policy.approval", "policy.decisions",
+    "compute.providers", "compute.vmops", "compute.cells", "compute.machine", "compute.recovery", "files.file_points", "files.home_skills",
+    "threads.conversations", "threads.tasks", "subagents.subconversations", "subagents.teammates", "subagents.custom_agents", "subagents.mailbox")]
 HIGH = {f"agent.{m}" for m in ("api.hub", "graph", "server", "api.auth", "background.warden", "subagents.runner", "subagents.spawning", "subagents.child_reports",
                                "tools.registry")}
 check("底层模块不碰接口层与装配层",
-      {m: sorted(reach(f"agent.{m}") & HIGH) for m in LOW if reach(f"agent.{m}") & HIGH}, {})
+      {m: sorted(reach(m) & HIGH) for m in LOW if reach(m) & HIGH}, {})
 TOP = {"agent", "agent.server", "agent.graph", "agent.state", "agent.prompts"}
 check("最外层只放入口、图、状态、提示词，其余都进文件夹",
-      sorted(m for m in files if m.count(".") < 2 and files[m].name != "__init__.py" and m not in TOP), [])
+      sorted(m for m in files if m.startswith("agent") and m.count(".") < 2 and files[m].name != "__init__.py" and m not in TOP), [])
 check("只有 server.py 依赖装配层", sorted(m for m in graph if "agent.graph" in graph[m]), ["agent.server"])
 check("裁决模块不依赖任何业务模块", graph["agent.policy.approval"], set())
 
@@ -75,15 +77,16 @@ def text(m): return files[m].read_text()
 
 
 check("动 VM 只经 vmops（授权 + 审计）；睡醒与只读查看除外",
-      sorted(m for m in graph if "agent.compute.vmprovider" in graph[m]),
-      ["agent.api.arch_info", "agent.api.arch_status", "agent.compute.cells", "agent.compute.computes", "agent.compute.forks", "agent.compute.vmops"])
-check("各后端的实现只有注册表认识", sorted(m for m in graph if graph[m] & {"agent.compute.vm_local", "agent.compute.vm_sprites", "agent.compute.vm_microvm"}),
-      ["agent.compute.vmprovider"])
+      sorted(m for m in graph if "agent.compute.providers" in graph[m]),
+      ["agent.api.arch_status", "agent.compute.cells", "agent.compute.computes", "agent.compute.forks", "agent.compute.vmops"])
+MACHINES = {"integrations.hatchos.vm", "integrations.hatchos.vps", "integrations.sprites.vm", "integrations.e2b.vm"}
+check("各端的机器只有 providers.py 认识", sorted(m for m in graph if m.startswith("agent") and graph[m] & MACHINES), ["agent.compute.providers"])
 check("只有 docker_cli 起子进程；云端走 HTTP", sorted(m for m in files if "subprocess" in text(m)),
-      ["agent.clients.docker_cli"])
-check("云端的接口只有它的 provider 用", sorted(m for m in graph if "agent.clients.sprites_client" in graph[m]), ["agent.compute.vm_sprites"])
-# 「Sprites」单独成词是给人看的显示名，允许；代码里的标识（sprites、vm_sprites、SpritesProvider……）不允许
-check("上层不看后端叫什么名字", sorted(m for m in files if m not in ("agent.compute.vmprovider", "agent.compute.vm_sprites", "agent.clients.sprites_client")
+      ["integrations.hatchos.docker_cli"])
+check("一家服务的接口只在它自己的文件夹里用", {m: sorted(d for d in graph[m] if d.startswith(own) and d not in MACHINES) for own in ("integrations.sprites.", "integrations.e2b.")
+      for m in graph if not m.startswith(own) and any(d.startswith(own) and d not in MACHINES for d in graph[m])}, {})
+# 「Sprites」单独成词是给人看的显示名，允许；代码里的标识（sprites、SpritesVM……）不允许
+check("上层不看后端叫什么名字", sorted(m for m in files if m.startswith("agent") and m != "agent.compute.providers"
       and "sprite" in re.sub(r"(?<![A-Za-z0-9_.])Sprites(?![A-Za-z0-9_.(])", "", text(m)).lower()), [])
 check("运行时不建表", sorted(m for m in files if "create table" in text(m).lower()), [])
 check("检查点表的 SQL 只在 lg_store", sorted(m for m in files if m != "agent.common.lg_store"
@@ -91,8 +94,7 @@ check("检查点表的 SQL 只在 lg_store", sorted(m for m in files if m != "ag
 check("单个文件不超过 400 行", sorted(m for m in files if text(m).count("\n") > 400), [])
 
 # ---- 工具只管说明和措辞；决策不碰 I/O；接口只做转换
-NOT_FOR_TOOLS = {f"agent.{m}" for m in ("common.db", "clients.lg_client", "common.lg_store", "clients.docker_cli", "compute.vmprovider", "compute.vm_base", "compute.vm_local",
-                                        "compute.vm_sprites", "compute.vm_rented", "compute.vm_microvm")}
+NOT_FOR_TOOLS = MACHINES | {"agent.common.db", "agent.common.lg_store", "agent.compute.providers", "integrations.lg_client", "integrations.hatchos.docker_cli"}
 check("工具不直接碰库、编排服务和 VM 后端",
       {m: sorted(graph[m] & NOT_FOR_TOOLS) for m in files if m.startswith("agent.tools.") and graph[m] & NOT_FOR_TOOLS}, {})
 trees = {m: ast.parse(text(m)) for m in files}
@@ -115,7 +117,7 @@ check("纯决策不碰 I/O", {m: sorted((reach(m) - {"agent.policy.deny_ledger",
 check("接口层不写 SQL、不直接连库和 VM", sorted(graph["agent.api.hub"] & NOT_FOR_TOOLS), [])
 check("对外的 HTTP 只由客户端发", sorted(
     m for m in files if imports(m) & {"urllib.request", "http.client", "requests", "httpx", "socket"}
-    and not m.endswith("_client")), ["agent.clients.fetch", "agent.subagents.decide"])
+    and not m.endswith("_client")), ["agent.subagents.decide", "integrations.fetch"])
 check("会起线程的只有这几处", sorted(m for m in files if "threading.Thread(" in text(m)),
       ["agent.background.pace", "agent.background.warden", "agent.background.warden_lease", "agent.subagents.spawning", "agent.tools.mcp_tools"])
 
@@ -125,7 +127,7 @@ WRITERS = {
     "approval_levels": "policy.approval_levels policy.gate threads.conversations", "approved_commands": "policy.approval policy.grants",
     "card_decisions": "policy.card_decisions",
     
-    "cell_activity": "background.warden compute.cells compute.forks", "conversations": "threads.conversations", "decide_log": "subagents.decide", "dispatch_mail": "subagents.mailbox", "file_points": "storage.file_points", "forks": "compute.forks",
+    "cell_activity": "background.warden compute.cells compute.forks", "conversations": "threads.conversations", "decide_log": "subagents.decide", "dispatch_mail": "subagents.mailbox", "file_points": "files.file_points", "forks": "compute.forks",
     "loop_events": "common.loop_events threads.conversations", "pace_state": "background.pace", "queued_messages": "threads.conversations threads.message_queue", "routine_state": "background.routines", "routines": "background.routines",
     "subconversations": "policy.gate subagents.child_reports subagents.subconversations threads.conversations threads.maintenance", "teammates": "subagents.teammates",
     "thread_compute": "compute.computes threads.conversations", "vm_audit": "compute.vmops", "warden_lease": "background.warden_lease"}
@@ -167,11 +169,11 @@ def functions():
 
 
 def private_uses(m: str) -> set[str]:
-    """用了别的 agent 模块里下划线开头的名字。"""
+    """用了别的模块里下划线开头的名字。"""
     aliases = {(a.asname or a.name).split(".")[-1] for n in ast.walk(trees[m]) if isinstance(n, ast.ImportFrom)
-               and (n.module or "").split(".")[0] == "agent" for a in n.names}
+               and (n.module or "").split(".")[0] in ("agent", "integrations") for a in n.names}
     out = {a.name for n in ast.walk(trees[m]) if isinstance(n, ast.ImportFrom)
-           and (n.module or "").split(".")[0] == "agent" for a in n.names if a.name.startswith("_")}
+           and (n.module or "").split(".")[0] in ("agent", "integrations") for a in n.names if a.name.startswith("_")}
     return out | {f"{n.value.id}.{n.attr}" for n in ast.walk(trees[m]) if isinstance(n, ast.Attribute)
                   and isinstance(n.value, ast.Name) and n.value.id in aliases and n.attr.startswith("_")}
 

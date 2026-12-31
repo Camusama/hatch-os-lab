@@ -5,10 +5,12 @@ import time
 
 from langchain_core.tools import tool
 
-from agent.clients import fetch, memory_client
 from agent.common import runctx
-from agent.storage import home_client, home_skills
+from agent.files import home_skills
 from agent.tools import spec
+from integrations import fetch
+from integrations.hatchos import memory_client
+from integrations.r2 import home_client
 
 _log = logging.getLogger(__name__)
 

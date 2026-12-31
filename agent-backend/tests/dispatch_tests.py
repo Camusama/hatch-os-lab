@@ -139,7 +139,7 @@ for k, value in _real.items():
 check("弹窗里的上限跟着现行值变", all(shown in _text for _v, shown in _limits.values()))
 
 # ---- 连续派单的轮数只跟着被唤醒的那一轮；用户的新请求从零数，对话里早先存下的旧计数不作数
-from agent.clients import lg_client as _lg
+from integrations import lg_client as _lg
 from agent.common import runctx
 from agent.subagents import child_reports as _reports  # noqa: E402
 from langchain_core.runnables import RunnableLambda  # noqa: E402

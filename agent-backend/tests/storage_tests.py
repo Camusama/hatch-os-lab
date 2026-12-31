@@ -240,7 +240,7 @@ from starlette.testclient import TestClient  # noqa: E402
 
 from agent.api import files_api
 from agent.compute import cells
-from agent.storage import files_client  # noqa: E402
+from integrations.r2 import files_client  # noqa: E402
 
 os.environ.update(SANDBOX_FILES_URL=f"http://127.0.0.1:{box.server_port}", HOME_API_TOKEN="t")
 HELD = []

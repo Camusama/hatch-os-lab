@@ -21,7 +21,7 @@
 - **Sprites 的状态在 Fly 的云里**：检查点/休眠是服务端能力，客户端只发 API；计费按存活与存储走。本项目的状态在用户自己的 Mac + R2/DO 上，机制全部自建（tar 快照、warden 停容器、活盘世代），没有服务端替你兜。
 - **隔离强度不同**：Sprites 是 microVM 级隔离；本项目是同一 Colima 里的容器，共享内核（既定强度标准内的简化，见 completeness-audit）。
 - **语义重心不同**：Sprites 的机器是「可丢弃的执行环境 + 持久盘」；本项目的 cell 还承载 peer 人格与子对话状态，休眠只停容器不丢卷，恢复靠外部账本而非快照——这是复刻 Muse Network 的要求，不是 Sprites 的模型。
-- **可插拔方向**：VM 层是 provider 接口，Sprites 是其中一个后端：按对话在面板上选「云端」，或用 `VM_BACKEND=sprites` 换掉整个沙箱端。
+- **可插拔方向**：VM 层是 provider 接口，Sprites 是其中一个后端：按对话在面板上选「Sprites」。
 
 ## 结论
 
@@ -32,7 +32,7 @@ Sprites 的四件套（检查点、恢复、休眠、Fork）本项目都有对�
 > **优先序（主人 2026-12-29 定）**：先把整套在 Sprites 上跑通，再回头改我们自己的复刻，让它复现这套模型。
 > 模型就一句话：**机器是沙箱的家**。按名字取那一台，没有才建；文件活在它自己的盘上；睡和醒归平台；动手前留底，搞砸了退回去；复制就是从留底再开一台。
 
-云端一端用的是官方 HTTP 接口（`agent-backend/src/agent/clients/sprites_client.py`、`vm_sprites.py`）。每项只标一种把握：
+云端一端用的是官方 HTTP 接口（`agent-backend/src/integrations/sprites/`）。每项只标一种把握：
 
 - **实测确认**：在真的 Sprite 上跑过。标「命令行」的是 2026-12-26 走 fly 命令行那两轮，其余是 2026-12-29 用现在这份 HTTP 实现跑的。
 - **文档确认**：官方文档或 OpenAPI（2026-12-01 版）写明，我们没有在真机上看到。

@@ -3,8 +3,8 @@ import urllib.error
 
 from langchain_core.tools import tool
 
-from agent.clients import voice_client
 from agent.tools import spec
+from integrations import voice_client
 
 
 @tool

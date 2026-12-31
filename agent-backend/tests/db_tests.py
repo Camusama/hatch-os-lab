@@ -15,9 +15,9 @@ os.environ.update(DATABASE_URL=DSN, SUBAGENT_BASE_URL="http://127.0.0.1:9", AGEN
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 from agent.api import arch_status
 from agent.background import routines
-from agent.clients import lg_client
+from integrations import lg_client
 from agent.common import db, runctx, schema
-from agent.compute import computes, forks, vmops, vmprovider
+from agent.compute import computes, forks, providers, vmops
 from agent.policy import grants
 from agent.policy import approval  # noqa: E402
 from agent.subagents import child_reports, mailbox, subconversations
@@ -191,7 +191,7 @@ check("删对话：信也跟着删", q("select count(*) from dispatch_mail"), [(
 ran = []
 
 
-class Fake(vmprovider.VMProvider):
+class Fake(providers.VMProvider):
     name = "fake"
 
     def exec(self, cell, cmd, session=None, timeout=15):
@@ -199,7 +199,7 @@ class Fake(vmprovider.VMProvider):
         return {"exit": 0, "output": "ok"}
 
 
-vmprovider.get_provider = lambda: Fake()
+providers.hatchos = lambda: Fake()
 last = lambda: q("select action, backend, level, verdict, reason from vm_audit order by id desc limit 1")[0]  # noqa: E731
 check("默认等级放行，并留下审计", (vmops.execute("main", "ls", None)["output"], last()), ("ok", ("sandbox_exec", "fake", "approve-for-me", "allow", "level")))
 q("update approval_levels set level='ask' where subject='default'")
@@ -227,7 +227,7 @@ q("alter table vm_audit_x rename to vm_audit")
 check("不存在的副本：不执行", ("error" in vmops.execute("fork-00000000", "ls", None), len(ran)), (True, 2))
 
 # ---- 算力端：按对话选、单独授权、审计写明在哪一端
-vmprovider.missing = lambda compute: ''   # 不去问外部服务
+providers.missing = lambda compute: ''   # 不去问外部服务
 q("insert into conversations (thread_id, kind, title) values ('k','side','换端的'), ('k2','side','没换的')")
 real_tid, real_sub = runctx.thread_id, runctx.sub_id
 here = lambda tid, sid="": (setattr(runctx, "thread_id", lambda: tid), setattr(runctx, "sub_id", lambda: sid))  # noqa: E731
@@ -294,7 +294,7 @@ class Forky(Fake):
     destroy_fork = lambda self, handle: made.remove(handle)  # noqa: E731
 
 
-vmprovider.get_provider = vmprovider.by_handle = lambda *_a: Forky()
+providers.hatchos = providers.by_handle = lambda *_a: Forky()
 out = forks.create("甲", "")
 fid = made[0][2:]
 check("建成并登记", (out.startswith("已建好独立沙箱"), q("select status, container from forks where id=%s", fid)), (True, [("running", "h:" + fid)]))

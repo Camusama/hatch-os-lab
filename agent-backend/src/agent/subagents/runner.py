@@ -8,12 +8,12 @@ import logging
 import time
 import uuid
 
-from agent.clients import lg_client
 from agent.common import db, runctx
 from agent.policy import decisions
-from agent.storage import home_client
 from agent.subagents import child_questions, child_reports, dispatch, mailbox, subconversations, teammates
 from agent.threads import conversations
+from integrations import lg_client
+from integrations.r2 import home_client
 
 _log = logging.getLogger(__name__)
 CHILD_POLL_S = 1.5

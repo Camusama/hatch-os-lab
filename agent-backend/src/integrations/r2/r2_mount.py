@@ -7,7 +7,7 @@ import json
 import time
 from collections.abc import Callable
 
-from agent.storage.files_client import MountedArea
+from integrations.r2.files_client import MountedArea
 
 FLUSH_S = 45   # 跑完最多等多久把改动传完
 Run = Callable[[str, int], str]

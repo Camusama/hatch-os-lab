@@ -3,11 +3,10 @@ import re
 
 from langchain_core.tools import tool
 
-from agent.clients import edge_client
 from agent.compute import cells
-from agent.policy import approval_cards
-from agent.policy import approval
+from agent.policy import approval, approval_cards
 from agent.tools import spec
+from integrations.hatchos import edge_client
 
 
 @tool

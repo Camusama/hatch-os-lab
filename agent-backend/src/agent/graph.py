@@ -13,7 +13,8 @@ from agent import prompts
 from agent.common import runctx
 from agent.nodes import engines, loop_settings
 from agent.policy import gate
-from agent.subagents import dispatch, runner as subagents
+from agent.subagents import dispatch
+from agent.subagents import runner as subagents
 from agent.tools import mcp_tools
 from agent.tools.registry import TOOLS
 

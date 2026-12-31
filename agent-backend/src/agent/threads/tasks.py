@@ -7,10 +7,9 @@
 import urllib.error
 import uuid
 
-from agent.clients import lg_client
 from agent.common import db
-from agent.policy import card_decisions
-from agent.policy import card_rules, decisions
+from agent.policy import card_decisions, card_rules, decisions
+from integrations import lg_client
 
 STATUSES = ("queued", "working", "waiting_user", "done", "failed")
 TERMINAL = ("done", "failed")

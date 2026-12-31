@@ -1,7 +1,7 @@
 """Custom Agent：家目录里 agents/<name>/AGENT.md 定义的人格 + 指令，派出时注入子对话。"""
 import json
 
-from agent.storage import home_client
+from integrations.r2 import home_client
 
 MEMORY_MAX_CHARS = 1500   # 长期记忆只带开头这么多进子对话
 
