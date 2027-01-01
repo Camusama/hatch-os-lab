@@ -35,15 +35,17 @@ def check(name, got, want=True):
 events, up = [], {"error": None}
 runctx.record_event = lambda kind, **p: events.append((kind, p))
 file_points.of_this_run = lambda area: "v1"
-diff = {"changed": ["a.md"], "back": ["old"], "gone": ["job/2.txt", ".hatch-skills/x.py", ".hatch-meta"]}
-files_client.AREAS["microvm"] = types.SimpleNamespace(compare=lambda v: diff)
+done = {"files": ["/skills/x.py", "/workspace/a.md", "/workspace/job/2.txt"]}
+file_points.began = lambda area: done.get("began", 100.0)
+diff = {"changed": ["workspace/a.md"], "back": ["workspace/old"], "gone": ["workspace/job/2.txt", "workspace/.hatch/log"]}
+files_client.AREAS["sandbox"] = types.SimpleNamespace(compare=lambda v: diff)
 
 
 class Box:
     local_resources = False
     def __init__(self, apart=True): self.apart, self.starts = apart, 0
     def files_apart(self, _): return self.apart
-    def files_area(self, _): return "microvm"
+    def files(self, _): return types.SimpleNamespace(since=lambda moment: done["files"])
     def start(self, _):
         self.starts += 1
         return up["error"]
@@ -54,7 +56,7 @@ fine = {"exit": 0, "output": "ok"}
 check("没断过：原样放行，什么都不记", (recovery.carry_on("microvm", p, "sandbox", dict(fine), "ls"), events, p.starts), (fine, [], 0))
 r = recovery.carry_on("microvm", p, "sandbox", {"error": "断", "output": "1", "lost": True}, "job")
 check("跑到一半断了：起机器，列出存好的文件（机器里的路径，不含记账用的），不重跑",
-      (p.starts, all(x in r["recovery"] for x in ("/workspace/a.md", "/workspace/job/2.txt", "/skills/x.py", "没有替你重跑")), "hatch-meta" in r["recovery"], "lost" in r),
+      (p.starts, all(x in r["recovery"] for x in ("/workspace/a.md", "/workspace/job/2.txt", "/skills/x.py", "没有替你重跑")), "old" in r["recovery"], "lost" in r),
       (1, True, False, False))
 check("记一笔给面板", (events[0][0], events[0][1]["saved"], events[0][1]["during"], events[0][1]["error"]), ("cut_off", 3, True, None))
 check("工具结果里模型看得到", "接着做" in sandbox_tools._exec_error(r))
@@ -64,10 +66,11 @@ up["error"] = None
 events.clear()
 r = recovery.carry_on("microvm", p, "sandbox", {**fine, "replaced": True}, "ls")
 check("两条命令之间换过一台：说明，但不再起一次", ("换过一台" in r["recovery"], events[0][1]["during"], p.starts), (True, False, 2))
-diff = {"changed": [], "back": [], "gone": []}
+check("HatchOS VM 的对照动手前那一版，不含记账用的", recovery.saved_files("main", p, "sandbox"), ["/workspace/a.md", "/workspace/job/2.txt"])
+done["files"] = []
 events.clear()
 check("这一轮还没做出东西就换了一台：不提", (recovery.carry_on("microvm", p, "sandbox", {**fine, "replaced": True}, "ls"), events), (fine, []))
-file_points.of_this_run = lambda area: None
+done["began"] = None
 check("对不出来就说对不出来，不当成没有", "没对出是哪些" in recovery.carry_on("microvm", p, "sandbox", {"error": "断", "lost": True}, "x")["recovery"])
 r = recovery.carry_on("cloud", Box(apart=False), "sandbox", {"error": "断", "lost": True}, "x")
 check("文件在机器自己盘上的：不说保得住", "被删了就没了" in r["recovery"])

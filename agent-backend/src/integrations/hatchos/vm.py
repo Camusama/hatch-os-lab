@@ -106,9 +106,6 @@ class HatchOSVM(VMProvider):
     def files_apart(self, cell: str) -> bool:
         return cell == "sandbox"
 
-    def files_area(self, cell: str) -> str:
-        return "sandbox"
-
     def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15,
              run_id: str = "", tell=None) -> dict:
         return self._run(cell, "/sandbox/exec", {"cmd": cmd, "session": session, "timeout": timeout}, run_id, tell)

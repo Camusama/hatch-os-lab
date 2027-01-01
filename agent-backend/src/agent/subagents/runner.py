@@ -32,13 +32,13 @@ def dispatch_scope() -> str:
         return ""
 
 
+_COMMON = ("照常用 sandbox_exec，不用传 env；每条命令独立，cwd 和变量不保留。文件也能用 read_file、write_file 直接看和改。"
+           "只连得上少数几个网站（PyPI、Hugging Face 等）。它看不见家目录：要存进家目录的内容，用 write_file 写相对路径。")
 _WHERE = {
-    "microvm": "\n\n本任务的命令在 E2B（一台用完就停的微型虚拟机）上跑，从 /workspace 开始，照常用 sandbox_exec，不用传 env；每条命令独立，cwd 和变量不保留。"
-               "/workspace 里的文件存在 R2，机器停了、换了都在，也能用 read_file、write_file 直接看和改；装过的包跟着机器走，可能要重装。"
-               "不支持硬链接和文件权限位。只连得上少数几个网站（PyPI、Hugging Face 等）。它看不见家目录：要存进家目录的内容，用 write_file 写相对路径。",
-    "cloud": "\n\n本任务的命令在 Sprites（云端机器）上跑，从 /workspace 开始，照常用 sandbox_exec，不用传 env；每条命令独立，cwd 和变量不保留；"
-             "/workspace 里的文件存在 R2，也能用 read_file、write_file 直接看和改；装好的包留在那台机器上。不支持硬链接和文件权限位。"
-             "做有风险的改动前先用 create_checkpoint 留个底。别的端的文件那里看不见，它也看不见家目录：要存进家目录的内容，用 write_file 写相对路径。"}
+    "microvm": "\n\n本任务的命令在 E2B 上跑，从 /workspace 开始，" + _COMMON +
+               "整个 ~ 都是持久的，换了机器也在；用 apt 装到系统里的会随机器没。",
+    "cloud": "\n\n本任务的命令在 Sprites（云端机器）上跑，从 /workspace 开始，" + _COMMON +
+             "文件和装好的软件都在那台机器自己的盘上。做有风险的改动前先用 create_checkpoint 留个底。"}
 
 
 def _task_message(task: str, persona: str, sandbox_env: str) -> str:

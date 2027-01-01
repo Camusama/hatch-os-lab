@@ -75,19 +75,22 @@ export const CLOUD_STATE: Record<CloudState | "checking", { label: string; dot: 
   waking: { ...VM_STATE.waking, hint: "" },
   going_to_sleep: { ...VM_STATE.going_to_sleep, hint: "" },
   checking: { label: "查看中…", dot: "bg-ink-tertiary/50", hint: "" },
-  absent: { label: "还没建", dot: "bg-ink-tertiary/50", hint: "跑第一条命令时会开一台，文件不受影响" },
+  absent: { label: "还没建", dot: "bg-ink-tertiary/50", hint: "跑第一条命令时会开一台" },
   unknown: { ...VM_STATE.unknown, hint: "后台暂时查不到它的状态" },
 };
 
-/** 工作文件夹这一行：在固定存储里，挂没挂上 */
-export const workFolder = (arch: Arch, end: string): { state: string; dot: string; label: string; hint: string } => {
+/** 文件这一行：在哪，接没接上 */
+export const workFolder = (arch: Arch, end: string): { name: string; state: string; dot: string; label: string; hint: string } => {
   if (end !== "sandbox") {
+    const name = end === "microvm" ? "家目录 ~" : "工作文件夹";
     const ready = arch.compute?.options.find((o) => o.id === end);
-    if (!ready?.ready) return { state: "disconnected", ...FS_STATE.disconnected, hint: ready?.reason ?? "" };
-    return { state: "connected", ...FS_STATE.connected, hint: arch.compute?.machine === "running" ? `存在 R2，挂到 ${end === "cloud" ? "Sprites" : "E2B"} 的 /workspace` : "存在 R2；机器没开着，照样能看、能改" };
+    if (!ready?.ready) return { name, state: "disconnected", ...FS_STATE.disconnected, hint: ready?.reason ?? "" };
+    if (end === "cloud") return { name, state: "connected", ...FS_STATE.connected, hint: "在这台机器自己的盘上，睡了醒了都在" };
+    return { name, state: "connected", ...FS_STATE.connected, hint: arch.compute?.machine === "running" ? "存在 R2，挂成 E2B 里的 ~；换了机器接着用" : "存在 R2，下次开机器时接上；要看文件会先叫醒它" };
   }
-  if (arch.fs.state !== "connected") return { state: arch.fs.state, ...FS_STATE[arch.fs.state], hint: "" };
-  return { state: "connected", ...FS_STATE.connected, hint: arch.vm.state === "running" ? "存在 R2，挂到 HatchOS VM 的 /workspace" : "存在 R2；机器没开着，照样能看、能改" };
+  const name = "工作文件夹";
+  if (arch.fs.state !== "connected") return { name, state: arch.fs.state, ...FS_STATE[arch.fs.state], hint: "" };
+  return { name, state: "connected", ...FS_STATE.connected, hint: arch.vm.state === "running" ? "存在 R2，挂到 HatchOS VM 的 /workspace" : "存在 R2；机器没开着，照样能看、能改" };
 };
 
 export const MICROVM_HINT: Partial<Record<CloudState | "checking", string>> = {

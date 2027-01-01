@@ -45,19 +45,19 @@ LangGraph 后端：agent-chat-ui 的另一半，兼安全盒（hatch-os-lab）�
 | `subagents/` | 派出去的任务 | `dispatch.py` 派单护栏；`spawning.py` 派出 → `subconversations.py` 登记 → `runner.py` 跑和盯 → `child_questions.py` 提问与答复、`child_reports.py` 送回并唤醒；`mailbox.py` 两边的信箱；`teammates.py` 常驻队友、`custom_agents.py` 人格、`decide.py` 选帮手 |
 | `threads/` | 对话和任务记录 | `conversations.py` 对话、`message_queue.py` 忙时发的消息排队、`stopping.py` 停下正在跑的一轮、`tasks.py` 任务登记、`task_tracking.py` 工具自动登记、`task_progress.py` 进度时间线、`maintenance.py` 孤儿清理 |
 | `compute/` | 命令在哪跑 | `computes.py` 按对话选哪一端 → `vmops.py`（授权 + 审计，必经）→ `providers.py` 把端名翻成那一家的实现；`live.py` 正在跑的命令：边跑边给页面看、点停止时停下；`recovery.py` 机器中途断了怎么接着做、`forks.py` 复制与上限、`cells.py` 沙箱与同伴的睡与醒、`machine.py` 整台 VM 的睡与醒、`home_backup.py` 沙箱的家目录什么时候备份、`lifecycle.py` 记开关机各花多久 |
-| `files/` | 文件上的规矩 | `file_points.py` 每轮动文件之前记一版、`home_skills.py` 认技能的说明书 |
+| `files/` | 文件上的规矩 | `areas.py` 哪一处的文件找谁要、`file_points.py` 每轮动文件之前记一版、`home_skills.py` 认技能的说明书 |
 | `background/` | 后台值守 | `warden.py`、`warden_lease.py` 多个副本里只有一个在做、`pace.py` 多久看一次、`routines.py` 例行任务 |
-| `api/` | 给页面用的接口 | `hub.py` 只做 HTTP 转换，接口表是文件末尾的 `ROUTES`；`files_api.py` 文件页面的 `/hub/files/*`，不叫醒沙箱；`auth.py` 登录门、`thread_owner.py` 线程归属；各面板的现状：`system_view.py` 设置页、`arch_status.py` 架构面板与休眠、唤醒按钮、`arch_info.py` 架构弹窗、`storage_info.py` 工作文件夹存在哪的弹窗、`debug_view.py` 单条消息、`dispatch_info.py` 通信说明弹窗 |
+| `api/` | 给页面用的接口 | `hub.py` 只做 HTTP 转换，接口表是文件末尾的 `ROUTES`；`files_api.py` 文件页面的 `/hub/files/*`；`auth.py` 登录门、`thread_owner.py` 线程归属；各面板的现状：`system_view.py` 设置页、`arch_status.py` 架构面板与休眠、唤醒按钮、`arch_info.py` 架构弹窗、`storage_info.py` 工作文件夹存在哪的弹窗、`debug_view.py` 单条消息、`dispatch_info.py` 通信说明弹窗 |
 | `common/` | 各处都用的底座 | `db.py`、`lg_store.py`（LangGraph 内部表只在这里碰）、`schema.py` 版本核对、`checkpointer.py` 检查点存哪、`loop_events.py` 事件日志、`runctx.py` 当前 run、`env.py` |
 
 ### integrations/
 
 | 位置 | 管什么 | 文件 |
 |---|---|---|
-| 最外层 | 共用的约定，和各一个文件就够的 | `provider.py` 一台机器要会做什么（三家都照它实现）、`rented.py` E2B 和 Sprites 共用的一半（挂 R2、存完才算、留底）、`heard.py` 听它们那里的命令说话，断了接着听；`lg_client.py` 编排服务、`voice_client.py` 语音、`fetch.py` 取网址 |
-| `e2b/` | E2B | `vm.py` |
+| 最外层 | 共用的约定，和各一个文件就够的 | `provider.py` 一台机器要会做什么（三家都照它实现）、`rented.py` E2B 和 Sprites 共用的一半（跑命令、技能）、`machine_files.py` 看和改机器盘上的文件、`heard.py` 听它们那里的命令说话，断了接着听；`lg_client.py` 编排服务、`voice_client.py` 语音、`fetch.py` 取网址 |
+| `e2b/` | E2B | `vm.py` 机器，随用随换、`home_disk.py` 它的 ~：R2 上的一块盘，挂到哪台由它管 |
 | `sprites/` | Sprites | `vm.py` 机器、`shell.py` 在里面跑一条和放一个文件、`sprites_client.py` 官方接口 |
 | `hatchos/` | 这台 Mac 上的 HatchOS VM 和里面的服务 | `vm.py` 机器、`vm_files.py` 挂在它里面的 R2 文件夹、`vm_copy.py` 复制一台、`vm_home.py` 把它的家目录打包和解开、`vps.py` 装在远端 VPS 上的那套；`docker_cli.py`、`containers.py` 容器，`edge_client.py` 进沙箱和找同伴的门，`platform_client.py` 平台层的控制口（要办事的先叫醒整台，只看的走观察口），`memory_client.py` 记忆索引（只看，不叫醒 VM）、`loginagent_client.py`、`controlplane_client.py` |
-| `r2/` | R2 里的文件，不开机器也能读写 | `home_client.py` 你的文件、`files_client.py` 四处文件的增删改查、`r2_mount.py` 挂在机器里的那份怎么和外面对齐 |
+| `r2/` | R2 里的文件，不开机器也能读写 | `home_client.py` 你的文件、`files_client.py` 直接存在 R2 的两处文件的增删改查、`disk_client.py` 那块盘归哪台机器用、`r2_mount.py` 挂在机器里的那份怎么和外面对齐 |
 
 文件之间不许绕圈引用，新文件要放进上面某个文件夹并写进表里，每张表只有固定几个文件能写；这些连同函数长度、不许吞异常等规矩都由 `tests/layers_tests.py` 守着。测试：`tests/run_all.sh`（离线，约 12 秒）、`tests/run_db.sh`（一次性本地库）。

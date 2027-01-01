@@ -19,7 +19,7 @@ export function CutNote({ cut, up = false }: { cut: Cut; up?: boolean }) {
   const next = stuck
     ? `机器还没起来（${cut.error}），下一条命令会再试`
     : cut.during && cut.apart && !cut.error
-      ? `${cut.seconds} 秒后${cut.env === "microvm" ? "换了一台新机器" : "机器重新起来"}，挂回同一份，接着做`
+      ? `${cut.seconds} 秒后${cut.env === "microvm" ? "换了一台新机器" : "机器重新起来"}，接上同一份，接着做`
       : "接着做，不从头来";
   return (
     <div
@@ -33,10 +33,10 @@ export function CutNote({ cut, up = false }: { cut: Cut; up?: boolean }) {
   );
 }
 
-/** 这一端的工作文件夹：挂到了哪 */
-function WorkRow({ arch, end }: { arch: Arch; end: string }) {
-  const { state, dot, label, hint } = workFolder(arch, end);
-  return <Row id="work" info={`work-${end}` as "work-sandbox"} name="工作文件夹" state={state} dot={dot} label={label} hint={hint} />;
+/** 这一端的文件：在哪 */
+export function WorkRow({ arch, end }: { arch: Arch; end: string }) {
+  const { name, state, dot, label, hint } = workFolder(arch, end);
+  return <Row id="work" info={`work-${end}` as "work-sandbox"} name={name} state={state} dot={dot} label={label} hint={hint} />;
 }
 
 /** 固定存储：不管命令在哪一端跑，它都一直开着。机器断了，从这里接着做 */
@@ -45,7 +45,7 @@ export function StorageBox({ arch, end }: { arch: Arch; end: string }) {
   const up = end === "sandbox" ? arch.vm.state === "running" : arch.compute?.machine === "running";
   return (
     <PlaceBox id="storage" title="固定存储" note="一直开着，机器断了从这里接着做">
-      <WorkRow arch={arch} end={end} />
+      {end !== "cloud" && <WorkRow arch={arch} end={end} />}
       {cut?.apart && <CutNote cut={cut} up={up} />}
       <Row id="fs" info="fs" name="你的文件" state={fs.state} dot={FS_STATE[fs.state].dot} label={FS_STATE[fs.state].label} hint={fsHint(fs)} />
       <ProfileCards />

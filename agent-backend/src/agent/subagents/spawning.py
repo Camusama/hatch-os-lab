@@ -34,7 +34,7 @@ class Request:
     def fingerprint(self) -> str:
         """同一任务派进不同的 fork 是并行尝试，接着不同的旧任务做也是两件事，都算进指纹。"""
         env = f"\n[env={self.sandbox_env}]" if self.sandbox_env else ""
-        env += f"\n[compute={self.compute}]" if self.compute != computes.DEFAULT else ""
+        env += f"\n[compute={self.compute}]" if self.compute != computes.HATCHOS else ""
         env += f"\n[thread={self.thread}]" if self.thread else ""
         return hashlib.sha256((self.task + env).encode()).hexdigest()
 
@@ -71,7 +71,7 @@ def _register(req: Request, sub_id: str, agent: str, level: str, decided_by: str
     provenance = {"parent_thread_id": req.parent, "agent_name": agent or None,
                   "task_sha256": req.fingerprint, "decided_by": decided_by,
                   "batch": req.batch, "chain": req.chain, "title": req.title.strip()[:60]}
-    if req.compute != computes.DEFAULT:
+    if req.compute != computes.HATCHOS:
         provenance["compute"] = req.compute
     if req.continues:
         provenance["continues"] = req.continues
@@ -186,5 +186,5 @@ def _launch(req: Request, agent: str, persona: str, decided_by: str) -> str:
     return (f"已派出子对话 {sub_id}（agent：{agent or '默认'}，继承等级 {level}，回报方式 {req.reply}：{back}"
             f"{'，接着 ' + req.continues + ' 原来的对话做，之前的过程它都记得' if req.continues else ''}"
             f"{'，沙箱环境 ' + req.sandbox_env if req.sandbox_env else ''}"
-            f"{'，命令在' + computes.LABEL[req.compute] + '跑' if req.compute != computes.DEFAULT else ''}）。它独立执行中；"
+            f"{'，命令在' + computes.LABEL[req.compute] + '跑' if req.compute != computes.HATCHOS else ''}）。它独立执行中；"
             "现在告诉用户派了什么，然后结束本轮，不要轮询。")

@@ -2,40 +2,40 @@
 
 机器和文件分开放，所以机器没了不等于活白干了：先重新起一台、挂回同一份文件，再对照这一轮动手前记的那一版
 （file_points），把「已经存好的文件」交给模型，让它接着做，不从头来。命令本身绝不自动重跑：不知道它跑到了哪一步。
-三端的文件都在常开的存储里；只有复制出来的那台，文件在它自己盘上，照实说。
+E2B、HatchOS VM 的文件不跟着机器没；Sprites 和复制出来的那几台，文件在自己盘上，照实说。
 """
 import logging
 import time
 
 from agent.common import runctx
 from agent.compute import cells
-from agent.files import file_points
+from agent.files import areas, file_points
 from integrations.r2 import files_client
 
 _log = logging.getLogger(__name__)
 SHOW = 20
 LOST, REPLACED = "lost", "replaced"   # provider 在结果里报的：跑到一半没了；上次那台没了，这条是在新的一台里跑的
-# 每一处存储里的路径 → 机器里看到的路径；都不是的（系统自己记账用的）不给人看
-_SEEN_AS = {"sandbox": (("workspace/", "/workspace/"), ("skills/", "/skills/")),
-            **dict.fromkeys(("microvm", "cloud"), ((".hatch-skills/", "/skills/"), (".hatch", None), ("", "/workspace/")))}
+_CLOCKS_APART_S = 5   # 这台 Mac 和机器的钟可能差一点
 
 
-def _path_in_machine(area: str, path: str) -> str | None:
-    return next((new and new + path[len(old):] for old, new in _SEEN_AS.get(area, ()) if path.startswith(old)), None)
-
-
-def saved_files(area: str) -> list[str] | None:
-    """这一轮新增或改过、已经在存储里的文件。对不出来是 None，不当成「没有」。"""
+def saved_files(env: str, provider, cell: str) -> list[str] | None:
+    """这一轮新增或改过、已经存好的文件。对不出来是 None，不当成「没有」。"""
+    area = areas.OF_ENV.get(env)
     try:
+        if not area:
+            return None
+        if areas.on_machine(area):
+            began = file_points.began(area)
+            return provider.files(cell).since(began - _CLOCKS_APART_S) if began else None
         version = file_points.of_this_run(area)
         if not version:
             return None
         diff = files_client.AREAS[area].compare(version)
     except Exception as exc:
-        _log.warning("断了之后没对出 %s 存好了哪些文件：%s", area, exc)
+        _log.warning("断了之后没对出 %s 存好了哪些文件：%s", env, exc)
         return None
-    seen = (_path_in_machine(area, p) for p in [*diff["gone"], *diff["changed"]])   # gone：退回去会没有的，就是新增的
-    return sorted(p for p in seen if p)
+    # gone：退回去会没有的，就是新增的。/workspace/.hatch 是系统自己记账用的，不给人看
+    return sorted("/" + p for p in [*diff["gone"], *diff["changed"]] if not p.startswith("workspace/.hatch"))
 
 
 def _back_up(env: str, provider, cell: str) -> str | None:
@@ -72,7 +72,7 @@ def carry_on(env: str, provider, cell: str, result: dict, what: str) -> dict:
         failed = _back_up(env, provider, cell)
         cells.take_rescued()   # 就是这一次，下一条命令不用再说一遍
     seconds = time.monotonic() - t0
-    saved = saved_files(provider.files_area(cell)) if apart else None
+    saved = saved_files(env, provider, cell) if apart else None
     if apart and not cut and not saved:
         return result   # 这一轮还没做出东西，换了一台也没有要接着做的
     runctx.record_event("cut_off", env=env, during=cut, command=what[:300], apart=apart, error=failed,

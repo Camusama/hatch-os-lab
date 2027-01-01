@@ -29,14 +29,13 @@ def load_env() -> None:
 
 
 class Check:
-    """一端的机器，和它在存储服务那边的同一批文件。"""
+    """一端的机器，和页面那边看到的同一批文件。"""
 
     def __init__(self, end: str):
         from agent.compute import providers
         from integrations.r2 import files_client
         self.machine = providers.hatchos() if end == "sandbox" else providers.cloud(end)
-        self.area, self.at = files_client.AREAS[end], ("workspace/" if end == "sandbox" else "")   # 页面那边怎么称呼 /workspace
-        self.skill_at = "skills/" if end == "sandbox" else ".hatch-skills/"
+        self.area = files_client.AREAS[end] if end in files_client.AREAS else self.machine.files("sandbox")
         self.end, self.dir, self.bad = end, f"zz-jiancha-{uuid.uuid4().hex[:6]}", 0
 
     def expect(self, what: str, got, want=True) -> None:
@@ -51,10 +50,10 @@ class Check:
         return r.get("error") or r["output"].strip()
 
     def read(self, name: str) -> dict:
-        return self.area.read(f"{self.at}{self.dir}/{name}")
+        return self.area.read(f"workspace/{self.dir}/{name}")
 
     def write(self, name: str, text: str, **how) -> None:
-        self.area.write(f"{self.at}{self.dir}/{name}", text, **how)
+        self.area.write(f"workspace/{self.dir}/{name}", text, **how)
 
     # -- 用例：每条都从上一条留下的样子接着做 --
     def commands(self) -> None:
@@ -118,8 +117,8 @@ class Check:
     def sleep(self) -> None:
         self.expect("睡得下", (self.machine.stop("sandbox"), self.machine.is_up("sandbox")), (None, False))
         self.write("asleep.txt", "睡着时写的\n", new=True)
-        self.expect("改文件不会叫醒它", self.machine.is_up("sandbox"), False)
-        if self.end == "sandbox":   # 这一端的睡醒由后台管，命令自己不叫醒它
+        if self.end == "sandbox":   # 这一端的文件不在机器上，睡醒由后台管，命令自己不叫醒它
+            self.expect("改文件不会叫醒它", self.machine.is_up("sandbox"), False)
             self.expect("叫得醒", self.start(), None)
         self.expect("醒来读得到睡着时写的", self.out(f"cat {self.dir}/asleep.txt"), "睡着时写的")
 
@@ -142,9 +141,25 @@ class Check:
             self.start()
         self.expect("退得回去", self.out(f"cat {self.dir}/a.txt {self.dir}/b.txt"), "页面改的\n页面新建的")
 
+    def new_machine(self) -> None:
+        """装个工具、放个登录文件，换一台机器，再从外面把机器删掉：都还在。"""
+        if not getattr(self.machine, "renewable", False):
+            return
+        made = (f"pip install -q --force-reinstall cowsay 2>&1 | grep -v notice; mkdir -p ~/.{self.dir} && echo 登录过 > ~/.{self.dir}/token && chmod 600 ~/.{self.dir}/token;"
+                f"ln {self.dir}/a.txt {self.dir}/hard; touch /tmp/{self.dir}")
+        seen = f"cowsay -t ok | grep -c ok; cat ~/.{self.dir}/token; stat -c %a ~/.{self.dir}/token; stat -c %h {self.dir}/hard; cat {self.dir}/a.txt"
+        want = "1\n登录过\n600\n2\n页面改的"
+        self.out(made)
+        self.machine.renew("sandbox")
+        self.expect("换一台：~ 里装的工具、登录文件、权限、硬链接都在", self.out(seen), want)
+        self.expect("真的是另一台：放在 ~ 外面的没了", self.out(f"ls /tmp/{self.dir} 2>/dev/null || echo 没了"), "没了")
+        self.expect("机器被删掉", self.machine.destroy("sandbox"), None)
+        self.expect("下一条命令自己开一台新的，都还在", self.out(seen), want)
+        self.out(f"rm -r ~/.{self.dir}; pip uninstall -qy cowsay")
+
     def clean(self) -> None:
-        self.area.delete(f"{self.at}{self.dir}", recursive=True)
-        self.area.delete(f"{self.skill_at}{self.dir}.sh")
+        self.area.delete(f"workspace/{self.dir}", recursive=True)
+        self.area.delete(f"skills/{self.dir}.sh")
         self.expect("页面删掉的，机器里也没了", self.out(f"ls {self.dir} >/dev/null 2>&1 || echo 没了"), "没了")
 
     def all(self) -> int:
@@ -153,7 +168,7 @@ class Check:
             self.expect("能用", why, "")
             return self.bad
         try:
-            for step in (self.commands, self.time_limit, self.stop_command, self.listen, self.network, self.files, self.skill, self.sleep, self.restore):
+            for step in (self.commands, self.time_limit, self.stop_command, self.listen, self.network, self.files, self.skill, self.sleep, self.restore, self.new_machine):
                 t0 = time.monotonic()
                 try:
                     step()

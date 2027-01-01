@@ -55,8 +55,8 @@ def _needs_record(c, env: str) -> bool:
 
 
 def awake_for_files(env: str) -> str | None:
-    """只碰这台机器的文件、不跑命令：文件在常开的存储那边的，不叫醒它。"""
-    return None if vmops.files_apart(env) else awake(env)
+    """只碰这台机器的文件、不跑命令：HatchOS VM 的在常开的存储那边，不叫醒它；别的都在机器上。"""
+    return None if env == "main" else awake(env)
 
 
 def awake(env: str) -> str | None:

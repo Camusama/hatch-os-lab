@@ -47,7 +47,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from integrations.hatchos import edge_client
 from agent.common import db, runctx
-from agent.compute import cells, forks
+from agent.compute import cells, computes, forks
 from agent.policy import deny_ledger as L
 from agent.policy import decisions as D  # noqa: E402
 from agent.policy import gate  # noqa: E402
@@ -105,6 +105,7 @@ class _PG:
 
 db.connect = lambda *a, **k: _PG()
 runctx.thread_id = lambda: "th"
+computes.current = lambda: computes.HATCHOS
 forks.counts = lambda c: (1, 1)
 out = TF.fork_sandbox.invoke({"name": "第二台"})
 check("复制到上限 → 工具仍返回结构化拒绝", L.parse_denied(out) and "fork_cap_reached" in out, out)

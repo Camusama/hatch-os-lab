@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { listFiles, type Area, type FileItem } from "@/lib/api/files";
+import {
+  listFiles,
+  type Area,
+  type FileItem,
+  type VersionedArea,
+} from "@/lib/api/files";
 import { FileEditor } from "@/components/files/file-editor";
 import { FileHistory } from "./file-history";
 import { FileRow } from "./file-row";
@@ -15,8 +20,16 @@ type Place = {
   /** 从哪个文件夹开始看 */
   root: string;
   about: string;
-  create: NewKind[];
+  /** 哪个文件夹里能新建什么；没有就不给建 */
+  create: (folder: string) => NewKind[];
+  /** 有历史版本的那几处 */
+  history?: VersionedArea;
 };
+
+const anything = (): NewKind[] => ["file", "folder"];
+/** 一台机器给看的只有 workspace 和 skills 两个文件夹，这两个自己不能改 */
+const inMachine = (folder: string): NewKind[] =>
+  !folder ? [] : folder.startsWith("skills") ? ["script"] : anything();
 
 const PLACES: Place[] = [
   {
@@ -25,7 +38,8 @@ const PLACES: Place[] = [
     area: "home",
     root: "",
     about: "助手的记忆、笔记和成品。沙箱里跑的命令看不到这里。",
-    create: ["file", "folder"],
+    create: anything,
+    history: "home",
   },
   {
     id: "guides",
@@ -33,23 +47,8 @@ const PLACES: Place[] = [
     area: "home",
     root: "skills",
     about: "写着怎么做的说明书，助手读了照着做。改完马上生效，沙箱睡着也能用。",
-    create: ["guide"],
-  },
-  {
-    id: "workspace",
-    label: "HatchOS VM 的文件",
-    area: "sandbox",
-    root: "workspace",
-    about: "HatchOS VM 里的 /workspace，和这里是同一份。",
-    create: ["file", "folder"],
-  },
-  {
-    id: "scripts",
-    label: "HatchOS VM 的脚本",
-    area: "sandbox",
-    root: "skills",
-    about: "能直接跑的脚本。在这里看和改不用叫醒它，要跑的时候才用到它。",
-    create: ["script"],
+    create: () => ["guide"],
+    history: "home",
   },
   {
     id: "microvm",
@@ -57,8 +56,8 @@ const PLACES: Place[] = [
     area: "microvm",
     root: "",
     about:
-      "E2B 里的 /workspace，存在 R2。不用开机器就能看和改，它下一条命令就看得到。脚本技能在 .hatch-skills 里。",
-    create: ["file", "folder"],
+      "E2B 里 ~ 下面的工作文件夹 workspace 和脚本技能 skills。打开会先叫醒它，一两秒。换了机器文件都在；没有自动的历史版本，要退回就让助手先留个底。",
+    create: inMachine,
   },
   {
     id: "cloud",
@@ -66,21 +65,31 @@ const PLACES: Place[] = [
     area: "cloud",
     root: "",
     about:
-      "Sprites 里的 /workspace，存在 R2。不用开机器就能看和改，它下一条命令就看得到。脚本技能在 .hatch-skills 里。",
-    create: ["file", "folder"],
+      "Sprites 那台机器自己盘上的工作文件夹 workspace 和脚本技能 skills。打开会先叫醒它，一两秒。没有自动的历史版本，要退回就让助手先留个底。",
+    create: inMachine,
+  },
+  {
+    id: "sandbox",
+    label: "HatchOS VM 的文件",
+    area: "sandbox",
+    root: "",
+    about:
+      "探索用的那台虚拟机里的工作文件夹 workspace 和脚本技能 skills。在这里看和改不用叫醒它。",
+    create: inMachine,
+    history: "sandbox",
   },
 ];
 
 const join = (folder: string, name: string) =>
   folder ? `${folder}/${name}` : name;
 
-/** 文件和技能：增删改查、历史版本。只找常开的存储，不叫醒任何机器。 */
+/** 文件和技能：增删改查、历史版本。 */
 export function FilesSection() {
   const [place, setPlace] = useState(PLACES[0]);
   return (
     <div data-testid="files">
       <p className="text-muted-foreground mb-3 text-sm">
-        文件存在一直开着的地方，机器睡着也能看、能改，不会叫醒它。
+        你的文件和技能存在一直开着的地方，不用开机器。每台机器里的文件各归各的，互相看不见。
       </p>
       <div
         role="tablist"
@@ -130,10 +139,10 @@ function PlaceBrowser({ place }: { place: Place }) {
         onOpen={(path) => setView({ kind: "file", path })}
       />
     );
-  if (view.kind === "history")
+  if (view.kind === "history" && place.history)
     return (
       <FileHistory
-        area={place.area}
+        area={place.history}
         onClose={back}
       />
     );
@@ -146,9 +155,11 @@ function PlaceBrowser({ place }: { place: Place }) {
           onPick={setFolder}
         />
         <Toolbar
-          create={place.create}
+          create={place.create(folder)}
           onCreate={setCreating}
-          onHistory={() => setView({ kind: "history" })}
+          onHistory={
+            place.history && (() => setView({ kind: "history" }))
+          }
         />
       </div>
       {creating && (
@@ -177,6 +188,7 @@ function PlaceBrowser({ place }: { place: Place }) {
           area={place.area}
           item={item}
           path={join(folder, item.name)}
+          fixed={place.create === inMachine && !folder}
           onChanged={() => void reload()}
           onOpen={() =>
             item.type === "dir"
@@ -203,7 +215,7 @@ function Toolbar({
 }: {
   create: NewKind[];
   onCreate: (kind: NewKind) => void;
-  onHistory: () => void;
+  onHistory?: () => void;
 }) {
   return (
     <div className="ml-auto flex gap-2">
@@ -217,13 +229,15 @@ function Toolbar({
           {NEW_LABEL[kind]}
         </Button>
       ))}
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={onHistory}
-      >
-        历史版本
-      </Button>
+      {onHistory && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={onHistory}
+        >
+          历史版本
+        </Button>
+      )}
     </div>
   );
 }

@@ -5,7 +5,6 @@
 import atexit
 import functools
 import http.server
-import io
 import json
 import os
 import pathlib
@@ -13,7 +12,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import threading
 import time
@@ -29,7 +27,6 @@ from integrations.sprites import sprites_client
 from agent.compute import computes, forks, providers, vmops
 from integrations.sprites import shell, vm  # noqa: E402
 from agent.policy import approval, card_rules  # noqa: E402
-from integrations.r2 import files_client  # noqa: E402
 
 BAD = 0
 
@@ -54,59 +51,14 @@ boxes, calls, faults = {}, [], {}
 for tool in ("chown", "mountpoint"):
     (TMP / "bin" / tool).write_text("#!/bin/sh\nexit 0\n")
     (TMP / "bin" / tool).chmod(0o755)
-shell.WORKDIR = "/@w"
 shutil.copy(ROOT / "services/runner/hatch_run.py", TMP / "bin/hatch-run")   # 真的跑它
 (TMP / "bin/hatch-run").chmod(0o755)
-
-
-class Files:
-    """存储服务的替身：这台机器的文件夹就当是 R2 里的那个目录。"""
-    kept, ago = {}, 9999.0
-    here = property(lambda _s: boxes["hatch-sbx-main"]["dir"])
-
-    def mount(self, ttl_s):
-        return {"endpoint": "https://acct.r2.example", "bucket": "b", "prefix": "p", "access_key_id": "i", "secret_access_key": "TEMP", "session_token": "t",
-                "expires_at": int(time.time()) + ttl_s}
-
-    def changed_ago(self): return self.ago
-
-    def checkpoint(self, name):
-        cid = f"17988000{len(self.kept):05d}-abcdef"
-        self.kept[cid] = (name, shutil.copytree(self.here, TMP / cid))
-        return {"id": cid, "name": name}
-
-    def checkpoints(self): return [{"id": k, "name": v[0]} for k, v in self.kept.items()]
-
-    def restore_checkpoint(self, cid):
-        if cid not in self.kept:
-            raise files_client.FilesError(404, "no such checkpoint")
-        shutil.rmtree(self.here)
-        shutil.copytree(self.kept[cid][1], self.here)
-        return {"restored": cid}
-
-    def checkpoint_archive(self, cid):
-        out = io.BytesIO()
-        with tarfile.open(fileobj=out, mode="w:gz") as tar:
-            tar.add(self.kept[cid][1], ".")
-        return out.getvalue()
-
-
-files_client.cloud = files_client.AREAS["cloud"] = Files()
-guest = {"until": 0, "tools": False}   # 机器里的挂载工具
+shutil.copy(ROOT / "services/runner/hatch_files.py", TMP / "bin/hatch-files")
+(TMP / "bin/hatch-files").chmod(0o755)
 
 
 def as_root(command: str) -> str | None:
     """机器里要 root 的那些：不在这台电脑上真跑。→ 输出；None 是普通命令，照常在临时文件夹里跑。"""
-    if "hatch-fs ready" in command:
-        return str(int(guest["until"]))
-    if "hatch-fs mount" in command:
-        guest["until"] = time.time() + 12 * 3600
-        return ""
-    if "hatch-fs flush" in command:
-        return json.dumps({"left": 0, "failed": 0})
-    if "apt-get" in command:
-        guest["tools"] = True
-        return ""
     return None if "/@w" in command else ""
 
 
@@ -140,7 +92,7 @@ class Cloud(http.server.BaseHTTPRequestHandler):
         if name not in boxes:
             return self.reply(404, {"error": {"code": "not_found", "message": "no", "details": {}, "request_id": None}})
         box = boxes[name]
-        moved = {rented._RUN_PATH: f"{TMP}/bin/hatch-run", "/@w": str(box["dir"]), "/workspace": str(box["dir"]), "/tmp/hatch-": f"{TMP}/draft-", "/run/hatch": f"{TMP}/run", "/var/cache/hatch": f"{TMP}/cache"}   # 别真碰这台电脑的这些地方
+        moved = {rented._RUN[0]: f"{TMP}/bin/hatch-run", "/@w": str(box["dir"]), "/workspace": str(box["dir"]), "/tmp/hatch-": f"{TMP}/draft-", rented._FILES[0]: f"{TMP}/bin/hatch-files"}   # 别真碰这台电脑的这些地方
         real = lambda text: functools.reduce(lambda t, d: t.replace(d, moved[d]), moved, text)  # noqa: E731
         if self.command == "DELETE":
             del boxes[name]
@@ -162,9 +114,9 @@ class Cloud(http.server.BaseHTTPRequestHandler):
         if op == "exec":
             box["status"] = "running"
             if body.get("user") == "root" and body["argv"][:2] == ["sh", "-c"]:
-                said, missing = as_root(body["argv"][2]), "command -v rclone" in body["argv"][2] and not guest["tools"]
+                said = as_root(body["argv"][2])
                 if said is not None:
-                    return self.reply(200, {"type": "stdout", "data": said}, {"type": "exec", "exit_status": int(missing)})
+                    return self.reply(200, {"type": "stdout", "data": said}, {"type": "exec", "exit_status": 0})
             try:
                 p = subprocess.run([sys.executable if a == "python3" else real(a) for a in body["argv"]], cwd=real(body["dir"]), capture_output=True,
                                    text=True, timeout=body["timeout_ms"] / 1000, env={"PATH": f"{TMP}/bin:/usr/bin:/bin", "HOME": str(box["dir"]), "HATCH_RUNS": f"{TMP}/runs"})
@@ -227,14 +179,14 @@ check("命令真跑，两路分开，退出码原样", (r["stdout"], r["stderr"]
 box = boxes["hatch-sbx-main"]
 ops = [(m, op) for m, _n, op, _b in calls]
 check("先上出网规则和花费上限，才第一次开机", (box["made"]["start"], ops.index(("POST", "policy/network")) < ops.index(("POST", "exec")), box["cap"]), (False, True, 500))
-check("装挂载工具时临时放行的下载源，装完收回；只多放行 R2", (guest["tools"], box["rules"]), (True, vm.egress_rules("acct.r2.example")))
+check("出网规则就是那份白名单", box["rules"], vm.egress_rules())
 check("最后一条规则是全拒", box["rules"][-1], {"domain": "*", "action": "deny"})
 gate = re.search(r'"EGRESS_ALLOW",\s*((?:"[^"]*"\s*)+)\)', (ROOT / "services/egressgate/app.py").read_text())
 check("白名单和本机出口门同一份", "".join(re.findall(r'"([^"]*)"', gate[1])), vm.EGRESS_ALLOW)
 box["rules"] = []
 P._ready.clear()
 P.exec("sandbox", "true")
-check("规则被人撤了：跑命令前补回去", box["rules"], vm.egress_rules("acct.r2.example"))
+check("规则被人撤了：跑命令前补回去", box["rules"], vm.egress_rules())
 P._ready.clear()
 faults["policy/network"] = (503, {"error": "down", "code": "control_plane_unavailable"})
 calls.clear()
@@ -314,9 +266,6 @@ real_stream = sprites_client.stream
 def watched(method, path, *a, **k):
     """平台每报一步就看一眼面板会显示什么。"""
     for event in real_stream(method, path, *a, **k):
-        if path.endswith("/exec"):   # 睡之前先等改动传完
-            yield event
-            continue
         seen.append((path.rsplit("/", 1)[1], event["type"], arch_status._cloud(arch_status._records(), "cloud")))
         yield event
 
@@ -354,15 +303,10 @@ P.stop("sandbox")
 check("标记写不上只影响显示，照样叫醒", (forks.awake("cloud"), P.state("sandbox")), (None, "running"))
 cells.db.connect = real_connect
 
-# ---- 4 机器是沙箱的家：不搬文件，不管它什么时候睡
+# ---- 4 文件和软件都在它自己的盘上：不搬文件，不管它什么时候睡
 calls.clear()
 P.exec("sandbox", "echo v1 > a.txt")
-check("一条命令：跑，再等改动传完；不搬文件", [c[2] for c in calls], ["exec", "exec"])
-files_client.cloud.ago = 0.0
-calls.clear()
-P.exec("sandbox", "true")
-check("页面刚改过文件：先让机器重新列目录", ["refresh" in str(c[3]) for c in calls], [True, False, False])
-files_client.cloud.ago = 9999.0
+check("一条命令就是一次请求：不挂载、不搬文件、不用等传完", [c[2] for c in calls], ["exec"])
 check("睡眠用平台默认的，建机时不传", sorted(box["made"]["config"]), ["max_cpus", "max_ram_gb"])
 P.stop("sandbox")
 P._ready.clear()   # 换了一个后端副本
@@ -388,7 +332,7 @@ def flaky(*a, **k):
 shell.talk = flaky
 check("刚建好回 503：只重试准备那一句，用户的命令只跑一次", (P.exec("sandbox", "echo once")["stdout"], sum("echo once" in str(r) for r in runs)), ("once\n", 1))
 shell.talk = plain
-check("恢复不存在的编号：报错，不当成功", "no such checkpoint" in raises(lambda: P.restore("sandbox", "1798800099999-abcdef")))
+check("恢复不存在的编号：报错，不当成功", "no such checkpoint" in raises(lambda: P.restore("sandbox", "v99")))
 h = P.fork("sandbox", P.fork_handle("fork-12345678"))
 P.exec(h, "rm 清单")
 check("复制的那台删了，原来那台还在", (P.exec(h, "ls 清单")["exit"] != 0, P.exec("sandbox", "cat 清单")["stdout"]), (True, "牛奶 鸡蛋 面包"))
@@ -397,7 +341,7 @@ check("刚复制出来是停着的，也算能用", "error" in P.probe(h), False
 P.destroy_fork(h)
 check("删两次都算成功；没了就不会偷偷重建", (P.destroy(h), bool(raises(lambda: P.exec(h, "true"))), "hatch-sandbox-12345678" in boxes), (None, True, False))
 data = os.urandom(400_000)
-shell.write_as_user("hatch-sbx-main", "/@w/r.bin", data)
+shell.put("hatch-sbx-main", "/@w/r.bin", data)
 check("二进制文件逐字节写进去", (boxes["hatch-sbx-main"]["dir"] / "r.bin").read_bytes() == data)
 
 # ---- 6 审批与路由：云端的动作在云端做，批文和沙箱的不通用
@@ -410,7 +354,7 @@ check("只有跑命令的卡写时限", [card_rules.timeout_of(vmops.content_of(
 computes.current = lambda: "cloud"
 providers._checked.clear()   # 前面没填令牌时查的那次不算数了
 check("留底、技能、复制定在云端", computes.pin_env(), {"env": "cloud"})
-check("复制前的预查按云端的编号格式", (forks.precheck("1798800000000-abcdef", "cloud"), "格式不对" in forks.precheck("v3", "cloud")), (None, True))
+check("复制前的预查按云端的编号格式", (forks.precheck("v3", "cloud"), "格式不对" in forks.precheck("v3; rm", "cloud")), (None, True))
 computes._home_of = lambda env: "sandbox"
 check("沙箱那边复制的，云端不能用", "切回 HatchOS VM" in computes.pin_env("fork-1"))
 computes._home_of = lambda env: "cloud"

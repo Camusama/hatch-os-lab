@@ -1,19 +1,28 @@
-"""E2B：微型虚拟机，经官方 SDK 用。文件在 R2，挂载、留底都在 rented.py，这里只有 E2B 特有的。
+"""E2B：微型虚拟机，经官方 SDK 用。机器是消耗品，~ 才是本体：整个家目录是 R2 上的一块盘（home_disk.py）。
 
-- 机器随时可以没有：闲置就停（E2B 的 pause），被删了下一条命令再建一台。装过的包跟着机器走，会没；文件不会。
+- 机器随时可以没有：闲置就停（E2B 的 pause），被删了、停太久了，下一条命令换一台新的，接上同一个 ~。
+  装在 ~ 里的工具、登录文件、/workspace、/skills 都在；用 apt 装到系统里的跟着机器走，会没。
 - 出网：和另外几端同一份白名单，再加 R2；由平台在机器外面执行。不放行任何 DNS 服务器，名字写在 /etc/hosts。
 """
+import datetime as dt
 import logging
 import os
+import secrets
 import shlex
+import tempfile
 import time
 
+from integrations.e2b.home_disk import HOME, HomeDisk
 from integrations.heard import Cut
-from integrations.rented import EGRESS_ALLOW, GUARD, RentedVM, plain
+from integrations.r2 import disk_client, files_client
+from integrations.rented import EGRESS_ALLOW, RentedVM, guard, plain
 
 _log = logging.getLogger(__name__)
-TEMPLATE = "hatch-sandbox"  # services/microvm/build_template.py 建的，挂载要用的工具已经装在里面
+TEMPLATE = "hatch-home"     # services/microvm/build_template.py 建的，挂载要用的工具已经装在里面
 IDLE_S = 120                # 闲置多久停机：醒来只要半秒，不用久等
+RETIRE_S = 4 * 3600         # 停了这么久就不再用它，换一台新的
+GUARD = guard(f"mountpoint -q {HOME}")
+_MARK = "hatch-home"        # 凭机器上的这个标签认出自己的那台
 _ALSO_NAMED = ("cdn-lfs.huggingface.co",)   # 通配的那条要写得出具体名字才解析得了
 _ANY_IP = "1.1.1.1"         # 平台按名字转发，填哪个公网地址都行（E2B 文档「Resolving names with no DNS server」）
 
@@ -32,13 +41,16 @@ class E2BVM(RentedVM):
     """只有一台主机器，cell 名 "sandbox"。凭 metadata 认它，不记编号。"""
 
     name = "e2b"
-    AREA = "microvm"
     USER = "user"
+    renewable = True
+    FILES_WHERE = "R2 上的一块盘，挂成机器里的 ~"
 
     def __init__(self):
         super().__init__()
         self._label = os.environ.get("E2B_SANDBOX_LABEL", "main")
         self._main = ""
+        self._used_at = 0.0   # 本副本上次用它是什么时候
+        self._home = HomeDisk(disk_client.machine_home, self._root, self._put, self._before_mount, self.USER)
 
     @staticmethod
     def _key() -> dict:
@@ -55,12 +67,21 @@ class E2BVM(RentedVM):
         except Exception as exc:
             _log.warning("E2B 没查成：%s", type(exc).__name__)
             return "E2B 没有响应"
-        return self.files_missing()
+        try:
+            disk_client.machine_home.look()
+        except files_client.FilesError:
+            return "管它家目录的服务没有响应"
+        return ""
+
+    @staticmethod
+    def r2_host() -> str:
+        """机器连 R2 要放行的那个名字。"""
+        return disk_client.machine_home.look()["host"]
 
     # -- 机器 --
     def _found(self) -> list:
         """主机器，正常只有一台；最早的排前面。只看，不会叫醒。"""
-        query = _e2b().SandboxQuery(metadata={"hatch": self._label})
+        query = _e2b().SandboxQuery(metadata={_MARK: self._label})
         pages, out = _e2b().Sandbox.list(query=query, request_timeout=10, **self._key()), []
         while pages.has_next:
             out += pages.next_items()
@@ -89,15 +110,36 @@ class E2BVM(RentedVM):
         """连上主机器，睡着的会醒，没有就建。"""
         e2b = _e2b()
         timeout += IDLE_S
+        if time.monotonic() - self._used_at > RETIRE_S or not self._used_at:
+            self._retire_if_old()
+        self._used_at = time.monotonic()
         if self._main:
             try:
                 return e2b.Sandbox.connect(self._main, timeout=timeout, **self._key())
             except e2b.NotFoundException:   # 在外面被删了
-                self._good_until.pop(self._main, None)
+                self._home.forget(self._main)
                 self._main, self._replaced = "", True   # 上一台没了，这条要在新的一台里跑
         box = self._oldest_alive(timeout) or self._create(timeout)
         self._main = box.sandbox_id
         return box
+
+    def _retire_if_old(self) -> None:
+        """停了很久的那台不再叫醒来用：卸下家目录，删掉，下面会建新的。"""
+        found = next(iter(self._found()), None)
+        if found and found.state.value != "running" and dt.datetime.now(dt.timezone.utc) - found.end_at > dt.timedelta(seconds=RETIRE_S):
+            _log.info("E2B 那台停了太久，换一台新的")
+            self._discard(_e2b().Sandbox.connect(found.sandbox_id, timeout=IDLE_S, **self._key()))
+
+    def _discard(self, box) -> None:
+        self._home.detach(box, self._id(box))
+        box.kill()
+        self._forget(box)
+
+    def renew(self, cell: str) -> None:
+        """换一台新机器，接上同一个 ~。开着的程序会停。"""
+        if self._found():
+            self._discard(self._open(cell, 60))
+        self.create(cell)
 
     def _oldest_alive(self, timeout: int, unless: str = ""):
         """名单里最早的、真的还在的那台，连上它。排到 unless 就不用再往后找。"""
@@ -112,7 +154,7 @@ class E2BVM(RentedVM):
 
     def _create(self, timeout: int):
         made = _e2b().Sandbox.create(
-            TEMPLATE, timeout=timeout, metadata={"hatch": self._label}, network=network(self.r2_host()),
+            TEMPLATE, timeout=timeout, metadata={_MARK: self._label}, network=network(self.r2_host()),
             lifecycle={"on_timeout": "pause", "auto_resume": False}, **self._key())
         earlier = self._oldest_alive(timeout, unless=made.sandbox_id)
         if earlier:   # 别的副本同时也建了：都用最早那台
@@ -127,7 +169,33 @@ class E2BVM(RentedVM):
 
     def _forget(self, box) -> None:
         super()._forget(box)
+        self._home.forget(self._id(box))
         self._main = ""
+
+    def _not_ready(self) -> None:
+        super()._not_ready()
+        self._home.forget()
+
+    def _is_gone(self, sandbox_id: str) -> bool:
+        """查实那台已经没了。问不到就抛，不许当成没了。"""
+        try:
+            _e2b().Sandbox.get_info(sandbox_id, **self._key())
+            return False
+        except _e2b().NotFoundException:
+            return True
+
+    def _make_ready(self, box) -> None:
+        self._home.make_ready(box, self._id(box), self._is_gone)
+
+    def _unsaved(self, box) -> str:
+        return self._home.unsaved(box, self._id(box))
+
+    def _fetch(self, box, path: str):
+        whole = tempfile.TemporaryFile()
+        for piece in box.files.read(path, format="stream", user=self.USER):
+            whole.write(piece)
+        whole.seek(0)
+        return whole
 
     def _put(self, box, path: str, text: str) -> None:
         box.files.write(path, text, user="root")
@@ -138,8 +206,7 @@ class E2BVM(RentedVM):
                         f"echo {shlex.quote(f'{_ANY_IP} ' + ' '.join(names) + ' # hatch')} >> /etc/hosts")
 
     def create(self, cell: str) -> dict:
-        box = self._open(cell, 0)
-        self._make_ready(box)
+        box = self._ready_box(cell, 0)
         return {"name": box.sandbox_id, "status": "running"}
 
     def start(self, cell: str) -> str | None:
@@ -155,7 +222,7 @@ class E2BVM(RentedVM):
             if self.state(cell) != "running":
                 return None
             box = self._open(cell, 0)
-            self._settle(box)
+            self._unsaved(box)
             box.pause(**self._key())
             quiet = 0
             for _ in range(20):   # 平台的名单晚一点才跟上，还会来回跳将近一秒；连着一秒多都说没在跑才算睡下，免得面板又跳回醒着
@@ -168,11 +235,11 @@ class E2BVM(RentedVM):
         return None
 
     def destroy(self, cell: str) -> str | None:
-        """删掉机器。文件在 R2，不受影响。"""
+        """删掉机器。~ 在 R2，不受影响。"""
         try:
             for found in self._found():
                 _e2b().Sandbox.kill(found.sandbox_id, **self._key())
-                self._good_until.pop(found.sandbox_id, None)
+                self._home.forget(found.sandbox_id)
             self._main = ""
         except Exception as exc:
             return plain(exc)
@@ -202,7 +269,24 @@ class E2BVM(RentedVM):
             _log.warning("没问到 E2B 那台机器还在不在：%s", type(exc).__name__)
             return False
 
-    # -- 复制：没有。文件只有一份，复制出来的会和主机器抢着写 --
+    # -- 留底：~ 整个另存一份，在同一块盘里，只多记文件名和权限，不重传内容 --
+    def files_apart(self, cell: str) -> bool:
+        return True
+
+    def checkpoint(self, cell: str, name: str = "") -> dict:
+        save_id = f"{int(time.time() * 1000)}-{secrets.token_hex(3)}"
+        self._home.save(self._ready_box(cell, 120), save_id, name)
+        return {"id": save_id, "name": name}
+
+    def list_checkpoints(self, cell: str) -> list[dict]:
+        return self._home.saves(self._ready_box(cell, 30))
+
+    def restore(self, cell: str, checkpoint_id: str) -> dict:
+        """用着 ~ 的程序会停。"""
+        self._home.restore(self._ready_box(cell, 120), super().parse_checkpoint(checkpoint_id))
+        return {"restored": checkpoint_id}
+
+    # -- 复制：没有。~ 只有一块盘，同时只能挂在一台机器上 --
     def parse_checkpoint(self, raw: str) -> str:
         raise ValueError("E2B 这一端不能复制一台。")
 

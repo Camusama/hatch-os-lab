@@ -177,11 +177,8 @@ def held_asleep(cell: str):
 
 
 def files_let_go(area: str):
-    """这处文件要整个换成另一版：挂着它的那台机器先睡下或放手。家目录没有机器挂着。"""
-    if area == "sandbox":
-        return held_asleep(VM)
-    providers.release_files(area)
-    return contextlib.nullcontext()
+    """这处文件要整个换成另一版：挂着它的那台机器先睡下。你的文件没有机器挂着。"""
+    return held_asleep(VM) if area == "sandbox" else contextlib.nullcontext()
 
 
 @contextlib.contextmanager
@@ -214,6 +211,17 @@ def wake_cloud(compute: str) -> str | None:
     if err:
         _log.warning("%s 的机器唤醒失败：%s", compute, err)
         return f"要用的那台机器没有叫醒（{err}），本次操作没有执行。"
+    return None
+
+
+def renew_cloud(compute: str) -> str | None:
+    """换一台新机器，接上同一个 ~。成功是 None，否则是原因。"""
+    with _cloud_switching(compute, "waking"):
+        try:
+            providers.cloud(compute).renew("sandbox")
+        except Exception as exc:
+            _log.warning("%s 没换成新机器：%s", compute, exc)
+            return str(exc)[:200]
     return None
 
 

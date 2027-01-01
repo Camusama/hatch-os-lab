@@ -75,7 +75,7 @@ def serve(area):
     return server.server_port
 
 
-port, other = serve("sandbox"), serve("cloud")
+port, other = serve("sandbox"), serve("home")
 sandbox = files_client.sandbox = files_client.HatchOSArea(lambda: f"http://127.0.0.1:{port}")
 disk = {"now": b"v1"}
 

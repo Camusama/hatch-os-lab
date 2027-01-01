@@ -93,7 +93,8 @@ class FakeR2:
 
 
 r2 = FakeR2()
-Handler = r2api.make_handler(r2, "b", "microvm")
+r2api.AREAS["plain"] = r2api.Area(0, "sandbox-users/main/")   # 不限顶层文件夹的一处，规矩和别处一样
+Handler = r2api.make_handler(r2, "b", "plain")
 files, versions = Handler.files, Handler.versions
 ROOT = "sandbox-users/main/files/"
 r2.all["vol/home-prod/secret"] = b"home"

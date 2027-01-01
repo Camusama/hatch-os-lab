@@ -28,12 +28,15 @@ export function FileRow({
   area,
   item,
   path,
+  fixed,
   onOpen,
   onChanged,
 }: {
   area: Area;
   item: FileItem;
   path: string;
+  /** 固定的文件夹，不给改名和删除 */
+  fixed?: boolean;
   onOpen: () => void;
   onChanged: () => void;
 }) {
@@ -67,11 +70,13 @@ export function FileRow({
           {/* R2 上的文件夹没有时间 */}
           {[!isDir && size(item.size), item.modified_at && when(item.modified_at)].filter(Boolean).join(" · ")}
         </span>
-        <Actions
-          name={item.name}
-          download={isDir ? null : downloadUrl(area, path)}
-          onPick={(what) => setDoing(doing === what ? null : what)}
-        />
+        {!fixed && (
+          <Actions
+            name={item.name}
+            download={isDir ? null : downloadUrl(area, path)}
+            onPick={(what) => setDoing(doing === what ? null : what)}
+          />
+        )}
       </div>
       {doing === "rename" && (
         <Rename

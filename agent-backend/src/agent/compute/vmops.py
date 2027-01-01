@@ -10,7 +10,7 @@ import logging
 
 from agent.common import db, runctx
 from agent.compute import cells, providers, recovery
-from agent.files import file_points
+from agent.files import areas, file_points
 from agent.policy import approval, grants
 from integrations.r2 import files_client
 
@@ -62,16 +62,6 @@ def _authorize(backend: str, action: str, env: str, payload: dict) -> str | None
         reason, f"{action} 没有得到批准")
 
 
-def files_apart(env: str) -> bool:
-    """这台机器的文件在常开的存储服务那边：只看、只改文件不用叫醒它。认不出目标的当不是。"""
-    try:
-        provider, cell = locate(env)
-        return provider.files_apart(cell)
-    except Exception as exc:
-        _log.debug("认不出 %s 归哪个后端：%s", env, exc)
-        return False
-
-
 def _call(action: str, env: str, payload: dict, fn, changes_files: bool = False) -> dict:
     try:
         provider, cell = locate(env)
@@ -80,8 +70,8 @@ def _call(action: str, env: str, payload: dict, fn, changes_files: bool = False)
     refused = _authorize(provider.name, action, env, payload)
     if refused:
         return {"error": refused, "refused": True}
-    if changes_files and provider.files_apart(cell):
-        file_points.before_change(provider.files_area(cell))
+    if changes_files and env in areas.OF_ENV:
+        file_points.before_change(areas.OF_ENV[env])
     try:
         return fn(provider, cell)
     except Exception as exc:

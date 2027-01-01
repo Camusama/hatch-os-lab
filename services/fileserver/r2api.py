@@ -1,10 +1,10 @@
-"""文件服务：四处文件都直接存在 Cloudflare R2，一个文件一个对象。跑在 Mac 上的一个小进程，机器全关着也能增删改查。
+"""文件服务：直接存在 Cloudflare R2 的文件，一个文件一个对象。跑在 Mac 上的一个小进程，机器全关着也能增删改查。
 
   你的文件（home）        人设、记忆、备忘、说明书型技能。不挂进任何跑命令的机器
   HatchOS VM（sandbox）   workspace/ 和 skills/，机器醒着时挂成 /workspace、/skills
-  E2B（microvm）          机器开着时挂成 /workspace
-  Sprites（cloud）        同上
+  E2B 的家目录            不是一个文件一个对象，这里只管盘归哪台机器用，见 homedisks.py
 
+Sprites 的文件在它自己的盘上，不经过这里。
 各听一个只在本机回环的口，都要口令。增删改查和历史版本见 filesapi.py，另有：
   GET  /read ?path=             原文，最多 512 KB
   GET/POST /checkpoints、POST /checkpoints/<id>/restore   留底：不会自己清掉的版本
@@ -40,9 +40,10 @@ if __name__ == "__main__":   # 要赶在 filesapi 读口令之前
             os.environ[key] = value.strip().strip("'\"")
 
 import objectversions
-from rules import READ_MAX
+from rules import READ_MAX, refuse
 from filesapi import FilesHandler
 from homebackups import HomeBackups, with_home_backups
+from homedisks import HomeDisk
 from objectfiles import FOLDER, ObjectFiles, Objects, bucket_client
 
 TTL_MAX = 7 * 24 * 3600
@@ -57,9 +58,8 @@ class Area:
 
 
 AREAS = {"home": Area(18083, "home/main/", mountable=False),
-         "sandbox": Area(18084, "hatchos-vm/main/", ("workspace", "skills")),
-         "microvm": Area(18085, "sandbox-users/main/"),
-         "cloud": Area(18086, "sprites/main/")}
+         "sandbox": Area(18084, "hatchos-vm/main/", ("workspace", "skills"))}
+DISKS = {18085: "hatch-e2b-home"}   # 口 → 盘名。JuiceFS 只能把东西放在桶最上层的一个目录里
 
 
 def _b64(data: bytes) -> str:
@@ -139,6 +139,26 @@ def make_handler(s3, bucket: str, name: str):
     return with_home_backups(Handler, HomeBackups(Objects(s3, bucket, area.root + "home/"))) if name == "sandbox" else Handler
 
 
+def make_disk_handler(s3, bucket: str, volume: str):
+    class Handler(FilesHandler):
+        disk = HomeDisk(Objects(s3, bucket, "home-disks/"), Objects(s3, bucket, volume + "/"), temporary_credential)
+
+        def get(self, path, query):
+            if path == "/disk":
+                return 200, self.disk.look()
+            raise refuse(404, "unknown route")
+
+        def post(self, path, data):
+            if path == "/claim":
+                return 200, self.disk.claim(str(data.get("machine") or ""), data.get("force") is True)
+            if path == "/attached":
+                return 200, self.disk.attached(int(data["generation"]))
+            if path == "/renew":
+                return 200, self.disk.renew(str(data.get("machine") or ""))
+            raise refuse(404, "unknown route")
+    return Handler
+
+
 def follow_parent():
     """标准输入那头是起它的平台层；那头没了就跟着退，免得留下一个用旧代码的占着口。"""
     sys.stdin.buffer.read()
@@ -152,7 +172,8 @@ def main():
     for name, area in AREAS.items():
         handler = make_handler(s3, bucket, name)
         servers.append((ThreadingHTTPServer(("127.0.0.1", area.port), handler), handler, area))   # 口被占着就在这里报错
-    for server, handler, area in servers:
+    disks = [ThreadingHTTPServer(("127.0.0.1", port), make_disk_handler(s3, bucket, volume)) for port, volume in DISKS.items()]
+    for server in [*(server for server, *_ in servers), *disks]:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     print("[files] up", flush=True)
     while True:   # 顶层文件夹要一直在：挂载时要挂它们。没连上网就等连上

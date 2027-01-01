@@ -1,7 +1,9 @@
 import { api, seg } from "./client";
 
-/** home = 你的文件；sandbox = HatchOS VM 自己的文件；microvm = E2B 的文件；cloud = Sprites 的文件。都在 R2。机器睡着也能用。 */
-export type Area = "home" | "sandbox" | "microvm" | "cloud";
+/** 直接存在 R2 的两处，机器睡着也能用，也有历史版本：home = 你的文件；sandbox = HatchOS VM 的文件 */
+export type VersionedArea = "home" | "sandbox";
+/** 另外两处在机器上，看和改都会先叫醒它：microvm = E2B；cloud = Sprites */
+export type Area = VersionedArea | "microvm" | "cloud";
 export type FileItem = {
   name: string;
   type: "file" | "dir" | "link" | "other";
@@ -32,7 +34,7 @@ export type FileChanges = { changed: string[]; back: string[]; gone: string[] };
 
 /** 对话退回时：那一刻的文件是哪一版，退回去会改动什么 */
 export type FilePoint = FileChanges & {
-  area: Area;
+  area: VersionedArea;
   version: string;
   error?: string;
 };
@@ -65,11 +67,11 @@ export const moveFile = (area: Area, path: string, to: string) =>
 export const deleteFile = (area: Area, path: string, recursive: boolean) =>
   post(area, "delete", { path, recursive });
 
-export const listVersions = async (area: Area) =>
+export const listVersions = async (area: VersionedArea) =>
   (await api<{ versions: FileVersion[] }>(at(area, "versions"))).versions;
-export const compareVersion = (area: Area, id: string) =>
+export const compareVersion = (area: VersionedArea, id: string) =>
   api<FileChanges>(at(area, `versions/${seg(id)}`), { timeoutMs: 60000 });
-export const restoreVersion = (area: Area, id: string) =>
+export const restoreVersion = (area: VersionedArea, id: string) =>
   post<FileChanges>(area, `versions/${seg(id)}/restore`, {}, 180000);
 
 /** 从 since 那一刻起，这条对话第一次动文件之前的样子；和现在一样的不列 */

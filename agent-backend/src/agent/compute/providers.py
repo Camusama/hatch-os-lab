@@ -1,8 +1,8 @@
 """三端各由谁来办：把端名、复制出来的句柄翻成 integrations 里的那一份实现。
 
-  sandbox  HatchOS VM   integrations/hatchos（VM_BACKEND=vps 时是远端那套，docs/vps-deploy.md）
   microvm  E2B          integrations/e2b
   cloud    Sprites      integrations/sprites
+  sandbox  HatchOS VM   integrations/hatchos（VM_BACKEND=vps 时是远端那套，docs/vps-deploy.md）
 
 只有这个文件认识各家的实现。要动机器的一律走 vmops.py（授权 + 审计），不直接来这里拿。
 """
@@ -96,9 +96,3 @@ def cloud_state(compute: str, max_age_s: float = CLOUD_LOOK_S) -> str:
 def cloud_name() -> str:
     """Sprites 主机器的名字，命令里 hostname 答的就是它。"""
     return sprites().resolve("sandbox")
-
-
-def release_files(area: str) -> None:
-    """这处文件要整个换成另一版：挂着它的那台机器先放开。"""
-    if area in CLOUD:
-        cloud(area).release_files("sandbox")

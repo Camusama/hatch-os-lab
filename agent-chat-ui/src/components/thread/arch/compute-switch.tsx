@@ -15,9 +15,9 @@ export type Compute = {
 };
 
 const HINT: Record<string, string> = {
-  microvm: "命令在一台用完就停的微型虚拟机里跑，碰不到你的 Mac；文件存在 R2，机器不开也能看和改",
-  sandbox: "命令在 HatchOS VM 里跑，一台完整的 Linux，碰不到你的 Mac",
-  cloud: "命令在 Sprites 的云端机器上跑，碰不到你的 Mac；文件存在 R2，机器不开也能看和改",
+  microvm: "机器随用随换；整个家目录 ~ 存在 R2，装在 ~ 里的工具和登录，换了机器也在",
+  cloud: "Sprites 的一台云端机器；文件和装好的软件都在它自己的盘上",
+  sandbox: "这台 Mac 上的一整台虚拟机，用来探索怎么复现 Muse，平时不用选",
 };
 /** 选不了的原因压成按钮上的几个字，全文在悬停提示里 */
 const unready = (o: { reason: string }) =>

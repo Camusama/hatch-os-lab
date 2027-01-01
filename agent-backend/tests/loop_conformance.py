@@ -214,10 +214,11 @@ class FakeProvider:
 
 
 def t6_provider_boundary():
-    from agent.compute import cells, forks, providers, vmops
+    from agent.compute import cells, computes, forks, providers, vmops
     from agent.tools.registry import TOOLS
     fake = FakeProvider()
     providers.hatchos = lambda: fake
+    computes.current = lambda: computes.HATCHOS
     seen = []
     vmops._authorize = lambda *a: seen.append(a[:3])
     forks.awake = cells.touch = lambda *a: None

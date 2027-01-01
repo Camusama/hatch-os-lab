@@ -7,24 +7,20 @@ import {
   compareVersion,
   listVersions,
   restoreVersion,
-  type Area,
   type FileChanges,
   type FileVersion,
+  type VersionedArea,
 } from "@/lib/api/files";
 import { describeChanges } from "@/lib/file-changes";
 import { when } from "@/lib/when";
 
-const HISTORY_OF: Record<Area, string> = {
+const HISTORY_OF: Record<VersionedArea, string> = {
   home: "你的文件",
   sandbox: "HatchOS VM 的工作文件夹和脚本技能",
-  cloud: "Sprites 的文件",
-  microvm: "E2B 的文件",
 };
 /** 整处退回时，正用着这些文件的机器会怎样 */
-const STOPS: Partial<Record<Area, string>> = {
+const STOPS: Partial<Record<VersionedArea, string>> = {
   sandbox: "HatchOS VM 要是醒着，会先让它睡下，里面正在跑的会停。",
-  cloud: "Sprites 的文件",
-  microvm: "E2B 里正在用这些文件的程序会停。",
 };
 
 /** 历史版本：先看退回会改动哪些文件，确认了才退；退之前会把现在的记一版，退错了还能退回来。 */
@@ -32,7 +28,7 @@ export function FileHistory({
   area,
   onClose,
 }: {
-  area: Area;
+  area: VersionedArea;
   onClose: () => void;
 }) {
   const [versions, setVersions] = useState<FileVersion[] | null>(null);
@@ -112,7 +108,7 @@ function Restore({
   version,
   onDone,
 }: {
-  area: Area;
+  area: VersionedArea;
   version: FileVersion;
   onDone: () => void;
 }) {

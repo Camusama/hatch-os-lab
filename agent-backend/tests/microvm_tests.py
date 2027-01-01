@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""E2B（微型虚拟机 + R2 用户目录）这一端的离线测试。E2B 和文件服务都是替身：
+"""E2B（机器随用随换，~ 是 R2 上的一块盘）这一端的离线测试。E2B 和管那块盘的服务都是替身：
     cd agent-backend && env -i HOME=$HOME PATH=/usr/bin:/bin .venv/bin/python tests/microvm_tests.py
-R2 目录自己的规矩在 objectfiles_tests.py；真的沙箱、真的挂载要在页面上走一遍（docs/microvm-sandbox.md）。
+那块盘归谁用的规矩在 home_disk_tests.py；真的机器、真的挂载用 tools/machine_check.py 验（docs/microvm-sandbox.md）。
 """
 import ast
+import datetime as dt
 import json
 import os
 import pathlib
+import re
 import shlex
+import subprocess
 import sys
+import tempfile
 import time
 import types
 
@@ -21,7 +25,7 @@ from agent.compute import cells, computes, forks, providers, vmops
 from integrations import provider, rented
 from integrations.e2b import vm
 from agent.policy import approval, card_rules  # noqa: E402
-from integrations.r2 import files_client
+from integrations.r2 import disk_client, files_client
 from agent.subagents import runner as subagents  # noqa: E402
 from agent.tools import files as file_tools  # noqa: E402
 
@@ -37,7 +41,12 @@ def check(name, got, want=True):
 log = []                       # 先后发生了什么
 boxes: dict[str, str] = {}     # 平台上的机器：编号 → running / paused
 ghosts: list[str] = []         # 已经删了、名单里还留着的
-guest = {"until": 0, "left": 0, "failed": 0}
+guests: dict[str, dict] = {}   # 机器 → 里面挂着什么
+guest = {"left": 0, "saves": []}
+HOME = pathlib.Path(tempfile.mkdtemp())   # 那块盘：换了机器还是它
+(HOME / "workspace").mkdir()
+(HOME / "skills").mkdir()
+slept_for = {"s": 0}           # 停着的机器停了多久
 answer = {"code": 0, "out": "ok\n", "err": ""}
 
 
@@ -47,13 +56,14 @@ class FakeSandbox:
     def __init__(self, sandbox_id):
         self.sandbox_id = sandbox_id
         self.commands = types.SimpleNamespace(run=self._run)
-        self.files = types.SimpleNamespace(write=lambda path, data, user: log.append(("write", path.split("-")[0], user, data)))
+        self.files = types.SimpleNamespace(write=lambda path, data, user: log.append(("write", path.rsplit("-", 1)[0], user, data)),
+                                           read=lambda path, format, user: [pathlib.Path(path).read_bytes()])
+        self.kill = lambda: FakeSandbox.kill(sandbox_id)   # SDK 里同一个名字，类上、实例上都能叫
 
     @classmethod
     def create(cls, template, **k):
         cls.created.append({"template": template, **k})
         boxes[f"box{len(cls.created)}"] = "running"
-        guest["until"] = 0
         return cls(f"box{len(cls.created)}")
 
     @classmethod
@@ -66,8 +76,9 @@ class FakeSandbox:
 
     @staticmethod
     def list(query, **_):
+        ended = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=slept_for["s"])
         rows = [types.SimpleNamespace(sandbox_id=i, started_at="", state=types.SimpleNamespace(value="running")) for i in ghosts]
-        rows += [types.SimpleNamespace(sandbox_id=i, started_at=i, state=types.SimpleNamespace(value=s)) for i, s in boxes.items()]
+        rows += [types.SimpleNamespace(sandbox_id=i, started_at=i, end_at=ended, state=types.SimpleNamespace(value=s)) for i, s in boxes.items()]
         pages = types.SimpleNamespace(has_next=True)
 
         def items():
@@ -83,18 +94,26 @@ class FakeSandbox:
     def kill(sandbox_id, **_):
         boxes.pop(sandbox_id, None)
 
+    @staticmethod
+    def get_info(sandbox_id, **_):
+        if sandbox_id not in boxes:
+            raise e2b.SandboxNotFoundException("gone")
+
     def pause(self, **_):
         log.append(("pause",))
         boxes[self.sandbox_id] = "paused"
 
     def _run(self, cmd, user, timeout, on_stdout=None, on_stderr=None, **k):
         if user == "root":
-            what = next((w for w in ("ready", " mount ", "refresh", "flush", "release") if w in cmd), "setup").strip()
-            log.append((what,))
-            if what == "mount":
-                guest["until"] = time.time() + 12 * 3600
-            return types.SimpleNamespace(stdout={"ready": str(int(guest["until"])), "flush": json.dumps(guest)}.get(what, ""))
-        what, *rest = shlex.split(cmd.removeprefix(rented.GUARD))[1:]   # hatch-run go / hear / stop
+            tool = re.search(r"home-disk-\w+\.py (\w+)", cmd)
+            log.append((tool[1] if tool else "setup",))
+            return types.SimpleNamespace(stdout=self._disk(tool[1]) if tool else "")
+        if "hatch-files-" in cmd:   # 真的跑它
+            argv = shlex.split(cmd.removeprefix(vm.GUARD))
+            done = subprocess.run([sys.executable, ROOT / "services/runner/hatch_files.py", argv[1]], env={"HOME": str(HOME)}, capture_output=True, text=True)
+            on_stdout(done.stdout)
+            return types.SimpleNamespace(exit_code=0)
+        what, *rest = shlex.split(cmd.removeprefix(vm.GUARD))[1:]   # hatch-run go / hear / stop
         log.append(("cmd" if what == "go" else what, rest, user))
         if answer.get("unready"):   # 命令没有跑起来
             code, err = answer["unready"]
@@ -112,31 +131,43 @@ class FakeSandbox:
         return types.SimpleNamespace(exit_code=0)
 
 
-class FakeArea:
-    ago, down = 9999.0, False
+    def _disk(self, action):
+        here = guests.setdefault(self.sandbox_id, {"volume": "", "generation": 0, "expires_at": 0, "fine": True})
+        if action in ("attach", "renew"):
+            here.update(volume="v", generation=disk.generation, expires_at=time.time() + 24 * 3600, fine=True)
+        if action == "up":
+            here["fine"] = True
+        return json.dumps({"status": here, "publish": {"left": guest["left"]}, "saves": guest["saves"]}.get(action, ""))
 
-    def mount(self, ttl_s):
-        log.append(("credential", ttl_s))
-        return {"endpoint": "https://acct.r2.example", "bucket": "b", "prefix": "p", "access_key_id": "i", "secret_access_key": "TEMP",
-                "session_token": "t", "expires_at": int(time.time()) + ttl_s}
 
-    def changed_ago(self):
+class FakeDisk:
+    """登记这块盘归谁的那个服务。"""
+    machine, generation, down = "", 0, False
+
+    def look(self):
         if self.down:
             raise files_client.FilesError(502, "down")
-        return self.ago
+        return {"volume": "v", "machine": self.machine, "generation": self.generation, "host": "acct.r2.example"}
 
-    def restore_checkpoint(self, checkpoint_id):
-        log.append(("restore", checkpoint_id))
-        return {"restored": checkpoint_id}
+    def claim(self, machine, force=False):
+        log.append(("claim", machine, force))
+        if self.machine not in ("", machine) and not force:
+            raise files_client.Conflict(409, "disk is used by another machine")
+        self.generation += self.machine != machine
+        self.machine = machine
+        return {"generation": self.generation, **self.renew(machine)}
 
-    def list_dir(self, path):
-        raise files_client.FilesError(404, "not a directory")
+    def renew(self, machine):
+        return {"secret_access_key": "TEMP", "expires_at": time.time() + 24 * 3600}
+
+    def attached(self, generation):
+        log.append(("attached", generation))
 
 
 fake = types.SimpleNamespace(**{n: getattr(e2b, n) for n in dir(e2b) if n.endswith("Exception")}, Sandbox=FakeSandbox,
                              SandboxQuery=lambda metadata: metadata, Template=types.SimpleNamespace(exists=lambda *a, **k: True))
 vm._e2b = lambda: fake
-area = files_client.microvm = files_client.AREAS["microvm"] = FakeArea()
+disk = disk_client.machine_home = FakeDisk()
 P = vm.E2BVM()
 steps = lambda: [e[0] for e in log]  # noqa: E731
 
@@ -150,9 +181,9 @@ def run(cmd="ls", timeout=15):
 check("没有 key", P.missing(), "未配置：还没有填 E2B 的 API key")
 os.environ["E2B_API_KEY"] = "test-key"
 check("配好了", P.missing(), "")
-area.down = True
-check("存文件的服务不在：不让选", P.missing(), "存它文件的服务没有响应")
-area.down = False
+disk.down = True
+check("管家目录的服务不在：不让选", P.missing(), "管它家目录的服务没有响应")
+disk.down = False
 
 
 def refused(*_a, **_k):
@@ -163,7 +194,7 @@ fake.Template.exists, real_exists = refused, fake.Template.exists
 check("key 不对", P.missing(), "未配置：E2B 不认这个 API key")
 fake.Template.exists = real_exists
 
-# ---- 2 第一条命令：建机器、挂目录、跑、传完
+# ---- 2 第一条命令：建机器、挂家目录、跑、传完
 check("还没有机器", P.state("sandbox"), "absent")
 r = run("echo hi")
 made = FakeSandbox.created[0]
@@ -173,24 +204,39 @@ check("闲置是停下，不是删掉；别的请求叫不醒它", made["lifecyc
 gate = ast.parse((ROOT / "services/egressgate/app.py").read_text())
 listed = next(n.value for n in ast.walk(gate) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.count(",") > 3 and "pypi.org" in n.value)
 check("和 HatchOS VM 用同一份白名单", set(listed.replace(" ", "").split(",")), set(rented.EGRESS_ALLOW.split(",")))
-check("先挂上再跑，跑完等传完", [s for s in steps() if s in ("mount", "cmd", "flush")], ["mount", "cmd", "flush"])
+DISK_STEPS = ("status", "claim", "attach", "attached", "renew", "up", "cmd", "publish", "detach")
+steps = lambda: [e[0] for e in log if e[0] in (*DISK_STEPS, "connect", "pause", "hear", "stop", "save", "restore")]  # noqa: E731
+check("先登记归它用、挂上再跑，跑完等传完", steps(), ["status", "claim", "attach", "attached", "cmd", "publish"])
 check("用户的命令不是 root 跑的，时限交给机器里看着它的那个程序", [(e[2], e[1][1:]) for e in log if e[0] == "cmd"], [("user", ["15", "bash", "-lc", "echo hi"])])
-check("凭证只写进 root 才进得去的地方", {(e[1], e[2]) for e in log if e[0] == "write" and "TEMP" in e[3]}, {("/run/hatch/given", "root")})
+check("凭证只写进 root 才进得去的地方", {(e[1], e[2]) for e in log if e[0] == "write" and "TEMP" in e[3]}, {("/opt/hatch/given", "root")})
 check("结果的样子和别的端一样", (r["exit"], r["output"], r["timed_out"], r["truncated"], "error" in r), (0, "ok\n", False, False, False))
 run()
-check("之后的命令不再重新挂，也不用刷新目录", steps(), ["connect", "cmd", "flush"])
-area.ago = 0.0
-run()
-check("外面刚改过文件：先刷新再跑", steps(), ["connect", "refresh", "cmd", "flush"])
-area.ago = 9999.0
+check("之后的命令不再重新挂", steps(), ["connect", "cmd", "publish"])
 other = vm.E2BVM()
 log.clear()
 other.exec("sandbox", "ls")
-check("后台的另一个副本：认得出已经挂好，不重新挂（不会停掉后台程序）", ("ready" in steps(), "mount" in steps(), len(FakeSandbox.created)), (True, False, 1))
-guest["until"] = time.time() + 60
-P._good_until.clear()
+check("后台的另一个副本：认得出已经挂好，不重新挂（不会停掉后台程序）", ("status" in steps(), "attach" in steps(), len(FakeSandbox.created)), (True, False, 1))
+mine = guests[P._main]
+mine["expires_at"] = time.time() + 60
+P._not_ready()
 run()
-check("凭证快到期就换一份", "mount" in steps())
+check("凭证快到期就地换一份，不重新挂", [s for s in steps() if s in ("renew", "attach")], ["renew"])
+mine["fine"] = False
+P._not_ready()
+run()
+check("挂载程序崩了：原地重新挂", [s for s in steps() if s in ("up", "attach")], ["up"])
+disk.machine, real_holder = "someone-alive", disk.machine
+boxes["someone-alive"] = "running"
+P._not_ready()
+log.clear()
+try:
+    P.exec("sandbox", "ls")
+    check("盘还挂在另一台活着的机器上：不抢", False)
+except RuntimeError as exc:
+    check("盘还挂在另一台活着的机器上：不抢，命令不跑", ("另一台机器" in str(exc), "cmd" in steps(), "claim" in steps()), (True, False, False))
+del boxes["someone-alive"]
+run()
+check("查实那台没了：接过来，进一代", ([e[2] for e in log if e[0] == "claim"], disk.machine), ([True], real_holder))
 
 # ---- 3 失败要说清楚
 answer.update(code=7, err="bad\n")
@@ -221,9 +267,9 @@ check("已经跑完的：不说是我们停的", P.stop_command("sandbox", "r1")
 P.stop("sandbox")
 check("机器睡着：不为了停一条命令叫醒它", (log.clear(), P.stop_command("sandbox", "r1"), steps(), P.state("sandbox")), (None, False, [], "sleeping"))
 guest["left"] = 2
-check("没传完就说没传完，不当成功", "还有 2 个文件没传完" in run()["error"])
+check("没传完就说没传完，不当成功", "还有 2 块没传完" in run()["error"])
 guest["left"] = 0
-for unready in ((97, rented.NOT_MOUNTED), (127, "not found")):
+for unready in ((97, rented.NOT_READY), (127, "not found")):
     answer["unready"] = unready
     try:
         run()
@@ -235,7 +281,7 @@ del answer["unready"]
 answer.update(code=0, err="", out="ok\n")
 boxes.clear()
 run()
-check("机器被删了：再建一台接着用", (len(FakeSandbox.created), "mount" in steps()), (2, True))
+check("机器被删了：再建一台接着用", (len(FakeSandbox.created), "attach" in steps()), (2, True))
 boxes.clear()
 ghosts.append("dead")
 made_before = len(FakeSandbox.created)
@@ -252,21 +298,39 @@ answer["out"] = "ok\n"
 r = run()
 check("下一条在新的一台里跑，不再重复说断过", (r["exit"], "lost" in r, "replaced" in r), (0, False, False))
 
-# ---- 4 睡、醒、留底
+# ---- 4 睡、醒、换一台、留底
 log.clear()
-check("睡：先传完再停", (P.stop("sandbox"), [s for s in steps() if s in ("flush", "pause")], P.state("sandbox")), (None, ["flush", "pause"], "sleeping"))
+check("睡：先传完再停", (P.stop("sandbox"), [s for s in steps() if s in ("publish", "pause")], P.state("sandbox")), (None, ["publish", "pause"], "sleeping"))
+before, old, generation = len(FakeSandbox.created), P._main, disk.generation
+run()
+check("停得不久：叫醒同一台", (P._main, len(FakeSandbox.created)), (old, before))
+P.stop("sandbox")
+slept_for["s"], P._used_at = vm.RETIRE_S + 60, 0.0
 log.clear()
-P.restore("sandbox", "c1")
-check("恢复留底：机器先放开目录再换，睡着的也要叫来放", [s for s in steps() if s in ("release", "restore")], ["release", "restore"])
-real_state, P.state = P.state, lambda cell: "unknown"
+run()
+check("停了几个小时：卸下来、删掉，新的一台接上同一个 ~", ("detach" in steps(), old in boxes, len(FakeSandbox.created) - before, disk.generation - generation), (True, False, 1, 1))
+slept_for["s"] = 0
+old = P._main
 log.clear()
+P.renew("sandbox")
+check("换一台：先传完卸下，再建新的", ([s for s in steps() if s in ("detach", "attach")], old in boxes, len(boxes)), (["detach", "attach"], False, 1))
+log.clear()
+made = P.checkpoint("sandbox", "动刀前")
+P.restore("sandbox", made["id"])
+check("留底和退回都在那块盘里做", [s for s in steps() if s in ("save", "restore")], ["save", "restore"])
 try:
-    P.restore("sandbox", "c1")
-    check("状态不明：不动文件", False)
-except RuntimeError:
-    check("状态不明：不动文件", steps(), [])
-P.state = real_state
-check("看技能库不用开机", (P.skills("sandbox"), log.clear() or P.skills("sandbox"), steps()), ([], [], []))
+    P.restore("sandbox", "x; rm -rf /")
+    check("编号乱写不送进机器", False)
+except ValueError:
+    check("编号乱写不送进机器", True)
+shelf = P.files("sandbox")
+shelf.write("workspace/a/b.txt", "一", new=True)
+check("看和改文件：真的在 ~ 里", ((HOME / "workspace/a/b.txt").read_text(), shelf.read("workspace/a/b.txt")["content"], shelf.raw("workspace/a/b.txt").read().decode()), ("一",) * 3)
+log.clear()
+P.save_skill("sandbox", "hi.py", "print(1)")
+check("存技能：改完等它传到 R2", ("publish" in steps(), P.skills("sandbox")), (True, [{"name": "hi.py", "bytes": 8}]))
+log.clear()
+check("跑技能（名字不带后缀）", (P.run_skill("sandbox", "hi", "a b")["exit"], [e[1][-1] for e in log if e[0] == "cmd"]), (0, ["python3 -P /skills/hi.py a b"]))
 
 # ---- 5 接进助手：认端、审批、文件工具
 providers.e2b = lambda: P
@@ -290,20 +354,21 @@ check("在 HatchOS VM 批过的，到 E2B 要重新批，卡上写明在哪", (t
 check("跑命令的卡也写明", card_rules.place_of(approval.action_content("sandbox_exec", {"cmd": "ls"}, "microvm")), "microvm")
 now = {"at": "microvm"}
 computes.current = lambda: now["at"]
-check("改文件前记的是它自己那一处", (P.files_area("sandbox"), P.files_apart("sandbox")), ("microvm", True))
+check("机器没了文件还在", P.files_apart("sandbox"))
 check("/workspace 指这条对话的那台", [file_tools._own_machine(p) for p in ("/workspace/a", "memory/a")], [{"area": "microvm"}, {}])
-check("路径对得上 R2 目录里的位置", [file_tools._place(p, "microvm") for p in ("/workspace", "/workspace/a/b", "/skills/x.py", "notes/a")],
-      [("microvm", ""), ("microvm", "a/b"), ("microvm", ".hatch-skills/x.py"), ("home", "notes/a")])
-check("HatchOS VM 的照旧", file_tools._place("/workspace/a", "sandbox"), ("sandbox", "workspace/a"))
+check("路径在几端都一个样", [file_tools._place(p, at) for at in ("microvm", "cloud", "sandbox") for p in ("/workspace", "/workspace/a/b", "/skills/x.py", "notes/a")],
+      [x for at in ("microvm", "cloud", "sandbox") for x in ((at, "workspace"), (at, "workspace/a/b"), (at, "skills/x.py"), ("home", "notes/a"))])
 check("两端同名的文件，批一端不等于批了另一端", file_tools._named("/workspace/a", "microvm") != file_tools._named("/workspace/a", "sandbox"))
 now["at"] = "cloud"
-check("Sprites 也一样，指它自己那一处", (file_tools._own_machine("/workspace/a"), file_tools._place("/skills/x.py", "cloud")), ({"area": "cloud"}, ("cloud", ".hatch-skills/x.py")))
+check("Sprites 也一样，指它自己那一处", file_tools._own_machine("/workspace/a"), {"area": "cloud"})
+now["at"] = "sandbox"
+check("main 指 HatchOS VM 那台", (file_tools._own_machine("/workspace/a"), computes.pin_env("main")), ({"area": "sandbox"}, {"env": "main"}))
 now["at"] = "host"
 check("当初派到的那一端已经去掉：说清楚，不落到别处", "已经去掉" in computes.pin_env())
 now["at"] = "microvm"
 check("不能复制一台，先说清楚，不让用户白批", "不能复制" in (forks.precheck("", "microvm") or ""))
 check("派出去的任务知道自己在哪", "E2B" in subagents._task_message("t", "", "microvm"))
-check("三端的名字", list(computes.LABEL.values()), ["E2B", "HatchOS VM", "Sprites"])
+check("三端的名字", list(computes.LABEL.values()), ["E2B", "Sprites", "HatchOS VM"])
 
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

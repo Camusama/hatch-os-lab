@@ -4,16 +4,14 @@ import { useEffect, useState } from "react";
 import {
   filesBefore,
   restoreVersion,
-  type Area,
   type FilePoint,
+  type VersionedArea,
 } from "@/lib/api/files";
 import { describeChanges } from "@/lib/file-changes";
 
-const AREA_LABEL: Record<Area, string> = {
+const AREA_LABEL: Record<VersionedArea, string> = {
   home: "你的文件",
   sandbox: "HatchOS VM 的文件",
-  cloud: "Sprites 的文件",
-  microvm: "E2B 的文件",
 };
 
 /** 改旧消息时：那句话之后助手动过文件的，可以选着一起退回。默认不选，选了的在重新发送之前退。 */
@@ -24,7 +22,7 @@ export function useFilesRollback(
 ) {
   const [points, setPoints] = useState<FilePoint[]>([]);
   const [failed, setFailed] = useState(false);
-  const [picked, setPicked] = useState<Area[]>([]);
+  const [picked, setPicked] = useState<VersionedArea[]>([]);
   useEffect(() => {
     if (!active || !threadId || !since) return;
     let here = true;
@@ -42,7 +40,7 @@ export function useFilesRollback(
     points,
     failed,
     picked,
-    toggle: (area: Area) =>
+    toggle: (area: VersionedArea) =>
       setPicked((now) =>
         now.includes(area) ? now.filter((a) => a !== area) : [...now, area],
       ),
@@ -112,8 +110,6 @@ export function FilesRollback({
       <p className="text-ink-tertiary mt-1">
         别的对话和你自己在这之后的改动也会一起退掉；退之前会先记一版，在设置的「文件和技能」里能再退回来。
         {picked.includes("sandbox") && "HatchOS VM 会先睡下，里面正在跑的会停。"}
-        {picked.includes("microvm") && "E2B 里正在用这些文件的程序会停。"}
-        {picked.includes("cloud") && "Sprites 里正在用这些文件的程序会停。"}
       </p>
     </div>
   );

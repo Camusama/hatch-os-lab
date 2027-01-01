@@ -2,7 +2,7 @@
 
 约定：
 - cell 是机器的名字："sandbox" 是主机器；复制出来的用 fork_handle 给的句柄。Agent 只存、只传回来，不解释。
-- 检查点编号同样不解释，格式由各家自己认。
+- 检查点编号同样不解释，格式由各家自己认。列出来的每一个至少有 id、name、created_at。
 - start / stop 返回 None 是成功，字符串是失败原因（直接给人看）。其余没做成就抛异常。
 - 各家的差别用属性和 files_apart 这类方法说明，Agent 不看它叫什么名字。
 """
@@ -76,15 +76,8 @@ class VMProvider:
 
     # -- 文件和留底 --
     def files_apart(self, cell: str) -> bool:
-        """文件在 R2，不在机器里：看和改都不用叫醒它。"""
+        """文件不跟着机器没：机器坏了、删了，新起来的一台接着用同一份。"""
         return False
-
-    def files_area(self, cell: str) -> str:
-        """files_apart 的，文件在哪一处（files_client.AREAS 的名字）。"""
-        raise NotImplementedError
-
-    def release_files(self, cell: str) -> None:
-        """整个文件夹要换成另一版之前，先让机器放开它。睡醒由 Agent 管的不用：那边已经先让它睡下了。"""
 
     def checkpoint(self, cell: str, name: str = "") -> dict:
         raise NotImplementedError

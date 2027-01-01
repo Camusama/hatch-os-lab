@@ -208,6 +208,21 @@ def sleep_cloud(compute: str, tid: str) -> tuple[dict, int]:
     return ({"error": f"休眠没有成功：{err}"}, 502) if err else (arch_status(tid), 200)
 
 
+def renew_cloud(compute: str, tid: str) -> tuple[dict, int]:
+    """界面上的「换一台」：删掉现在这台，开一台新的，接上同一个 ~。只有文件不跟着机器走的那端能换。"""
+    if compute not in providers.CLOUD:
+        return {"error": "没有这一端"}, 404
+    why = providers.missing(compute) or _busy()
+    if why or not providers.cloud(compute).renewable:
+        return {"error": why or "这一端的文件在机器自己的盘上，换了就没了，所以不能换。"}, 409
+    owner = db.current_uid.set(None)   # 同上
+    try:
+        err = cells.renew_cloud(compute)
+    finally:
+        db.current_uid.reset(owner)
+    return ({"error": f"没有换成：{err}"}, 502) if err else (arch_status(tid), 200)
+
+
 def hibernate() -> tuple[dict, int]:
     """界面「休眠」按钮：不等闲置时间，立刻走正式休眠流程。返回 (响应, HTTP 码)。"""
     # 鉴权中间件已确认是主人；cell_activity 只许后台身份写。只影响本次调用所在的上下文副本

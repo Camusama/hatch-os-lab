@@ -5,7 +5,6 @@ import urllib.parse
 from integrations.heard import Cut
 from integrations.sprites import sprites_client as api
 
-WORKDIR = "/workspace"
 _ERR_MAX = 8000
 _ARG_MAX = 8000            # 接口每个参数最多 8192 字节，再长改用脚本文件
 _NET_SLACK_S = 45          # 叫醒加往返的余量：让云端先报超时
@@ -61,14 +60,6 @@ def bash(name: str, cmd: str) -> list[str]:
     path = _draft(cmd) + ".sh"
     put(name, path, cmd.encode())
     return ["bash", "-l", path]
-
-
-def write_as_user(name: str, path: str, data: bytes) -> None:
-    """用跑命令的那个账号写：先放 /tmp，再抄过去。path 开头的 ~ 是它的家目录。"""
-    draft = _draft(path)
-    put(name, draft, data)
-    must(name, ["sh", "-c", 'to=$(echo "$2" | sed "s|^~|$HOME|"); mkdir -p "$(dirname "$to")" && cat "$1" > "$to"', "hatch", draft, path])
-    must(name, ["rm", "-f", draft], user="root")
 
 
 def _draft(of: str) -> str:

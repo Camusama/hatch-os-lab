@@ -1,24 +1,24 @@
 """算力端：这条对话的命令在哪跑（对照 MiniMax Code，见 docs/compute-switch.md）。
 
-  microvm  E2B                   外部服务上的微型虚拟机，用完就停；文件不在机器里，存在 R2，配好了才能选
-  sandbox  HatchOS VM（默认）    本机的一个容器，完整的 Linux
-  cloud    Sprites               一台云端整机，文件同样存在 R2，配好了才能选
+  microvm  E2B（默认）    外部服务上的微型虚拟机，随用随换；整个 ~ 是 R2 上的一块盘，换了机器接着用
+  cloud    Sprites        一台云端整机，文件和软件都在它自己的盘上
+  sandbox  HatchOS VM     本机的虚拟机，用来探索怎么复现 Muse（docs/muse-in-hatchos.md），平时不用选
 
 各端是独立的环境，文件互相看不见，也不同步；换端只换以后的命令在哪跑，不搬文件。
-E2B 和 Sprites 走同一套接法（integrations/rented.py）：机器可以睡、可以换，文件一直在 R2。
 按对话存在 thread_compute；派出去的任务在登记时定死，之后主对话再切也不影响它。
 """
 import logging
 
 from agent.common import db, runctx
 from agent.compute import providers
+from agent.files import areas
 from agent.subagents import subconversations
 from integrations import lg_client
 
 _log = logging.getLogger(__name__)
-DEFAULT = "sandbox"
-LABEL = {"microvm": "E2B", "sandbox": "HatchOS VM", "cloud": "Sprites"}
-_AREA = {"main": "sandbox", "microvm": "microvm", "cloud": "cloud"}   # 命令跑的环境 → 它的 /workspace 在 files_client 的哪一处
+DEFAULT = "microvm"
+HATCHOS = "sandbox"   # 它那台的环境名是 main
+LABEL = {"microvm": "E2B", "cloud": "Sprites", "sandbox": "HatchOS VM"}
 BUSY = "这条对话正在回复，或停着等你批准。等它结束再切。"
 
 
@@ -37,13 +37,15 @@ def _chosen(tid: str, sub_id: str) -> str:
     with db.connect() as c:
         row = (c.execute("select provenance->>'compute' from subconversations where id=%s", (sub_id,)) if sub_id else
                c.execute("select compute from thread_compute where thread_id=%s", (tid,))).fetchone()
-    return row[0] if row and row[0] else DEFAULT
+    if sub_id:   # 登记里没写的，是默认端还是 HatchOS VM 时派的
+        return row[0] if row and row[0] else HATCHOS
+    return row[0] if row else DEFAULT
 
 
 def where(tid: str, sub_id: str, env: str) -> str:
     """那条对话里的一次调用实际在哪个环境跑，和 pin_env 当时定下的一样。"""
     chosen = _chosen(tid, sub_id)
-    return env if env.startswith("fork-") or chosen == DEFAULT else chosen
+    return env if env.startswith("fork-") or chosen == HATCHOS else chosen
 
 
 def _home_of(env: str) -> str | None:
@@ -66,7 +68,7 @@ def wrong_end(env: str, compute: str) -> str | None:
 
 
 def _pick(env: str) -> tuple[str, str | None]:
-    """(这次在哪个环境跑, 不能跑的原因)。env 是模型传的：main、fork-<id> 或空。"""
+    """(这次在哪个环境跑, 不能跑的原因)。env 是模型传的：main（这条对话现在那一端）、fork-<id>、端名或空。"""
     env = env or "main"
     try:
         compute = current()
@@ -77,12 +79,11 @@ def _pick(env: str) -> tuple[str, str | None]:
         return env, "没有执行：这个任务当初派到的那一端已经去掉了。照实告诉用户，要做的话重新派一次。"
     if env.startswith("fork-"):
         return env, wrong_end(env, compute)
-    if compute == DEFAULT:
-        return env, (None if env not in LABEL else
-                     f"没有执行：这条对话现在用的是 {LABEL[DEFAULT]}。用户要求换到 {LABEL[env]} 时，先用 switch_compute 切。")
-    if env not in ("main", compute):
-        return env, f"没有执行：这条对话现在用的是 {LABEL[compute]}，{env} 是 {LABEL[DEFAULT]} 那边的。要用它，先切回 {LABEL[DEFAULT]}。"
-    return compute, None
+    where = "main" if compute == HATCHOS else compute
+    if env in ("main", where):
+        return where, None
+    other = LABEL.get(env, env)
+    return env, f"没有执行：这条对话现在用的是 {LABEL[compute]}，不是 {other}。用户要求换过去时，先用 switch_compute 切。"
 
 
 def pin_env(env: str = "main", **_) -> dict | str:
@@ -92,22 +93,22 @@ def pin_env(env: str = "main", **_) -> dict | str:
 
 
 def pin_files() -> dict | str:
-    """给不经机器、直接改 /workspace 的工具用：这条对话那台机器的文件在存储服务的哪一处。复制出来的不行：文件在它自己盘上。"""
+    """给看和改文件的工具用：这条对话那台机器的文件是哪一处（agent/files/areas.py）。复制出来的不行：用命令看和改。"""
     where, refusal = _pick("main")
     if refusal:
         return refusal
     fork = subconversations.agent_and_env(runctx.sub_id())[1] if runctx.sub_id() else ""
     if fork.startswith("fork-"):
         return f"没有执行：这个任务用的是复制出来的 {fork}，它的文件用 sandbox_exec（带 env）看和改。"
-    return {"area": _AREA[where]}
+    return {"area": areas.OF_ENV[where]}
 
 
 def machine_env() -> str:
-    """闸门之前的只读预查用：现在说的是哪台机器。查不到按 HatchOS VM 算，真正动手前 pin_env 会再查、查不到就不做。"""
+    """闸门之前的只读预查用：现在说的是哪台机器。查不到按默认那端算，真正动手前 pin_env 会再查、查不到就不做。"""
     try:
         now = current()
     except Exception:
-        return "main"
+        return DEFAULT
     return now if now in providers.CLOUD else "main"
 
 

@@ -1,15 +1,18 @@
 """一轮对话第一次要动文件之前，先把那处文件记一版；对话退回时凭它找回当时的文件。
 
-只记不退：退不退由主人看过会改动哪些之后在页面上点。复制出来的机器不在这里：它的文件在自己盘上。
+只记不退：退不退由主人看过会改动哪些之后在页面上点。文件在机器上的（E2B、Sprites）不记版本，只记下是什么时候开始动的，
+机器断了靠它对出这一轮存好了哪些；那两端要退回去，靠留底。
 """
 import logging
+import time
 from datetime import datetime, timezone
 
 from agent.common import db, runctx
+from agent.files import areas
 from integrations.r2 import files_client
 
 _log = logging.getLogger(__name__)
-_noted: dict[tuple[str, str], None] = {}   # 这几轮已经记过的 (run, 哪一处)，免得每条命令都去扫一遍
+_noted: dict[tuple[str, str], float] = {}   # 这几轮已经记过的 (run, 哪一处) → 什么时候，免得每条命令都去扫一遍
 _NOTED_MAX = 500
 
 
@@ -21,6 +24,9 @@ def before_change(area: str) -> None:
     run = runctx.turn_ref()[0]
     if (run, area) in _noted:
         return
+    started = time.time()
+    if areas.on_machine(area):
+        return _remember(run, area, started)
     try:
         at = datetime.now(timezone.utc)   # 用本机的钟：要和对话里每一步的时间比先后
         version = files_client.AREAS[area].capture("对话里动手之前")["id"]
@@ -30,9 +36,18 @@ def before_change(area: str) -> None:
     except Exception as exc:
         _log.warning("动 %s 的文件之前没记下当时的样子：%s", area, exc)
         return
+    _remember(run, area, started)
+
+
+def _remember(run: str, area: str, started: float) -> None:
     if len(_noted) >= _NOTED_MAX:
         _noted.pop(next(iter(_noted)))
-    _noted[run, area] = None
+    _noted[run, area] = started
+
+
+def began(area: str) -> float | None:
+    """这一轮是什么时候（秒）开始动这处文件的。一轮从头到尾在同一个副本里，所以记在内存里就够。"""
+    return _noted.get((runctx.turn_ref()[0], area))
 
 
 def of_this_run(area: str) -> str | None:

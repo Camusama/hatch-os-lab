@@ -1,4 +1,4 @@
-"""四处文件的增删改查：你的文件（home），HatchOS VM（sandbox）、E2B（microvm）、Sprites（cloud）各自的文件，都在 R2。
+"""直接存在 R2 的两处文件的增删改查：你的文件（home）、HatchOS VM 的文件（sandbox）。E2B 和 Sprites 的在机器上，见 machine_files.py。
 都经文件服务（services/fileserver/r2api.py）直接读写 R2，不经过机器，机器睡着也照样用，不会叫醒它们。
 
 改动要带「我看到的是哪一版」（expected）或「我以为还没有」（new）；对不上就不动，抛 Conflict。
@@ -35,6 +35,8 @@ class Conflict(FilesError):
 
 
 class Area:
+    keeps_versions = True   # 动手之前会自动记一版，能退回
+
     def __init__(self, url):
         self._url = url
 
@@ -159,6 +161,4 @@ def _id(raw: str) -> str:
 
 home = Area(home_client.url)
 sandbox = HatchOSArea(lambda: os.environ.get("SANDBOX_FILES_URL", "http://localhost:18084"))
-microvm = MountedArea(lambda: os.environ.get("MICROVM_FILES_URL", "http://localhost:18085"))
-cloud = MountedArea(lambda: os.environ.get("CLOUD_FILES_URL", "http://localhost:18086"))
-AREAS = {"home": home, "sandbox": sandbox, "microvm": microvm, "cloud": cloud}
+AREAS = {"home": home, "sandbox": sandbox}

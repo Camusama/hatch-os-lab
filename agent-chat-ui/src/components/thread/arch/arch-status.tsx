@@ -1,9 +1,9 @@
 "use client";
 
-import { type CloudEnd, loadArch, sleepCloud, sleepVm, switchMachine } from "@/lib/api/system";
+import { type CloudEnd, loadArch, renewCloud, sleepCloud, sleepVm, switchMachine } from "@/lib/api/system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlaceBox, RecentList, Row, RowButton } from "./arch-row";
-import { CutNote, StorageBox } from "./arch-storage";
+import { CutNote, StorageBox, WorkRow } from "./arch-storage";
 import { type Arch, CLOUD_STATE, type CloudState, MACHINE_STATE, MICROVM_HINT, machineHint, VM_STATE, vmHint } from "./arch-words";
 import { ComputeSwitch, type RecentActions } from "./compute-switch";
 
@@ -11,7 +11,7 @@ const POLL_MS = 1000;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const NOTICE_MS = 8000;
 
-/** 只看这条对话（含它派出去的任务）在当前选中那一端的最近命令；没得选的对话按默认端（HatchOS VM）。 */
+/** 只看这条对话（含它派出去的任务）在当前选中那一端的最近命令；没得选的对话都在 HatchOS VM。 */
 function recentOf(arch: Arch | null): { id: string; title: string; items?: RecentActions } {
   switch (arch?.compute?.current) {
     case "microvm":
@@ -132,11 +132,22 @@ function HatchMachine({ arch, busy, act, follow }: {
 }
 
 /** 外部服务上的一端：那台机器的睡醒 */
-function CloudRow({ end, machine, busy, onSleep }: { end: CloudEnd; machine: CloudState | "checking"; busy: boolean; onSleep: () => void }) {
+function CloudRow({ end, machine, busy, onSleep, onRenew }: {
+  end: CloudEnd;
+  machine: CloudState | "checking";
+  busy: boolean;
+  onSleep: () => void;
+  onRenew: () => void;
+}) {
   const { dot, label, hint } = CLOUD_STATE[machine];
   const own = end === "microvm" ? MICROVM_HINT[machine] : undefined;
   return (
     <Row id={end} name={end === "microvm" ? "E2B" : "Sprites"} state={machine} dot={dot} label={label} hint={own ?? hint}>
+      {end === "microvm" && (
+        <RowButton id="microvm-renew" disabled={busy || (machine !== "running" && machine !== "sleeping")} onClick={onRenew} title="删掉这台，开一台全新的，接上同一个 ~，约 10 秒；文件和装在 ~ 里的工具都在，开着的程序会停">
+          换一台
+        </RowButton>
+      )}
       <RowButton id={`${end}-sleep`} disabled={busy || machine !== "running"} onClick={onSleep}>
         休眠
       </RowButton>
@@ -145,8 +156,8 @@ function CloudRow({ end, machine, busy, onSleep }: { end: CloudEnd; machine: Clo
 }
 
 const BOX: Record<string, { title: string; note: string }> = {
-  sandbox: { title: "计算 VM", note: "跑命令的，没活干就休眠" },
-  microvm: { title: "计算 · E2B", note: "跑命令的，用完就停" },
+  sandbox: { title: "计算 · HatchOS VM", note: "探索用，没活干就休眠" },
+  microvm: { title: "计算 · E2B", note: "跑命令的，随用随换" },
   cloud: { title: "计算 · Sprites", note: "跑命令的，闲了就停" },
 };
 /** 断开的记录写的是命令跑在哪；主机器和复制出来的都算 HatchOS VM 这一端 */
@@ -168,8 +179,15 @@ function EndBoxes({ threadId, arch, busy, act, follow }: {
     <>
       <PlaceBox id="compute" {...BOX[end]}>
         {(end === "cloud" || end === "microvm") && (
-          <CloudRow end={end} machine={compute?.machine ?? "checking"} busy={busy} onSleep={() => act(() => follow(() => sleepCloud(end, threadId)))} />
+          <CloudRow
+            end={end}
+            machine={compute?.machine ?? "checking"}
+            busy={busy}
+            onSleep={() => act(() => follow(() => sleepCloud(end, threadId)))}
+            onRenew={() => act(() => follow(() => renewCloud(end, threadId)))}
+          />
         )}
+        {end === "cloud" && <WorkRow arch={arch} end={end} />}
         {end === "sandbox" && <HatchMachine arch={arch} busy={busy} act={act} follow={follow} />}
         {cut && !cut.apart && <CutNote cut={cut} />}
         <RecentList id={recent.id} title={recent.title} items={recent.items} empty="还没有记录" />

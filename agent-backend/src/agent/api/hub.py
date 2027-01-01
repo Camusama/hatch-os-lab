@@ -249,6 +249,10 @@ async def sleep_cloud(req: Request):
     return await _json_with_status(arch_status.sleep_cloud, req.path_params["compute"], req.query_params.get("thread", ""))
 
 
+async def renew_cloud(req: Request):
+    return await _json_with_status(arch_status.renew_cloud, req.path_params["compute"], req.query_params.get("thread", ""))
+
+
 # 顺序有含义：/hub/tasks/stream 这类固定路径要排在同前缀的带参数路径之前
 ROUTES = [
     # 主对话（没有就建）+ 定时任务的对话 + 所有侧聊
@@ -313,6 +317,8 @@ ROUTES = [
     Route("/hub/arch/machine/renew", renew_machine, methods=["POST"]),
     # 外部服务上的机器，compute = cloud | microvm
     Route("/hub/arch/ends/{compute}/sleep", sleep_cloud, methods=["POST"]),
+    # 换一台新的，接上同一个 ~
+    Route("/hub/arch/ends/{compute}/renew", renew_cloud, methods=["POST"]),
 ]
 
 

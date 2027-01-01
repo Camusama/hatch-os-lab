@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "agent-backend/src"))
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
 from integrations.hatchos import vm_files, edge_client
 from agent.common import runctx
-from agent.compute import cells, forks, providers, vmops
+from agent.compute import cells, computes, forks, providers, vmops
 from agent.policy import approval as P, gate  # noqa: E402
 from integrations.r2 import files_client, home_client  # noqa: E402
 from agent.tools import registry as g, spec  # noqa: E402
@@ -95,6 +95,7 @@ vmops.locate = lambda env: (providers.HatchOSVM(), "sandbox" if env == "main" el
 home_client.archive = lambda *_a: None
 edge_client.request = lambda path, obj, **k: sent.append((path, obj)) or {"output": ""}
 files_client.Area.call = lambda self, path, body=None, timeout=15: sent.append((path, body)) or {"restored": "c", "files": 1}
+computes.current = lambda: computes.HATCHOS   # 批文不写环境的老样子就是它
 cells.held_asleep = lambda cell: held.append(cell) or contextlib.nullcontext()
 held = []
 for name, a, action, env in (

@@ -1,6 +1,6 @@
 """文件页面的 HTTP 接口：/hub/files/{area}/*。area = home（你的文件）| sandbox（HatchOS VM 的工作文件夹和脚本技能）| microvm（E2B）| cloud（Sprites）。
 
-全程只找存储服务，不叫醒机器；只有退回 E2B、Sprites 的旧版本时，要让开着它的那台先放手。改动都带着页面看到的那一版，对不上回 409，不覆盖。
+前两处只找存储服务，不叫醒机器；E2B、Sprites 的在机器上，看一眼也会叫醒它，也没有历史版本。改动都带着页面看到的那一版，对不上回 409，不覆盖。
 """
 import asyncio
 import json
@@ -13,7 +13,7 @@ from starlette.routing import Route
 
 from agent.common import db
 from agent.compute import cells
-from agent.files import file_points
+from agent.files import areas, file_points
 from integrations.r2 import files_client
 from integrations.r2.files_client import FilesError
 
@@ -23,10 +23,8 @@ CHUNK = 64 * 1024
 def _handler(fn):
     """fn(哪一处, 请求里的参数, 路径里的编号)。文件服务说不行的，原话和状态码带给页面。"""
     async def run(req: Request):
-        area = files_client.AREAS.get(req.path_params["area"])
-        if area is None:
-            return JSONResponse({"error": "没有这一处"}, status_code=404)
         try:
+            area = await asyncio.to_thread(_use, req.path_params["area"])
             given = await req.json() if req.method == "POST" else dict(req.query_params)
             return JSONResponse(await asyncio.to_thread(fn, area, given, req.path_params.get("id", "")))
         except FilesError as exc:
@@ -38,9 +36,15 @@ def _handler(fn):
     return run
 
 
+def _use(name: str):
+    db.current_uid.set(None)   # 鉴权中间件已确认是主人；叫醒机器要记一笔，只许后台身份写。只影响本次调用所在的上下文副本
+    return areas.use(name)
+
+
 def _keep(area, what: str) -> None:
     """页面动手之前先记一版，删错改错都找得回来。"""
-    area.capture(f"在页面上{what} 之前")
+    if area.keeps_versions:
+        area.capture(f"在页面上{what} 之前")
 
 
 def _write(area, d: dict, _id):
@@ -63,18 +67,16 @@ def _delete(area, d: dict, _id):
 
 
 def restore(area, version_id: str) -> dict:
-    """整棵退回那一版。用着它的机器要先睡下或放手：不能在它跑着的时候把脚下的文件换掉。"""
+    """整棵退回那一版。用着它的机器要先睡下：不能在它跑着的时候把脚下的文件换掉。"""
     db.current_uid.set(None)   # 鉴权中间件已确认是主人；睡醒登记只许后台身份写。只影响本次调用所在的上下文副本
     with cells.files_let_go(next(name for name, a in files_client.AREAS.items() if a is area)):
         return area.restore_version(version_id)
 
 
 async def download(req: Request):
-    area = files_client.AREAS.get(req.path_params["area"])
     path = req.query_params.get("path", "")
     try:
-        if area is None:
-            raise FilesError(404, "没有这一处")
+        area = await asyncio.to_thread(_use, req.path_params["area"])
         got = await asyncio.to_thread(area.raw, path)
     except FilesError as exc:
         return JSONResponse({"error": str(exc)}, status_code=exc.code)
@@ -99,6 +101,12 @@ async def points(req: Request):
     return JSONResponse({"points": found})
 
 
+def _versions_of(area):
+    if not area.keeps_versions:
+        raise FilesError(404, "这一处没有历史版本，要退回去用留底")
+    return area
+
+
 AT = "/hub/files/{area}"
 ROUTES = [
     # 对话退回时用：?thread=&since=
@@ -113,7 +121,7 @@ ROUTES = [
     Route(AT + "/move", _handler(_move), methods=["POST"]),
     Route(AT + "/delete", _handler(_delete), methods=["POST"]),
     # 历史版本：列、退回那一版会改动什么、退回
-    Route(AT + "/versions", _handler(lambda a, *_: {"versions": a.versions()}), methods=["GET"]),
-    Route(AT + "/versions/{id}", _handler(lambda a, _, v: a.compare(v)), methods=["GET"]),
-    Route(AT + "/versions/{id}/restore", _handler(lambda a, _, v: restore(a, v)), methods=["POST"]),
+    Route(AT + "/versions", _handler(lambda a, *_: {"versions": _versions_of(a).versions()}), methods=["GET"]),
+    Route(AT + "/versions/{id}", _handler(lambda a, _, v: _versions_of(a).compare(v)), methods=["GET"]),
+    Route(AT + "/versions/{id}/restore", _handler(lambda a, _, v: restore(_versions_of(a), v)), methods=["POST"]),
 ]

@@ -57,14 +57,15 @@ def _recovery(r: dict) -> str:
               pin=computes.pin_env)
 def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout: int = 15,
                  call_id: CallId = "", **_extra) -> str:
-    """执行一条 shell 命令。在哪跑由这条对话现在的算力端决定，结果末尾的 env 写明是哪一端：
-    main = 沙箱（默认；隔离的执行面，独立网络，碰不到密钥与家目录）；
-    cloud = Sprites 云端机器（hostname 答 hatch-sbx- 开头的名字，就是它；从 /workspace 开始，每条命令独立，cwd、变量不保留；
-    /workspace 的文件存在 R2，装好的包在它自己的盘上，睡了醒了都在；它看不见家目录）。换端用 switch_compute。
+    """执行一条 shell 命令。在哪跑由这条对话现在的算力端决定，结果末尾的 env 写明是哪一端。哪一端都从 /workspace 开始，
+    都是隔离的机器，碰不到密钥，也看不见用户的家目录（备忘、记忆那些）：
+    microvm = E2B（默认）：机器随时会换，~ 整个是持久的：/workspace 就是 ~/workspace，装在 ~ 里的工具、登录文件换了机器都在；
+      pip install、npm install -g 默认就装进 ~，用 apt 装到系统里的会随机器没；
+    cloud = Sprites 云端机器（hostname 答 hatch-sbx- 开头的名字，就是它）：文件和装过的软件都在它自己的盘上，睡了醒了都在；
+    main = HatchOS VM：本机的虚拟机。换端用 switch_compute。
     timeout 是最多跑几秒，默认 15，最长 120；估计要跑更久才加大，要用户批准的会写在卡上。
-    session 只对沙箱有意义，是这条对话自己的持久会话：同一 session 里
-    cwd、环境变量跨调用保留；一次性杂活也可以直接跑。
-    结果里 [错误输出] 后面的是标准错误，前面的是标准输出；太长会截断，沙箱里另存全文。
+    session 只对 HatchOS VM 有意义：同一 session 里 cwd、环境变量跨调用保留；另外两端每条命令独立，都不保留。
+    结果里 [错误输出] 后面的是标准错误，前面的是标准输出；太长会截断，要看全就存成文件分段看。
     env 不用填；只有要在 fork_sandbox 建的独立沙箱里跑时才填 fork-<id>。"""
     env = env or "main"
     asleep = forks.awake(env)
@@ -128,7 +129,7 @@ def run_skill(name: str, skill_args: str = "", env: str = "main", call_id: CallI
 @spec.declare("read", pin=computes.pin_env)
 def list_skills(env: Where = "main") -> str:
     """列出技能库里已保存的脚本型技能（<名>.py），要用 run_skill 才跑得起来。
-    HatchOS VM 和 E2B 的技能库不用叫醒机器就能看；Sprites 的在它自己机器上，会叫醒它。
+    E2B 和 Sprites 的技能库在机器里，看一眼也会叫醒它。
     找技能先用 list_home_skills，那里没有对得上的、又确实要跑脚本时才用这个。"""
     asleep = forks.awake_for_files(env)
     if asleep:
@@ -166,7 +167,7 @@ def _awake_then(env: str, fn, *args) -> dict:
 @spec.declare("additive", content=lambda target, name, **_: f"{target} 建存档 {name}".strip(), pin=_pin_target)
 def create_checkpoint(target: str, name: str = "", env: Where = "main") -> str:
     """给一个环境建检查点（存档），以后可用 restore_checkpoint 回到这个时间点。
-    target=sandbox：这条对话用的那台机器（HatchOS VM 和 E2B 是 /workspace 与技能库，Sprites 是整台机器的文件）；target=home：家目录。
+    target=sandbox：这条对话用的那台机器（E2B 是整个 ~，Sprites 是整块盘连软件，HatchOS VM 是 /workspace 与技能库）；target=home：家目录。
     只存文件，不存运行中的进程。name 是可选的说明。做有风险的改动（删文件、批量改、升级或卸载包）前先建一个。"""
     if target not in CHECKPOINT_TARGETS:
         return "target 只能是 sandbox 或 home。"
@@ -207,10 +208,10 @@ def list_checkpoints(target: str = "") -> str:
 def restore_checkpoint(target: str, checkpoint_id: str, env: Where = "main") -> str:
     """把一个环境恢复到某个检查点。破坏性操作：检查点之后的改动全部丢失；
     target=sandbox 时沙箱里所有会话和进程也会被停掉。只在用户明确要求回滚时用；
-    唯一的例外是云端：你自己刚搞砸了、而且动手前刚留过底，可以退回那一份，再照实告诉用户退回了什么。
+    唯一的例外是 E2B 和 Sprites：你自己刚搞砸了、而且动手前刚留过底，可以退回那一份，再照实告诉用户退回了什么。
         checkpoint_id 从 list_checkpoints 取。另一个环境不受影响。"""
     r = (_awake_then(env, vmops.restore, checkpoint_id) if target == "sandbox" else
          vmops.restore_home(checkpoint_id))
     if "error" in r:
         return f"恢复失败：{r['error']}"
-    return f"{target} 已恢复到检查点 {r['restored']}，共 {r['files']} 个文件。"
+    return f"{target} 已恢复到检查点 {r['restored']}。"
