@@ -19,7 +19,7 @@ sbx() { get -X POST -H "X-Main-Agent-Token: $MT" -H 'Content-Type: application/j
 asleep() { case "$(docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null)" in exited|created) return 0 ;; *) return 1 ;; esac; }
 
 pg_ok()      { docker exec hatch-sentinel python3 -c "import os,psycopg; print(psycopg.connect(os.environ['SENTINEL_PG_DSN'],connect_timeout=5).execute('select count(*) from grants').fetchone())"; }
-sentinel_ok(){ insent http://127.0.0.1:8002/policy | grep -q '"source": "pg"' || { echo "策略不是从库里读的"; return 1; }; }
+sentinel_ok(){ docker exec hatch-sentinel python3 -c "import os,urllib.request as u; print(u.urlopen(u.Request('http://127.0.0.1:8002/policy',headers={'X-Caller-Token':os.environ['SENTINEL_TOKEN_EDGE']}),timeout=5).read().decode())" | grep -q '"source": "pg"' || { echo "策略不是从库里读的"; return 1; }; }
 authd_ok()   { insent http://authd:8001/health && get -H "X-Admin-Token: $VT" http://127.0.0.1:18081/admin/entries; }
 runtime_ok() { insent http://runtime-cell:8004/health; }
 home_ok()    { docker exec hatch-home stat -f /export/live/home; }

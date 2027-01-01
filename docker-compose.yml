@@ -64,7 +64,7 @@ services:
     restart: unless-stopped
     container_name: hatch-memory
     environment:
-      MEMORY_PG_DSN: postgresql://hatch:hatchlab-teaching@postgres:5432/hatch
+      MEMORY_PG_DSN: postgresql://hatch:${POSTGRES_PASSWORD:-hatchlab-teaching}@postgres:5432/hatch
       HOME_API_URL: ${FILES_URL_INSIDE:-http://host.docker.internal:18083}
       HOME_API_TOKEN: ${HOME_API_TOKEN:?}
     read_only: true
@@ -248,7 +248,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: hatch
-      POSTGRES_PASSWORD: hatchlab-teaching
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hatchlab-teaching}
       POSTGRES_DB: hatch
     volumes:
       - pg_data:/var/lib/postgresql/data

@@ -1,0 +1,9 @@
+# 在一台 Sprites 里跑整套时的叠加层，叠在 docker-compose.yml + docker-compose.override.yml 上面。说明见 docs/muse-in-hatchos.md 第六节。
+# 和 Mac 上只差一处：~ 就放在这台机器自己的盘上（平台保证睡了醒了都在），所以不起 home，也不往里放 R2 的凭证。
+services:
+  home:
+    profiles: [never]
+  postgres:
+    ports: !reset []
+  peer-alice:   # 和 peer-bob 同一个镜像，只构建一次
+    build: !reset null
