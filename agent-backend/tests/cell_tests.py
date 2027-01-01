@@ -143,14 +143,11 @@ import yaml
 ROOT = pathlib.Path(software.__file__).resolve().parents[2]
 
 
-class Loose(yaml.SafeLoader):   # compose 自己的标签（!override）按普通内容读
-    pass
-
-
-Loose.add_multi_constructor("!", lambda loader, _tag, node: loader.construct_sequence(node, deep=True))
-for name in ("docker-compose.yml", "storage/r2.yml"):
-    mounts = yaml.load((ROOT / name).read_text(encoding="utf-8"), Loose)["services"]["sandbox"]["volumes"]
-    check(f"{name}：不直接挂镜像（Docker 重启后不会重新挂上）", [m for m in mounts if isinstance(m, dict) and m["type"] == "image"], [])
-    check(f"{name}：工具盘只读，家目录是真磁盘", ("tools:/opt/tools:ro" in mounts, "cell_home:/root" in mounts), (True, True))
+services = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))["services"]
+mounts = services["sandbox"]["volumes"]
+home = next(m for m in mounts if isinstance(m, dict) and m["target"] == "/root")
+check("不直接挂镜像（Docker 重启后不会重新挂上）", [m for m in mounts if isinstance(m, dict) and m["type"] == "image"], [])
+check("工具盘只读；家目录没挂好就起不来，不会拿空文件夹冒充", ("tools:/opt/tools:ro" in mounts, home["bind"]["create_host_path"]), (True, False))
+check("沙箱够不着挂盘的那个容器", set(services["sandbox"]["networks"]) & set(services["home"]["networks"]), set())
 
 sys.exit(bool(BAD))

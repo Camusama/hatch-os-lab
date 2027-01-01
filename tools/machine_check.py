@@ -33,9 +33,8 @@ class Check:
 
     def __init__(self, end: str):
         from agent.compute import providers
-        from integrations.r2 import files_client
         self.machine = providers.hatchos() if end == "sandbox" else providers.cloud(end)
-        self.area = files_client.AREAS[end] if end in files_client.AREAS else self.machine.files("sandbox")
+        self.area = self.machine.files("sandbox")
         self.end, self.dir, self.bad = end, f"zz-jiancha-{uuid.uuid4().hex[:6]}", 0
 
     def expect(self, what: str, got, want=True) -> None:
@@ -116,10 +115,9 @@ class Check:
 
     def sleep(self) -> None:
         self.expect("睡得下", (self.machine.stop("sandbox"), self.machine.is_up("sandbox")), (None, False))
-        self.write("asleep.txt", "睡着时写的\n", new=True)
-        if self.end == "sandbox":   # 这一端的文件不在机器上，睡醒由后台管，命令自己不叫醒它
-            self.expect("改文件不会叫醒它", self.machine.is_up("sandbox"), False)
+        if self.end == "sandbox":   # 这一端的睡醒由后台管，命令和文件自己不叫醒它
             self.expect("叫得醒", self.start(), None)
+        self.write("asleep.txt", "睡着时写的\n", new=True)
         self.expect("醒来读得到睡着时写的", self.out(f"cat {self.dir}/asleep.txt"), "睡着时写的")
 
     def start(self) -> str | None:
@@ -143,19 +141,30 @@ class Check:
 
     def new_machine(self) -> None:
         """装个工具、放个登录文件，换一台机器，再从外面把机器删掉：都还在。"""
-        if not getattr(self.machine, "renewable", False):
+        hatchos = self.end == "sandbox"
+        if not hatchos and not getattr(self.machine, "renewable", False):
             return
         made = (f"pip install -q --force-reinstall cowsay 2>&1 | grep -v notice; mkdir -p ~/.{self.dir} && echo 登录过 > ~/.{self.dir}/token && chmod 600 ~/.{self.dir}/token;"
                 f"ln {self.dir}/a.txt {self.dir}/hard; touch /tmp/{self.dir}")
         seen = f"cowsay -t ok | grep -c ok; cat ~/.{self.dir}/token; stat -c %a ~/.{self.dir}/token; stat -c %h {self.dir}/hard; cat {self.dir}/a.txt"
         want = "1\n登录过\n600\n2\n页面改的"
         self.out(made)
-        self.machine.renew("sandbox")
+        self.fresh_hatchos() if hatchos else self.machine.renew("sandbox")
         self.expect("换一台：~ 里装的工具、登录文件、权限、硬链接都在", self.out(seen), want)
         self.expect("真的是另一台：放在 ~ 外面的没了", self.out(f"ls /tmp/{self.dir} 2>/dev/null || echo 没了"), "没了")
-        self.expect("机器被删掉", self.machine.destroy("sandbox"), None)
-        self.expect("下一条命令自己开一台新的，都还在", self.out(seen), want)
+        if not hatchos:
+            self.expect("机器被删掉", self.machine.destroy("sandbox"), None)
+            self.expect("下一条命令自己开一台新的，都还在", self.out(seen), want)
         self.out(f"rm -r ~/.{self.dir}; pip uninstall -qy cowsay")
+
+    def fresh_hatchos(self) -> None:
+        """HatchOS VM 换一台：两个容器和本地缓存全删掉重建，~ 只能从 R2 回来。"""
+        from integrations.hatchos import docker_cli
+        cache = next(v for v in docker_cli.run("volume", "ls", "-q").split() if v.endswith("_home_cache"))
+        docker_cli.run("compose", "rm", "-sf", "sandbox", "home", timeout=150)
+        docker_cli.run("volume", "rm", cache)
+        docker_cli.run("compose", "up", "-d", "home", timeout=150)
+        self.expect("全新的一台起得来", self.start(), None)
 
     def clean(self) -> None:
         self.area.delete(f"workspace/{self.dir}", recursive=True)

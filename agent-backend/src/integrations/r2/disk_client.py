@@ -1,4 +1,4 @@
-"""家目录那块盘的登记：归哪台机器用、第几代、给那台机器的临时凭证。在文件服务里（services/fileserver/homedisks.py）。"""
+"""家目录那块盘的登记，一端一块：归哪台机器用、第几代、给那台机器的临时凭证。在文件服务里（services/fileserver/homedisks.py）。"""
 import os
 
 from integrations.r2.files_client import Area
@@ -21,4 +21,5 @@ class DiskClient(Area):
         return self.call("/renew", {"machine": machine}, timeout=30)
 
 
-machine_home = DiskClient(lambda: os.environ.get("E2B_HOME_DISK_URL", "http://localhost:18085"))
+e2b_home = DiskClient(lambda: os.environ.get("E2B_HOME_DISK_URL", "http://localhost:18085"))
+hatchos_home = DiskClient(lambda: os.environ.get("HATCHOS_HOME_DISK_URL", "http://localhost:18086"))

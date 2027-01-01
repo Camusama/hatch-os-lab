@@ -62,7 +62,7 @@ os.makedirs = _makedirs
 S.policy_store.refresh()
 box = tempfile.mkdtemp()
 peer.RECEIVED = os.path.join(box, "received.log")
-kept = []   # 收件箱真正怎么写进家目录，在 hatch_files_tests.py
+kept = []   # 收件箱真正怎么写进家目录，在 hatchos_disk_tests.py
 runtime.homelog.append, runtime.homelog.read = lambda name, obj: kept.append(obj), lambda name: list(kept)
 runtime.call = lambda url, obj, timeout=10: {"valid": True}
 peer.proof_is_valid = lambda *a: True

@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SVC = ROOT / "services"
 sys.path.insert(0, str(ROOT / "agent-backend/src"))
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
-from integrations.hatchos import vm_files, edge_client
+from integrations.hatchos import edge_client, vm, vm_disk
 from agent.common import runctx
 from agent.compute import cells, computes, forks, providers, vmops
 from agent.policy import approval as P, gate  # noqa: E402
@@ -90,7 +90,9 @@ forks.awake = lambda *_a: None
 cells.touch = lambda *_a: None
 authed = []
 vmops._authorize = lambda backend, action, env, payload: authed.append((action, env, payload))
-vm_files.MountedFiles.around = lambda self, run: run()   # 挂文件那一半在 hatch_files_tests.py
+vm_disk.MountedHome.around = lambda self, run: run()   # 挂盘那一半在 hatchos_disk_tests.py
+vm_disk.MountedHome.restore = lambda self, save_id: sent.append((f"/checkpoints/{save_id}", None))
+vm.HatchOSVM._files_do = lambda self, asked: sent.append(("/write", asked)) or "{}"
 vmops.locate = lambda env: (providers.HatchOSVM(), "sandbox" if env == "main" else "hatch-sandbox-" + env[5:])
 home_client.archive = lambda *_a: None
 edge_client.request = lambda path, obj, **k: sent.append((path, obj)) or {"output": ""}
@@ -104,7 +106,7 @@ for name, a, action, env in (
         ("run_skill", {"name": "weather.py", "skill_args": "Bellevue"}, "sandbox_skill_run", "main"),
         ("run_skill", {"name": "weather.py", "v__args": ["a", "b"]}, "sandbox_skill_run", "main"),
         ("save_skill", {"name": "x.py", "content": "print(1)"}, "sandbox_skill_save", "main"),
-        ("restore_checkpoint", {"target": "sandbox", "checkpoint_id": "20261228-101010-abcdef"}, "sandbox_checkpoint_restore", "main"),
+        ("restore_checkpoint", {"target": "sandbox", "checkpoint_id": "1798789000000-abcdef"}, "sandbox_checkpoint_restore", "main"),
         ("restore_checkpoint", {"target": "home", "checkpoint_id": "20261228-101010-abcdef"}, "home_checkpoint_restore", "main")):
     next(t for t in g.TOOLS if t.name == name).func(**a)
     path, body = sent[-1]

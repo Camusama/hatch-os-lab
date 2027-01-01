@@ -1,5 +1,5 @@
-"""直接存在 R2 的两处文件的增删改查：你的文件（home）、HatchOS VM 的文件（sandbox）。E2B 和 Sprites 的在机器上，见 machine_files.py。
-都经文件服务（services/fileserver/r2api.py）直接读写 R2，不经过机器，机器睡着也照样用，不会叫醒它们。
+"""你的文件（家目录）的增删改查：人设、记忆、备忘、说明书型技能。机器里的文件见 machine_files.py。
+经文件服务（services/fileserver/r2api.py）直接读写 R2，不经过机器，机器睡着也照样用，不会叫醒它们。
 
 改动要带「我看到的是哪一版」（expected）或「我以为还没有」（new）；对不上就不动，抛 Conflict。
 """
@@ -43,12 +43,10 @@ class Area:
     def url(self) -> str:
         return self._url().rstrip("/")
 
-    def _open(self, path: str, body: dict | None, timeout: float, upload=None, headers: dict | None = None):
-        """body 是要发的 JSON；upload 是要原样传上去的文件（用 PUT）。"""
-        data = upload or (None if body is None else json.dumps(body).encode())
-        req = urllib.request.Request(self.url() + path, data=data, method="PUT" if upload else None,
-                                     headers={"Content-Type": "application/json", **(headers or {}),
-                                              "X-Home-Token": os.environ.get("HOME_API_TOKEN", "")})
+    def _open(self, path: str, body: dict | None, timeout: float):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.url() + path, data=data, headers={
+            "Content-Type": "application/json", "X-Home-Token": os.environ.get("HOME_API_TOKEN", "")})
         try:
             return urllib.request.urlopen(req, timeout=timeout)
         except urllib.error.HTTPError as e:
@@ -60,9 +58,9 @@ class Area:
         except OSError as e:
             raise FilesError(502, f"文件服务没有应答：{e}") from e
 
-    def call(self, path: str, body: dict | None = None, timeout: float = 15, **more) -> dict:
+    def call(self, path: str, body: dict | None = None, timeout: float = 15) -> dict:
         try:
-            with self._open(path, body, timeout, **more) as r:
+            with self._open(path, body, timeout) as r:
                 return json.loads(r.read())
         except (OSError, ValueError, http.client.HTTPException) as e:
             raise FilesError(502, f"文件服务没有应答：{e}") from e
@@ -121,44 +119,9 @@ class Area:
     def restore_checkpoint(self, checkpoint_id: str) -> dict:
         return self.call(f"/checkpoints/{_id(checkpoint_id)}/restore", {}, timeout=140)
 
-    def checkpoint_archive(self, checkpoint_id: str) -> bytes:
-        with self._open(f"/checkpoints/{_id(checkpoint_id)}/archive", None, 60) as r:
-            return r.read()
-
-
-class MountedArea(Area):
-    """会挂进机器的那几处：机器凭一份临时凭证挂上它。"""
-
-    def mount(self, ttl_s: int) -> dict:
-        """只能读写这个目录、到点作废的凭证。正在整个换版本时要等换完。"""
-        return self.call("/mount", {"ttl_s": ttl_s}, timeout=60)
-
-    def changed_ago(self) -> float:
-        """页面或助手上次直接改这个目录是几秒前。"""
-        return self.call("/changed", timeout=5)["seconds_ago"]
-
-
-class HatchOSArea(MountedArea):
-    """HatchOS VM 那处还多一样：它的家目录 ~ 在自己的盘上，每天打个包存过来。"""
-
-    def home_backups(self) -> list[dict]:
-        """新的在前：{id, created_at, sha256, size_bytes}。"""
-        return self.call("/home-backups", timeout=30)["backups"]
-
-    def save_home_backup(self, package, size: int, sha256: str) -> dict:
-        """package 是打开的文件，从头读起。"""
-        return self.call("/home-backups", timeout=1800, upload=package,
-                         headers={"Content-Length": str(size), "X-Sha256": sha256, "Content-Type": "application/gzip"})
-
-    def home_backup(self, backup_id: str):
-        """那一份的内容。返回打开的响应，调用方读完关掉。"""
-        return self._open(f"/home-backups/{_id(backup_id)}", None, 300)
-
 
 def _id(raw: str) -> str:
     return urllib.parse.quote(raw, safe="")
 
 
 home = Area(home_client.url)
-sandbox = HatchOSArea(lambda: os.environ.get("SANDBOX_FILES_URL", "http://localhost:18084"))
-AREAS = {"home": home, "sandbox": sandbox}

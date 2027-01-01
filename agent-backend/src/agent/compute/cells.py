@@ -176,11 +176,6 @@ def held_asleep(cell: str):
         yield
 
 
-def files_let_go(area: str):
-    """这处文件要整个换成另一版：挂着它的那台机器先睡下。你的文件没有机器挂着。"""
-    return held_asleep(VM) if area == "sandbox" else contextlib.nullcontext()
-
-
 @contextlib.contextmanager
 def _cloud_switching(compute: str, kind: str):
     """从发出命令到平台确认到位（或失败）为止，标着正在切换。记在库里：几个副本轮流答面板，都要看得到。"""

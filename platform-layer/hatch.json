@@ -10,9 +10,9 @@
   "pages": {"dockge": {"listen": 5002, "upstream": 17002}},
   "probes": [[17088, "/health"], [17081, "/health"], [17082, "/health"], [18083, "/list?path="]],
   "required": ["hatch-edge", "hatch-sentinel", "hatch-authd", "hatch-loginagent",
-               "hatch-hostsvc", "hatch-egress", "hatch-runtime", "hatch-files"],
+               "hatch-hostsvc", "hatch-egress", "hatch-runtime", "hatch-home"],
   "start_last": ["hatch-sandbox"],
-  "before_stop": [["stop", "-t", "2", "hatch-sandbox"], ["exec", "hatch-files", "python3", "/app/keeper.py", "flush", "60"]],
+  "before_stop": [["stop", "-t", "2", "hatch-sandbox"], ["exec", "hatch-home", "sh", "/app/keeper.sh", "flush"]],
   "undo_stop": [],
   "files": {"command": ["agent-backend/.venv/bin/python", "services/fileserver/r2api.py", "--follow"], "probe": [18083, "/list?path="]}
 }

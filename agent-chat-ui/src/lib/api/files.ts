@@ -1,9 +1,9 @@
 import { api, seg } from "./client";
 
-/** 直接存在 R2 的两处，机器睡着也能用，也有历史版本：home = 你的文件；sandbox = HatchOS VM 的文件 */
-export type VersionedArea = "home" | "sandbox";
-/** 另外两处在机器上，看和改都会先叫醒它：microvm = E2B；cloud = Sprites */
-export type Area = VersionedArea | "microvm" | "cloud";
+/** 你的文件：直接存在 R2，机器睡着也能用，有历史版本 */
+export type VersionedArea = "home";
+/** 另外几处在机器上，看和改都会先叫醒它：microvm = E2B；cloud = Sprites；sandbox = HatchOS VM */
+export type Area = VersionedArea | "microvm" | "cloud" | "sandbox";
 export type FileItem = {
   name: string;
   type: "file" | "dir" | "link" | "other";

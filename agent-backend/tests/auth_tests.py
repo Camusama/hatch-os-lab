@@ -158,16 +158,15 @@ for t in ("pace_state", "cell_activity"):
     except Exception as e:
         check(f"请求内不能写 {t}", type(e).__name__, "InsufficientPrivilege")
 check("主人 /hub/pace 有档位", get("/hub/pace", token()).json()["tier"], "idle")
-# 页面上退回沙箱的文件：请求带着主人的身份，睡醒登记照样要改得动
-from agent.api import files_api
-from agent.compute import providers
-from integrations.r2 import files_client  # noqa: E402
+# 页面上看 HatchOS VM 里的文件：请求带着主人的身份，叫醒它那一笔照样要记得上
+import types
+from agent.compute import providers  # noqa: E402
 
-rows(None, "insert into cell_activity (cell, state) values ('sandbox','running') on conflict (cell) do update set state='running', last_activity_at=now() - interval '1 hour' returning 1")
-providers.hatchos = lambda: type("P", (), {"stop": staticmethod(lambda c: None)})
-files_client.sandbox.restore_version = lambda v: {"restored": v}
-back = http_.request("POST", "/hub/files/sandbox/versions/1-abc/restore", headers={"authorization": token()}, json={})
-check("主人在页面上退回沙箱文件，先让它睡下", (back.status_code, rows(None, "select state from cell_activity where cell='sandbox'")), (200, [("sleeping",)]))
+rows(None, "insert into cell_activity (cell, state) values ('sandbox','sleeping') on conflict (cell) do update set state='sleeping' returning 1")
+providers.hatchos = lambda: types.SimpleNamespace(name="local", wake_host=lambda c: False, start=lambda c: None, probe=lambda c: {}, read_files=lambda c: None,
+                                                  files=lambda c: types.SimpleNamespace(list_dir=lambda p: {"items": []}))
+seen = http_.request("GET", "/hub/files/sandbox/list", headers={"authorization": token()})
+check("主人在页面上看机器里的文件，先叫醒它", (seen.status_code, rows(None, "select state from cell_activity where cell='sandbox'")), (200, [("running",)]))
 rows(OWNER, "insert into thread_compute (thread_id, compute) values (%s, 'cloud') returning 1", side["thread_id"])
 check("每条对话选的端：归主人，换个 UID 看不到", [rows(u, "select compute, owner_uid::text from thread_compute") for u in (OWNER, OTHER)], [[("cloud", OWNER)], []])
 check("换个 UID 改不动", rows(OTHER, "update conversations set title='x' returning 1"), [])

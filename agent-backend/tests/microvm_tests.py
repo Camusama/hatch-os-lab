@@ -167,7 +167,7 @@ class FakeDisk:
 fake = types.SimpleNamespace(**{n: getattr(e2b, n) for n in dir(e2b) if n.endswith("Exception")}, Sandbox=FakeSandbox,
                              SandboxQuery=lambda metadata: metadata, Template=types.SimpleNamespace(exists=lambda *a, **k: True))
 vm._e2b = lambda: fake
-disk = disk_client.machine_home = FakeDisk()
+disk = disk_client.e2b_home = FakeDisk()
 P = vm.E2BVM()
 steps = lambda: [e[0] for e in log]  # noqa: E731
 

@@ -1,8 +1,8 @@
 #!/bin/bash
 # 在 VPS 上以 root 运行：装前置、加载内核模块。可重复执行，已有的不动。
-# 用法：remote-bootstrap.sh <部署用户> <部署目录> <local|livedisk>
+# 用法：remote-bootstrap.sh <部署用户> <部署目录>
 set -euo pipefail
-WHO=$1; DIR=$2; HOME_BACKEND=$3
+WHO=$1; DIR=$2
 say() { echo "[bootstrap] $*"; }
 . /etc/os-release
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
@@ -28,7 +28,7 @@ v=$(docker compose version --short); v=${v#v}
 [ "$(printf '2.24.4\n%s\n' "$v" | sort -V | head -1)" = 2.24.4 ] || { echo "compose $v 太旧，要 2.24.4 以上（!override 语法）" >&2; exit 1; }
 [ "$WHO" = root ] || usermod -aG docker "$WHO"
 
-mods="nfs nfsv4"; [ "$HOME_BACKEND" = livedisk ] && mods="$mods nbd"
+mods=fuse   # 挂家目录用
 for m in $mods; do
   modprobe "$m" 2>/dev/null && continue
   [ "$ID" = ubuntu ] && { say "缺内核模块 $m，装 linux-modules-extra"; apt_ update; apt_ install -y "linux-modules-extra-$(uname -r)"; }
@@ -36,7 +36,7 @@ for m in $mods; do
 done
 printf '%s\n' $mods >/etc/modules-load.d/hatch.conf
 
-# 编译活盘插件和装沙箱依赖会冲高内存；小机器没有 swap 时补 2G
+# 装沙箱依赖会冲高内存；小机器没有 swap 时补 2G
 if [ "$(awk '/MemTotal/{print $2}' /proc/meminfo)" -lt 4000000 ] && [ -z "$(swapon --noheadings --show)" ] && [ ! -e /swapfile ]; then
   say "内存不足 4G 且无 swap，建 2G /swapfile"
   fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile

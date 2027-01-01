@@ -1,5 +1,6 @@
 # VPS 叠加层：叠在 docker-compose.yml + docker-compose.override.yml 上面。
 # 端口与口令的规矩（只绑回环、从 .env 注入、缺了拒绝启动）基础文件已经做到，这里只补自带库。
+# 文件和那台 Mac 上一样都在 R2，只是文件服务装在容器里（COMPOSE_PROFILES 里的 files-in-container）。
 # 不要给 sandbox 加新字段：fork 会把它的定义翻成 docker run，不认识的字段会让 fork 报错。
 services:
   postgres:

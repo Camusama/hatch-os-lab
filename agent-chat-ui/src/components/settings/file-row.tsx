@@ -92,6 +92,7 @@ export function FileRow({
       )}
       {doing === "delete" && (
         <ConfirmDelete
+          kept={area === "home"}
           name={item.name}
           isDir={isDir}
           onCancel={() => setDoing(null)}
@@ -149,19 +150,24 @@ function Actions({
 function ConfirmDelete({
   name,
   isDir,
+  kept,
   onConfirm,
   onCancel,
 }: {
   name: string;
   isDir: boolean;
+  /** 删之前会自动记一版 */
+  kept: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   return (
     <div className="bg-muted/40 mt-1 flex items-center justify-between gap-2 rounded-lg p-2">
       <span>
-        删除{isDir ? "整个文件夹" : ""}「{name}」？删之前会先记一版，
-        在「历史版本」里找得回来（单个超过 16 MB 的和缓存除外）。
+        删除{isDir ? "整个文件夹" : ""}「{name}」？
+        {kept
+          ? "删之前会先记一版，在「历史版本」里找得回来（特别大的和缓存除外）。"
+          : "这台机器里的文件删了就找不回来，除非之前留过底。"}
       </span>
       <span className="flex shrink-0 gap-2">
         <Button

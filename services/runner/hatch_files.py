@@ -3,6 +3,7 @@
 
   hatch-files <JSON>        {"op": list / file / stat / write / mkdir / move / delete / since, "path": …}
   hatch-files @<文件>       内容长的放在文件里，读完就删
+  hatch-files -             从标准输入给
 
 回一行 JSON，样子、错误和 R2 那边的文件服务（services/fileserver/filesapi.py）一样：{"code": 状态码, …}。
 只许动家目录里的 workspace/ 和 skills/：~ 里别的东西有登录文件，不给页面看。
@@ -20,6 +21,7 @@ WRITE_MAX = 256 * 1024
 HASH_MAX = 64 * 1024 * 1024
 TOPS = ("workspace", "skills")
 CACHES = {".git", ".hfcache", ".cache", "node_modules", "__pycache__", ".venv", "venv", ".outputs"}
+OURS = ".hatch"             # 系统自己记账用的，不算用户改的
 SINCE_MAX = 500
 
 
@@ -100,7 +102,7 @@ class Files:
         found = []
         for top in TOPS:
             for here, folders, names in os.walk(self.root / top):
-                folders[:] = [f for f in folders if f not in CACHES]
+                folders[:] = [f for f in folders if f not in CACHES and f != OURS]
                 for name in names:
                     path = Path(here, name)
                     if path.lstat().st_mtime >= moment:
@@ -183,7 +185,7 @@ def main(given):
         letter = Path(given[1:])
         given = letter.read_text()
         letter.unlink()
-    asked = json.loads(given)
+    asked = json.loads(sys.stdin.read() if given == "-" else given)
     try:
         if asked.get("op") not in OPS:
             raise Refused(404, "unknown route")

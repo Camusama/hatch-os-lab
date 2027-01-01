@@ -7,6 +7,8 @@
 - 各家的差别用属性和 files_apart 这类方法说明，Agent 不看它叫什么名字。
 """
 import re
+import secrets
+import time
 import uuid
 from collections.abc import Callable
 
@@ -15,6 +17,11 @@ STOPPED = "用户点了停止，命令已经停下"
 
 def new_run_id() -> str:
     return uuid.uuid4().hex
+
+
+def new_save_id() -> str:
+    """留底的编号，先后就是时间先后。"""
+    return f"{int(time.time() * 1000)}-{secrets.token_hex(3)}"
 
 
 class VMProvider:
@@ -89,7 +96,7 @@ class VMProvider:
         raise NotImplementedError
 
     # -- 复制一台。先要句柄再复制，Agent 才能先登记、后动机器 --
-    _CHECKPOINT = re.compile(r"[0-9]{13}-[0-9a-f]{6}")   # 文件服务给的留底编号
+    _CHECKPOINT = re.compile(r"[0-9]{13}-[0-9a-f]{6}")   # new_save_id 给的编号
 
     def fork_handle(self, fork_id: str) -> str:
         raise NotImplementedError

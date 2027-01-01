@@ -42,7 +42,7 @@ def nesting(node, depth=0):
     return deepest
 
 
-python_files = [f for pattern in ("services/*/*.py", "services/*/own_disk/*.py", "agent-backend/voice/*.py", "tools/*.py",
+python_files = [f for pattern in ("services/*/*.py", "agent-backend/voice/*.py", "tools/*.py",
                                   "controlplane/*.py", "db/*.py", "examples/*/*.py")
                 for f in sorted(ROOT.glob(pattern))]
 sources = {f: ast.parse(f.read_text()) for f in python_files}
@@ -55,15 +55,15 @@ check(f"嵌套不超过 {MAX_NESTING} 层", [name for name, n in functions if ne
 # ---- 2 每个镜像都带全了自己 import 的本地文件，没有用不到的
 for service in sorted(p for p in SERVICES.iterdir() if p.is_dir() and any(p.glob("*.py"))):   # 工具盘没有代码
     local = {f.stem for f in service.glob("*.py")}
-    code = [*service.glob("*.py"), *service.glob("own_disk/*.py")]
+    code = sorted(service.glob("*.py"))
     imported = {alias.name for f in code for n in ast.walk(sources[f])
                 if isinstance(n, ast.Import) for alias in n.names}
     imported |= {n.module for f in code for n in ast.walk(sources[f])
                  if isinstance(n, ast.ImportFrom)}
-    check(f"{service.name}：没有没人用的模块", sorted(local - imported), {"fileserver": ["r2api"], "microvm": ["build_template"], "r2mount": ["hatch_fs", "keeper"], "runner": ["hatch_files", "hatch_run"], "homedisk": ["home_disk"]}.get(service.name, ["app"]))
-    for dockerfile in service.glob("Dockerfile*"):
+    check(f"{service.name}：没有没人用的模块", sorted(local - imported), {"fileserver": ["r2api"], "microvm": ["build_template"], "runner": ["hatch_files", "hatch_run"], "homedisk": ["home_disk"]}.get(service.name, ["app"]))
+    for dockerfile in service.glob("Dockerfile") if service.name != "homedisk" else ():   # 它的代码由后台放进去
         check(f"{service.name}/{dockerfile.name}：代码整个拷进镜像",
-              bool(re.search(r"^COPY (\.|\*\.py)( own_disk/\*\.py)? /app", dockerfile.read_text(), re.M)))
+              bool(re.search(r"^COPY (\.|\*\.py) /app", dockerfile.read_text(), re.M)))
 
 # ---- 3 起一个 edge，看门还在不在；上游换成记录器
 os.environ.update(MAIN_AGENT_TOKEN="main", EDGE_DELIVER_TOKEN="deliver")

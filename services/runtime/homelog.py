@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-URL = os.environ.get("HOME_API_URL", "http://hatch-fileserver:8499").rstrip("/")
+URL = os.environ.get("HOME_API_URL", "http://host.docker.internal:18083").rstrip("/")
 TOKEN = os.environ.get("HOME_API_TOKEN", "")
 KEEP_BYTES = 200_000
 TRIES = 5

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""在 E2B 的机器里用 root 跑：把 JuiceFS 挂成家目录 ~，并把它的元数据一版一版发布到 R2。
-后台每次准备机器时把它放进去（integrations/e2b/home_disk.py）；照 tanstack-sandbox-lab 里跑通的 juicefs.py 改的。
+"""用 root 跑：把 JuiceFS 挂成家目录 ~，并把它的元数据一版一版发布到 R2。
+在 E2B 的机器里，和 HatchOS VM 专门管盘的那个容器（keeper.sh）里，用的是同一份。
+后台准备机器时把它放进去（integrations/home_disk.py）；照 tanstack-sandbox-lab 里跑通的 juicefs.py 改的。
 
 文件内容切成块放 R2；元数据（文件名、权限、哪个文件由哪些块组成）在机器盘上的一个 SQLite 里。
 写进去的块先落机器盘，再在后台上传，所以快。危险也在这里：元数据要是先到了 R2、机器这时没了，
@@ -13,6 +14,7 @@
   up                该在的都起来，已经在的不动
   renew < 凭证      换一份没过期的凭证，不用重新挂
   publish <秒>      发布现在的样子，最多等这么久 → {"left": 还有几块没传完}
+  rest              发布现在的样子，卸下来，机器盘上的留着，下次 up 接着用
   detach            发布最后一版，卸下来，机器里不留东西。用着家目录的程序会停
   save <编号> <说明> / saves / restore <编号>    留底：在盘里另存一份，只多记元数据，不重传内容
 """
@@ -226,14 +228,14 @@ def up():
         unmount(at)
         unmount(VOLUME)
         os.makedirs(VOLUME, exist_ok=True)
-        os.makedirs(at, exist_ok=True)
-        quietly("chattr", "+i", at)   # 没挂上时写不进东西，不会有文件悄悄留在机器盘上
         run(JUICEFS, "mount", "-d", "--writeback", "--cache-dir", f"{ROOT}/cache", "--cache-size", "4G", "--buffer-size", "64M",
             "--attr-cache", "60", "--entry-cache", "60", "--dir-entry-cache", "60", "--max-uploads", "150",
             "--backup-meta", "0", "--no-usage-report", "--log", f"{LAB}/juicefs.log", "-o", "allow_other", META, VOLUME,
             stdin=subprocess.DEVNULL)
         if mounted(VOLUME):
             os.makedirs(HOME, exist_ok=True)
+            os.makedirs(at, exist_ok=True)
+            quietly("chattr", "+i", at)   # 没挂上时写不进东西，不会有文件悄悄留在机器盘上
             run("mount", "--bind", HOME, at)
         if not mounted(at):
             raise RuntimeError("JuiceFS 没挂上")
@@ -268,8 +270,9 @@ def take_over(config):
 
 def attach(config):
     now = load(CONFIG)
-    if now and now["generation"] >= config["generation"]:   # 别的副本刚挂好
-        return up()
+    if now and now["generation"] >= config["generation"]:   # 别的副本刚挂好，或者上次挂到一半断了
+        up()
+        return settle_in(config)
     if now:
         detach()
     unmount(config["mountpoint"])   # 上次可能断在半路
@@ -287,13 +290,13 @@ def attach(config):
     # 同一代接着挂（上次挂到一半断了），编号要接着往下数，不然新的排在旧的前面
     again = not fresh and config["checkpoint"].split("/")[1] == f"{config['generation']:08d}"
     store(LAST, {"number": int(config["checkpoint"].split("/")[2].split(".")[0]) if again else 0, "signature": None})
-    more_memory()
+    if not config["disk_only"]:
+        more_memory()
     up()
-    if fresh:
-        run("cp", "-a", "/etc/skel/.", config["mountpoint"])
-        run("chown", "-R", f"{config['user']}:", config["mountpoint"])
-    publish(force=True)
     settle_in(config)
+    publish(force=True)
+    if not config["disk_only"]:   # 这里只管挂盘、命令在别的容器里跑的，用户的程序不许在这里起
+        start_users_own(config)
     if not fresh:
         warm_up()
 
@@ -305,14 +308,21 @@ def more_memory():
 
 
 def settle_in(config):
-    """/workspace、/skills 就是 ~/workspace、~/skills；新机器上，把用户要自动起的东西起起来。"""
+    """全新的 ~ 先放上系统给新用户的那几个文件。/workspace、/skills 就是 ~/workspace、~/skills。"""
     at, user = config["mountpoint"], config["user"]
+    if not os.path.isdir(f"{at}/workspace"):
+        run("cp", "-an", "/etc/skel/.", at)
+        run("chown", "-R", f"{user}:", at)
     run("runuser", "-u", user, "--", "mkdir", "-p", f"{at}/workspace", f"{at}/skills", f"{at}/.local/bin")
     for name in ("workspace", "skills"):
         if not os.path.islink(f"/{name}"):
             os.symlink(f"{at}/{name}", f"/{name}")
-    if os.path.isfile(f"{at}/startup.sh"):
-        subprocess.Popen(["runuser", "-l", user, "-c", "bash ~/startup.sh > ~/startup.log 2>&1"], stdin=subprocess.DEVNULL,
+
+
+def start_users_own(config):
+    """新机器上，把用户要自动起的东西起起来。"""
+    if os.path.isfile(f"{config['mountpoint']}/startup.sh"):
+        subprocess.Popen(["runuser", "-l", config["user"], "-c", "bash ~/startup.sh > ~/startup.log 2>&1"], stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd="/")
 
 
@@ -361,6 +371,13 @@ def release(*command):
             if time.time() > until:
                 raise
             time.sleep(0.5)
+
+
+def rest():
+    at = load(CONFIG)["mountpoint"]
+    publish(40)
+    unmount(at)
+    release(JUICEFS, "umount", VOLUME)
 
 
 def detach():
@@ -430,7 +447,7 @@ def main(action, *rest):
         elif action in ("status", "saves"):
             print(json.dumps({"status": status, "saves": saves}[action]()))
         else:
-            {"up": up, "detach": detach, "restore": restore}[action](*rest)
+            {"up": up, "rest": rest, "detach": detach, "restore": restore}[action](*rest)
 
 
 if __name__ == "__main__":

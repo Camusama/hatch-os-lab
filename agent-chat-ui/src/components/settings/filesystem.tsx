@@ -7,7 +7,7 @@ const VOLUME_INFO: Record<string, [string, string]> = {
   home_data: ["你的文件", "收件箱、聊天记录；归收件箱服务用"],
   home_staged: ["你的文件早先的排队区", "搬到 R2 之前的，没人用了"],
   home_checkpoints: ["你的文件早先的留底", "搬到 R2 之前的，没人用了"],
-  r2mount_cache: ["HatchOS VM 的文件缓存", "正本在 R2，这里只是读过的和正在传的"],
+  home_cache: ["HatchOS VM 家目录的缓存", "正本在 R2，这里只是读过的和正在传的"],
   authd_secrets: ["钥匙", "只有钥匙保管服务能打开"],
   state_data: ["批准与检查记录", "归权限检查服务用"],
   bob_share: ["分享给 bob 的文件", "bob 只能看，不能改"],

@@ -1,13 +1,5 @@
-FROM debian:bookworm-slim
-# 家目录文件服务：用户态 NFS 服务器（NFS-Ganesha），对外提供 NFSv4 导出。
-# 这就是 EFS 的服务形态——一个独立的存储服务进程，靠网络协议（NFS）
-# 把文件系统递给计算端挂载；数据落在它自己的卷上，和任何 VM 无关。
-RUN apt-get update \
- && apt-get install -y --no-install-recommends nfs-ganesha nfs-ganesha-vfs python3 python3-pip \
- && rm -rf /var/lib/apt/lists/* \
- && pip install --break-system-packages --no-cache-dir boto3==1.40.0
-COPY own_disk/ganesha.conf /etc/ganesha/ganesha.conf
-COPY *.py own_disk/*.py /app/
-COPY own_disk/*.sh /app/
-RUN mkdir -p /export/home /var/run/ganesha && chmod +x /app/*.sh
-CMD ["/app/start.sh"]
+# 文件服务装进容器的样子，只给 VPS 用（deploy/vps/）。这台 Mac 上它是一个进程，不用镜像
+FROM python:3.13-slim-trixie
+RUN pip install --no-cache-dir boto3==1.40.0
+COPY *.py /app/
+CMD ["python3", "/app/r2api.py"]

@@ -11,7 +11,7 @@ import uuid
 
 from agent.background import pace, routines, warden_lease
 from agent.common import db
-from agent.compute import cells, home_backup, machine
+from agent.compute import cells, machine
 from agent.subagents import child_reports, subconversations
 from agent.threads import message_queue
 from integrations import lg_client
@@ -135,8 +135,7 @@ def _look_after_machine():
         return
     _wake_receivers()
     cell_sleep_round()
-    if not home_backup.start_if_due():   # 正在备份就先不睡，下一轮再看
-        machine.sleep_if_idle()
+    machine.sleep_if_idle()
 
 
 def _sweep_stalled(c):

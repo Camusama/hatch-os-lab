@@ -81,16 +81,17 @@ export const CLOUD_STATE: Record<CloudState | "checking", { label: string; dot: 
 
 /** 文件这一行：在哪，接没接上 */
 export const workFolder = (arch: Arch, end: string): { name: string; state: string; dot: string; label: string; hint: string } => {
-  if (end !== "sandbox") {
-    const name = end === "microvm" ? "家目录 ~" : "工作文件夹";
-    const ready = arch.compute?.options.find((o) => o.id === end);
-    if (!ready?.ready) return { name, state: "disconnected", ...FS_STATE.disconnected, hint: ready?.reason ?? "" };
-    if (end === "cloud") return { name, state: "connected", ...FS_STATE.connected, hint: "在这台机器自己的盘上，睡了醒了都在" };
-    return { name, state: "connected", ...FS_STATE.connected, hint: arch.compute?.machine === "running" ? "存在 R2，挂成 E2B 里的 ~；换了机器接着用" : "存在 R2，下次开机器时接上；要看文件会先叫醒它" };
+  const name = end === "cloud" ? "工作文件夹" : "家目录 ~";
+  const connected = (hint: string) => ({ name, state: "connected", ...FS_STATE.connected, hint });
+  const asleep = "存在 R2，下次开机器时接上；要看文件会先叫醒它";
+  if (end === "sandbox") {
+    if (arch.fs.state !== "connected") return { name, state: arch.fs.state, ...FS_STATE[arch.fs.state], hint: "" };
+    return connected(arch.vm.state === "running" ? "存在 R2，挂成 HatchOS VM 里的 ~；换了机器接着用" : asleep);
   }
-  const name = "工作文件夹";
-  if (arch.fs.state !== "connected") return { name, state: arch.fs.state, ...FS_STATE[arch.fs.state], hint: "" };
-  return { name, state: "connected", ...FS_STATE.connected, hint: arch.vm.state === "running" ? "存在 R2，挂到 HatchOS VM 的 /workspace" : "存在 R2；机器没开着，照样能看、能改" };
+  const ready = arch.compute?.options.find((o) => o.id === end);
+  if (!ready?.ready) return { name, state: "disconnected", ...FS_STATE.disconnected, hint: ready?.reason ?? "" };
+  if (end === "cloud") return connected("在这台机器自己的盘上，睡了醒了都在");
+  return connected(arch.compute?.machine === "running" ? "存在 R2，挂成 E2B 里的 ~；换了机器接着用" : asleep);
 };
 
 export const MICROVM_HINT: Partial<Record<CloudState | "checking", string>> = {

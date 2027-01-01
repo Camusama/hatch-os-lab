@@ -10,7 +10,6 @@ import json
 import os
 import pathlib
 import sys
-import tarfile
 import threading
 import urllib.error
 import urllib.request
@@ -93,8 +92,7 @@ class FakeR2:
 
 
 r2 = FakeR2()
-r2api.AREAS["plain"] = r2api.Area(0, "sandbox-users/main/")   # 不限顶层文件夹的一处，规矩和别处一样
-Handler = r2api.make_handler(r2, "b", "plain")
+Handler = r2api.make_handler(r2, "b", "sandbox-users/main/")
 files, versions = Handler.files, Handler.versions
 ROOT = "sandbox-users/main/files/"
 r2.all["vol/home-prod/secret"] = b"home"
@@ -181,7 +179,7 @@ check("没有版本用到的内容清掉了、用到的都在", {k.rsplit("/", 1
 check("别处的对象一个没动", (r2.all["vol/home-prod/secret"], r2.all["sandbox-users/main/files2/x"]), (b"home", b"other"))
 check("版本编号乱写没有用", no(versions.compare, "../../vol/home-prod/secret")[0], 404)
 
-# ---- 临时凭证：只认这个目录，到点作废，主密钥不在里面
+# ---- 经接口；临时凭证只认一个目录，到点作废，主密钥不在里面
 server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 
@@ -196,37 +194,48 @@ def call(path, body=None, token="t"):
         return e.code
 
 
-given = call("/mount", {"ttl_s": 3600})
+given = r2api.temporary_credential("hatch-vm-home/", 3600)
 signed = base64.b64decode(given["session_token"]).decode().removeprefix("jwt/")
 claims = jwt.decode(signed, os.environ["R2_SECRET_ACCESS_KEY"], algorithms=["HS256"], audience="acct.r2.example")
 check("凭证只开这个目录", (claims["paths"], claims["bucket"], claims["scope"]),
-      ({"prefixPaths": [ROOT], "objectPaths": []}, "b", "object-read-write"))
-check("到点作废，最长七天", (claims["exp"] - claims["iat"], call("/mount", {"ttl_s": 10**9})["expires_at"] - given["expires_at"] <= 7 * 86400), (3600, True))
+      ({"prefixPaths": ["hatch-vm-home/"], "objectPaths": []}, "b", "object-read-write"))
+check("到点作废", claims["exp"] - claims["iat"], 3600)
 check("主密钥不给出去", os.environ["R2_SECRET_ACCESS_KEY"] in json.dumps(given), False)
 check("临时密钥是这么算的", given["secret_access_key"], hashlib.sha256(signed.encode()).hexdigest())
-check("没有口令什么都不给", (call("/mount", {}, token="x"), call("/list?path=", token="")), (403, 403))
-call("/write", {"path": "via-http.txt", "content": "x"})
-check("改动过就记得是刚才", call("/changed")["seconds_ago"] < 2)
-check("经接口留底、列留底", call("/checkpoints", {"name": "手动"})["id"] in [c["id"] for c in call("/checkpoints")["checkpoints"]])
-
-# ---- 三处文件各开各的口
-def serve(name):
-    global server
-    server = ThreadingHTTPServer(("127.0.0.1", 0), r2api.make_handler(r2, "b", name))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-
-
-serve("home")
+check("没有口令什么都不给", (call("/list?path=", token="x"), call("/write", {"path": "a", "content": ""}, token="")), (403, 403))
 check("你的文件不给挂载凭证", call("/mount", {"ttl_s": 3600}), 404)
-call("/write", {"path": "memory/a.md", "content": "记"})
-check("写进它自己那一处，说得出在桶里哪", (r2.all["home/main/files/memory/a.md"], call("/where")), (b"\xe8\xae\xb0", {"bucket": "b", "prefix": "home/main/files/"}))
-serve("sandbox")
-check("HatchOS VM 只收工作文件夹和技能库", (call("/write", {"path": "workspace/a.txt", "content": "x"})["path"], call("/write", {"path": "etc/a", "content": "x"})), ("workspace/a.txt", 400))
-check("凭证只开 HatchOS VM 那个目录", call("/mount", {"ttl_s": 3600})["prefix"], "hatchos-vm/main/files")
-kept = call("/checkpoints", {"name": "复制用"})["id"]
-call("/write", {"path": "workspace/b.txt", "content": "后来的"})
-req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/checkpoints/{kept}/archive", headers={"X-Home-Token": "t"})
-with urllib.request.urlopen(req, timeout=5) as got, tarfile.open(fileobj=io.BytesIO(got.read())) as tar:
-    check("留底打成包，是当时的样子", {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}, {"workspace/a.txt": b"x"})
+check("经接口留底、列留底", call("/checkpoints", {"name": "手动"})["id"] in [c["id"] for c in call("/checkpoints")["checkpoints"]])
+check("说得出在桶里哪", call("/where"), {"bucket": "b", "prefix": ROOT})
+check("两端的盘各开各的口，不是同一块", len(set(r2api.DISKS.values())), 2)
+
+# ---- 文件页面的接口：真的文件服务，前面换成后端那层
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+from starlette.applications import Starlette  # noqa: E402
+from starlette.testclient import TestClient  # noqa: E402
+
+from agent.api import files_api  # noqa: E402
+
+os.environ["HOME_API_URL"] = f"http://127.0.0.1:{server.server_port}"
+page = TestClient(Starlette(routes=files_api.ROUTES))
+AT = "/hub/files/home/"
+
+
+def post(what, **body):
+    return page.post(AT + what, json=body).status_code
+
+
+check("页面新建；同名的不盖", (post("write", path="p.txt", content="一", new=True), post("write", path="p.txt", content="二", new=True)), (200, 409))
+check("改旧文件不说看到哪一版，不给改", post("write", path="p.txt", content="二"), 400)
+seen = page.get(AT + "file", params={"path": "p.txt"}).json()["sha256"]
+r2.all[ROOT + "p.txt"] = "别处改的".encode()
+check("看过之后被改过，不覆盖", (post("write", path="p.txt", content="二", expected=seen), r2.all[ROOT + "p.txt"].decode()), (409, "别处改的"))
+r2.all[ROOT + "p.txt"] = "又改过".encode()
+check("删掉", (post("delete", path="p.txt"), ROOT + "p.txt" in r2.all), (200, False))
+newest = page.get(AT + "versions").json()["versions"][0]
+check("删之前记了一版，找得回来", (newest["label"], post(f"versions/{newest['id']}/restore"), r2.all[ROOT + "p.txt"].decode()), ("在页面上删 p.txt 之前", 200, "又改过"))
+r2.all[ROOT + "网页.html"] = b"<script>1</script>"
+got = page.get(AT + "raw", params={"path": "网页.html"})
+check("下载只当附件存，不在本站打开", (got.text, got.headers["content-disposition"].split(";")[0], got.headers["content-type"]), ("<script>1</script>", "attachment", "application/octet-stream"))
+check("没有的地方、没有的文件", (page.get("/hub/files/nope/list").status_code, page.get(AT + "file", params={"path": "none"}).status_code), (404, 404))
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

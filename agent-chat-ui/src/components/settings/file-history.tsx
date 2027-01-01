@@ -14,15 +14,6 @@ import {
 import { describeChanges } from "@/lib/file-changes";
 import { when } from "@/lib/when";
 
-const HISTORY_OF: Record<VersionedArea, string> = {
-  home: "你的文件",
-  sandbox: "HatchOS VM 的工作文件夹和脚本技能",
-};
-/** 整处退回时，正用着这些文件的机器会怎样 */
-const STOPS: Partial<Record<VersionedArea, string>> = {
-  sandbox: "HatchOS VM 要是醒着，会先让它睡下，里面正在跑的会停。",
-};
-
 /** 历史版本：先看退回会改动哪些文件，确认了才退；退之前会把现在的记一版，退错了还能退回来。 */
 export function FileHistory({
   area,
@@ -55,9 +46,7 @@ export function FileHistory({
         >
           返回
         </Button>
-        <span className="font-medium">
-          {HISTORY_OF[area]}的历史版本
-        </span>
+        <span className="font-medium">你的文件的历史版本</span>
       </div>
       <p className="text-muted-foreground mb-2 text-xs">
         在页面上改、删之前会自动记一版。退回是把整处文件都变回那时的样子，不只是一个文件。
@@ -149,7 +138,6 @@ function Restore({
           {line}
         </p>
       ))}
-      {STOPS[area] && <p className="mb-1">{STOPS[area]}</p>}
       <Button
         size="sm"
         disabled={busy}

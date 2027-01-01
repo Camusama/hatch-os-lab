@@ -45,7 +45,7 @@ def _named(path: str, area: str) -> str:
 @spec.declare("read", pin=_own_machine)
 def list_files(path: str = "", area: Area = "sandbox") -> str:
     """看一个文件夹里有什么。path 留空是用户的家目录（memory/、notes/、skills/ 等）；
-    /workspace 或 /skills 开头是这条对话那台机器里的，E2B 和 Sprites 的会先叫醒它；家目录的不会。"""
+    /workspace 或 /skills 开头是这条对话那台机器里的，会先叫醒它；家目录的不会。"""
     try:
         area, rel = _place(path, area)
         items = areas.use(area).list_dir(rel)["items"]
@@ -160,4 +160,4 @@ def delete_file(path: str, whole_folder: bool = False, area: Area = "sandbox") -
     except FilesError as e:
         return f"没有删：{e}"
     runctx.record_touch("fs", "delete", path.strip())
-    return f"已删除：{path.strip()}。" + ("" if areas.on_machine(area) else "用户想找回来，可以去设置里的「文件和技能 → 历史版本」。")
+    return f"已删除：{path.strip()}。" + ("" if area != areas.HOME else "用户想找回来，可以去设置里的「文件和技能 → 历史版本」。")

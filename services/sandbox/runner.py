@@ -12,6 +12,7 @@ from collections import deque
 import processes
 
 WORKSPACE = "/workspace"
+os.environ["PWD"] = WORKSPACE   # 它是个链接；告诉 shell 从这个名字进来的，不然显示成 /root/workspace
 OUTPUTS = os.path.join(WORKSPACE, ".outputs")
 MAX_OUTPUT = 8000          # 回给调用方的输出上限（字符），超过就截断、全文落盘
 SESSION_WAIT_S = 3         # 会话忙时最多等几秒；要小于 sentinel 多留的 5 秒

@@ -1,4 +1,4 @@
-"""文件树的 HTTP 接口，三处文件（r2api.py）共用。都要 X-Home-Token。
+"""文件树的 HTTP 接口，和 JSON 进出、验口令的公共部分。都要 X-Home-Token。
 
   GET  /list /file ?path=       看目录；看一个文件（JSON：内容、哈希、是不是文本、截断没有）
   GET  /raw ?path=              整个文件原样给，用来下载
@@ -11,6 +11,7 @@ import hmac
 import os
 import shutil
 import urllib.parse
+from contextlib import closing
 
 from httpjson import JsonHandler
 from rules import Refused, refuse
@@ -19,16 +20,13 @@ TOKEN = os.environ.get("HOME_API_TOKEN", "")
 
 
 class FilesHandler(JsonHandler):
-    files = versions = None   # 由各服务填：objectfiles / objectversions，或 own_disk 里的 Files / Versions
+    files = versions = None   # 由 r2api.py 填：objectfiles / objectversions
 
     def do_GET(self):
         self._answer(self.get, None)
 
     def do_POST(self):
         self._answer(self.post, self.read_json)
-
-    def do_DELETE(self):
-        self._answer(self.remove, None)
 
     def _answer(self, route, read_body):
         """验口令、收内容、把拒绝和出错都翻成 JSON。route 返回 (状态码, 对象)，自己已经答过的返回 None。"""
@@ -61,15 +59,15 @@ class FilesHandler(JsonHandler):
     def get(self, path, query):
         if path == "/raw":
             return self._send_raw(query.get("path", ""))
-        with self.files.reading():   # 本地盘上的那份要拿锁，免得读到恢复换到一半的目录
-            if path == "/list":
-                return 200, self.files.list_dir(query.get("path", ""))
-            if path == "/file":
-                return 200, self.files.read(query.get("path", ""))
-            if path == "/versions":
-                return 200, {"versions": self.versions.all()}
-            if path.startswith("/versions/"):
-                return 200, self.versions.compare(path.split("/")[2])
+        # 看的时候不拿锁：每次都是一趟网络往返，排着队会越等越久。R2 上每个对象不是旧的就是新的，读不到半个
+        if path == "/list":
+            return 200, self.files.list_dir(query.get("path", ""))
+        if path == "/file":
+            return 200, self.files.read(query.get("path", ""))
+        if path == "/versions":
+            return 200, {"versions": self.versions.all()}
+        if path.startswith("/versions/"):
+            return 200, self.versions.compare(path.split("/")[2])
         raise refuse(404, "unknown route")
 
     def post(self, path, data):
@@ -88,33 +86,14 @@ class FilesHandler(JsonHandler):
             if path == "/versions":
                 return 200, self.versions.capture(data.get("label", ""))
             if path.startswith("/versions/") and path.endswith("/restore"):
-                return 200, self.restore_version(path.split("/")[2])
+                return 200, self.versions.restore(path.split("/")[2])
         raise refuse(404, "unknown route")
-
-    def remove(self, path, _query):
-        raise refuse(404, "unknown route")
-
-    def restore_version(self, version_id):
-        return self.versions.restore(version_id)
 
     def _send_raw(self, rel):
-        with self.files.lock:
-            f = open(self.files.file(rel), "rb")
-        with f:   # 打开之后不用拿着锁：大文件传很久，也不挡别人
-            size = os.fstat(f.fileno()).st_size
+        got = self.files.open(rel)
+        with closing(got["Body"]) as body:
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
-            self.send_header("Content-Length", str(size))
+            self.send_header("Content-Length", str(got["ContentLength"]))
             self.end_headers()
-            shutil.copyfileobj(f, _Upto(self.wfile, size))
-
-
-class _Upto:
-    """传的途中文件变长了，也只送说好的那么多。"""
-
-    def __init__(self, out, left):
-        self.out, self.left = out, left
-
-    def write(self, data):
-        self.out.write(data[:self.left])
-        self.left -= min(len(data), self.left)
+            shutil.copyfileobj(body, self.wfile)

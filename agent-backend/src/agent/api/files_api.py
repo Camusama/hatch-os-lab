@@ -1,6 +1,6 @@
-"""文件页面的 HTTP 接口：/hub/files/{area}/*。area = home（你的文件）| sandbox（HatchOS VM 的工作文件夹和脚本技能）| microvm（E2B）| cloud（Sprites）。
+"""文件页面的 HTTP 接口：/hub/files/{area}/*。area = home（你的文件）| microvm（E2B）| cloud（Sprites）| sandbox（HatchOS VM）。
 
-前两处只找存储服务，不叫醒机器；E2B、Sprites 的在机器上，看一眼也会叫醒它，也没有历史版本。改动都带着页面看到的那一版，对不上回 409，不覆盖。
+家目录只找文件服务，不叫醒机器；另外三处在机器上，看一眼也会叫醒它，也没有历史版本。改动都带着页面看到的那一版，对不上回 409，不覆盖。
 """
 import asyncio
 import json
@@ -12,9 +12,7 @@ from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
 from agent.common import db
-from agent.compute import cells
 from agent.files import areas, file_points
-from integrations.r2 import files_client
 from integrations.r2.files_client import FilesError
 
 CHUNK = 64 * 1024
@@ -64,13 +62,6 @@ def _move(area, d: dict, _id):
 def _delete(area, d: dict, _id):
     _keep(area, f"删 {d['path']}")
     return area.delete(str(d["path"]), d.get("expected"), d.get("recursive") is True)
-
-
-def restore(area, version_id: str) -> dict:
-    """整棵退回那一版。用着它的机器要先睡下：不能在它跑着的时候把脚下的文件换掉。"""
-    db.current_uid.set(None)   # 鉴权中间件已确认是主人；睡醒登记只许后台身份写。只影响本次调用所在的上下文副本
-    with cells.files_let_go(next(name for name, a in files_client.AREAS.items() if a is area)):
-        return area.restore_version(version_id)
 
 
 async def download(req: Request):
@@ -123,5 +114,5 @@ ROUTES = [
     # 历史版本：列、退回那一版会改动什么、退回
     Route(AT + "/versions", _handler(lambda a, *_: {"versions": _versions_of(a).versions()}), methods=["GET"]),
     Route(AT + "/versions/{id}", _handler(lambda a, _, v: _versions_of(a).compare(v)), methods=["GET"]),
-    Route(AT + "/versions/{id}/restore", _handler(lambda a, _, v: restore(_versions_of(a), v)), methods=["POST"]),
+    Route(AT + "/versions/{id}/restore", _handler(lambda a, _, v: _versions_of(a).restore_version(v)), methods=["POST"]),
 ]

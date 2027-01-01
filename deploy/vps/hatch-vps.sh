@@ -9,25 +9,21 @@
 # ssh 目标：root@1.2.3.4，或 ~/.ssh/config 里的别名（端口、私钥都写在那里）。
 # 选项：--name N          本机状态目录名 ~/.hatch-vps/N（默认取自目标）
 #       --ssh-config F    用另一份 ssh 配置（会记住）
-#       --livedisk-create 首次使用某个活盘卷时建卷并格式化；卷已存在会报错，不会覆盖
-#       --takeover        允许使用生产卷 home-prod（真迁移时才用，先停掉本机那套）
 #       --backend-env F / --ui-env F   consume 要改的 env 文件（默认本仓库的两份）
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd)
 DIR=/opt/hatch-os-lab
 die() { echo "错误：$*" >&2; exit 1; }
 say() { echo "[hatch-vps] $*"; }
-usage() { sed -n '4,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '4,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 [ $# -ge 2 ] || usage
 CMD=$1 TARGET=$2; shift 2
-NAME="" SSHCFG="" CREATE="" TAKEOVER="" ACTION=""
+NAME="" SSHCFG="" ACTION=""
 BENV=$ROOT/agent-backend/.env UENV=$ROOT/agent-chat-ui/.env.local
 while [ $# -gt 0 ]; do case $1 in
   --name) NAME=$2; shift 2 ;;
   --ssh-config) SSHCFG=$2; shift 2 ;;
-  --livedisk-create) CREATE=1; shift ;;
-  --takeover) TAKEOVER=1; shift ;;
   --backend-env) BENV=$2; shift 2 ;;
   --ui-env) UENV=$2; shift 2 ;;
   up|down|status|on|off) ACTION=$1; shift ;;
@@ -64,23 +60,23 @@ load_secrets() {
 # 由密钥文件算出整套栈的 .env：VPS 上 compose 用它，本机 vps provider 也用它（同一份，保证两边解析一致）
 render() {
   load_secrets
-  HB=$(val HOME_BACKEND); HB=${HB:-local}
-  case $HB in local) ;; livedisk)
-    local k; for k in LIVEDISK_VOL R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do [ -n "$(val $k)" ] || die "livedisk 模式缺 $k"; done
-    [ "$(val LIVEDISK_VOL)" != home-prod ] || [ -n "$TAKEOVER" ] || die "home-prod 是本机在用的生产卷。真要迁移：先停本机栈，再加 --takeover" ;;
-  *) die "HOME_BACKEND 只能是 local 或 livedisk" ;; esac
-  DSN=$(val LAB_PG_DSN) PROFILES=""
-  [ -n "$DSN" ] || { PROFILES=offline-seed; DSN="postgresql://hatch:$(val POSTGRES_PASSWORD)@postgres:5432/hatch"; }
+  local k
+  for k in R2_ACCOUNT_ID R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY HOME_ROOT HATCHOS_HOME_DISK; do
+    [ -n "$(val $k)" ] || die "$SECRETS 里缺 $k"
+  done
+  [ "$(val HOME_ROOT)" != home/main/ ] && [ "$(val HATCHOS_HOME_DISK)" != hatch-vm-home ] || die "HOME_ROOT、HATCHOS_HOME_DISK 是本机在用的那一份，VPS 要用自己的"
+  DSN=$(val LAB_PG_DSN) PROFILES=files-in-container
+  [ -n "$DSN" ] || { PROFILES=$PROFILES,offline-seed; DSN="postgresql://hatch:$(val POSTGRES_PASSWORD)@postgres:5432/hatch"; }
   (umask 077; {
     echo "COMPOSE_PROJECT_NAME='hatch-os-lab'"
-    echo "COMPOSE_FILE='docker-compose.yml:docker-compose.override.yml:deploy/vps/compose.vps.yml:deploy/vps/compose.home-$HB.yml'"
+    echo "COMPOSE_FILE='docker-compose.yml:docker-compose.override.yml:deploy/vps/compose.vps.yml'"
     echo "COMPOSE_PROFILES='$PROFILES'"
-    echo "HOME_BACKEND='$HB'"
-    # VPS 上没有平台层，五个口直接给客户端用
-    printf "%s\n" "EDGE_HOST_PORT='18088'" "AUTHD_HOST_PORT='18081'" "LOGINAGENT_HOST_PORT='18082'" "HOME_HOST_PORT='18083'" "SANDBOX_FILES_HOST_PORT='18084'"
+    echo "FILES_URL_INSIDE='http://hatch-fileserver:18083'"
+    # VPS 上没有平台层，三个口直接给客户端用
+    printf "%s\n" "EDGE_HOST_PORT='18088'" "AUTHD_HOST_PORT='18081'" "LOGINAGENT_HOST_PORT='18082'"
     echo "LAB_PG_DSN='$DSN'"
     for k in $TOKENS POSTGRES_PASSWORD \
-             LIVEDISK_VOL R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY HOME_R2_SNAPSHOT_HOURS; do
+             R2_ACCOUNT_ID R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY HOME_ROOT HATCHOS_HOME_DISK; do
       echo "$k='$(val $k)'"; done
   } >"$STACK")
 }
@@ -92,7 +88,7 @@ endpoints() { cat <<T
   authd 写入面          127.0.0.1:18081    http://127.0.0.1:28081
   loginagent            127.0.0.1:18082    http://127.0.0.1:28082
   fileserver            127.0.0.1:18083    http://127.0.0.1:28083
-  沙箱的文件            127.0.0.1:18084    http://127.0.0.1:28084
+  沙箱家目录的登记      127.0.0.1:18086    http://127.0.0.1:28086
   postgres（自带库时）  127.0.0.1:18432    127.0.0.1:28432
   docker                /var/run/docker.sock   $SOCK
 T
@@ -106,7 +102,7 @@ tunnel() { case $1 in
     # 所有口走这一条连接；任何一个转发不成就整体失败，不留半条隧道
     "${SSH[@]}" -f -N -M -S "$CTL" -o ExitOnForwardFailure=yes -o StreamLocalBindMask=0177 \
       -L 127.0.0.1:28088:127.0.0.1:18088 -L 127.0.0.1:28081:127.0.0.1:18081 \
-      -L 127.0.0.1:28082:127.0.0.1:18082 -L 127.0.0.1:28083:127.0.0.1:18083 -L 127.0.0.1:28084:127.0.0.1:18084 \
+      -L 127.0.0.1:28082:127.0.0.1:18082 -L 127.0.0.1:28083:127.0.0.1:18083 -L 127.0.0.1:28086:127.0.0.1:18086 \
       -L 127.0.0.1:28432:127.0.0.1:18432 -L "$SOCK:/var/run/docker.sock" "$TARGET"
     DOCKER_HOST=unix://$SOCK docker version --format '{{.Server.Version}}' >/dev/null || die "docker 转发不通（部署用户要在 docker 组里，重连后才生效）"
     say "隧道已起" ;;
@@ -128,14 +124,14 @@ consume() { case $1 in
     [ -s "$STACK" ] || die "还没有部署过 $NAME"
     tunnel up
     sval() { sed -n "s/^$1='\(.*\)'\$/\1/p" "$STACK"; }
-    local db; db=$(sval LAB_PG_DSN); [ -z "$(sval COMPOSE_PROFILES)" ] || db=${db/@postgres:5432/@127.0.0.1:28432}
+    local db; db=$(sval LAB_PG_DSN); [[ "$(sval COMPOSE_PROFILES)" != *offline-seed* ]] || db=${db/@postgres:5432/@127.0.0.1:28432}
     block "$BENV" <<T
 VM_BACKEND=vps
 VPS_STACK_ENV=$STACK
 DOCKER_HOST=unix://$SOCK
 EDGE_URL=http://127.0.0.1:28088
 HOME_API_URL=http://127.0.0.1:28083
-SANDBOX_FILES_URL=http://127.0.0.1:28084
+HATCHOS_HOME_DISK_URL=http://127.0.0.1:28086
 LOGINAGENT_URL=http://127.0.0.1:28082
 MAIN_AGENT_TOKEN=$(sval MAIN_AGENT_TOKEN)
 HOME_API_TOKEN=$(sval HOME_API_TOKEN)
@@ -151,20 +147,20 @@ T
 
 deploy() {
   render
-  git -C "$ROOT" diff --quiet HEAD -- docker-compose.yml docker-compose.override.yml services livedisk/v1 deploy/vps db \
+  git -C "$ROOT" diff --quiet HEAD -- docker-compose.yml docker-compose.override.yml services deploy/vps db \
     || say "注意：有未提交的改动，部署的是已提交的 HEAD，不含它们"
   local rev; rev=$(git -C "$ROOT" rev-parse --short HEAD)
-  say "目标 $TARGET，版本 $rev，库 $([ -n "$PROFILES" ] && echo 自带 || echo 托管)，家目录 $HB"
+  say "目标 $TARGET，版本 $rev，库 $([[ $PROFILES == *offline-seed* ]] && echo 自带 || echo 托管)"
   local who; who=$(r id -un) || die "ssh 连不上 $TARGET"
   [ "$who" = root ] || r sudo -n true || die "$who 需要免密 sudo"
   local su=""; [ "$who" = root ] || su="sudo -n"
-  r "$su bash -s -- $who $DIR $HB" <"$HERE/remote-bootstrap.sh"
+  r "$su bash -s -- $who $DIR" <"$HERE/remote-bootstrap.sh"
   # 只传 git 里已提交的文件：本机未跟踪的东西（含一切密钥文件）不可能混进去
-  git -C "$ROOT" archive HEAD docker-compose.yml docker-compose.override.yml services livedisk/v1 deploy/vps db \
-    | r "cd $DIR && rm -rf services livedisk deploy agent-backend db docker-compose*.yml && tar xf - && echo $rev > REVISION"
+  git -C "$ROOT" archive HEAD docker-compose.yml docker-compose.override.yml services deploy/vps db \
+    | r "cd $DIR && rm -rf services deploy agent-backend db docker-compose*.yml && tar xf - && echo $rev > REVISION"
   r "umask 077; cat > $DIR/.env" <"$STACK"
   # 新开的 ssh 会话才带上刚加的 docker 组
-  r "${CREATE:+LIVEDISK_CREATE=1 }bash $DIR/deploy/vps/remote-up.sh"
+  r "bash $DIR/deploy/vps/remote-up.sh"
   check
 }
 check() { say "体检"; r "bash $DIR/deploy/vps/remote-check.sh" || die "体检没过"; endpoints; }

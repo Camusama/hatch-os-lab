@@ -1,4 +1,4 @@
-"""E2B：微型虚拟机，经官方 SDK 用。机器是消耗品，~ 才是本体：整个家目录是 R2 上的一块盘（home_disk.py）。
+"""E2B：微型虚拟机，经官方 SDK 用。机器是消耗品，~ 才是本体：整个家目录是 R2 上的一块盘（integrations/home_disk.py）。
 
 - 机器随时可以没有：闲置就停（E2B 的 pause），被删了、停太久了，下一条命令换一台新的，接上同一个 ~。
   装在 ~ 里的工具、登录文件、/workspace、/skills 都在；用 apt 装到系统里的跟着机器走，会没。
@@ -7,13 +7,13 @@
 import datetime as dt
 import logging
 import os
-import secrets
 import shlex
 import tempfile
 import time
 
-from integrations.e2b.home_disk import HOME, HomeDisk
 from integrations.heard import Cut
+from integrations.home_disk import HomeDisk
+from integrations.provider import new_save_id
 from integrations.r2 import disk_client, files_client
 from integrations.rented import EGRESS_ALLOW, RentedVM, guard, plain
 
@@ -21,6 +21,7 @@ _log = logging.getLogger(__name__)
 TEMPLATE = "hatch-home"     # services/microvm/build_template.py 建的，挂载要用的工具已经装在里面
 IDLE_S = 120                # 闲置多久停机：醒来只要半秒，不用久等
 RETIRE_S = 4 * 3600         # 停了这么久就不再用它，换一台新的
+HOME = "/home/user"
 GUARD = guard(f"mountpoint -q {HOME}")
 _MARK = "hatch-home"        # 凭机器上的这个标签认出自己的那台
 _ALSO_NAMED = ("cdn-lfs.huggingface.co",)   # 通配的那条要写得出具体名字才解析得了
@@ -50,7 +51,7 @@ class E2BVM(RentedVM):
         self._label = os.environ.get("E2B_SANDBOX_LABEL", "main")
         self._main = ""
         self._used_at = 0.0   # 本副本上次用它是什么时候
-        self._home = HomeDisk(disk_client.machine_home, self._root, self._put, self._before_mount, self.USER)
+        self._home = HomeDisk(disk_client.e2b_home, self._root, self._put, self.USER, HOME, before=self._before_mount)
 
     @staticmethod
     def _key() -> dict:
@@ -68,7 +69,7 @@ class E2BVM(RentedVM):
             _log.warning("E2B 没查成：%s", type(exc).__name__)
             return "E2B 没有响应"
         try:
-            disk_client.machine_home.look()
+            disk_client.e2b_home.look()
         except files_client.FilesError:
             return "管它家目录的服务没有响应"
         return ""
@@ -76,7 +77,7 @@ class E2BVM(RentedVM):
     @staticmethod
     def r2_host() -> str:
         """机器连 R2 要放行的那个名字。"""
-        return disk_client.machine_home.look()["host"]
+        return disk_client.e2b_home.look()["host"]
 
     # -- 机器 --
     def _found(self) -> list:
@@ -274,7 +275,7 @@ class E2BVM(RentedVM):
         return True
 
     def checkpoint(self, cell: str, name: str = "") -> dict:
-        save_id = f"{int(time.time() * 1000)}-{secrets.token_hex(3)}"
+        save_id = new_save_id()
         self._home.save(self._ready_box(cell, 120), save_id, name)
         return {"id": save_id, "name": name}
 

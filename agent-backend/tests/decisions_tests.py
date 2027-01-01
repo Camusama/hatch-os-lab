@@ -10,6 +10,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 os.environ["AGENT_LOOP_EVENTS_FILE"] = os.devnull
 from agent.api import system_view
+from integrations.machine_files import MachineFiles
 from integrations.r2 import files_client  # noqa: E402
 from agent.compute import providers as V
 from agent.policy import deny_ledger
@@ -113,7 +114,8 @@ def fake_exec(cell, cmd, session=None, timeout=15, **_live):
 
 sprite.exec = fake_exec
 # 看和存都经机器里的小程序
-sprite.files = lambda _cell: type("Files", (), {
+sprite.files = lambda _cell: type("Files", (MachineFiles,), {
+    "__init__": lambda _s: None,
     "write": lambda _s, path, text: store.update({path.rsplit("/", 1)[1]: text}),
     "list_dir": lambda _s, path: {"items": [{"name": k, "size": len(v), "type": "file"} for k, v in store.items()]}})()
 check("云端也能存技能", sprite.save_skill("sandbox", "hi.py", "print(1)"), {"saved": "hi.py"})

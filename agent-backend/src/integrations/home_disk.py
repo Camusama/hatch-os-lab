@@ -1,29 +1,32 @@
-"""E2B 机器的家目录：JuiceFS 挂 R2。干活的是机器里的 services/homedisk/home_disk.py，这里只管什么时候让它做什么。
+"""一台机器的家目录：JuiceFS 挂 R2。E2B 和 HatchOS VM 都用它，各挂各的盘。
+干活的是机器里的 services/homedisk/home_disk.py，这里只管什么时候让它做什么。
 
 机器只拿到一份临时凭证：只能碰这一块盘，24 小时作废，快到期就地换新的，不用重新挂。R2 的主密钥不进机器。
 """
 import hashlib
 import json
+import pathlib
 import shlex
 import time
 import uuid
 from collections.abc import Callable
 
 from integrations.r2.disk_client import DiskClient
-from integrations.rented import SERVICES
 
-HOME = "/home/user"
 PUBLISH_S = 45          # 一条命令跑完，最多等多久把改动传完
 _RENEW_S = 2 * 3600     # 凭证剩不到这么久就换一份
 _LAB = "/opt/hatch"     # 和 home_disk.py 一致。设置和凭证在里面只有 root 读得到的地方
-_TOOL = (SERVICES / "homedisk/home_disk.py").read_text()
+_TOOL = (pathlib.Path(__file__).resolve().parents[3] / "services/homedisk/home_disk.py").read_text()
 _PATH = f"{_LAB}/home-disk-{hashlib.sha256(_TOOL.encode()).hexdigest()[:8]}.py"
 
 
 class HomeDisk:
-    def __init__(self, disk: DiskClient, root: Callable, put: Callable, before: Callable, user: str):
-        """root / put：在那台机器里用 root 跑一句、写一个小文件。before(机器)：挂之前这家特有的准备。"""
-        self.disk, self._root, self._put, self._before, self._user = disk, root, put, before, user
+    def __init__(self, disk: DiskClient, root: Callable, put: Callable, user: str, at: str,
+                 before: Callable = lambda box: None, disk_only: bool = False):
+        """root / put：在那台机器里用 root 跑一句、写一个小文件。user：谁的家目录。at：挂在哪。
+        before(机器)：挂之前这家特有的准备。disk_only：那里只管挂盘，用户的命令在别处跑。"""
+        self.disk, self._root, self._put, self._before = disk, root, put, before
+        self._mount = {"mountpoint": at, "user": user, "disk_only": disk_only}
         self._good_until: dict[str, float] = {}   # 机器编号 → 凭证的到期时间
 
     def _do(self, box, action: str, timeout: int = 60) -> str:
@@ -45,14 +48,15 @@ class HomeDisk:
         self._put(box, _PATH, _TOOL)
         return json.loads(self._do(box, "status"))
 
-    def make_ready(self, box, name: str, is_gone: Callable[[str], bool]) -> None:
-        """挂着、凭证够用。name 是这台的编号；is_gone(别的机器) 查实它没了才许接过来。"""
+    def make_ready(self, box, name: str, is_gone: Callable[[str], bool]) -> bool:
+        """挂着、凭证够用。name 是这台的编号；is_gone(别的机器) 查实它没了才许接过来。返回这次是不是重新挂过。"""
         if self._good_until.get(name, 0) - time.time() > _RENEW_S:
-            return
+            return False
         have, known = self._status(box), self.disk.look()
         mine = known["machine"] == name and have and have["volume"] == known["volume"] and have["generation"] == known["generation"]
         if not mine:
-            return self._attach(box, name, known["machine"], is_gone)
+            self._attach(box, name, known["machine"], is_gone)
+            return True
         until = have["expires_at"]
         if until - time.time() <= _RENEW_S:
             key = self.disk.renew(name)
@@ -61,6 +65,7 @@ class HomeDisk:
         if not have["fine"]:   # 挂载程序崩了就在原地重新挂，机器盘上的元数据和没传完的块都还在
             self._do(box, "up", 120)
         self._good_until[name] = until
+        return not have["fine"]
 
     def _attach(self, box, name: str, holder: str, is_gone: Callable[[str], bool]) -> None:
         taken = holder not in ("", name)
@@ -68,7 +73,7 @@ class HomeDisk:
             raise RuntimeError("家目录还挂在另一台机器上，没有动它")
         given = self.disk.claim(name, force=taken)
         self._before(box)
-        self._give(box, "attach", {**given, "mountpoint": HOME, "user": self._user}, 300)
+        self._give(box, "attach", {**given, **self._mount}, 300)
         self.disk.attached(given["generation"])
         self._good_until[name] = given["expires_at"]
 
@@ -94,6 +99,11 @@ class HomeDisk:
     # -- 留底：在盘里另存一份，只多记元数据 --
     def save(self, box, save_id: str, label: str) -> None:
         self._do(box, f"save {save_id} {shlex.quote(label)}", 120)
+
+    @staticmethod
+    def folder(save_id: str) -> str:
+        """那一份留底在那台机器里的位置；空是现在的样子。"""
+        return f"{_LAB}/home/volume/" + (f"saves/{save_id}" if save_id else "home")
 
     def saves(self, box) -> list[dict]:
         return json.loads(self._do(box, "saves"))

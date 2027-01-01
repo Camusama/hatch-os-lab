@@ -2,7 +2,7 @@
 #
 # 一台用户 VM ≈ 这一份 compose。隔离不靠自觉，靠三样东西：
 #   1. 网络分区：谁跟谁同网，谁才连得上谁（不在同一个 network 里 = 没有路由）
-#   2. 卷分区：家目录只由 fileserver 持有、以 NFS 给 runtime；密钥卷只有 authd 挂载
+#   2. 卷分区：密钥卷只有 authd 挂载；你的文件不进任何一台机器，只经文件服务的接口（要口令）
 #   3. peer 的硬化：root 只读、capabilities 全 drop
 #
 # 对照原图：
@@ -11,7 +11,7 @@
 #   loginagent = 浏览器登录代理（安全盒规格 6.2），唯一能兑换到明文的组件
 #   sentinel = Sentinel            hostsvc = host services（推理/安全检查的桩）
 #   宿主机上的 180xx 由平台层（platform-layer/）守着，再转到这里映射的 170xx；没有平台层的部署（VPS）用变量改回 180xx
-#   这台 Mac 上文件在 R2（docs/storage-layer.md）：.env 里的 COMPOSE_FILE 会叠加 storage/r2.yml，不起这里的 fileserver，它只给 VPS 用
+#   文件都在 R2（docs/storage-layer.md）：文件服务在这台 Mac 上是一个进程，不在这里；VPS 上才起 fileserver 那个容器
 #   编排层（agent-backend/）不在本文件里：它在“VM”之外，跑在宿主机上
 
 services:
@@ -65,7 +65,7 @@ services:
     container_name: hatch-memory
     environment:
       MEMORY_PG_DSN: postgresql://hatch:hatchlab-teaching@postgres:5432/hatch
-      HOME_API_URL: http://hatch-fileserver:8499
+      HOME_API_URL: ${FILES_URL_INSIDE:-http://host.docker.internal:18083}
       HOME_API_TOKEN: ${HOME_API_TOKEN:?}
     read_only: true
     cap_drop: [ALL]
@@ -91,41 +91,28 @@ services:
       REVIEW_MODEL: ${REVIEW_MODEL:-claude/claude-haiku-5-5}
     networks: [hostzone]
 
-  fileserver:
-    # 【livedisk 切换 2026-12-26】家目录后端 = livedisk 卷 home-prod（ext4 on NBD on R2）。
-    # 回退：把本块换回 /tmp 之外的旧定义——旧服务定义见 git 历史（本提交的父版本），
-    # 旧卷 home_net 原样未动；换回后 up -d fileserver 并重启 runtime-cell 即可。
-    # 详见 docs/r2-livedisk-v1.md 的迁移与回退一节。
-    # 镜像 = 活盘底座 hatchos/fileserver-livedisk:1.0 + 应用层，见 Dockerfile.livedisk 头注。
-    build:
-      context: ./services/fileserver
-      dockerfile: Dockerfile.livedisk
-    image: hatchos/fileserver-livedisk-r2:1.0
+  fileserver:   # 文件服务，直接读写 R2。只有 VPS 起它；这台 Mac 上它是一个进程，由平台层看着
+    profiles: [files-in-container]
+    build: ./services/fileserver
+    image: hatchos/fileserver:2.0
     container_name: hatch-fileserver
     restart: unless-stopped
-    privileged: true # 容器里要接 NBD 设备并挂 ext4，cap_add 不够
     environment:
+      FILES_HOST: 0.0.0.0
       HOME_API_TOKEN: ${HOME_API_TOKEN:?}
-      HOME_R2_SNAPSHOT_HOURS: ${HOME_R2_SNAPSHOT_HOURS:-24}   # 家目录 tar 快照上 R2 的周期
-      # R2_* 留空 = 取根 .env 的同名值；活盘与 tar 快照共用
-      VOL: home-prod
-      DEV: /dev/nbd0
-      R2_ENDPOINT: 
-      R2_BUCKET: 
-      R2_ACCESS_KEY_ID: 
-      R2_SECRET_ACCESS_KEY: 
+      HOME_ROOT: ${HOME_ROOT:-}   # 在桶里用哪一份。几套部署共用一个桶时，各用各的
+      HATCHOS_HOME_DISK: ${HATCHOS_HOME_DISK:-}
+      # 留空 = 取根 .env 的同名值
+      R2_ACCOUNT_ID:
+      R2_ENDPOINT:
+      R2_BUCKET:
+      R2_ACCESS_KEY_ID:
+      R2_SECRET_ACCESS_KEY:
     ports:
-      - "127.0.0.1:${HOME_HOST_PORT:-17083}:8499"
-      - "127.0.0.1:${SANDBOX_FILES_HOST_PORT:-17084}:8498"
-    volumes:
-      - home_checkpoints:/export/.checkpoints # 导出根之外，VM 看不见
-      - home_staged:/export/.staged           # 写暂存队列，同样在导出根之外
-      - home_versions:/export/.versions       # 历史版本，同上
-      # 沙箱自己的文件：沙箱和这里挂的是同一份，沙箱停了这里照样读写。家目录不进沙箱
-      - sandbox_ws:/export/sandbox/workspace
-      - sandbox_skills:/export/sandbox/skills
-      - checkpoints_data:/export/sandbox/checkpoints
-      - sandbox_versions:/export/sandbox/versions
+      - "127.0.0.1:18083:18083"
+      - "127.0.0.1:18086:18086"
+    read_only: true
+    cap_drop: [ALL]
     networks: [trusted]
 
   runtime-cell:
@@ -135,7 +122,7 @@ services:
     container_name: hatch-runtime
     environment:
       SENTINEL_TOKEN: ${SENTINEL_TOKEN_RUNTIME:?}
-      # 收件箱和聊天记录写在家目录，经文件服务的接口；不设 HOME_API_URL 就找同一台的 hatch-fileserver
+      HOME_API_URL: ${FILES_URL_INSIDE:-http://host.docker.internal:18083}   # 收件箱和聊天记录是「你的文件」，经文件服务的接口
       HOME_API_TOKEN: ${HOME_API_TOKEN:?}
     networks: [trusted]
 
@@ -200,7 +187,20 @@ services:
     volumes:
       - tools:/tools
 
-  sandbox:   # 执行间：镜像只读 + 自己的可写层 + 只读工具盘 + 从外面挂来的文件夹（docs/muse-in-hatchos.md）
+  home:   # 只管把 R2 上那块盘挂成沙箱的家目录 ~（services/homedisk）。命令不在这里跑，凭证也只在这里
+    build: ./services/homedisk
+    image: hatchos/home:1.0
+    container_name: hatch-home
+    restart: unless-stopped
+    init: true                # 收走死掉的挂载程序
+    privileged: true          # 要挂 FUSE，还要让别的容器看到挂好的样子
+    stop_grace_period: 75s    # 停之前把没传完的传完
+    networks: [files]
+    volumes:
+      - {type: bind, source: /mnt/hatch-home, target: /export, bind: {propagation: rshared}}
+      - home_cache:/opt/hatch
+
+  sandbox:   # 执行间：镜像只读 + 自己的可写层 + 只读工具盘 + R2 上的家目录（docs/muse-in-hatchos.md）
     build: ./services/sandbox
     image: hatchos/sandbox:2.0
     restart: unless-stopped
@@ -218,11 +218,11 @@ services:
     pids_limit: 512
     dns: [198.18.0.2]   # 出口门。解析到的都是它自己的地址，见 services/egressgate/names.py
     volumes:
-      - sandbox_ws:/workspace
-      - sandbox_skills:/skills
+      # 整个家目录，/workspace、/skills 是指进去的链接。挂好了才有这个文件夹，没挂好就起不来，不会悄悄写进虚拟机自己的盘；
+      # 由后台先挂好再启动它（agent-backend/src/integrations/hatchos/vm_disk.py）
+      - {type: bind, source: /mnt/hatch-home/live/home, target: /root, bind: {create_host_path: false}}
       - cell_cache:/var/cache/hatch   # 下载过的安装包：换一台时不用重新下
       - tools:/opt/tools:ro
-      - cell_home:/root   # 家目录：真磁盘，权限位和硬链接都正常；装在 ~ 里的工具、命令行的登录文件，换容器、换机器都在
     networks: [sandboxzone]
 
   edge:
@@ -280,24 +280,16 @@ networks:
     internal: true
     ipam: {config: [{subnet: 198.18.0.0/24, ip_range: 198.18.0.128/25}]}   # 保留段；前一半留给出口门的固定地址
   wan: {}        # 只有出口门接这张网，替沙箱区连外网
+  files: {}      # 只有挂家目录的那个容器接，沙箱够不着它
 
 volumes:
-  home_data: {}      # 早先的本地家目录，只留作旧数据存档，没有服务挂它
-  home_net: {}       # 切到 livedisk 之前的家目录，留作回退
+  home_cache: {}     # 家目录的本地缓存，和还没传完的。正本在 R2
   bob_share: {}      # 共享给 Bob 的那一小块，只读
   alice_share: {}    # 共享给 Alice 的那一小块，只读
   bob_mail: {}       # Bob 的信箱（收中转消息用）
   alice_mail: {}     # Alice 的信箱
   authd_secrets: {}  # 密钥卷，只有 authd 能挂
   state_data: {}     # sentinel 的审批登记 + 审计日志
-  sandbox_ws: {}       # sandbox 的工作区（任务产物）
-  sandbox_skills: {}       # 技能库（存好的脚本，拿出来在 sandbox 里跑）
-  checkpoints_data: {}   # sandbox 检查点（/workspace + /skills 的 tar 快照）
   cell_cache: {}         # 执行间下载过的安装包
-  cell_home: {}          # 执行间的家目录 ~，只在数据盘上
   tools: {name: hatch-tools-1.1}   # 只读工具盘，版本号和镜像一致
-  sandbox_versions: {}   # 上面两卷的历史版本
-  home_versions: {}      # 家目录的历史版本
-  home_checkpoints: {}   # 家目录检查点（/export/home 的 tar 快照）
-  home_staged: {}        # 家目录写暂存队列（未落盘的写 + 历史记录）
   pg_data: {}            # 本地 postgres（offline-seed）的数据，不是权威

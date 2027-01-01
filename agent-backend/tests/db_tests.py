@@ -232,11 +232,11 @@ q("insert into conversations (thread_id, kind, title) values ('k','side','换端
 real_tid, real_sub = runctx.thread_id, runctx.sub_id
 here = lambda tid, sid="": (setattr(runctx, "thread_id", lambda: tid), setattr(runctx, "sub_id", lambda: sid))  # noqa: E731
 now = lambda tid, sid="": (here(tid, sid), computes.current())[1]  # noqa: E731
-check("默认是沙箱", now("k"), "sandbox")
+check("默认是 E2B", now("k"), "microvm")
 computes.switch("k", "cloud")
-check("切换只影响这条对话", (now("k"), now("k2")), ("cloud", "sandbox"))
+check("切换只影响这条对话", (now("k"), now("k2")), ("cloud", "microvm"))
 with db.connect() as c:
-    check("面板读到的也一样；不是界面上的对话没有", (computes.of_thread(c, "k"), computes.of_thread(c, "k2"), computes.of_thread(c, "nope")), ("cloud", "sandbox", None))
+    check("面板读到的也一样；不是界面上的对话没有", (computes.of_thread(c, "k"), computes.of_thread(c, "k2"), computes.of_thread(c, "nope")), ("cloud", "microvm", None))
 sub("kid", "k")
 q("update subconversations set provenance='{\"compute\": \"cloud\"}' where id='kid'")
 computes.switch("k", "sandbox")
@@ -250,7 +250,7 @@ seen = lambda t: {k: [x["detail"] for x in arch_status._activity(t)[k]] for k in
 check("最近命令：甲只看到自己和它派的任务", seen("k"), {"vm": [], "cloud": ["甲派的任务", "甲在云端"]})
 check("最近命令：乙只看到自己的", seen("k2"), {"vm": ["乙在沙箱"], "cloud": []})
 q("insert into conversations (thread_id, kind, title) values ('k3','side','新开的')")
-check("别的对话切过之后，新对话仍从沙箱开始", (computes.switch("k", "cloud"), now("k3"), now("k2"))[1:], ("sandbox", "sandbox"))
+check("别的对话切过之后，新对话仍从默认的开始", (computes.switch("k", "cloud"), now("k3"), now("k2"))[1:], ("microvm", "microvm"))
 computes.switch("k", "sandbox")
 runctx.thread_id, runctx.sub_id = real_tid, real_sub
 computes.switch("k", "cloud")

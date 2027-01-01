@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       > /etc/apt/apt.conf.d/90hatch \
  # 工具盘排在后面：用户自己装的同名包优先
  && echo /opt/tools/pylibs > "$(python3 -c 'import site; print(site.getsitepackages()[0])')/hatch-tools.pth"
+RUN ln -s /root/workspace /workspace && ln -s /root/skills /skills   # 都在家目录里，家目录从外面挂来
 WORKDIR /app
 COPY . /app
 RUN python3 software.py baseline

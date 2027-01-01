@@ -1,17 +1,14 @@
-"""R2 上的一棵文件树：一个文件一个对象，接口和 own_disk/files.py 的 Files 一样，所以共用同一套 HTTP。
+"""R2 上的一棵文件树：一个文件一个对象。
 
-机器醒着时把同一个目录挂成普通文件夹（services/r2mount，rclone）；页面和助手经这里直接读写 R2，不用开机器。
-和本地盘不同的地方：
   - 文件夹是以 / 结尾的空对象；软链接是名字带 .rclonelink 的小文件，内容是指到哪。两样都照 rclone 的写法。
-  - 改动带着「看到的是哪一版」（ETag）交给 R2 去比，中间被沙箱改过就不动，不靠本进程的锁。
+  - 改动带着「看到的是哪一版」（ETag）交给 R2 去比，中间被别处改过就不动，不靠本进程的锁。
   - 改名、删整个文件夹是一个一个对象做的，半途断了会停在一半，再做一次就能接着做完：先抄完再删，不会丢。
 调用方拿着 self.lock 再调改动类的方法。
 """
 import hashlib
 import os
 import threading
-import time
-from contextlib import closing, nullcontext
+from contextlib import closing
 
 from rules import HASH_MAX, HIDDEN, READ_MAX, WRITE_MAX, refuse
 
@@ -101,15 +98,9 @@ class Objects:
 
 
 class ObjectFiles:
-    def __init__(self, objects: Objects, tops=()):
-        """tops：只许动这几个顶层文件夹里面的东西，它们自己不能删、不能改名；空 = 根下面都行。"""
-        self.objects, self.tops = objects, tuple(tops)
+    def __init__(self, objects: Objects):
+        self.objects = objects
         self.lock = threading.RLock()
-        self.changed_at = time.monotonic()   # 上次从这里改动是什么时候；刚起来时不知道，按刚改过算
-
-    def reading(self):
-        """看的时候不排队：每次都是一趟网络往返，排着队会越等越久。R2 上每个对象不是旧的就是新的，读不到半个。"""
-        return nullcontext()
 
     # ---- 路径 ----
     @staticmethod
@@ -123,8 +114,6 @@ class ObjectFiles:
         name = self._clean(rel)
         parts = name.split("/")
         if not name or ".git" in parts or parts[0] in HIDDEN or len(name.encode()) > 800:
-            raise refuse(400, "path not allowed")
-        if self.tops and (parts[0] not in self.tops or len(parts) < 2):
             raise refuse(400, "path not allowed")
         return name
 
@@ -177,9 +166,6 @@ class ObjectFiles:
                 "truncated": truncated, "binary": binary, "content": "" if binary else text}
 
     # ---- 改。都要拿着 self.lock ----
-    def _touched(self):
-        self.changed_at = time.monotonic()
-
     def check_writable(self, rel: str, content):
         if not isinstance(content, str) or len(content.encode()) > WRITE_MAX:
             raise refuse(400, "content too large or not text")
@@ -218,7 +204,6 @@ class ObjectFiles:
         self._parents(name)
         if not self.objects.put(name, data, etag=etag, new=must_be_new):
             raise refuse(409, "already exists" if must_be_new else "changed since you read it")
-        self._touched()
         return {"path": rel, "sha256": hashlib.sha256(data).hexdigest()}
 
     def make_dir(self, rel: str) -> dict:
@@ -227,7 +212,6 @@ class ObjectFiles:
             raise refuse(409, "already exists")
         self._parents(name)
         self.objects.put(name + "/", b"", new=True, **FOLDER)
-        self._touched()
         return {"path": rel}
 
     def _all_of(self, name: str, kind: str) -> list[dict]:
@@ -247,12 +231,9 @@ class ObjectFiles:
             raise refuse(400, "cannot move a folder into itself")
         self._parents(target)
         moving = self._all_of(source, kind)
-        try:
-            for o in moving:
-                if not self.objects.copy(o["name"], self.objects, target + o["name"][len(source):], o["etag"]):
-                    raise refuse(409, "changed since you read it")
-        finally:
-            self._touched()
+        for o in moving:
+            if not self.objects.copy(o["name"], self.objects, target + o["name"][len(source):], o["etag"]):
+                raise refuse(409, "changed since you read it")
         self.objects.delete(o["name"] for o in moving)
         return {"path": to}
 
@@ -267,5 +248,4 @@ class ObjectFiles:
         if kind == "file" and expected_sha256 is not None:
             self._seen(name, expected_sha256)
         self.objects.delete(o["name"] for o in going)
-        self._touched()
         return {"path": rel, "deleted": True}

@@ -19,7 +19,7 @@ from agent.compute import cells, recovery
 from integrations.hatchos import vm
 from agent.nodes import profile, quiet_turn
 from agent.files import file_points, home_skills
-from integrations.r2 import files_client, home_client  # noqa: E402
+from integrations.r2 import home_client  # noqa: E402
 from agent.tools import sandbox as sandbox_tools  # noqa: E402
 
 BAD = 0
@@ -34,11 +34,8 @@ def check(name, got, want=True):
 # ---- 1 断了接着做
 events, up = [], {"error": None}
 runctx.record_event = lambda kind, **p: events.append((kind, p))
-file_points.of_this_run = lambda area: "v1"
 done = {"files": ["/skills/x.py", "/workspace/a.md", "/workspace/job/2.txt"]}
 file_points.began = lambda area: done.get("began", 100.0)
-diff = {"changed": ["workspace/a.md"], "back": ["workspace/old"], "gone": ["workspace/job/2.txt", "workspace/.hatch/log"]}
-files_client.AREAS["sandbox"] = types.SimpleNamespace(compare=lambda v: diff)
 
 
 class Box:
@@ -66,7 +63,7 @@ up["error"] = None
 events.clear()
 r = recovery.carry_on("microvm", p, "sandbox", {**fine, "replaced": True}, "ls")
 check("两条命令之间换过一台：说明，但不再起一次", ("换过一台" in r["recovery"], events[0][1]["during"], p.starts), (True, False, 2))
-check("HatchOS VM 的对照动手前那一版，不含记账用的", recovery.saved_files("main", p, "sandbox"), ["/workspace/a.md", "/workspace/job/2.txt"])
+check("HatchOS VM 和 E2B 一样对", recovery.saved_files("main", p, "sandbox"), done["files"])
 done["files"] = []
 events.clear()
 check("这一轮还没做出东西就换了一台：不提", (recovery.carry_on("microvm", p, "sandbox", {**fine, "replaced": True}, "ls"), events), (fine, []))
@@ -81,7 +78,7 @@ local = vm.HatchOSVM()
 local._sandbox = lambda *a, **k: {"error": "host service unreachable", "status": 502}
 alive = {"up": False}
 local.is_up = lambda cell: alive["up"]
-local._files.around = lambda run: run()   # 挂文件那一半在 hatch_files_tests.py
+local._home.around = lambda run: run()   # 挂盘那一半在 hatchos_disk_tests.py
 check("HatchOS VM 的容器没了：认得出是断了", local.exec("sandbox", "x").get("lost"), True)
 alive["up"] = True
 check("容器还在，只是没答上来：不说断了", "lost" in local.exec("sandbox", "x"), False)

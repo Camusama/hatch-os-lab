@@ -38,14 +38,17 @@ def sql(q, *a):
 
 sql("insert into subconversations (id, parent_thread_id, child_thread_id, task, status) "
     "values ('s1', 'p', 'kid', 't', 'done') returning 1")
-act("p", "r1", "sandbox")
-act("p", "r1", "sandbox")
+act("p", "r1", "home")
+act("p", "r1", "home")
 check("一轮只记一次", len(TAKEN), 1)
 between = datetime.now(timezone.utc).isoformat()
 act("p", "r2", "home")
-act("kid", "r3", "sandbox", sub="s1")
-check("从头算：最早的那版；另一处各算各的", [(p["area"], p["version"]) for p in file_points.since("p", "2020-01-01T00:00:00+00:00")], [("home", "2-abc"), ("sandbox", "1-abc")])
-check("只算那一刻之后的，派出的任务动的也算", [(p["area"], p["version"]) for p in file_points.since("p", between)], [("home", "2-abc"), ("sandbox", "3-abc")])
+act("kid", "r3", "home", sub="s1")
+act("p", "r2", "sandbox")
+check("机器里的不记版本，只记什么时候开始动的", (len(TAKEN), file_points.began("sandbox") is not None), (3, True))
+sql("insert into file_points (thread_id, run_id, area, version_id) values ('p', 'r0', 'sandbox', 'old') returning 1")
+check("从头算：最早的那版；机器里早先记过的不算", [(p["area"], p["version"]) for p in file_points.since("p", "2020-01-01T00:00:00+00:00")], [("home", "1-abc")])
+check("只算那一刻之后的，派出的任务动的也算", [(p["area"], p["version"]) for p in file_points.since("p", between)], [("home", "2-abc")])
 check("和现在一样的不列", [p["area"] for p in file_points.changes_since("p", between)], ["home"])
 check("别的对话看不到", file_points.since("other", "2020-01-01T00:00:00+00:00"), [])
 

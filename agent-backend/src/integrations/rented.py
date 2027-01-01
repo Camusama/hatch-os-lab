@@ -24,7 +24,7 @@ import time
 import uuid
 
 from integrations.heard import Cut, Heard
-from integrations.machine_files import MachineFiles
+from integrations.machine_files import CHANGES, MachineFiles
 from integrations.provider import VMProvider, new_run_id
 
 _log = logging.getLogger(__name__)
@@ -173,7 +173,7 @@ class RentedVM(VMProvider):
             self._root(box, f"chown {self.USER} {letter}")
             given = "@" + letter
         self._ask(box, [_FILES[0], given], 60, said.append)
-        unsaved = self._unsaved(box) if asked["op"] in ("write", "mkdir", "move", "delete") else ""
+        unsaved = self._unsaved(box) if asked["op"] in CHANGES else ""
         if unsaved:
             _log.warning("%s 的文件改好了，%s", self.name, unsaved)
         return "".join(said).strip().split("\n")[-1]   # 前面可能有登录脚本的多嘴
@@ -186,7 +186,7 @@ class RentedVM(VMProvider):
             raise ValueError("bad skill name")
 
     def skills(self, cell: str) -> list[dict]:
-        return [{"name": i["name"], "bytes": i["size"]} for i in self.files(cell).list_dir("skills")["items"] if i["type"] == "file"]
+        return self.files(cell).skills()
 
     def save_skill(self, cell: str, name: str, content: str) -> dict:
         self._check_skill_name(name)

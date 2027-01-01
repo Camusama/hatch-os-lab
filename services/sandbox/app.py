@@ -12,8 +12,7 @@
 装过的软件记账、换机器后装回来（software.py）；上网只有出口门一条路，改环境变量绕不过去。
 差别如实标注：这里是 Docker 容器（独立网络、只留装软件要的几项权限、限内存/CPU），不是 systemd-nspawn，
 里面的 root 没有再映射成普通账号。
-/workspace 和 /skills 是 R2 上的目录，由旁边的 hatch-files 容器挂过来，沙箱停掉就放掉；留底、历史版本也归
-那边管（services/fileserver/），所以沙箱睡着也能看、能改、能恢复。
+家目录 ~（/workspace、/skills 在它里面）是 R2 上的一块盘，由旁边的 hatch-home 容器挂好再接过来；留底也归那边。
 本服务只在 sandboxzone 网络里：谁想执行命令，都要先过 sentinel 的
 scope 与审计（见 sentinel 的 /call 转发）。fork 出来的沙箱也在这张网上，
 所以守护进程只认 sentinel 来的连接，别的沙箱直连一律拒绝。
@@ -120,7 +119,8 @@ class Handler(JsonHandler):
     def _list_files(self):
         relative = self.path.split("path=", 1)[-1] if "path=" in self.path else ""
         target = os.path.realpath(os.path.join(runner.WORKSPACE, relative))
-        inside = target == runner.WORKSPACE or target.startswith(runner.WORKSPACE + os.sep)
+        root = os.path.realpath(runner.WORKSPACE)
+        inside = target == root or target.startswith(root + os.sep)
         if not inside or not os.path.isdir(target):
             self.send_json(400, {"error": "bad path"})
             return
@@ -176,8 +176,6 @@ def finished(cmd, result):
 
 
 if __name__ == "__main__":
-    os.makedirs(runner.WORKSPACE, exist_ok=True)
-    os.makedirs(SKILLS_DIR, exist_ok=True)
     software.start()
     print("sandbox up", flush=True)
     try:

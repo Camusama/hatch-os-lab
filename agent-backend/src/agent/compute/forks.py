@@ -54,11 +54,6 @@ def _needs_record(c, env: str) -> bool:
     return bool(row) and providers.by_handle(row[0]).local_resources
 
 
-def awake_for_files(env: str) -> str | None:
-    """只碰这台机器的文件、不跑命令：HatchOS VM 的在常开的存储那边，不叫醒它；别的都在机器上。"""
-    return None if env == "main" else awake(env)
-
-
 def awake(env: str) -> str | None:
     """动这个环境之前先叫醒它。返回 None 表示可以动，字符串是不能动的原因。
     fork 醒来要占内存，所以受同时运行上限约束：已有别的醒着就拒绝，不硬起。"""

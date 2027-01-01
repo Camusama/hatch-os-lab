@@ -22,7 +22,7 @@ type Place = {
   about: string;
   /** 哪个文件夹里能新建什么；没有就不给建 */
   create: (folder: string) => NewKind[];
-  /** 有历史版本的那几处 */
+  /** 有历史版本的那一处 */
   history?: VersionedArea;
 };
 
@@ -74,9 +74,8 @@ const PLACES: Place[] = [
     area: "sandbox",
     root: "",
     about:
-      "探索用的那台虚拟机里的工作文件夹 workspace 和脚本技能 skills。在这里看和改不用叫醒它。",
+      "探索用的那台虚拟机里 ~ 下面的工作文件夹 workspace 和脚本技能 skills。打开会先叫醒它，睡得久时要几十秒。没有自动的历史版本，要退回就让助手先留个底。",
     create: inMachine,
-    history: "sandbox",
   },
 ];
 
@@ -157,9 +156,7 @@ function PlaceBrowser({ place }: { place: Place }) {
         <Toolbar
           create={place.create(folder)}
           onCreate={setCreating}
-          onHistory={
-            place.history && (() => setView({ kind: "history" }))
-          }
+          onHistory={place.history && (() => setView({ kind: "history" }))}
         />
       </div>
       {creating && (

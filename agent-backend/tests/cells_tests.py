@@ -220,14 +220,14 @@ check("截断过的旧记录不冒充完整", task_progress.full_command({"tool"
 # ---- info 弹窗：从容器里读出的原文 → 端口、挂载、套接字
 from agent.api import arch_info  # noqa: E402
 _live = arch_info.parse_live(
-    "/dev/nbd0 /export/home ext4 rw 0 0\n@@\n  sl local rem st\n"
+    "JuiceFS:v /export/live/home fuse.juicefs rw 0 0\n@@\n  sl local rem st\n"
     "   0: 00000000:2133 00000000:0000 0A 0\n   1: 0B00007F:9F99 00000000:0000 0A 0\n"
     "   2: 00000000:1F49 00000000:0000 01 0\n"
     "   0: 00000000000000000000000000000000:0801 0:0 0A 0\n"
-    "   1: 00000000000000000000000001000000:1000 0:0 0A 0\n@@\n/run/livedisk.sock\n")
+    "   1: 00000000000000000000000001000000:1000 0:0 0A 0\n@@\n/run/a.sock\n")
 check("只算对外监听的端口，回环和已建立的连接不算", _live["ports"], [2049, 8499])
 check("挂载与套接字", (_live["mounts"], _live["sockets"]),
-      ([("/dev/nbd0", "/export/home", "ext4")], ["/run/livedisk.sock"]))
+      ([("JuiceFS:v", "/export/live/home", "fuse.juicefs")], ["/run/a.sock"]))
 
 # ---- info 弹窗：按服务、状态、计算分开列，状态照容器实况
 def _c(name, up=True, **kw):
@@ -241,7 +241,7 @@ _cs = {"peer-bob": _c("peer-bob"), "new-thing": _c("new-thing"), "sentinel": _c(
 _saved = (arch_info.containers, arch_info.edge_client, arch_info._ends, arch_info._port_of)
 arch_info.containers = types.SimpleNamespace(
     inspect_all=lambda: _cs, host=lambda: "unix:///x/.colima-hatch/default/docker.sock",
-    read_live=lambda *_: "/dev/nbd0 /export/home ext4 rw 0 0\n@@\n@@\n")
+    read_live=lambda *_: "JuiceFS:v /export/live/home fuse.juicefs rw 0 0\n@@\n@@\n")
 arch_info.edge_client = types.SimpleNamespace(DEFAULT_URL="", request=lambda *a, **k: {"sandbox": {"port": 8009}})
 arch_info._ends = lambda: []
 arch_info._port_of = lambda env, _d: {"EDGE_URL": 18088, "HOME_API_URL": 18083}[env]

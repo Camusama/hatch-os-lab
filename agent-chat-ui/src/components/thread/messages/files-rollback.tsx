@@ -9,11 +9,6 @@ import {
 } from "@/lib/api/files";
 import { describeChanges } from "@/lib/file-changes";
 
-const AREA_LABEL: Record<VersionedArea, string> = {
-  home: "你的文件",
-  sandbox: "HatchOS VM 的文件",
-};
-
 /** 改旧消息时：那句话之后助手动过文件的，可以选着一起退回。默认不选，选了的在重新发送之前退。 */
 export function useFilesRollback(
   threadId: string | null,
@@ -89,7 +84,7 @@ export function FilesRollback({
             onChange={() => toggle(p.area)}
           />
           <span className="min-w-0 break-all">
-            {AREA_LABEL[p.area]}退回到发这句话之前
+            你的文件退回到发这句话之前
             {p.error ? (
               <span className="text-ink-tertiary block">
                 退不了：那一版已经找不到了
@@ -109,7 +104,6 @@ export function FilesRollback({
       ))}
       <p className="text-ink-tertiary mt-1">
         别的对话和你自己在这之后的改动也会一起退掉；退之前会先记一版，在设置的「文件和技能」里能再退回来。
-        {picked.includes("sandbox") && "HatchOS VM 会先睡下，里面正在跑的会停。"}
       </p>
     </div>
   );

@@ -28,7 +28,7 @@ export function ComputerSection({ sys }: { sys: Sys }) {
           value="发送前先检查内容；敏感的会先问你批不批准"
         />
       </Card>
-      <Card title="VM（助手干活用的电脑）">
+      <Card title="HatchOS VM（探索用，平时跑命令用 E2B）">
         <Row
           label="状态"
           value={<OnlineBadge ok={!!sys?.health?.sandbox} />}
@@ -44,7 +44,7 @@ export function ComputerSection({ sys }: { sys: Sys }) {
               ? sys.sandboxSkills
                   .map((x: any) => x.name.replace(/\.\w+$/, ""))
                   .join("、") || "空"
-              : "暂时读不到"
+              : "它睡着时看不到"
           }
         />
         <Row
@@ -58,7 +58,7 @@ export function ComputerSection({ sys }: { sys: Sys }) {
               ? sys.sandboxDetail.processes
                   .map((x: any) => `${x.pid}: ${x.cmd.slice(0, 48)}`)
                   .join(" · ") || "无"
-              : "暂时读不到"
+              : "它睡着时看不到"
           }
         />
       </Card>

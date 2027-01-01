@@ -5,14 +5,14 @@
 - 睡与醒分两层：里层是计算（主沙箱）和同伴的隔离环境，cells.py、warden.cell_sleep_round；外层是整台 VM，machine.py 和 platform-layer/
 - 后端跑在宿主机上，多副本，对话记录在托管数据库：cluster/run-cluster.sh、db.py
 - 命令通路：policy/gate.py 先问主人 → cells.ensure_awake 叫醒 → services/edge → services/sentinel 再核对 → services/sandbox
-- 三个算力端：computes.py；E2B 和 Sprites 共用 integrations/rented.py，E2B 的 ~ 是 R2 上的一块盘（e2b/home_disk.py），Sprites 的在它自己盘上
+- 三个算力端：computes.py；E2B 和 Sprites 共用 integrations/rented.py，E2B 和 HatchOS VM 的 ~ 各是 R2 上的一块盘（integrations/home_disk.py），Sprites 的在它自己盘上
 - 文件服务是 Mac 上的一个进程，直接读写 R2：services/fileserver/r2api.py
 """
 import logging
 import os
 import urllib.parse
 
-from agent.compute import cells, computes, home_backup, lifecycle, machine
+from agent.compute import cells, computes, lifecycle, machine
 from integrations.hatchos import containers, edge_client, platform_client
 from integrations.r2 import files_client, home_client
 
@@ -61,7 +61,7 @@ _ROLES = {
     "hostsvc": "审查要发给同伴的消息",
     "egress-gate": "跑命令时上网的唯一出口，按白名单放行",
     "fileserver": "文件服务，读写家目录都找它",
-    "files": "把 HatchOS VM 的文件从 R2 挂成普通文件夹",
+    "home": "把 R2 上那块盘挂成 hatch-sandbox 的家目录 ~",
     "runtime-cell": "收同伴发来的消息，记进收件箱",
     "memory": "按意思找记忆：把你的笔记切成小段记进索引，说话前先翻一翻",
     "postgres": "记忆的索引放在这里；事实在文件里，它丢了能照文件重建",
@@ -96,12 +96,12 @@ def _groups(cs: dict) -> list[dict]:
         _group("状态：睡着也不会丢", cs, [], [
             "家目录：你的备忘、技能和文件，数据存在 Cloudflare R2。",
             "数据库：对话记录、任务、审批，用的是云上托管的数据库。",
-            f"跑命令的那间自己也有个家目录 ~，装在里面的工具、命令行的登录文件都在虚拟机的数据盘上，每天自动存一份到 R2。{home_backup.said()}",
-            "头两样都不在这台 VM 里：沙箱睡着、整台睡着，都照样能读能写，也不会把它叫醒。"]),
+            "跑命令的那间自己也有个家目录 ~，装在里面的工具、命令行的登录文件都在 R2 上它自己的一块盘里，虚拟机换了也还在。",
+            "这三样的正本都不在这台 VM 里：沙箱睡着、整台睡着，都照样能读能写，也不会把它叫醒。"]),
         _group("计算：用到才开", cs, [cells.VM], [
             f"只有 {vm} 一个。它可以单独睡、单独醒：点「HatchOS VM」那行的「休眠」或闲置满 {cells.idle_minutes():g} 分钟就停，有命令要跑再自动醒。",
             "为什么它能单独睡：没有命令要跑时，它开着也是白占内存，而记备忘、读技能用不着它。",
-            "睡了不丢文件：它的工作区另外存着。睡前还开着的程序会停掉。",
+            "睡了不丢文件：它的整个 ~ 另外存着。睡前还开着的程序会停掉。",
             "里面能用 apt、pip 装软件，装过什么都记账；这间换成新的，会照账装回来。自带的工具（node、uv 这些）在另一张只读的工具盘上，命令改不了。",
             "正式的做法是给它一台用完就放的小虚拟机，这里用一个容器顶替。"])]
     if peers:

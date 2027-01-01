@@ -1,7 +1,7 @@
 """命令跑到一半机器断了（被杀、死机、连接没了），怎么接着做。
 
-机器和文件分开放，所以机器没了不等于活白干了：先重新起一台、挂回同一份文件，再对照这一轮动手前记的那一版
-（file_points），把「已经存好的文件」交给模型，让它接着做，不从头来。命令本身绝不自动重跑：不知道它跑到了哪一步。
+机器和文件分开放，所以机器没了不等于活白干了：先重新起一台、挂回同一份文件，再看这一轮开始动手之后（file_points）
+改过哪些，把「已经存好的文件」交给模型，让它接着做，不从头来。命令本身绝不自动重跑：不知道它跑到了哪一步。
 E2B、HatchOS VM 的文件不跟着机器没；Sprites 和复制出来的那几台，文件在自己盘上，照实说。
 """
 import logging
@@ -10,7 +10,6 @@ import time
 from agent.common import runctx
 from agent.compute import cells
 from agent.files import areas, file_points
-from integrations.r2 import files_client
 
 _log = logging.getLogger(__name__)
 SHOW = 20
@@ -21,21 +20,14 @@ _CLOCKS_APART_S = 5   # 这台 Mac 和机器的钟可能差一点
 def saved_files(env: str, provider, cell: str) -> list[str] | None:
     """这一轮新增或改过、已经存好的文件。对不出来是 None，不当成「没有」。"""
     area = areas.OF_ENV.get(env)
+    began = file_points.began(area) if area else None
+    if not began:
+        return None
     try:
-        if not area:
-            return None
-        if areas.on_machine(area):
-            began = file_points.began(area)
-            return provider.files(cell).since(began - _CLOCKS_APART_S) if began else None
-        version = file_points.of_this_run(area)
-        if not version:
-            return None
-        diff = files_client.AREAS[area].compare(version)
+        return provider.files(cell).since(began - _CLOCKS_APART_S)
     except Exception as exc:
         _log.warning("断了之后没对出 %s 存好了哪些文件：%s", env, exc)
         return None
-    # gone：退回去会没有的，就是新增的。/workspace/.hatch 是系统自己记账用的，不给人看
-    return sorted("/" + p for p in [*diff["gone"], *diff["changed"]] if not p.startswith("workspace/.hatch"))
 
 
 def _back_up(env: str, provider, cell: str) -> str | None:
