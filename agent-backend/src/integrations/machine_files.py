@@ -1,4 +1,4 @@
-"""机器里的文件（三端都是）：增删改查和 files_client.Area 一样用，只是要先叫醒机器。
+"""机器里的文件（各端都是）：增删改查和 files_client.Area 一样用，只是要先叫醒机器。
 
 干活的是机器里的 services/runner/hatch_files.py，回的样子、错误都和 R2 那边的文件服务一致。
 没有自动留版本：要退回去靠整台的留底（VMProvider.checkpoint）。

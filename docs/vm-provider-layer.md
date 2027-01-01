@@ -1,4 +1,4 @@
-# 三种机器，一套接口
+# 几种机器，一套接口
 
 命令可以在三个地方跑：E2B、HatchOS VM、Sprites。Agent 只认一套接口，不知道背后是容器还是云上的机器。
 
@@ -36,6 +36,6 @@ E2B 和 Sprites 共用 `rented.py`：跑命令、断线接着听、技能。命�
 
 1. 在 `integrations/` 下建一个文件夹，实现 `provider.py`；租来的机器继承 `RentedVM`，只写怎么连、怎么跑一条、怎么放一个文件。
 2. 在 `agent/compute/providers.py` 登记端名。
-3. 跑真机检查 `tools/machine_check.py`，三种机器同一套用例（见 [compute-switch.md](compute-switch.md)）。
+3. 跑真机检查 `tools/machine_check.py`，各端同一套用例（见 [compute-switch.md](compute-switch.md)）。
 
 HatchOS VM 也可以装在远端 VPS 上：`VM_BACKEND=vps`，见 [vps-deploy.md](vps-deploy.md)。

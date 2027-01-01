@@ -152,7 +152,7 @@ def edit_file(path: str, old: str, new: str, area: Area = "sandbox") -> str:
 @spec.declare("write", content=lambda path, whole_folder, area, **_: f"删除{'整个文件夹' if whole_folder else '文件'} {_named(path, area)}", pin=_own_machine)
 def delete_file(path: str, whole_folder: bool = False, area: Area = "sandbox") -> str:
     """删一个文件；whole_folder=true 时连里面的东西一起删掉整个文件夹。只删用户明确要删的。
-    path 同 read_file。E2B 和 Sprites 里的删了就没了，除非先留过底；别处的删之前记一版，用户能找回来（单个超过 16 MB 的和缓存除外）。"""
+    path 同 read_file。机器里的删了就没了，除非先留过底；别处的删之前记一版，用户能找回来（单个超过 16 MB 的和缓存除外）。"""
     try:
         area, rel = _place(path, area)
         file_points.before_change(area)

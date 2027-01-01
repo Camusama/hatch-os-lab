@@ -60,7 +60,7 @@ for service in sorted(p for p in SERVICES.iterdir() if p.is_dir() and any(p.glob
                 if isinstance(n, ast.Import) for alias in n.names}
     imported |= {n.module for f in code for n in ast.walk(sources[f])
                  if isinstance(n, ast.ImportFrom)}
-    check(f"{service.name}：没有没人用的模块", sorted(local - imported), {"fileserver": ["r2api"], "microvm": ["build_template"], "runner": ["hatch_files", "hatch_run"], "homedisk": ["home_disk"]}.get(service.name, ["app"]))
+    check(f"{service.name}：没有没人用的模块", sorted(local - imported), {"fileserver": ["notes", "r2api"], "microvm": ["build_template"], "runner": ["hatch_ask", "hatch_files", "hatch_run"], "homedisk": ["home_disk"]}.get(service.name, ["app"]))
     for dockerfile in service.glob("Dockerfile") if service.name != "homedisk" else ():   # 它的代码由后台放进去
         check(f"{service.name}/{dockerfile.name}：代码整个拷进镜像",
               bool(re.search(r"^COPY (\.|\*\.py) /app", dockerfile.read_text(), re.M)))

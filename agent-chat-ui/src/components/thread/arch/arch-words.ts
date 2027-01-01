@@ -81,7 +81,8 @@ export const CLOUD_STATE: Record<CloudState | "checking", { label: string; dot: 
 
 /** 文件这一行：在哪，接没接上 */
 export const workFolder = (arch: Arch, end: string): { name: string; state: string; dot: string; label: string; hint: string } => {
-  const name = end === "cloud" ? "工作文件夹" : "家目录 ~";
+  const ownDisk = end === "cloud" || end === "hatch_cloud";
+  const name = ownDisk ? "工作文件夹" : "家目录 ~";
   const connected = (hint: string) => ({ name, state: "connected", ...FS_STATE.connected, hint });
   const asleep = "存在 R2，下次开机器时接上；要看文件会先叫醒它";
   if (end === "sandbox") {
@@ -90,7 +91,7 @@ export const workFolder = (arch: Arch, end: string): { name: string; state: stri
   }
   const ready = arch.compute?.options.find((o) => o.id === end);
   if (!ready?.ready) return { name, state: "disconnected", ...FS_STATE.disconnected, hint: ready?.reason ?? "" };
-  if (end === "cloud") return connected("在这台机器自己的盘上，睡了醒了都在");
+  if (ownDisk) return connected("在这台机器自己的盘上，睡了醒了都在");
   return connected(arch.compute?.machine === "running" ? "存在 R2，挂成 E2B 里的 ~；换了机器接着用" : asleep);
 };
 

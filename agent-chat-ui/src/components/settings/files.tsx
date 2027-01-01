@@ -69,6 +69,15 @@ const PLACES: Place[] = [
     create: inMachine,
   },
   {
+    id: "hatch_cloud",
+    label: "HatchOS（Sprites）的文件",
+    area: "hatch_cloud",
+    root: "",
+    about:
+      "装着整套 HatchOS 的那台 Sprites 机器里，沙箱的工作文件夹 workspace 和脚本技能 skills。打开会先叫醒它，几秒。没有自动的历史版本，要退回就让助手先留个底。",
+    create: inMachine,
+  },
+  {
     id: "sandbox",
     label: "HatchOS VM 的文件",
     area: "sandbox",

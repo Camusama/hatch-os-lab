@@ -76,10 +76,10 @@ check("裁决模块不依赖任何业务模块", graph["agent.policy.approval"],
 def text(m): return files[m].read_text()
 
 
-check("动 VM 只经 vmops（授权 + 审计）；睡醒、只读查看、看和改文件除外",
+check("动 VM 只经 vmops（授权 + 审计）；睡醒、只读查看、找记忆、看和改文件除外",
       sorted(m for m in graph if "agent.compute.providers" in graph[m]),
-      ["agent.api.arch_status", "agent.compute.cells", "agent.compute.computes", "agent.compute.forks", "agent.compute.vmops", "agent.files.areas"])
-MACHINES = {"integrations.hatchos.vm", "integrations.hatchos.vps", "integrations.sprites.vm", "integrations.e2b.vm"}
+      ["agent.api.arch_status", "agent.compute.cells", "agent.compute.computes", "agent.compute.forks", "agent.compute.vmops", "agent.files.areas", "agent.files.memory"])
+MACHINES = {"integrations.hatchos.vm", "integrations.hatchos.vps", "integrations.sprites.vm", "integrations.sprites.hatchos", "integrations.e2b.vm"}
 check("各端的机器只有 providers.py 认识", sorted(m for m in graph if m.startswith("agent") and graph[m] & MACHINES), ["agent.compute.providers"])
 check("只有 docker_cli 起子进程；云端走 HTTP", sorted(m for m in files if "subprocess" in text(m)),
       ["integrations.hatchos.docker_cli"])

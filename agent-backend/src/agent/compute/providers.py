@@ -1,7 +1,8 @@
-"""三端各由谁来办：把端名、复制出来的句柄翻成 integrations 里的那一份实现。
+"""各端由谁来办：把端名、复制出来的句柄翻成 integrations 里的那一份实现。
 
   microvm  E2B          integrations/e2b
   cloud    Sprites      integrations/sprites
+  hatch_cloud  整套 HatchOS 装在一台 Sprites 里   integrations/sprites/hatchos.py
   sandbox  HatchOS VM   integrations/hatchos（VM_BACKEND=vps 时是远端那套，docs/vps-deploy.md）
 
 只有这个文件认识各家的实现。要动机器的一律走 vmops.py（授权 + 审计），不直接来这里拿。
@@ -14,9 +15,10 @@ from integrations.e2b.vm import E2BVM
 from integrations.hatchos.vm import HatchOSVM
 from integrations.hatchos.vps import VpsVM
 from integrations.provider import VMProvider
+from integrations.sprites.hatchos import HatchOSInSprites
 from integrations.sprites.vm import SpritesVM
 
-CLOUD = ("cloud", "microvm")   # 外部服务上的两端：都要走网络去问，各有一台主机器
+CLOUD = ("cloud", "microvm", "hatch_cloud")   # 外部服务上的几端：都要走网络去问，各有一台主机器
 CLOUD_CHECK_S = 300        # 能用时多久再问一次
 CLOUD_RETRY_S = 20         # 不能用时多久再问一次
 CLOUD_LOOK_S = 3
@@ -43,9 +45,14 @@ def e2b() -> E2BVM:
     return E2BVM()
 
 
+@functools.cache
+def hatchos_outside() -> HatchOSInSprites:
+    return HatchOSInSprites()
+
+
 def cloud(compute: str) -> VMProvider:
     """外部服务上那一端，不管配没配好。"""
-    return sprites() if compute == "cloud" else e2b()
+    return {"cloud": sprites, "microvm": e2b, "hatch_cloud": hatchos_outside}[compute]()
 
 
 def by_handle(handle: str) -> VMProvider:
@@ -59,7 +66,7 @@ def compute_of_handle(handle: str) -> str:
 
 
 def machine_of(env: str) -> tuple[VMProvider, str]:
-    """能留底、复制、存技能的那台机器：main 是 HatchOS VM，cloud / microvm 是那一端的主机器。
+    """能留底、复制、存技能的那台机器：main 是 HatchOS VM，CLOUD 里的是那一端的主机器。
     没配好就抛异常，绝不落到别的端。"""
     if env == "main":
         return hatchos(), "sandbox"

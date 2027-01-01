@@ -1,11 +1,11 @@
 """说话之前先翻一翻：拿用户这句话去记忆索引里找，找到很像的就一起带给模型。
 
 Muse 的做法是推理前自动召回。这里只带笔记和备忘；人设和记忆两份每次都整份带着（profile.py），不用再找。
-索引用不了（VM 睡着、还在建）就不带，不拦着说话；真要找，助手还有 search_memory 和读文件的工具。
+索引用不了（HatchOS VM 睡着、还在建）就不带，不拦着说话；真要找，助手还有 search_memory 和读文件的工具。
 """
 import logging
 
-from integrations.hatchos import memory_client
+from agent.files import memory
 
 _log = logging.getLogger(__name__)
 ALIKE = 0.86          # 实测：真有关的在 0.86 以上，不相干的在 0.853 以下（docs/muse-in-hatchos.md）
@@ -17,8 +17,8 @@ _last: dict[str, str] = {}   # 同一句话一轮里要调好几次模型，只�
 
 def _find(asked: str) -> str:
     try:
-        found = memory_client.search(asked, limit=AT_MOST + len(ALWAYS_THERE), timeout=TIMEOUT_S)
-    except memory_client.Unavailable as exc:
+        found = memory.search(asked, limit=AT_MOST + len(ALWAYS_THERE), timeout=TIMEOUT_S)
+    except memory.Unavailable as exc:
         _log.info("这一句没翻记忆：%s", exc)
         return ""
     close = [f for f in found if f["score"] >= ALIKE and f["path"] not in ALWAYS_THERE][:AT_MOST]

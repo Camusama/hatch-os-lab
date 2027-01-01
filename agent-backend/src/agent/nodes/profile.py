@@ -3,6 +3,7 @@
 它们在 R2 的固定存储里，所以换机器、机器断了、整台 VM 睡着，助手还是同一个助手；用户在页面上改了，下一句话就生效。
 沙箱里的命令看不到它们（家目录不挂进任何机器）。只给和用户说话的对话带；派出去的任务只看派给它的说明。
 """
+import contextvars
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
@@ -31,7 +32,7 @@ def note(configurable: dict, messages: list) -> SystemMessage | None:
     if configurable.get("subconversation_id"):
         return None
     with ThreadPoolExecutor(3) as pool:   # 每次说话前都读，几样一起读省时间
-        related = pool.submit(recall.note, messages)
+        related = pool.submit(contextvars.copy_context().run, recall.note, messages)   # 带着这是哪条对话
         persona, memory = pool.map(_read, (PERSONA, MEMORY))
     parts = []
     if persona:

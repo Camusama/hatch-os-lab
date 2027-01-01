@@ -9,14 +9,12 @@ import re
 import tempfile
 import time
 
-from integrations.hatchos import docker_cli, edge_client, platform_client, vm_copy
+from integrations.hatchos import docker_cli, edge_client, listening, platform_client, vm_copy
 from integrations.hatchos.vm_disk import BOX, MountedHome
 from integrations.machine_files import CHANGES, MachineFiles
-from integrations.provider import VMProvider, new_run_id, new_save_id
+from integrations.provider import VMProvider, new_save_id
 
 _log = logging.getLogger(__name__)
-_LISTEN_S = 10    # 没有新输出时，一趟最多等多久
-_REJOIN_S = 30    # 连不上了，命令到时限之后最多再试这么久
 _FILES_TOOL = (pathlib.Path(__file__).resolve().parents[4] / "services/runner/hatch_files.py").read_text()
 
 
@@ -114,29 +112,9 @@ class HatchOSVM(VMProvider):
         return self._run(cell, "/sandbox/exec", {"cmd": cmd, "session": session, "timeout": timeout}, run_id, tell)
 
     def _run(self, cell: str, path: str, body: dict, run_id: str, tell) -> dict:
-        body = {**body, "run_id": run_id or new_run_id(), "wait_s": 1}
-
         def go() -> dict:
-            return self._listen(cell, self._sandbox(path, cell, body, body["timeout"]), body, tell or (lambda text: None))
+            return listening.run(lambda p, b, s: self._sandbox(p, cell, b, s), lambda: self._up(cell), path, body, run_id, tell)
         return self._home.around(go) if self.files_apart(cell) else go()
-
-    def _listen(self, cell: str, r: dict, body: dict, tell) -> dict:
-        """一趟一趟地接着听，直到跑完。路上断了命令照跑，沙箱还开着就再来听；沙箱不在了，就是跑到一半断的。"""
-        at, until = 0, time.monotonic() + body["timeout"] + _REJOIN_S
-        while True:
-            if r.get("more"):
-                tell(r["more"])
-            at = r.get("at", at)
-            if not r.get("running") and ("running" in r or "error" not in r):
-                return {k: v for k, v in r.items() if k not in ("running", "more", "at")}
-            if "error" in r:
-                if not self._up(cell) or "no such run" in r["error"]:   # 编号没了：沙箱重新起过
-                    return {"error": "沙箱在命令跑到一半时断了", "lost": True}
-                if r.get("status", 502) != 502 or time.monotonic() > until:   # 明确说了不行，或一直连不上
-                    return r
-                _log.warning("和沙箱的连接断了，接着听：%s", r["error"][:200])
-                time.sleep(1)
-            r = self._sandbox("/sandbox/output", cell, {"run_id": body["run_id"], "at": at, "timeout": _LISTEN_S}, _LISTEN_S)
 
     def _up(self, cell: str) -> bool:
         return self.is_up("sandbox" if cell == "sandbox" else self._env_of(cell)) is True

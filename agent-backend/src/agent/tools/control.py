@@ -59,7 +59,7 @@ def run_routine_now(name: str = "daily-brief") -> str:
 @tool
 @spec.declare("internal")
 def switch_compute(target: str = "") -> str:
-    """看或换这条对话的命令在哪跑。target：microvm E2B（默认，机器随用随换，整个 ~ 都留着）、cloud Sprites（云端整机，文件在它自己盘上）、sandbox HatchOS VM（本机的虚拟机，探索用）；留空只查看。
+    """看或换这条对话的命令在哪跑。target：microvm E2B（默认，机器随用随换，整个 ~ 都留着）、cloud Sprites（云端整机，文件在它自己盘上）、hatch_cloud HatchOS（Sprites）（整套 HatchOS 装在另一台云端机器里，复现 Muse 用的）、sandbox HatchOS VM（本机的虚拟机，探索用）；留空只查看。
     只在用户明确要求时才切，不要因为一端办不成就自己换到另一端。立刻生效，下一条命令就在新的那端跑。
     各端是独立的环境，文件互相看不见、也不同步，切换不搬任何文件。"""
     try:
@@ -79,5 +79,6 @@ def switch_compute(target: str = "") -> str:
     if target == now:
         return f"没有变化：本来就在 {computes.LABEL[now]}。"
     extra = {"cloud": f"从 Sprites 机器 {computes.cloud_name()} 的 /workspace 开始，文件和装过的软件都在它自己的盘上。" if target == "cloud" else "",
-             "microvm": "从 /workspace 开始。整个 ~ 都是持久的：文件、装在 ~ 里的工具和登录，换了机器都在；用 apt 装到系统里的会随机器没。"}.get(target, "")
+             "microvm": "从 /workspace 开始。整个 ~ 都是持久的：文件、装在 ~ 里的工具和登录，换了机器都在；用 apt 装到系统里的会随机器没。",
+             "hatch_cloud": "命令先过那台机器里的审批那一关，再进里面的沙箱，从 /workspace 开始。文件在那台机器自己的盘上；找记忆也用它里面的索引。"}.get(target, "")
     return f"已切到 {computes.LABEL[target]}（原来是 {computes.LABEL[now]}）。{extra}两边的文件互相看不见，也没有搬动任何文件。"

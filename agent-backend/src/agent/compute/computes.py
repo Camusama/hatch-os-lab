@@ -2,6 +2,7 @@
 
   microvm  E2B（默认）    外部服务上的微型虚拟机，随用随换；整个 ~ 是 R2 上的一块盘，换了机器接着用
   cloud    Sprites        一台云端整机，文件和软件都在它自己的盘上
+  hatch_cloud  HatchOS（Sprites）   整套 HatchOS 装在一台 Sprites 里：复现 Muse 的那台常驻机器，记忆索引也在里面
   sandbox  HatchOS VM     本机的虚拟机，用来探索怎么复现 Muse（docs/muse-in-hatchos.md），平时不用选
 
 各端是独立的环境，文件互相看不见，也不同步；换端只换以后的命令在哪跑，不搬文件。
@@ -18,7 +19,7 @@ from integrations import lg_client
 _log = logging.getLogger(__name__)
 DEFAULT = "microvm"
 HATCHOS = "sandbox"   # 它那台的环境名是 main
-LABEL = {"microvm": "E2B", "cloud": "Sprites", "sandbox": "HatchOS VM"}
+LABEL = {"microvm": "E2B", "cloud": "Sprites", "hatch_cloud": "HatchOS（Sprites）", "sandbox": "HatchOS VM"}
 BUSY = "这条对话正在回复，或停着等你批准。等它结束再切。"
 
 

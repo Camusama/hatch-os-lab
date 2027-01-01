@@ -1,4 +1,4 @@
-"""文件页面的 HTTP 接口：/hub/files/{area}/*。area = home（你的文件）| microvm（E2B）| cloud（Sprites）| sandbox（HatchOS VM）。
+"""文件页面的 HTTP 接口：/hub/files/{area}/*。area = home（你的文件）| microvm（E2B）| cloud（Sprites）| hatch_cloud（HatchOS（Sprites））| sandbox（HatchOS VM）。
 
 家目录只找文件服务，不叫醒机器；另外三处在机器上，看一眼也会叫醒它，也没有历史版本。改动都带着页面看到的那一版，对不上回 409，不覆盖。
 """

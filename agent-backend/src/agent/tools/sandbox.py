@@ -62,9 +62,10 @@ def sandbox_exec(command: str, session: str = "main", env: str = "main", timeout
     microvm = E2B（默认）：机器随时会换，~ 整个是持久的：/workspace 就是 ~/workspace，装在 ~ 里的工具、登录文件换了机器都在；
       pip install、npm install -g 默认就装进 ~，用 apt 装到系统里的会随机器没；
     cloud = Sprites 云端机器（hostname 答 hatch-sbx- 开头的名字，就是它）：文件和装过的软件都在它自己的盘上，睡了醒了都在；
+    hatch_cloud = HatchOS（Sprites）：整套 HatchOS 装在另一台 Sprites 里，命令在它里面的沙箱跑，文件在那台机器的盘上；
     main = HatchOS VM：本机的虚拟机，~ 和 E2B 一样整个是持久的。换端用 switch_compute。
     timeout 是最多跑几秒，默认 15，最长 120；估计要跑更久才加大，要用户批准的会写在卡上。
-    session 只对 HatchOS VM 有意义：同一 session 里 cwd、环境变量跨调用保留；另外两端每条命令独立，都不保留。
+    session 只对 HatchOS VM 和 HatchOS（Sprites）有意义：同一 session 里 cwd、环境变量跨调用保留；另外两端每条命令独立，都不保留。
     结果里 [错误输出] 后面的是标准错误，前面的是标准输出；太长会截断，要看全就存成文件分段看。
     env 不用填；只有要在 fork_sandbox 建的独立沙箱里跑时才填 fork-<id>。"""
     env = env or "main"

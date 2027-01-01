@@ -38,7 +38,9 @@ _WHERE = {
     "microvm": "\n\n本任务的命令在 E2B 上跑，从 /workspace 开始，" + _COMMON +
                "整个 ~ 都是持久的，换了机器也在；用 apt 装到系统里的会随机器没。",
     "cloud": "\n\n本任务的命令在 Sprites（云端机器）上跑，从 /workspace 开始，" + _COMMON +
-             "文件和装好的软件都在那台机器自己的盘上。做有风险的改动前先用 create_checkpoint 留个底。"}
+             "文件和装好的软件都在那台机器自己的盘上。做有风险的改动前先用 create_checkpoint 留个底。",
+    "hatch_cloud": "\n\n本任务的命令在 HatchOS（Sprites）里的沙箱跑，从 /workspace 开始，" + _COMMON +
+                   "文件在那台机器自己的盘上。做有风险的改动前先用 create_checkpoint 留个底。"}
 
 
 def _task_message(task: str, persona: str, sandbox_env: str) -> str:

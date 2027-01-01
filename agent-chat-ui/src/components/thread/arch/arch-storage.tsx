@@ -33,6 +33,9 @@ export function CutNote({ cut, up = false }: { cut: Cut; up?: boolean }) {
   );
 }
 
+/** 文件在机器自己的盘上，和机器分不开 */
+export const keepsOwnFiles = (end: string) => end === "cloud" || end === "hatch_cloud";
+
 /** 这一端的文件：在哪 */
 export function WorkRow({ arch, end }: { arch: Arch; end: string }) {
   const { name, state, dot, label, hint } = workFolder(arch, end);
@@ -45,7 +48,7 @@ export function StorageBox({ arch, end }: { arch: Arch; end: string }) {
   const up = end === "sandbox" ? arch.vm.state === "running" : arch.compute?.machine === "running";
   return (
     <PlaceBox id="storage" title="固定存储" note="一直开着，机器断了从这里接着做">
-      {end !== "cloud" && <WorkRow arch={arch} end={end} />}
+      {!keepsOwnFiles(end) && <WorkRow arch={arch} end={end} />}
       {cut?.apart && <CutNote cut={cut} up={up} />}
       <Row id="fs" info="fs" name="你的文件" state={fs.state} dot={FS_STATE[fs.state].dot} label={FS_STATE[fs.state].label} hint={fsHint(fs)} />
       <ProfileCards />

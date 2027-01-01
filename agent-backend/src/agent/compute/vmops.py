@@ -19,7 +19,7 @@ CALLER = "main-agent"
 
 
 def locate(env: str):
-    """env（main、fork-<id>，或算力端 cloud / microvm）→ (provider, 该 provider 认得的 cell 句柄)。句柄不透明，只原样传回去。"""
+    """env（main、fork-<id>，或 providers.CLOUD 里的端名）→ (provider, 该 provider 认得的 cell 句柄)。句柄不透明，只原样传回去。"""
     if not env.startswith("fork-"):
         return providers.machine_of(env)
     with db.connect() as c:
@@ -133,7 +133,7 @@ def restore_home(checkpoint_id: str) -> dict:
 
 
 def fork(handle: str, name: str, from_checkpoint: str, env: str = "main") -> dict:
-    """按事先登记好的句柄把 env 那台机器（main 是 HatchOS VM，cloud / microvm 是那一端的）复制一台。"""
+    """按事先登记好的句柄把 env 那台机器（main 是 HatchOS VM，CLOUD 里的是那一端的）复制一台。"""
     return _call("vm_fork", env, {"name": name, "checkpoint": from_checkpoint},
                  lambda p, c: {"forked": p.fork(c, handle, from_checkpoint)})
 

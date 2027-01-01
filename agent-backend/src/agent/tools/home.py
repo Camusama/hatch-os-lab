@@ -6,10 +6,9 @@ import time
 from langchain_core.tools import tool
 
 from agent.common import runctx
-from agent.files import home_skills
+from agent.files import home_skills, memory
 from agent.tools import spec
 from integrations import fetch
-from integrations.hatchos import memory_client
 from integrations.r2 import home_client
 
 _log = logging.getLogger(__name__)
@@ -94,12 +93,12 @@ def fetch_url(url: str) -> str:
 def search_memory(query: str, among: str = "memory") -> str:
     """按意思在用户记过的东西里找，答出自哪个文件第几行。用户问「我上次说的……」「我记过……吗」，又不知道在哪个文件时用它。
     query 写成一句完整的话最准。among：memory 找记忆、备忘、笔记；tasks 找以前派出去的任务的回报。
-    不会叫醒机器；它说用不了时，用 list_files 和 read_file 直接翻 memory/、notes/。"""
+    它说用不了时，用 list_files 和 read_file 直接翻 memory/、notes/。"""
     if among not in ("memory", "tasks"):
         return "among 只能是 memory 或 tasks。"
     try:
-        found = memory_client.search(query, among=among)
-    except memory_client.Unavailable as exc:
+        found = memory.search(query, among=among)
+    except memory.Unavailable as exc:
         return f"索引这会儿用不了：{exc}。改用 list_files 看 memory/ 和 notes/，再用 read_file 读，不要说没记过。"
     if not found:
         return "没有找到。"

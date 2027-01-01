@@ -10,6 +10,7 @@ import json
 import os
 import pathlib
 import sys
+import tempfile
 import threading
 import urllib.error
 import urllib.request
@@ -202,6 +203,30 @@ check("凭证只开这个目录", (claims["paths"], claims["bucket"], claims["sc
 check("到点作废", claims["exp"] - claims["iat"], 3600)
 check("主密钥不给出去", os.environ["R2_SECRET_ACCESS_KEY"] in json.dumps(given), False)
 check("临时密钥是这么算的", given["secret_access_key"], hashlib.sha256(signed.encode()).hexdigest())
+lent = call("/lend", {})
+lent_claims = jwt.decode(base64.b64decode(lent["session_token"]).decode().removeprefix("jwt/"), os.environ["R2_SECRET_ACCESS_KEY"],
+                         algorithms=["HS256"], audience="acct.r2.example")
+check("借出去的只能读，只开你的文件那一处，12 小时作废", (lent_claims["scope"], lent_claims["paths"]["prefixPaths"], lent_claims["exp"] - lent_claims["iat"]),
+      ("object-read-only", [ROOT], 12 * 3600))
+check("没有口令借不到", call("/lend", {}, token=""), 403)
+
+# ---- 外面那台机器里的只读一份
+import notes  # noqa: E402
+with tempfile.TemporaryDirectory() as folder:
+    at, connected = os.path.join(folder, "credential.json"), []
+    borrowed = notes.Lent(at, connect=lambda key: connected.append(key) or r2)
+    notes.Notes.lent = borrowed
+    desk = object.__new__(notes.Notes)
+    check("还没送来：照实说", no(desk.get, "/all", {}), (503, "no credential yet"))
+    pathlib.Path(at).write_text(json.dumps(lent))
+    names = [f["name"] for f in desk.get("/all", {})[1]["files"]]
+    check("列出来的和文件服务说的一样", names, [f["name"] for f in call("/all")["files"]])
+    check("读得到", desk.get("/file", {"path": "notes/a.txt"})[1]["content"], files.read("notes/a.txt")["content"])
+    check("凭证没换就不重连", len(connected), 1)
+    check("别的一概没有，写更不行", (no(desk.get, "/versions", {}), no(desk.post, "/write", {"path": "a", "content": "x"})), ((404, "unknown route"), (403, "read only")))
+    pathlib.Path(at).write_text(json.dumps({**lent, "expires_at": 1}))
+    os.utime(at, (1, 1))
+    check("过期了：照实说", no(desk.get, "/all", {}), (503, "credential expired"))
 check("没有口令什么都不给", (call("/list?path=", token="x"), call("/write", {"path": "a", "content": ""}, token="")), (403, 403))
 check("你的文件不给挂载凭证", call("/mount", {"ttl_s": 3600}), 404)
 check("经接口留底、列留底", call("/checkpoints", {"name": "手动"})["id"] in [c["id"] for c in call("/checkpoints")["checkpoints"]])

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""三种机器同一套真机检查：E2B、HatchOS VM、Sprites 各在真机器上跑一遍同样的用例。
-    agent-backend/.venv/bin/python tools/machine_check.py            三端同时跑，一两分钟
-    agent-backend/.venv/bin/python tools/machine_check.py microvm    只跑一端：microvm / sandbox / cloud
+"""各端同一套真机检查：E2B、HatchOS VM、Sprites、装在 Sprites 里的 HatchOS 各在真机器上跑一遍同样的用例。
+    agent-backend/.venv/bin/python tools/machine_check.py            各端同时跑，一两分钟
+    agent-backend/.venv/bin/python tools/machine_check.py microvm    只跑一端：microvm / sandbox / cloud / hatch_cloud
 
 用的是各端在用的那台主机器，不另开。只在自己的临时文件夹里写，跑完删掉；会让机器睡一次，
 还会留一版底再退回去（工作文件夹整个回到检查开始那一刻），所以别在有任务跑着的时候用。
@@ -18,7 +18,7 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1] / "agent-backend"
 sys.path.insert(0, str(BACKEND / "src"))
 from integrations.provider import STOPPED  # noqa: E402
 
-ENDS = ("microvm", "sandbox", "cloud")
+ENDS = ("microvm", "sandbox", "cloud", "hatch_cloud")
 
 
 def load_env() -> None:
@@ -196,7 +196,7 @@ def main() -> int:
         return Check(wanted[0]).all()
     runs = [subprocess.Popen([sys.executable, __file__, end]) for end in wanted]
     bad = [end for end, run in zip(wanted, runs, strict=True) if run.wait()]
-    print("不过：" + "、".join(bad) if bad else "三端全过" if len(wanted) == 3 else "全过")
+    print("不过：" + "、".join(bad) if bad else "各端全过" if wanted == list(ENDS) else "全过")
     return bool(bad)
 
 

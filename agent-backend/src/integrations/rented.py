@@ -44,7 +44,7 @@ def _tool(name: str) -> tuple[str, str]:
     return f"/usr/local/bin/{name.replace('_', '-')}-{hashlib.sha256(text.encode()).hexdigest()[:8]}", text
 
 
-_RUN, _FILES = _tool("hatch_run"), _tool("hatch_files")
+_RUN, FILES_TOOL = _tool("hatch_run"), _tool("hatch_files")
 
 
 class NotStarted(RuntimeError):
@@ -65,9 +65,10 @@ class RentedVM(VMProvider):
     USER = ""             # 机器里跑命令的账号
     renewable = False     # 能不能换一台新机器、文件还在。能的要有 renew(cell)
     FILES_WHERE = ""      # 文件存在哪，给人看的一句
+    TOOLS = (_RUN, FILES_TOOL)   # 要放进机器的小程序
 
     def __init__(self):
-        self._has_tools: set[str] = set()   # 已经放好那两个小程序的机器
+        self._has_tools: set[str] = set()   # 已经放好小程序的机器
         self._replaced = False              # 上次那台在外面没了，现在这台是新建的，还没说过
 
     def _forget(self, box) -> None:
@@ -103,11 +104,11 @@ class RentedVM(VMProvider):
         return {**r, "replaced": True} if replaced else r
 
     def _ready_box(self, cell: str, timeout: int):
-        """醒着、家目录在、两个小程序也在的那台。"""
+        """醒着、家目录在、小程序也在的那台。"""
         box = self._open(cell, timeout)
         self._make_ready(box)
         if self._id(box) not in self._has_tools:
-            for path, text in (_RUN, _FILES):
+            for path, text in self.TOOLS:
                 if "no" in self._root(box, f"[ -x {path} ] || echo no"):
                     self._put(box, path, text)
                     self._root(box, f"chmod 755 {path}")
@@ -172,7 +173,7 @@ class RentedVM(VMProvider):
             self._put(box, letter, given)
             self._root(box, f"chown {self.USER} {letter}")
             given = "@" + letter
-        self._ask(box, [_FILES[0], given], 60, said.append)
+        self._ask(box, [FILES_TOOL[0], given], 60, said.append)
         unsaved = self._unsaved(box) if asked["op"] in CHANGES else ""
         if unsaved:
             _log.warning("%s 的文件改好了，%s", self.name, unsaved)

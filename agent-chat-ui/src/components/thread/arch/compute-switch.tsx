@@ -9,14 +9,15 @@ export type Compute = {
   /** 当前对话选的端；不是能切的对话时为 null */
   current: string | null;
   options: { id: string; label: string; ready: boolean; reason: string }[];
-  recent: { cloud: RecentActions; microvm: RecentActions };
-  /** E2B 或 Sprites 那台机器的实况，只有这条对话在用它时才有 */
+  recent: { cloud: RecentActions; microvm: RecentActions; hatch_cloud: RecentActions };
+  /** 外面那台机器的实况，只有这条对话在用它时才有 */
   machine?: "running" | "sleeping" | "waking" | "going_to_sleep" | "absent" | "unknown" | null;
 };
 
 const HINT: Record<string, string> = {
   microvm: "机器随用随换；整个家目录 ~ 存在 R2，装在 ~ 里的工具和登录，换了机器也在",
   cloud: "Sprites 的一台云端机器；文件和装好的软件都在它自己的盘上",
+  hatch_cloud: "整套 HatchOS 装在一台 Sprites 里，用来复现 Muse；命令先过里面的审批再进沙箱，记忆索引也在里面",
   sandbox: "这台 Mac 上的一整台虚拟机，用来探索怎么复现 Muse，平时不用选",
 };
 /** 选不了的原因压成按钮上的几个字，全文在悬停提示里 */
@@ -58,8 +59,8 @@ export function ComputeSwitch({ threadId, compute, stale, onSwitched }: {
   return (
     <div data-testid="compute-switch" data-current={current ?? ""} className="space-y-1">
       <div className="text-[13px] leading-5 font-medium">这条对话的命令在哪跑</div>
-      <div role="radiogroup" aria-label="命令在哪跑" className="border-ink/20 grid grid-cols-3 overflow-hidden rounded-md border">
-        {compute.options.map((o, i) => (
+      <div role="radiogroup" aria-label="命令在哪跑" className="border-ink/20 bg-ink/20 grid grid-cols-2 gap-px overflow-hidden rounded-md border">
+        {compute.options.map((o) => (
           <button
             key={o.id}
             type="button"
@@ -70,9 +71,8 @@ export function ComputeSwitch({ threadId, compute, stale, onSwitched }: {
             title={o.reason || HINT[o.id]}
             onClick={() => void choose(o.id)}
             className={cn(
-              "border-ink/20 min-h-8 px-1.5 py-1 text-xs -outline-offset-2",
-              i > 0 && "border-l",
-              o.id === current ? "bg-ink text-app" : "enabled:hover:bg-ink/[0.05] disabled:opacity-50",
+              "min-h-8 px-1.5 py-1 text-xs -outline-offset-2",
+              o.id === current ? "bg-ink text-app" : "bg-panel enabled:hover:text-ink-secondary disabled:text-ink-tertiary",
             )}
           >
             {o.label}

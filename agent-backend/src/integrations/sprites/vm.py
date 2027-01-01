@@ -262,7 +262,7 @@ class SpritesVM(RentedVM):
         return [{"id": c["id"], "name": c.get("comment") or "", "created_at": c.get("create_time") or c.get("created_at")} for c in rows]
 
     def restore(self, cell: str, checkpoint_id: str) -> dict:
-        name, checkpoint_id = self.resolve(cell), self.parse_checkpoint(checkpoint_id)
+        name, checkpoint_id = self.resolve(cell), super().parse_checkpoint(checkpoint_id)
         err = None if self.is_up(cell) else self.start(cell)   # 平台不给睡着的机器恢复
         if err:
             raise RuntimeError(err)

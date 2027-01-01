@@ -315,7 +315,7 @@ ROUTES = [
     Route("/hub/arch/machine/wake", wake_machine, methods=["POST"]),
     Route("/hub/arch/machine/sleep", sleep_machine, methods=["POST"]),
     Route("/hub/arch/machine/renew", renew_machine, methods=["POST"]),
-    # 外部服务上的机器，compute = cloud | microvm
+    # 外部服务上的机器，compute = cloud | microvm | hatch_cloud
     Route("/hub/arch/ends/{compute}/sleep", sleep_cloud, methods=["POST"]),
     # 换一台新的，接上同一个 ~
     Route("/hub/arch/ends/{compute}/renew", renew_cloud, methods=["POST"]),

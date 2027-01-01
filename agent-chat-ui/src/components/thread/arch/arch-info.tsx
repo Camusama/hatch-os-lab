@@ -27,7 +27,7 @@ const THIRD_PARTY: Part = {
   ],
 };
 
-type WorkId = "work-sandbox" | "work-microvm" | "work-cloud";
+type WorkId = "work-sandbox" | "work-microvm" | "work-cloud" | "work-hatch_cloud";
 export type InfoId = "vm" | "fs" | WorkId;
 
 const isWork = (id: InfoId): id is WorkId => id.startsWith("work-");

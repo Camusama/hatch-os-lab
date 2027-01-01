@@ -85,9 +85,10 @@ check("几份日志按时间合并并标来源", system_view.merge_logs(
 
 # ---- 三端的接口一样全（E2B 不能复制）；句柄各认各的
 ABSTRACT = {n for n, f in vars(V.VMProvider).items() if callable(f) and "NotImplementedError" in (f.__code__.co_names if hasattr(f, "__code__") else ())}
-for cls in (V.HatchOSVM, V.SpritesVM, V.E2BVM):
+NOT_THERE = {V.E2BVM: {"fork", "fork_handle", "destroy_fork", "search_memory"}, V.HatchOSVM: {"search_memory"}, V.SpritesVM: {"search_memory"}}
+for cls in (V.HatchOSVM, V.SpritesVM, V.E2BVM, V.HatchOSInSprites):
     check(f"{cls.name}：接口方法都实现了", sorted(n for n in ABSTRACT if getattr(cls, n) is getattr(V.VMProvider, n)),
-          sorted({"fork", "fork_handle", "destroy_fork"} if cls is V.E2BVM else ()))
+          sorted(NOT_THERE.get(cls, ())))
 local = V.HatchOSVM()
 sprite = V.SpritesVM()
 h1, h2 = local.fork_handle("fork-12345678"), sprite.fork_handle("fork-12345678")

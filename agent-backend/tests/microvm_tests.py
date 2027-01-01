@@ -368,7 +368,7 @@ check("当初派到的那一端已经去掉：说清楚，不落到别处", "已
 now["at"] = "microvm"
 check("不能复制一台，先说清楚，不让用户白批", "不能复制" in (forks.precheck("", "microvm") or ""))
 check("派出去的任务知道自己在哪", "E2B" in subagents._task_message("t", "", "microvm"))
-check("三端的名字", list(computes.LABEL.values()), ["E2B", "Sprites", "HatchOS VM"])
+check("各端的名字", list(computes.LABEL.values()), ["E2B", "Sprites", "HatchOS（Sprites）", "HatchOS VM"])
 
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

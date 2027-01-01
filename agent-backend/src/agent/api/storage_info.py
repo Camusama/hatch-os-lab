@@ -73,10 +73,26 @@ def _on_its_own_disk() -> dict:
         "paths": [{"label": "机器里的位置", "value": "/workspace，就是 ~/workspace"}]}
 
 
+def _hatchos_outside() -> dict:
+    return {"parts": [
+        {"title": "存在哪", "lines": [
+            "在装着整套 HatchOS 的那台 Sprites 机器自己的盘上，挂成里面那间沙箱的 ~。平台保证这块盘持久：睡了、醒了、整台冷启动，都在。",
+            "保险柜、数据库、记忆索引也在这块盘上，各在各的容器里，沙箱看不到。"]},
+        {"title": "你的笔记怎么办", "lines": [
+            "笔记还在 R2，只有一份。这台机器要给它们建索引，所以拿了一份只能读、只看得到笔记那个文件夹、12 小时就作废的临时凭证。",
+            "凭证只有读笔记的那一间看得到。沙箱里的命令看不到凭证，也连不上那一间；R2 的主密钥不进这台机器。"]},
+        {"title": "怎么看、怎么退回", "lines": [_LOOK, _BACK + "留底是整台机器一起，连保险柜和数据库也退回去。"]},
+        _when_cut("Sprites 把同一台机器叫醒，里面各间自己起来，通常几秒，文件原样还在。", "机器被整个删掉的话，文件就没了，助手会照实说。"),
+        {"title": "做不到的", "lines": ["不能复制一台。", "机器没开着时看不了文件。"]}],
+        "paths": [{"label": "沙箱里的位置", "value": "/workspace，就是 ~/workspace"},
+                  {"label": "那台机器上的位置", "value": "/mnt/hatch-home/live/home"}]}
+
+
 _FOLDERS = {
     "sandbox": _hatchos,
     "microvm": _microvm,
-    "cloud": _on_its_own_disk}
+    "cloud": _on_its_own_disk,
+    "hatch_cloud": _hatchos_outside}
 
 
 def _folder(end: str) -> dict:

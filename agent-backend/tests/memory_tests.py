@@ -97,7 +97,7 @@ def fake_search(query, limit=5, among="memory", timeout=0):
             {"path": "notes/shoe.md", "lines": [1, 1], "text": "42 码", "score": 0.84}]
 
 
-recall.memory_client.search = fake_search
+recall.memory.search = fake_search
 turn = [HumanMessage("我的车停哪了", id="1")]
 said = recall.note(turn)
 check("只带很像的，人设不重复带，写明出处", ("notes/car.md 第 3–3 行" in said, "42 码" in said, "人设" in said), (True, False, False))
@@ -111,7 +111,7 @@ def broken(*_a, **_k):
     raise memory_client.Unavailable("整台 VM 睡着")
 
 
-recall.memory_client.search = broken
+recall.memory.search = broken
 check("索引用不了，不拦着说话", recall.note([HumanMessage("我的护照什么时候到期", id="2")]), "")
 check("工具用不了时，指回直接翻文件", "read_file" in home.search_memory.func("护照"))
 
@@ -124,6 +124,40 @@ try:
     check("VM 睡着就不去问", False)
 except memory_client.Unavailable:
     check("VM 睡着就不去问", True)
+
+# ---- 选了云上那套 HatchOS：用它自己的索引，睡着就叫醒
+from agent.files import memory
+importlib.reload(memory)
+woken, trouble = [], [None]
+
+
+class Outside:
+    own_index = True
+    search_memory = staticmethod(lambda *asked: [{"path": "notes/car.md", "asked": asked}])
+
+
+memory.providers.cloud = lambda end: Outside if end == "hatch_cloud" else types.SimpleNamespace(own_index=False)
+memory.cells.wake_cloud = lambda end: woken.append(end) or trouble[0]
+memory.memory_client.search = lambda query, **_: ["本机的"]
+memory.computes.current = lambda: "hatch_cloud"
+check("用那台机器里的，先叫醒", (memory.search("车", 3, "memory", 2)[0]["asked"], woken), (("车", 3, "memory", 2), ["hatch_cloud"]))
+trouble[0] = "没有叫醒"
+try:
+    memory.search("车")
+    check("叫不醒：说用不了", False)
+except memory.Unavailable as exc:
+    check("叫不醒：说用不了", str(exc), "没有叫醒")
+for end in ("microvm", "sandbox"):
+    memory.computes.current = lambda end=end: end
+    check(f"{end}：用 HatchOS VM 里的，谁也不叫醒", (memory.search("车"), len(woken)), (["本机的"], 2))
+
+
+def unknown():
+    raise RuntimeError("库连不上")
+
+
+memory.computes.current = unknown
+check("查不到在哪一端：按 HatchOS VM 的找，不叫醒别人", (memory.search("车"), len(woken)), (["本机的"], 2))
 
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

@@ -73,6 +73,10 @@ class Area:
         at = self.call("/where", timeout=5)
         return f"{at['bucket']} / {at['prefix']}"
 
+    def lend(self) -> dict:
+        """借给外面那台机器读的一份临时凭证：只能读你的文件，expires_at 之后作废。"""
+        return self.call("/lend", {}, timeout=10)
+
     # ---- 增删改查 ----
     def list_dir(self, path: str = "") -> dict:
         return self._at("list", path)

@@ -95,6 +95,12 @@ class VMProvider:
     def restore(self, cell: str, checkpoint_id: str) -> dict:
         raise NotImplementedError
 
+    # -- 记忆索引：自己带着一份的才有，别的端用 HatchOS VM 里的（agent/files/memory.py）--
+    own_index = False
+
+    def search_memory(self, query: str, limit: int, among: str, timeout: float) -> list[dict]:
+        raise NotImplementedError
+
     # -- 复制一台。先要句柄再复制，Agent 才能先登记、后动机器 --
     _CHECKPOINT = re.compile(r"[0-9]{13}-[0-9a-f]{6}")   # new_save_id 给的编号
 

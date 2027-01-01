@@ -1,4 +1,4 @@
-# 算力可切换：E2B / HatchOS VM / Sprites（2026-12-29，12-31 起三个）
+# 算力可切换：E2B / Sprites / HatchOS（Sprites）/ HatchOS VM（2026-12-29，2027-01-01 起四个）
 
 同一条对话，状态不动，命令在哪跑可以换。「本地电脑」那一端 2026-12-31 按主人的意思去掉了，做法在 git 历史里（`5bb4738`）。
 
@@ -7,6 +7,7 @@
 | E2B | `microvm` | 外部服务 E2B 上用完就停的微型虚拟机（[microvm-sandbox.md](microvm-sandbox.md)） | 整个 `~` 在 R2，换了机器接着用 |
 | HatchOS VM | `sandbox` | 这台 Mac 上的完整 Linux。探索怎么复现 Muse 用，平时不用选。下文写的「沙箱」都指它 | 整个 `~` 在 R2，换了机器接着用 |
 | Sprites | `cloud` | Fly.io 的完整 Linux。下文写的「云端」都指它 | 文件和软件都在它自己的盘上 |
+| HatchOS（Sprites） | `hatch_cloud` | 整套 HatchOS 装在一台 Sprites 里，复现 Muse 的主线（[muse-in-hatchos.md](muse-in-hatchos.md) 第六节）。命令先过里面的审批再进里面的沙箱 | 都在那台机器自己的盘上 |
 
 ## 一、对标来源
 
@@ -34,8 +35,9 @@ Atlas Han（MiniMax）2026-12-29 的帖子 <https://x.com/atlashan01/status/2137
 - **按对话选**，存在 `thread_compute`，没有行就是 E2B。面板上点，或让主对话用 `switch_compute` 切。正在回复、停在审批卡上时，面板不许切。没有全局的那份：切这一条，别的对话不变；新对话从 E2B 开始，不沿用别处的选择。
 - **面板上的最近命令也按对话**：只列这条对话和它派出去的任务跑过的，别的对话在跑什么不会混进来。VM 睡没睡、文件层连没连是大家共用的实况，不分对话。
 - **派出去的任务在登记时定死**（`provenance.compute`），主对话之后再切不影响它。任务自己不能切。
-- **互相独立，不同步。** 三端都从 `/workspace` 开始，各是各的家目录。切换不搬文件，提示词也不许助手替用户搬或凭聊天内容重建。
-- **脚本型技能、存档、复制**：沙箱和云端各在自己那台机器上做；E2B 能跑脚本型技能、能存档，不能复制；复制出来的机器跟着原来那一端，换端之后用不了。云端的这些动作单独审批，沙箱里批过的不算数。
+- **互相独立，不同步。** 各端都从 `/workspace` 开始，各是各的家目录。切换不搬文件，提示词也不许助手替用户搬或凭聊天内容重建。
+- **脚本型技能、存档、复制**：沙箱和云端各在自己那台机器上做；E2B 能跑脚本型技能、能存档，不能复制；复制出来的机器跟着原来那一端，换端之后用不了。云端的这些动作单独审批，沙箱里批过的不算数。HatchOS（Sprites）能存档、能退回，不能复制。
+- **找记忆**：选了 HatchOS（Sprites）就叫醒那台，用它里面的索引；选别的端用 HatchOS VM 的索引，它睡着就不叫醒，改为直接翻文件。
 - **没配好的端**不能选；已经选了又失效，就报错，不换到别的端。
 - **家目录不属于任何一端**，在哪一端都由后台直接读写。
 
@@ -48,4 +50,4 @@ Atlas Han（MiniMax）2026-12-29 的帖子 <https://x.com/atlashan01/status/2137
 ## 五、测试
 
 `agent-backend/tests/compute_tests.py`、`cloud_tests.py`、`microvm_tests.py`（离线）、`db_tests.py` 的「算力端」一段（真库）；界面上是电池 B23、B25、B28。
-三种机器同一套真机检查：`agent-backend/.venv/bin/python tools/machine_check.py`，约一分钟。改了任何一家的实现都要跑；会让机器睡一次、留底再退回，别在有任务跑着时用。
+四个端同一套真机检查：`agent-backend/.venv/bin/python tools/machine_check.py`，约一分钟。改了任何一家的实现都要跑；会让机器睡一次、留底再退回，别在有任务跑着时用。

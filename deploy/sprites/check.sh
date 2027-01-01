@@ -36,6 +36,8 @@ no "沙箱不能绕过出口门直连" "$(reach 1.1.1.1 443)"
 no "沙箱连不上保险柜" "$(reach "$(ip_of hatch-authd)" 8001)"
 no "沙箱连不上数据库" "$(reach "$(ip_of hatch-postgres)" 5432)"
 no "沙箱连不上记忆索引" "$(reach "$(ip_of hatch-memory)" 8010)"
+no "沙箱连不上读笔记的那间" "$(reach "$(ip_of hatch-notes)" 18083)"
+no "沙箱看不到读笔记的凭证" "ls /opt/hatch-notes /lent"
 no "沙箱连不上这台机器自己的接口" "$(reach 198.18.0.128 17081)"
 no "沙箱看不到 Docker" "test -S /var/run/docker.sock"
 [ $bad = 0 ] || { echo "$bad 项不过"; exit 1; }

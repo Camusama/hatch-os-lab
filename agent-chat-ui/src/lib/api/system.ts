@@ -118,8 +118,8 @@ export const loadQuietSkills = async () =>
 export const switchMachine = (to: "wake" | "sleep" | "renew") =>
   api(`hub/arch/machine/${to}`, { method: "POST", timeoutMs: 600000 });
 export const sleepVm = () => api("hub/arch/vm/sleep", { method: "POST" });
-/** 外部服务上的两端：Sprites 和 E2B */
-export type CloudEnd = "cloud" | "microvm";
+/** 外部服务上的几端：Sprites、E2B、装在 Sprites 里的整套 HatchOS */
+export type CloudEnd = "cloud" | "microvm" | "hatch_cloud";
 /** 让那一端的机器现在就睡，要几秒 */
 /** 换一台新机器，接上同一个 ~。只有 E2B 能换 */
 export const renewCloud = (end: CloudEnd, tid: string | null) =>

@@ -5,15 +5,16 @@ import re
 from agent.policy import approval
 
 SCOPES = {"once": "只这一次", "thread": "本对话内", "always": "以后都允许"}
+OUTSIDE = ("cloud", "microvm", "hatch_cloud")   # 和 compute/providers.py 的 CLOUD 一致，测试守着
 _ENV = re.compile(r"\[env=([^\]\s]+)(?: timeout=(\d+))?\]")
 _ON_VM = re.compile(r"(?:fork_sandbox|drop_fork|sandbox) ")   # 复制电脑、沙箱的存档：内容里没有 env，但动的就是沙箱
 
 
 def place_of(content: str) -> str | None:
-    """这个动作在哪一端跑：sandbox / cloud / microvm；和在哪跑无关的（写你的文件、对外发消息）是 None。"""
+    """这个动作在哪一端跑：sandbox，或 OUTSIDE 里的；和在哪跑无关的（写你的文件、对外发消息）是 None。"""
     env = _ENV.match(content)
     if env:
-        return env[1] if env[1] in ("cloud", "microvm") else "sandbox"
+        return env[1] if env[1] in OUTSIDE else "sandbox"
     return "sandbox" if _ON_VM.match(content) else None
 
 

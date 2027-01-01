@@ -18,6 +18,8 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:deploy/sprites/compo
 T
 tools/gen_secrets.sh
 has POSTGRES_PASSWORD || { pw=$(openssl rand -hex 24); printf 'POSTGRES_PASSWORD=%s\nLAB_PG_DSN=postgresql://hatch:%s@postgres:5432/hatch\n' "$pw" "$pw" >>.env; }
+has FILES_URL_INSIDE || echo FILES_URL_INSIDE=http://notes:18083 >>.env
+mkdir -p /opt/hatch-notes   # 只读你的文件的临时凭证放这里，由后台送来
 umask 022
 
 say "构建"; docker compose build -q

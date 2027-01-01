@@ -1,10 +1,10 @@
-# 三种机器对齐同一套接口
+# 几种机器对齐同一套接口
 
 抽象停在公共服务的接口上（主人 2026-12-31 定）：沙箱用 E2B、Sprites，存储用 R2 加 JuiceFS。我们不模拟文件系统，只把几家的接口对齐。
 
 ## 接口
 
-约定写在 `integrations/provider.py`，三家都照它实现。E2B 和 Sprites 共用 `integrations/rented.py`（跑命令、技能、断了怎么说），每家只写怎么连、怎么跑一条、怎么放一个文件。
+约定写在 `integrations/provider.py`，每家都照它实现。E2B 和 Sprites 共用 `integrations/rented.py`（跑命令、技能、断了怎么说），每家只写怎么连、怎么跑一条、怎么放一个文件。
 
 | | E2B | Sprites | HatchOS VM |
 |---|---|---|---|
@@ -21,9 +21,17 @@
 - 文件和装过的软件都在它自己的盘上，平台保证睡了醒了都在。机器被整个删掉，文件就没了。
 - 命令的账号能用 sudo，所以不往里放任何 R2 凭证。
 
+## 装着整套 HatchOS 的那台
+
+代码在 `integrations/sprites/hatchos.py`。机器是 Sprites，里面的做法是 HatchOS：命令交给机器里的小程序 `services/runner/hatch_ask.py`，由它转给入口，过审批，再进沙箱；发出去之后怎么接着听，和 HatchOS VM 用同一份 `integrations/hatchos/listening.py`。
+
+- 后台只用它，不建、不删、不复制这台机器。
+- 只有能断定「没跑起来」的命令才会重发；说不准的只接着听。
+- 留底、退回是整台一起，连保险柜和数据库。
+
 ## 真机检查
 
-三种机器同一套用例，同时跑，一两分钟：
+各端同一套用例，同时跑，一两分钟：
 
 ```bash
 agent-backend/.venv/bin/python tools/machine_check.py

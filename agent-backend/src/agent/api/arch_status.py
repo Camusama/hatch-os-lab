@@ -16,7 +16,7 @@ from integrations.r2 import home_client
 
 _log = logging.getLogger(__name__)
 RECENT_MAX = 3
-PLACES = ("vm", "cloud", "microvm", "fs")   # 动作记在哪一处
+PLACES = ("vm", *providers.CLOUD, "fs")   # 动作记在哪一处
 _pool = concurrent.futures.ThreadPoolExecutor(12, "arch")
 
 
@@ -67,7 +67,7 @@ def _activity(tid: str) -> dict:
 
 
 def _records() -> dict[str, tuple]:
-    """HatchOS VM 和外部服务那两端的登记一次读齐：面板每秒都来问，少开一次库连接就少漏看一次短暂的切换。
+    """HatchOS VM 和外部服务那几端的登记一次读齐：面板每秒都来问，少开一次库连接就少漏看一次短暂的切换。
     每行是 (登记的状态, 正在切换, 切换了几秒, 登记改过几秒了, 最近活动, 改动时间)。"""
     with db.connect() as c:
         rows = c.execute("select cell, state, transition, extract(epoch from now() - transition_at)::float8, "

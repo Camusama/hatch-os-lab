@@ -16,12 +16,15 @@ LINK = ".rclonelink"
 FOLDER = {"ContentType": "application/x-directory"}
 
 
-def bucket_client():
+def bucket_client(lent: dict | None = None):
+    """lent：借来的临时凭证（r2api.py 的 /lend）；不给就用环境变量里的主密钥。"""
     import boto3   # 只有这个服务要用
     from botocore.config import Config
+    key = lent or {"endpoint": os.environ["R2_ENDPOINT"], "access_key_id": os.environ["R2_ACCESS_KEY_ID"],
+                   "secret_access_key": os.environ["R2_SECRET_ACCESS_KEY"]}
     return boto3.client(
-        "s3", endpoint_url=os.environ["R2_ENDPOINT"], region_name="auto",
-        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"], aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+        "s3", endpoint_url=key["endpoint"], region_name="auto", aws_access_key_id=key["access_key_id"],
+        aws_secret_access_key=key["secret_access_key"], aws_session_token=key.get("session_token"),
         config=Config(max_pool_connections=32, connect_timeout=5, read_timeout=30, retries={"max_attempts": 4, "mode": "standard"},
                       request_checksum_calculation="when_required", response_checksum_validation="when_required"))
 

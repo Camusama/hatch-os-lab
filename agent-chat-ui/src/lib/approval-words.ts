@@ -12,6 +12,7 @@ export function approvalContent(action: unknown, content: unknown): string {
     if (m[1] === "host") return `（直接在你的 Mac 上跑）${body}`;
     if (m[1] === "microvm") return `（在 E2B 里）${body}`;
     if (m[1] === "cloud") return `（在 Sprites 上）${body}`;
+    if (m[1] === "hatch_cloud") return `（在 HatchOS（Sprites）里）${body}`;
     return m[1] === "main" ? body : `（在复制出来的那台上，编号 ${m[1]}）${body}`;
   }
   return s;
@@ -27,6 +28,7 @@ const PLACE_LABEL: Record<string, string> = {
   sandbox: "HatchOS VM（它那边的电脑）",
   host: "本地电脑（直接在你的 Mac 上）",
   cloud: "Sprites",
+  hatch_cloud: "HatchOS（Sprites）",
 };
 /** 审批卡、批准清单上的「在哪跑」；空 = 写你的文件、发消息这类，不是在哪台电脑上跑命令 */
 export const placeLabel = (place?: string | null) =>

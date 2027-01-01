@@ -92,7 +92,7 @@ class Cloud(http.server.BaseHTTPRequestHandler):
         if name not in boxes:
             return self.reply(404, {"error": {"code": "not_found", "message": "no", "details": {}, "request_id": None}})
         box = boxes[name]
-        moved = {rented._RUN[0]: f"{TMP}/bin/hatch-run", "/@w": str(box["dir"]), "/workspace": str(box["dir"]), "/tmp/hatch-": f"{TMP}/draft-", rented._FILES[0]: f"{TMP}/bin/hatch-files"}   # 别真碰这台电脑的这些地方
+        moved = {rented._RUN[0]: f"{TMP}/bin/hatch-run", "/@w": str(box["dir"]), "/workspace": str(box["dir"]), "/tmp/hatch-": f"{TMP}/draft-", rented.FILES_TOOL[0]: f"{TMP}/bin/hatch-files"}   # 别真碰这台电脑的这些地方
         real = lambda text: functools.reduce(lambda t, d: t.replace(d, moved[d]), moved, text)  # noqa: E731
         if self.command == "DELETE":
             del boxes[name]

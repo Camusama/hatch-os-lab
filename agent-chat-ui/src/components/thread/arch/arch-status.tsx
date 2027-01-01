@@ -3,7 +3,7 @@
 import { type CloudEnd, loadArch, renewCloud, sleepCloud, sleepVm, switchMachine } from "@/lib/api/system";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlaceBox, RecentList, Row, RowButton } from "./arch-row";
-import { CutNote, StorageBox, WorkRow } from "./arch-storage";
+import { CutNote, keepsOwnFiles, StorageBox, WorkRow } from "./arch-storage";
 import { type Arch, CLOUD_STATE, type CloudState, MACHINE_STATE, MICROVM_HINT, machineHint, VM_STATE, vmHint } from "./arch-words";
 import { ComputeSwitch, type RecentActions } from "./compute-switch";
 
@@ -18,6 +18,8 @@ function recentOf(arch: Arch | null): { id: string; title: string; items?: Recen
       return { id: "microvm", title: "这条对话在 E2B 里最近的命令", items: arch.compute.recent.microvm };
     case "cloud":
       return { id: "cloud", title: "这条对话在 Sprites 上最近的命令", items: arch.compute.recent.cloud };
+    case "hatch_cloud":
+      return { id: "hatch_cloud", title: "这条对话在 HatchOS（Sprites）里最近的命令", items: arch.compute.recent.hatch_cloud };
     default:
       return { id: "vm", title: "这条对话在 HatchOS VM 里最近的命令", items: arch?.vm?.recent };
   }
@@ -140,9 +142,10 @@ function CloudRow({ end, machine, busy, onSleep, onRenew }: {
   onRenew: () => void;
 }) {
   const { dot, label, hint } = CLOUD_STATE[machine];
+  const name = { microvm: "E2B", cloud: "Sprites", hatch_cloud: "整台机器" }[end];
   const own = end === "microvm" ? MICROVM_HINT[machine] : undefined;
   return (
-    <Row id={end} name={end === "microvm" ? "E2B" : "Sprites"} state={machine} dot={dot} label={label} hint={own ?? hint}>
+    <Row id={end} name={name} state={machine} dot={dot} label={label} hint={own ?? hint}>
       {end === "microvm" && (
         <RowButton id="microvm-renew" disabled={busy || (machine !== "running" && machine !== "sleeping")} onClick={onRenew} title="删掉这台，开一台全新的，接上同一个 ~，约 10 秒；文件和装在 ~ 里的工具都在，开着的程序会停">
           换一台
@@ -159,7 +162,9 @@ const BOX: Record<string, { title: string; note: string }> = {
   sandbox: { title: "计算 · HatchOS VM", note: "探索用，没活干就休眠" },
   microvm: { title: "计算 · E2B", note: "跑命令的，随用随换" },
   cloud: { title: "计算 · Sprites", note: "跑命令的，闲了就停" },
+  hatch_cloud: { title: "计算 · HatchOS（Sprites）", note: "复现 Muse 的那台" },
 };
+const isOutside = (end: string): end is CloudEnd => end !== "sandbox";
 /** 断开的记录写的是命令跑在哪；主机器和复制出来的都算 HatchOS VM 这一端 */
 const endOf = (env: string) => (env in BOX ? env : "sandbox");
 
@@ -178,7 +183,7 @@ function EndBoxes({ threadId, arch, busy, act, follow }: {
   return (
     <>
       <PlaceBox id="compute" {...BOX[end]}>
-        {(end === "cloud" || end === "microvm") && (
+        {isOutside(end) && (
           <CloudRow
             end={end}
             machine={compute?.machine ?? "checking"}
@@ -187,7 +192,7 @@ function EndBoxes({ threadId, arch, busy, act, follow }: {
             onRenew={() => act(() => follow(() => renewCloud(end, threadId)))}
           />
         )}
-        {end === "cloud" && <WorkRow arch={arch} end={end} />}
+        {keepsOwnFiles(end) && <WorkRow arch={arch} end={end} />}
         {end === "sandbox" && <HatchMachine arch={arch} busy={busy} act={act} follow={follow} />}
         {cut && !cut.apart && <CutNote cut={cut} />}
         <RecentList id={recent.id} title={recent.title} items={recent.items} empty="还没有记录" />
