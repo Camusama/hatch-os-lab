@@ -13,7 +13,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from agent.common import db, lg_store
-from agent.compute import machine
+from agent.compute import hatch, machine
 from integrations import lg_client
 from integrations.hatchos import containers, controlplane_client, docker_cli, edge_client
 
@@ -102,9 +102,26 @@ def _threads(checkpoints: dict | None, found: list[dict] | None) -> list[dict] |
              "status": live.get(t["id"], {}).get("status")} for t in checkpoints["threads"]]
 
 
+def _mail(inbox: list[dict] | None, bob: list[dict] | None, alice: list[dict] | None) -> dict:
+    inbox = inbox or []
+    return {"inbox": {"total": len(inbox), "byFrom": dict(Counter(m.get("from") or "bob" for m in inbox)), "latest": inbox[-3:]},
+            "received": {"bob": bob or [], "alice": alice or []}}
+
+
+def outside_mail(compute: str) -> tuple[dict, int]:
+    """装在别处那套 HatchOS 里的信箱。主人点进去看才来问，会叫醒那台机器。"""
+    try:
+        inbox, bob, alice = hatch.look(compute, "/inbox", "/received-bob", "/received-alice")
+    except LookupError as exc:
+        return {"error": str(exc)}, 404
+    except RuntimeError as exc:
+        return {"error": str(exc)}, 502
+    return _mail(inbox["inbox"], bob["received"], alice["received"]), 200
+
+
 def snapshot() -> dict:
     s = _read_all_sources()
-    inbox, checkpoints = s["inbox"] or [], s["checkpoints"]
+    checkpoints = s["checkpoints"]
     return {
         "machine": s["machine"],
         "health": {"backend": True, "edge": bool(s["edge"]), "controlPlane": s["connections"] is not None,
@@ -113,8 +130,7 @@ def snapshot() -> dict:
         "sandboxDetail": {k: s[k] for k in ("journal", "sessions", "processes")},
         "policy": s["policy"],
         "auditTail": (s["audit"] or [])[-15:][::-1],
-        "inbox": {"total": len(inbox), "byFrom": dict(Counter(m.get("from") or "bob" for m in inbox))},
-        "received": {"bob": s["bob"] or [], "alice": s["alice"] or []},
+        **_mail(s["inbox"], s["bob"], s["alice"]),
         "connections": s["connections"],
         "containers": s["containers"],
         "volumes": s["volumes"],

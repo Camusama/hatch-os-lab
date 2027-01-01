@@ -47,7 +47,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from integrations.hatchos import edge_client
 from agent.common import db, runctx
-from agent.compute import cells, computes, forks
+from agent.compute import cells, computes, forks, hatch
 from agent.policy import deny_ledger as L
 from agent.policy import decisions as D  # noqa: E402
 from agent.policy import gate  # noqa: E402
@@ -130,14 +130,14 @@ check("参数不对、没建成 → 失败", rows["status"] == "failed", rows)
 
 cells.ensure_awake = lambda cell: None
 cells.touch = lambda cell: None
-edge_client.request = lambda path, *a, **k: {"bob_reply": "错误处理要写在最外层。"}
+hatch.ask = lambda path, *a, **k: {"bob_reply": "错误处理要写在最外层。"}
 P.ask_peer.invoke({"question": "q"})
 check("回答里碰巧有「错误」二字，仍是完成", rows["status"] == "done", rows)
-edge_client.request = lambda path, *a, **k: {"error": "down"}
+hatch.ask = lambda path, *a, **k: {"error": "down"}
 P.ask_peer.invoke({"question": "q"})
 check("问不通 → 失败", rows["status"] == "failed", rows)
 send = {"error": "down"}
-edge_client.request = lambda path, *a, **k: ({"decision": "approved", "hash": "h" * 64} if "propose" in path else send)
+hatch.ask = lambda path, *a, **k: ({"decision": "approved", "hash": "h" * 64} if "propose" in path else send)
 P.message_peer.invoke({"content": "hi"})
 check("审查过了但没送达 → 失败", rows["status"] == "failed" and "没有送达" in rows["result"], rows)
 send = {"delivered": False, "queued": True, "message_id": "m1"}

@@ -132,14 +132,14 @@ woken, trouble = [], [None]
 
 
 class Outside:
-    own_index = True
+    whole_hatchos = True
     search_memory = staticmethod(lambda *asked: [{"path": "notes/car.md", "asked": asked}])
 
 
-memory.providers.cloud = lambda end: Outside if end == "hatch_cloud" else types.SimpleNamespace(own_index=False)
+memory.providers.cloud = lambda end: Outside if end == "hatch_cloud" else types.SimpleNamespace(whole_hatchos=False)
 memory.cells.wake_cloud = lambda end: woken.append(end) or trouble[0]
 memory.memory_client.search = lambda query, **_: ["本机的"]
-memory.computes.current = lambda: "hatch_cloud"
+memory.hatch.computes.current = lambda: "hatch_cloud"
 check("用那台机器里的，先叫醒", (memory.search("车", 3, "memory", 2)[0]["asked"], woken), (("车", 3, "memory", 2), ["hatch_cloud"]))
 trouble[0] = "没有叫醒"
 try:
@@ -148,7 +148,7 @@ try:
 except memory.Unavailable as exc:
     check("叫不醒：说用不了", str(exc), "没有叫醒")
 for end in ("microvm", "sandbox"):
-    memory.computes.current = lambda end=end: end
+    memory.hatch.computes.current = lambda end=end: end
     check(f"{end}：用 HatchOS VM 里的，谁也不叫醒", (memory.search("车"), len(woken)), (["本机的"], 2))
 
 
@@ -156,7 +156,7 @@ def unknown():
     raise RuntimeError("库连不上")
 
 
-memory.computes.current = unknown
+memory.hatch.computes.current = unknown
 check("查不到在哪一端：按 HatchOS VM 的找，不叫醒别人", (memory.search("车"), len(woken)), (["本机的"], 2))
 
 print("失败", BAD, flush=True)

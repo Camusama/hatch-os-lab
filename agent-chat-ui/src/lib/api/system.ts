@@ -13,6 +13,16 @@ export async function loadSystem(): Promise<Sys> {
   return { ...sys, vaultEntries: vault?.length ?? null };
 }
 
+type Letter = { from: string; payload: string; proof_ok: boolean };
+/** 同伴助手之间、发给你的消息 */
+export type Mail = {
+  inbox: { total: number; byFrom: Record<string, number>; latest: Letter[] };
+  received: { bob: Letter[]; alice: Letter[] };
+};
+/** 装在 Sprites 里那套的信箱，会叫醒那台机器 */
+export const loadOutsideMail = () =>
+  api<Mail>("hub/mail/hatch_cloud", { timeoutMs: 90_000 });
+
 export const loadLogs = (source: string) =>
   api<{ lines?: string[]; error?: string }>(`hub/logs?source=${seg(source)}`);
 /** 和一位同伴助手的连接。generation 是第几次连接，version 在每次变化时 +1 */

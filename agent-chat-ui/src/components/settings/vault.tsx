@@ -6,32 +6,45 @@ import {
   listVaultEntries,
   removeVaultEntry,
   type VaultEntry,
+  type Which,
 } from "@/lib/api/vault";
 import { toast } from "sonner";
 import { Card, Row } from "./parts";
 import { VaultForm } from "./vault-form";
+import { WhichHatchOS } from "./which-hatchos";
 
 /** 安全盒里的条目，设置面板开着（active）时才取 */
-function useVaultEntries(active: boolean) {
+function useVaultEntries(active: boolean, which: Which) {
   const [entries, setEntries] = useState<VaultEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      setEntries(await listVaultEntries());
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, []);
+  const load = useCallback(
+    async (stale: () => boolean = () => false) => {
+      try {
+        const found = await listVaultEntries({ which });
+        if (stale()) return;
+        setEntries(found);
+        setError(null);
+      } catch (e) {
+        if (!stale()) setError((e as Error).message);
+      }
+    },
+    [which],
+  );
 
   useEffect(() => {
-    if (active) load();
+    let left = false; // 换了一套，先发出去的那次就不算数了
+    setEntries(null);
+    setError(null);
+    if (active) load(() => left);
+    return () => {
+      left = true;
+    };
   }, [active, load]);
 
   const remove = async (id: string) => {
     try {
-      await removeVaultEntry(id);
+      await removeVaultEntry(which, id);
       toast.success("已删除");
     } catch (e) {
       toast.error((e as Error).message);
@@ -43,7 +56,8 @@ function useVaultEntries(active: boolean) {
 }
 
 export function VaultSection({ active }: { active: boolean }) {
-  const { entries, error, load, remove } = useVaultEntries(active);
+  const [which, setWhich] = useState<Which>("hatch_cloud");
+  const { entries, error, load, remove } = useVaultEntries(active, which);
   // 正在编辑的条目 id；"new" = 新增
   const [editing, setEditing] = useState<string | null>(null);
   const done = () => {
@@ -53,6 +67,13 @@ export function VaultSection({ active }: { active: boolean }) {
 
   return (
     <div>
+      <WhichHatchOS
+        which={which}
+        onPick={(to) => {
+          setEditing(null);
+          setWhich(to);
+        }}
+      />
       <div className="mb-3 flex items-start justify-between gap-4">
         <p className="text-muted-foreground text-sm">
           密码由你在这里直接存入安全盒，不经过助手，存入后不再显示。
@@ -69,6 +90,7 @@ export function VaultSection({ active }: { active: boolean }) {
       {editing === "new" && (
         <Card title="新增条目">
           <VaultForm
+            which={which}
             onDone={done}
             onCancel={() => setEditing(null)}
           />
@@ -77,7 +99,8 @@ export function VaultSection({ active }: { active: boolean }) {
       {error && <p className="text-danger mb-3 text-sm">{error}</p>}
       {!entries && !error && (
         <p className="text-muted-foreground text-sm">
-          正在打开安全盒…整台 VM 睡着时要先叫醒它，可能要等半分钟左右。
+          正在打开安全盒…机器睡着时要先叫醒它，
+          {which === "sandbox" ? "可能要等半分钟左右。" : "几秒钟。"}
         </p>
       )}
       {entries?.length === 0 && (
@@ -91,6 +114,7 @@ export function VaultSection({ active }: { active: boolean }) {
           <Card>
             {editing === e.id ? (
               <VaultForm
+                which={which}
                 entry={e}
                 onDone={done}
                 onCancel={() => setEditing(null)}

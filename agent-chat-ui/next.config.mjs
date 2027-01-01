@@ -1,3 +1,15 @@
+import { readFileSync } from "node:fs";
+
+// 保险柜页面要直接找 Sprites 里那套 HatchOS（src/lib/server/hatchos-outside.ts）。令牌只存一份，在编排后台的 .env 里
+if (!process.env.SPRITES_TOKEN) {
+  try {
+    const env = readFileSync(new URL("../agent-backend/.env", import.meta.url), "utf8");
+    process.env.SPRITES_TOKEN = env.match(/^SPRITES_TOKEN=["']?([^"'\n]*)/m)?.[1].trim() ?? "";
+  } catch {
+    process.env.SPRITES_TOKEN = ""; // 没有后台的 .env（只跑前端时）：那一页会说连不上
+  }
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   devIndicators: false,

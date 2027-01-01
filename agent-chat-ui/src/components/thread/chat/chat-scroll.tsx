@@ -9,6 +9,8 @@ export function StickyToBottomContent(props: {
   footer?: ReactNode;
   className?: string;
   contentClassName?: string;
+  /** 摆着的是旧内容，正在重读：上面的按钮先点不到 */
+  contentInert?: boolean;
 }) {
   const context = useStickToBottomContext();
   return (
@@ -19,6 +21,7 @@ export function StickyToBottomContent(props: {
     >
       <div
         ref={context.contentRef}
+        inert={props.contentInert}
         className={props.contentClassName}
       >
         {props.content}

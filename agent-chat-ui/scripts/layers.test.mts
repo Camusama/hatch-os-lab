@@ -55,9 +55,10 @@ assert.deepEqual(cyclic, [], "没有引用环");
 assert.deepEqual(hits(/^src\/(components|providers|hooks)\//, /\bfetch\(|new EventSource\(/), ["src/providers/stream.tsx"]);
 // 前端服务端只转发：不跑命令、不读文件
 assert.deepEqual(hits(/^src\/(app|lib|proxy)/, /from "(node:)?(child_process|fs|fs\/promises)"/), []);
-// 主 agent 口令不在前端；另外两把只在各自的服务端路由里
+// 主 agent 口令不在前端；另外几把只在各自的服务端代码里
 only("主 agent 口令", /MAIN_AGENT_TOKEN/, []);
 only("安全盒口令", /process\.env\.VAULT_ADMIN_TOKEN/, ["src/app/api/vault/route.ts"]);
+only("进 Sprites 那台机器的令牌", /process\.env\.SPRITES_TOKEN/, ["src/lib/server/hatchos-outside.ts"]);
 only("语音口令", /process\.env\.VOICE_API_TOKEN/, ["src/app/api/voice/route.ts"]);
 only("开跑选项", /streamResumable/, ["src/lib/run-options.ts"]);
 only("流式连接", /from "@langchain\/langgraph-sdk\/react"/, ["src/components/thread/messages/ai.tsx", "src/providers/stream.tsx"]);

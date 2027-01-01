@@ -32,7 +32,7 @@ export function ChatView({
   onOpenVoice: () => void;
   onReopen: () => void;
 }) {
-  const { loadedThreadId } = useStreamContext();
+  const { loadedThreadId, shownThreadId } = useStreamContext();
   const [restoring, setRestoring] = useState(false);
   const failed = useOpenFailed(threadId);
   return (
@@ -43,7 +43,7 @@ export function ChatView({
     >
       <JumpToLatestOnOpen
         threadId={threadId}
-        settled={!!threadId && loadedThreadId === threadId}
+        settled={!!threadId && shownThreadId === threadId}
         onRestoring={setRestoring}
       />
       <OpenStatus
@@ -58,6 +58,7 @@ export function ChatView({
           chatStarted && "grid grid-cols-[minmax(0,1fr)] grid-rows-[1fr_auto]",
         )}
         contentClassName="chat-column pt-4 pb-10 mx-auto flex flex-col gap-6 w-full min-w-0 max-w-[45rem]"
+        contentInert={shownThreadId !== loadedThreadId}
         content={
           <MessageList
             emptyHint={chatStarted && !failed ? conversation.emptyHint : undefined}

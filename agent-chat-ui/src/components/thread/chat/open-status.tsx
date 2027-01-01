@@ -25,9 +25,9 @@ export function OpenStatus({
   threadId: string | null;
   onRetry: () => void;
 }) {
-  const { loadedThreadId } = useStreamContext();
+  const { shownThreadId } = useStreamContext();
   const failed = useOpenFailed(threadId);
-  const opening = !!threadId && loadedThreadId !== threadId;
+  const opening = !!threadId && shownThreadId !== threadId;
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);

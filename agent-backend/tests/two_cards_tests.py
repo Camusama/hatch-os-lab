@@ -39,10 +39,10 @@ gate.standing_approval = lambda sha: sha in approved
 gate.remember_approval = lambda sha, action, content, scope: (scope != "once" and approved.add(sha)) or 1   # 一次性的不留给下次
 runctx.record_event = lambda *a, **k: None
 tasks.task_start, tasks.task_update = lambda *a, **k: "", lambda *a, **k: None   # 任务面板的登记要连库，这里不测
-peers.cells.ensure_awake = peers.cells.touch = lambda name: None
+peers.hatch.ready = peers.hatch.used = lambda *names: None
 
 
-def edge(path, obj=None, main_agent=False, timeout=15):
+def edge(path, obj, timeout=15):
     """核对码和真的 sentinel 一样是内容的 sha256，所以和闸门那张卡的相同。"""
     if path.startswith("/propose"):
         return {"decision": "held" if "密码" in obj["payload"] else "approved", "reason": "敏感",
@@ -54,7 +54,7 @@ def edge(path, obj=None, main_agent=False, timeout=15):
     return {"delivered": True}
 
 
-peers.edge_client.request = edge
+peers.hatch.ask = edge
 tool = next(t for t in TOOLS if t.name == "message_peer")
 
 

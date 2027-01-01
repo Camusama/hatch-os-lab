@@ -17,9 +17,19 @@ const ERRORS: [string, string][] = [
   ["not_found", "这一条已经不在了"],
   ["builtin", "系统内置条目不能改动"],
   ["vault_admin_unreachable", "安全盒暂时连不上"],
+  ["vault_outside_unreachable", "Sprites 那台机器暂时连不上"],
 ];
 
-async function call<T>(method: string, body?: unknown, path = "vault"): Promise<T> {
+/** 哪一套 HatchOS 里的：这台 Mac 上的，还是装在 Sprites 里的。两边互不相通 */
+export type Which = "sandbox" | "hatch_cloud";
+const at = (which: Which) =>
+  which === "sandbox" ? "vault" : `vault?at=${which}`;
+
+async function call<T>(
+  method: string,
+  body: unknown,
+  path: string,
+): Promise<T> {
   try {
     return await api<T>(path, { method, body });
   } catch (e) {
@@ -38,17 +48,24 @@ type NewEntry = {
   password: string;
 };
 /** look：只数一数，不为它叫醒 VM；睡着时会失败 */
-export const listVaultEntries = async ({ look = false } = {}) =>
+export const listVaultEntries = async ({
+  look = false,
+  which = "sandbox" as Which,
+} = {}) =>
   (
     await call<{ entries?: VaultEntry[] }>(
       "GET",
       undefined,
-      look ? "vault?look=1" : "vault",
+      look ? "vault?look=1" : at(which),
     )
   ).entries ?? [];
-export const addVaultEntry = (e: NewEntry) => call("POST", e);
+export const addVaultEntry = (which: Which, e: NewEntry) =>
+  call("POST", e, at(which));
 /** 没给的字段保持不变 */
-export const editVaultEntry = (id: string, e: Partial<NewEntry>) =>
-  call("PATCH", { entry_id: id, ...e });
-export const removeVaultEntry = (id: string) =>
-  call("DELETE", { entry_id: id });
+export const editVaultEntry = (
+  which: Which,
+  id: string,
+  e: Partial<NewEntry>,
+) => call("PATCH", { entry_id: id, ...e }, at(which));
+export const removeVaultEntry = (which: Which, id: string) =>
+  call("DELETE", { entry_id: id }, at(which));

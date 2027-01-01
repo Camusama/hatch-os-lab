@@ -9,7 +9,7 @@ import os
 import time
 
 from integrations.heard import Cut
-from integrations.hatchos import listening
+from integrations.hatchos import listening, rules
 from integrations.hatchos.memory_client import Unavailable
 from integrations.r2 import files_client
 from integrations.rented import FILES_TOOL, SERVICES, plain
@@ -17,6 +17,7 @@ from integrations.sprites import shell
 from integrations.sprites.vm import SpritesVM
 
 BOX = "hatch-sandbox"
+LOGIN_AGENT = ":17082"
 LENT = "/opt/hatch-notes/credential.json"   # 只有旁边的 notes 那间看得到，沙箱看不到
 _RENEW_BEFORE_S = 2 * 3600
 _INLINE_MAX = 5000      # 再长就先放成文件
@@ -31,7 +32,7 @@ class HatchOSInSprites(SpritesVM):
     USER = "root"
     FILES_WHERE = "Sprites 那台机器自己的盘，挂成里面那间沙箱的 ~"
     TOOLS = (FILES_TOOL,)
-    own_index = True
+    whole_hatchos = True
 
     def __init__(self):
         super().__init__()
@@ -86,12 +87,14 @@ class HatchOSInSprites(SpritesVM):
         return draft
 
     # -- 命令：交给里面的入口 --
-    def _edge(self, cell: str, path: str, obj: dict | None, timeout: int = 0) -> dict:
+    def _edge(self, cell: str, path: str, obj: dict | None, timeout: int = 0, by_rules: bool = False) -> dict:
+        """by_rules：要过审批的事，把主人定的规矩一起带去。"""
         box, given = self.resolve(cell), "GET" if obj is None else json.dumps(obj, ensure_ascii=False)
         try:
             if len(given.encode()) > _INLINE_MAX:
                 given = "@" + self._on_host(box, given)
-            out = shell.must(box, ["python3", "-I", "-c", _ASK, path, str(timeout + 15), given], "root", timeout + 80)
+            carried = [json.dumps(rules.carried.get())] if by_rules and rules.carried.get() else []
+            out = shell.must(box, ["python3", "-I", "-c", _ASK, path, str(timeout + 15), given, *carried], "root", timeout + 80)
             return json.loads(out)
         except (Cut, ValueError) as exc:
             return {"error": f"和那台机器的连接断了：{plain(exc)}", "status": listening.UNREACHED}
@@ -99,7 +102,7 @@ class HatchOSInSprites(SpritesVM):
             return {"error": plain(exc), "status": 503}
 
     def _run(self, cell: str, path: str, body: dict, run_id: str, tell) -> dict:
-        return listening.run(lambda p, b, s: self._edge(cell, p, b, s), lambda: self.is_up(cell) is not False, path, body, run_id, tell)
+        return listening.run(lambda p, b, s: self._edge(cell, p, b, s, by_rules=p == path), lambda: self.is_up(cell) is not False, path, body, run_id, tell)
 
     def exec(self, cell: str, cmd: str, session: str | None = None, timeout: int = 15,
              run_id: str = "", tell=None) -> dict:
@@ -118,6 +121,13 @@ class HatchOSInSprites(SpritesVM):
         if "error" in r:
             raise RuntimeError(r["error"])
         return r.get("stopped", False)
+
+    # -- 同伴、代登录：里面的另外几间 --
+    def ask_edge(self, path: str, body: dict | None, timeout: int = 15) -> dict:
+        return self._edge("sandbox", path, body, timeout, by_rules=body is not None)
+
+    def fill_login(self, site: str) -> dict:
+        return self._edge("sandbox", LOGIN_AGENT + "/fill", {"label": site})
 
     # -- 记忆索引：在里面，按意思找 --
     def search_memory(self, query: str, limit: int, among: str, timeout: float) -> list[dict]:

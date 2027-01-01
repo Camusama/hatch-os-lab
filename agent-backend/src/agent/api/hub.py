@@ -164,6 +164,10 @@ async def get_system(req: Request):
     return await _json(system_view.snapshot)
 
 
+async def outside_mail(req: Request):
+    return await _json_with_status(system_view.outside_mail, req.path_params["compute"])
+
+
 async def get_logs(req: Request):
     return await _json(system_view.logs, req.query_params.get("source", ""))
 
@@ -290,6 +294,8 @@ ROUTES = [
     Route("/hub/pace", get_pace, methods=["GET"]),
     # 设置页的整套系统现状
     Route("/hub/system", get_system, methods=["GET"]),
+    # 装在 Sprites 里那套 HatchOS 的收件箱和同伴信箱；会叫醒那台
+    Route("/hub/mail/{compute}", outside_mail, methods=["GET"]),
     # 日志 ?source=backend / frontend / tunnel / 容器名
     Route("/hub/logs", get_logs, methods=["GET"]),
     # 和同伴助手的连接，action 是 invite / confirm {generation, code} / end、quarantine、restore {generation, version}

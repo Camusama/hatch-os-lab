@@ -15,9 +15,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "agent-backend/src"))
 os.environ.update(AGENT_LOOP_EVENTS_FILE=os.devnull, DATABASE_URL="postgresql://secret@127.0.0.1:9/x", SPRITES_TOKEN="good")
-from agent.compute import computes, providers, vmops  # noqa: E402
+from agent.compute import computes, hatch, providers, vmops  # noqa: E402
 from agent.files import areas  # noqa: E402
 from agent.policy import card_rules  # noqa: E402
+from integrations.hatchos import listening, rules  # noqa: E402
 from integrations.hatchos.memory_client import Unavailable  # noqa: E402
 from integrations.heard import Cut  # noqa: E402
 from integrations.rented import FILES_TOOL  # noqa: E402
@@ -34,7 +35,7 @@ def check(name, got, want=True):
 
 
 # ---- 假入口：记下来了什么，按顺序回
-letters, answers = [], []
+letters, answers, approvals, believed = [], [], [], [{}]
 
 
 class Edge(BaseHTTPRequestHandler):
@@ -43,6 +44,11 @@ class Edge(BaseHTTPRequestHandler):
 
     def reply(self):
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/policy":   # 审批那一关现在认的等级
+            self.send_response(200)
+            self.end_headers()
+            return self.wfile.write(json.dumps({"levels": believed.pop(0) if len(believed) > 1 else believed[0]}).encode())
+        approvals.append(self.headers["X-Approval-Id"])
         letters.append((self.path, self.headers["X-Main-Agent-Token"], json.loads(raw or b"null")))
         code, said = answers.pop(0)
         self.send_response(code)
@@ -54,6 +60,13 @@ class Edge(BaseHTTPRequestHandler):
 edge = ThreadingHTTPServer(("127.0.0.1", 0), Edge)
 threading.Thread(target=edge.serve_forever, daemon=True).start()
 (TMP / "env").write_text("OTHER=1\nMAIN_AGENT_TOKEN=inside-only\n")
+# 假 docker：里面那个库。收到的规矩记下来，回一个批准编号；有 broken 这个文件就是库坏了
+(TMP / "docker").write_text(f"""#!/bin/sh
+[ -e {TMP}/broken ] && {{ echo 库坏了 >&2; exit 1; }}
+for a; do case $a in rules=*) echo "${{a#rules=}}" >> {TMP}/rules;; esac; done
+cat > {TMP}/sql; echo 41
+""")
+(TMP / "docker").chmod(0o755)
 
 # ---- 假机器：送信真跑；进沙箱的只记下来
 ran, put, cuts = [], {}, []
@@ -65,7 +78,7 @@ def talk(name, argv, timeout, hear, user=""):
         raise cuts.pop(0)
     if argv[0] == "python3":
         argv = [sys.executable, *(a.replace("@/tmp/", f"@{TMP}/") for a in argv[1:])]
-        p = subprocess.run(argv, capture_output=True, text=True, env={"HATCH_EDGE": f"http://127.0.0.1:{edge.server_port}", "HATCH_SETTINGS": str(TMP / "env")})
+        p = subprocess.run(argv, capture_output=True, text=True, env={"PATH": f"{TMP}:/usr/bin:/bin", "HATCH_EDGE": f"http://127.0.0.1:{edge.server_port}", "HATCH_SETTINGS": str(TMP / "env")})
         hear(p.stdout)
         return p.returncode, p.stderr
     if argv[-2:] == ["sh", "-c"] or FILES_TOOL[0] in argv:
@@ -106,6 +119,30 @@ M.is_up = lambda cell: False
 check("睡着就没有在跑的：不为了停它叫醒机器", (M.stop_command("sandbox", "r3"), len(answers)), (False, 0))
 M.is_up = lambda cell: True
 
+# ---- 主人定的规矩：先交给里面那一关，它认了才送信
+NEW = {"default": "approve-for-me", "caller:main-agent": "ask"}
+rules.carried.set({"levels": NEW, "grant": "a" * 64})
+believed[:] = [{"default": "approve-for-me"}, NEW]
+letters.clear(), approvals.clear()
+answers[:] = [(200, {"running": True, "at": 0}), (200, {"running": False, "exit": 0})]
+M.exec("sandbox", "x")
+handed = [json.loads(line) for line in (TMP / "rules").read_text().splitlines()]
+check("等级和这次的批准一起带过去，等它认了才送；接着听时不再带", (handed, believed, approvals), ([rules.carried.get()], [NEW], ["41", None]))
+(TMP / "broken").touch()
+letters.clear()
+believed[:] = [NEW]
+listening._REJOIN_S, listening.time.sleep = 0.2, lambda s: None
+check("规矩写不进去：不送，照实说", ("规矩没写进去" in M.exec("sandbox", "x")["error"], letters), (True, []))
+(TMP / "broken").unlink()
+answers[:] = [(200, {"bob_reply": "好"}), (200, {"inbox": []})]
+(TMP / "rules").unlink()
+check("问同伴也先交规矩；只是看一眼不用", (M.ask_edge("/ask-bob", {"text": "q"}), M.ask_edge("/inbox", None), len((TMP / "rules").read_text().splitlines())),
+      ({"bob_reply": "好"}, {"inbox": []}, 1))
+rules.carried.set(None)
+hatchos.LOGIN_AGENT = f":{edge.server_port}"
+answers[:] = [(404, {"error": "entry_not_found"})]
+check("代登录找的是另一间，不给它入口的口令", (M.fill_login("x.com")["error"], letters[-1]), ("entry_not_found", (f":{edge.server_port}/fill"[6:], None, {"label": "x.com"})))
+
 # ---- 文件：在里面那间沙箱里做
 ran.clear()
 M.files("sandbox").list_dir("workspace")
@@ -143,6 +180,29 @@ E = "hatch_cloud"
 check("端名找得到它，不落到别的端", (providers.machine_of.__name__, type(providers.cloud(E)).__name__), ("machine_of", "HatchOSInSprites"))
 check("几处名单一致", (sorted(card_rules.OUTSIDE), set(providers.CLOUD) <= set(computes.LABEL), areas.OF_ENV[E]), (sorted(providers.CLOUD), True, E))
 check("批文分端，卡上写明在哪", (card_rules.place_of(vmops.content_of("sandbox_exec", {"cmd": "ls"}, E)), vmops.content_of("sandbox_exec", {"cmd": "ls"}, E) != vmops.content_of("sandbox_exec", {"cmd": "ls"}, "cloud")), (E, True))
+
+# ---- 同伴和代登录跟着对话走
+hatch.cells.wake_cloud = lambda end: woken.append(end)
+hatch.cells.ensure_awake = lambda cell: woken.append(cell)
+hatch._cut_off = lambda peers: "断开了" if "alice" in peers else None
+hatch.handover.write = lambda: woken.append("规矩")
+hatch.edge_client.request = lambda path, body, main_agent, timeout: {"from": "mac"}
+M.ask_edge = lambda path, body, timeout: {"from": "sprites"}
+providers.cloud = lambda end: M if end == E else type("Other", (), {"whole_hatchos": False})
+for end, want in ((E, [None, {"from": "sprites"}, [E, "规矩"]]), ("microvm", [None, {"from": "mac"}, ["peer-bob"]]), ("sandbox", [None, {"from": "mac"}, ["peer-bob"]])):
+    woken = []
+    computes.current = lambda end=end: end
+    check(f"{end}：找对那一套", [hatch.ready("bob"), hatch.ask("/ask-bob", {}), woken], want)
+computes.current = lambda: E
+check("主人断开的同伴，那台机器上也不许用", hatch.ready("bob", "alice"), "断开了")
+
+
+def lost():
+    raise RuntimeError("库连不上")
+
+
+computes.current = lost
+check("查不到在哪一端：不做，不猜", (hatch.ready("bob"), "error" in hatch.ask("/ask-bob", {})), (hatch.UNKNOWN, True))
 
 print("失败", BAD, flush=True)
 os._exit(bool(BAD))

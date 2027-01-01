@@ -3,10 +3,9 @@ import re
 
 from langchain_core.tools import tool
 
-from agent.compute import cells
+from agent.compute import hatch
 from agent.policy import approval, approval_cards
 from agent.tools import spec
-from integrations.hatchos import edge_client
 
 
 @tool
@@ -17,14 +16,14 @@ def ask_peer(question: str, peer: str = "bob") -> str:
     """问某个 peer（peer cell 里的 agent，如 bob 或 alice）一个问题。
     peer 们各在自己隔离的 cell 里，用推理也要经 sentinel 放行；
     问答走 Peer Transport 加密通道（握手+准入票+密文帧）。"""
-    asleep = cells.ensure_awake(f"peer-{peer}")
+    asleep = hatch.ready(peer)
     if asleep:
         return asleep
-    r = edge_client.request(f"/ask-{peer}", {"text": question}, main_agent=True)
+    r = hatch.ask(f"/ask-{peer}", {"text": question})
     reply = r.get(f"{peer}_reply")
     if not reply:
         return f"问 {peer} 出错：{r}"
-    cells.touch(f"peer-{peer}")
+    hatch.used(peer)
     return reply
 
 
@@ -43,12 +42,10 @@ def message_peer(content: str, peer: str = "bob", to: str = "user") -> str:
     注意：被恢复时本工具会从头重跑，propose 是幂等的（同一内容同一哈希，
     未批准的提议不会被登记），所以重跑安全。"""
     # 收件方是另一个 peer 时，投递会打到它的 cell，也得醒着
-    for name in (peer,) if to == "user" else (peer, to):
-        asleep = cells.ensure_awake(f"peer-{name}")
-        if asleep:
-            return asleep
-    prop = edge_client.request(f"/propose-{peer}", {"payload": content, "to": to}, main_agent=True,
-                               timeout=PEER_TIMEOUT_S)
+    asleep = hatch.ready(*((peer,) if to == "user" else (peer, to)))
+    if asleep:
+        return asleep
+    prop = hatch.ask(f"/propose-{peer}", {"payload": content, "to": to}, PEER_TIMEOUT_S)
     if "error" in prop:
         return f"提议失败：{prop}"
     if prop.get("decision") == "approved":
@@ -90,18 +87,15 @@ def _card_code(peer: str, to: str, content_hash: str) -> str:
 
 def _register_decision(content: str, to: str, content_hash: str, decision: str) -> dict:
     """主人的决定经主 agent 通道登记到 sentinel。"""
-    return edge_client.request(
-        "/human-decision", {"hash": content_hash, "payload": content, "decision": decision, "to": to},
-        main_agent=True)
+    return hatch.ask("/human-decision", {"hash": content_hash, "payload": content, "decision": decision, "to": to})
 
 
 def _send(peer: str, to: str, content: str, content_hash: str, passed: str) -> str:
     """凭内容哈希发送并投递。passed 是放行的依据，开头这几个字也是「办成了」的判据（见 track）。"""
-    sent = edge_client.request(f"/send-{peer}", {"payload": content, "approval_hash": content_hash, "to": to},
-                               main_agent=True, timeout=PEER_TIMEOUT_S)
+    sent = hatch.ask(f"/send-{peer}", {"payload": content, "approval_hash": content_hash, "to": to}, PEER_TIMEOUT_S)
     if "error" in sent:
         return f"{passed}，但发送失败，没有送达：{sent}"
-    cells.touch(f"peer-{peer}")
+    hatch.used(peer)
     if not sent.get("delivered"):
         return (f"{passed}，但对方暂时收不到，还没有送达。消息已经存进发件箱，系统会自动重试，最多一天；"
                 f"不要重发，照实告诉用户还没送到。消息编号 {sent.get('message_id')}")

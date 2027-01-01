@@ -11,7 +11,7 @@ import logging
 from agent.common import db, runctx
 from agent.compute import cells, providers, recovery
 from agent.files import areas, file_points
-from agent.policy import approval, grants
+from agent.policy import approval, grants, handover
 from integrations.r2 import files_client
 
 _log = logging.getLogger(__name__)
@@ -73,6 +73,8 @@ def _call(action: str, env: str, payload: dict, fn, changes_files: bool = False)
     if changes_files and env in areas.OF_ENV:
         file_points.before_change(areas.OF_ENV[env])
     try:
+        if provider.whole_hatchos:
+            handover.write(action, payload)
         return fn(provider, cell)
     except Exception as exc:
         return {"error": str(exc)[:300]}

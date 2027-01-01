@@ -3,8 +3,8 @@ import urllib.error
 
 from langchain_core.tools import tool
 
+from agent.compute import hatch
 from agent.tools import spec
-from integrations.hatchos import loginagent_client
 
 
 @tool
@@ -14,8 +14,11 @@ def check_order(site: str = "bestbuy.com") -> str:
     必须与安全盒里存的条目标签一致。调用前工具会先通过安全盒完成
     该站点的登录填充；凭证由安全盒的登录代理填充，本工具拿不到也看不到密码。
     返回里带回执哈希，用户可拿它去安全盒审计账里定位这一条使用记录。"""
+    asleep = hatch.ready()
+    if asleep:
+        return asleep
     try:
-        result = loginagent_client.fill(site)
+        result = hatch.fill_login(site)
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode()[:200]
         return f"安全盒拒绝或没找到条目（{exc.code}）：{detail}"

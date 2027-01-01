@@ -15,11 +15,16 @@ import {
   addVaultEntry,
   editVaultEntry,
   type VaultEntry,
+  type Which,
 } from "@/lib/api/vault";
 import { toast } from "sonner";
 
 /** 表单里填了什么、能不能存、怎么存。给了 entry 就是编辑，没给是新增。 */
-function useVaultForm(entry: VaultEntry | undefined, onDone: () => void) {
+function useVaultForm(
+  which: Which,
+  entry: VaultEntry | undefined,
+  onDone: () => void,
+) {
   const [values, setValues] = useState({
     label: entry?.label ?? "",
     origin: entry?.bound_origin ?? "",
@@ -44,14 +49,14 @@ function useVaultForm(entry: VaultEntry | undefined, onDone: () => void) {
     setBusy(true);
     try {
       if (entry)
-        await editVaultEntry(entry.id, {
+        await editVaultEntry(which, entry.id, {
           label,
           ...(origin !== entry.bound_origin && { bound_origin: origin }),
           ...(username && { username }),
           ...(password && { password }),
         });
       else
-        await addVaultEntry({
+        await addVaultEntry(which, {
           label,
           bound_origin: origin,
           username,
@@ -70,15 +75,17 @@ function useVaultForm(entry: VaultEntry | undefined, onDone: () => void) {
 
 /** 新增和编辑共用。编辑时账号、密码留空 = 不变；旧值读不出来，所以不预填。 */
 export function VaultForm({
+  which,
   entry,
   onDone,
   onCancel,
 }: {
+  which: Which;
   entry?: VaultEntry;
   onDone: () => void;
   onCancel: () => void;
 }) {
-  const form = useVaultForm(entry, onDone);
+  const form = useVaultForm(which, entry, onDone);
   const uid = useId();
   return (
     <form

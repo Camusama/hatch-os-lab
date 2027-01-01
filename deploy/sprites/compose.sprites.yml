@@ -1,5 +1,5 @@
 # 在一台 Sprites 里跑整套时的叠加层，叠在 docker-compose.yml + docker-compose.override.yml 上面。说明见 docs/muse-in-hatchos.md 第六节。
-# 和 Mac 上差两处：~ 就放在这台机器自己的盘上（平台保证睡了醒了都在），所以不起 home；
+# 和 Mac 上差几处：~ 和收件箱就放在这台机器自己的盘上（平台保证睡了醒了都在），所以不起 home；
 # 你的文件还在 R2，这里只借来读，给记忆索引用。
 services:
   home:
@@ -24,3 +24,10 @@ services:
     networks: [trusted]
   memory:
     depends_on: [notes]
+  runtime-cell:   # 这边对 R2 只能读，同伴发来的消息记在这台机器自己的盘上
+    environment:
+      LOG_DIR: /logs
+    volumes:
+      - runtime_logs:/logs
+volumes:
+  runtime_logs: {}

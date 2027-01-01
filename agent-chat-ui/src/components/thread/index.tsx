@@ -8,10 +8,7 @@ import { ArtifactPane } from "./artifact-pane";
 import { ChatColumn } from "./chat/chat-column";
 import { ChatHeader } from "./chat/chat-header";
 import { ChatView } from "./chat/chat-view";
-import {
-  reopenThread,
-  useBackgroundUpdates,
-} from "./chat/use-background-updates";
+import { useBackgroundUpdates } from "./chat/use-background-updates";
 import { useMessageSender } from "./chat/use-message-sender";
 import { useOpenConversation } from "./chat/use-open-conversation";
 import { useOpenFailed } from "./chat/open-status";
@@ -48,10 +45,9 @@ export function Thread() {
     threadId,
     busy: stream.isLoading || stream.stopping,
     isUpToDate: stream.isUpToDate,
-    openThread,
+    reread: stream.reread,
   });
-  const reopen = () => reopenThread(threadId, openThread);
-  useStreamErrorToast(reopen, useOpenFailed(threadId));
+  useStreamErrorToast(stream.reread, useOpenFailed(threadId));
 
   const conversation = useOpenConversation(threadId);
   const chatStarted = !!threadId || stream.messages.length > 0;
@@ -91,7 +87,7 @@ export function Thread() {
             sender={sender}
             inert={!!drawer}
             onOpenVoice={() => setVoiceOpen(true)}
-            onReopen={reopen}
+            onReopen={stream.reread}
           />
         </ChatColumn>
         {voiceOpen && (

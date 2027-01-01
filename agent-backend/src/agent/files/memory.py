@@ -6,29 +6,28 @@
 """
 import logging
 
-from agent.compute import cells, computes, providers
+from agent.compute import cells, hatch, providers
 from integrations.hatchos import memory_client
 from integrations.hatchos.memory_client import Unavailable
 
 _log = logging.getLogger(__name__)
 
 
-def _end() -> str:
+def _outside() -> str | None:
     try:
-        return computes.current()
+        return hatch.outside()
     except Exception as exc:
         _log.warning("查不到这条对话在哪一端，记忆按 HatchOS VM 里的找：%s", exc)
-        return computes.HATCHOS
+        return None
 
 
 def search(query: str, limit: int = 5, among: str = "memory", timeout: float = memory_client.SEARCH_TIMEOUT_S) -> list[dict]:
     """→ [{path, lines: [起, 止], text, score}]，最像的在前。among：memory 记忆和笔记，tasks 以前任务的回报。
     timeout 是索引自己最多想几秒，叫醒机器的那几秒不算在里面。"""
-    end = _end()
-    machine = providers.cloud(end) if end in providers.CLOUD else None
-    if machine is None or not machine.own_index:
+    end = _outside()
+    if not end:
         return memory_client.search(query, limit=limit, among=among, timeout=timeout)
     asleep = cells.wake_cloud(end)
     if asleep:
         raise Unavailable(asleep)
-    return machine.search_memory(query, limit, among, timeout)
+    return providers.cloud(end).search_memory(query, limit, among, timeout)

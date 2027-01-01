@@ -95,8 +95,14 @@ class VMProvider:
     def restore(self, cell: str, checkpoint_id: str) -> dict:
         raise NotImplementedError
 
-    # -- 记忆索引：自己带着一份的才有，别的端用 HatchOS VM 里的（agent/files/memory.py）--
-    own_index = False
+    # -- 整套 HatchOS 都装在那台机器里的才有：记忆索引、同伴、代登录，和自己的审批那一关。别的端用 HatchOS VM 里的（agent/compute/hatch.py）--
+    whole_hatchos = False
+
+    def ask_edge(self, path: str, body: dict | None, timeout: int = 15) -> dict:
+        raise NotImplementedError
+
+    def fill_login(self, site: str) -> dict:
+        raise NotImplementedError
 
     def search_memory(self, query: str, limit: int, among: str, timeout: float) -> list[dict]:
         raise NotImplementedError

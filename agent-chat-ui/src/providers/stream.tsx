@@ -23,6 +23,7 @@ import { hear, isCommandOutput, type CommandOutput } from "@/lib/live-output";
 import { canRejoin, forgetRun, runningRun } from "@/lib/running-run";
 import { ConnectForm } from "@/components/connect-form";
 import { toast } from "sonner";
+import { useShownMessages } from "./use-shown-messages";
 import { useStopReply } from "./use-stop-reply";
 
 type StateType = { messages: Message[]; ui?: UIMessage[] };
@@ -47,8 +48,12 @@ type StreamContextType = Omit<ReturnType<typeof useTypedStream>, "stop"> & {
   /** 页面上的是不是这条对话的最新位置 */
   isUpToDate: () => Promise<boolean>;
   apiUrl: string;
-  /** 当前已装载完成的对话 id（切换中/加载中为 null），滚动记忆据此判断何时可以恢复位置 */
+  /** 当前已装载完成的对话 id（切换中/加载中为 null），能不能直接发消息看它 */
   loadedThreadId: string | null;
+  /** 页面上摆着谁的内容。重读同一条对话时旧内容留着，所以它不跟着 loadedThreadId 变空 */
+  shownThreadId: string | null;
+  /** 重读当前对话 */
+  reread: () => void;
 };
 const StreamContext = createContext<StreamContextType | undefined>(undefined);
 
@@ -104,6 +109,7 @@ function useBackendCheck(
  */
 function useRegisteredThread(threadId: string | null) {
   const [registered, setRegistered] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
   useEffect(() => {
     if (!threadId) {
       setRegistered(null);
@@ -121,8 +127,13 @@ function useRegisteredThread(threadId: string | null) {
     return () => {
       off = true;
     };
-  }, [threadId]);
-  return registered;
+  }, [threadId, round]);
+  /** 先离开再回来，SDK 才会重新拉这条线程 */
+  const reread = () => {
+    setRegistered(null);
+    setRound((n) => n + 1);
+  };
+  return [registered, reread] as const;
 }
 
 /**
@@ -148,7 +159,7 @@ const StreamSession = ({
   authScheme?: string;
 }) => {
   const [threadId, setThreadId] = useQueryState("threadId");
-  const registeredThreadId = useRegisteredThread(threadId);
+  const [registeredThreadId, reread] = useRegisteredThread(threadId);
   const streamValue = useTypedStream({
     apiUrl,
     apiKey: apiKey ?? undefined,
@@ -192,16 +203,19 @@ const StreamSession = ({
 
   useBackendCheck(apiUrl, apiKey, authScheme);
 
+  const shown = useShownMessages(threadId, registeredThreadId, streamValue);
+
   return (
     <StreamContext.Provider
       value={{
         ...streamValue,
+        ...shown,
         interrupt: realCard(streamValue.interrupt),
         stop,
         stopping,
         isUpToDate,
         apiUrl,
-        loadedThreadId: streamValue.isThreadLoading ? null : registeredThreadId,
+        reread,
       }}
     >
       {children}

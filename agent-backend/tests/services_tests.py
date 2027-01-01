@@ -120,7 +120,7 @@ check("口令不对也是 403", status("GET", "/inbox", {"X-Main-Agent-Token": "
 
 calls = [(f.name, ast.unparse(n)) for f in (ROOT / "agent-backend/src").rglob("*.py") for n in ast.walk(ast.parse(f.read_text()))
          if isinstance(n, ast.Call) and ast.unparse(n.func) == "edge_client.request"]
-check("后端找 edge 都带口令", (len(calls) > 8, [c for c in calls if "main_agent=" not in c[1]]), (True, []))
+check("后端找 edge 都带口令", (len(calls) > 4, [c for c in calls if "main_agent=" not in c[1]]), (True, []))
 scripts = {f.relative_to(ROOT).as_posix(): f.read_text() for g in ("*.sh", "deploy/vps/*.sh") for f in ROOT.glob(g)}
 check("脚本直连 edge 也带口令（健康检查除外）", [(n, line.strip()[:80]) for n, s in scripts.items() for line in s.splitlines()
       if re.search(r":18088/(?!health)", line) and "X-Main-Agent-Token" not in line], [])

@@ -85,7 +85,8 @@ check("几份日志按时间合并并标来源", system_view.merge_logs(
 
 # ---- 三端的接口一样全（E2B 不能复制）；句柄各认各的
 ABSTRACT = {n for n, f in vars(V.VMProvider).items() if callable(f) and "NotImplementedError" in (f.__code__.co_names if hasattr(f, "__code__") else ())}
-NOT_THERE = {V.E2BVM: {"fork", "fork_handle", "destroy_fork", "search_memory"}, V.HatchOSVM: {"search_memory"}, V.SpritesVM: {"search_memory"}}
+WHOLE = {"search_memory", "ask_edge", "fill_login"}   # 整套 HatchOS 都装在里面的那一端才有
+NOT_THERE = {V.E2BVM: {"fork", "fork_handle", "destroy_fork"} | WHOLE, V.HatchOSVM: WHOLE, V.SpritesVM: WHOLE}
 for cls in (V.HatchOSVM, V.SpritesVM, V.E2BVM, V.HatchOSInSprites):
     check(f"{cls.name}：接口方法都实现了", sorted(n for n in ABSTRACT if getattr(cls, n) is getattr(V.VMProvider, n)),
           sorted(NOT_THERE.get(cls, ())))

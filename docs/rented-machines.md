@@ -26,6 +26,7 @@
 代码在 `integrations/sprites/hatchos.py`。机器是 Sprites，里面的做法是 HatchOS：命令交给机器里的小程序 `services/runner/hatch_ask.py`，由它转给入口，过审批，再进沙箱；发出去之后怎么接着听，和 HatchOS VM 用同一份 `integrations/hatchos/listening.py`。
 
 - 后台只用它，不建、不删、不复制这台机器。
+- 审批等级和批准随动作带过去：后台 `policy/handover.py` 写一张单子，机器里的 `hatch_ask.py` 照它改好再放行。等级对不上就不做。
 - 只有能断定「没跑起来」的命令才会重发；说不准的只接着听。
 - 留底、退回是整台一起，连保险柜和数据库。
 
