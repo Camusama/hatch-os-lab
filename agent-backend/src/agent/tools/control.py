@@ -30,7 +30,8 @@ def set_thread_level(level: str) -> str:
                 "「设置 → 权限 → 审批等级」改，我改不了。")
     if runctx.sub_id():
         return f"本次任务的审批等级已设为 {level}（只对这一次派发有效）。"
-    return f"当前对话的审批等级已设为 {level}。之后派出的子对话会继承这个等级。"
+    asks = "之后要批准的动作会先弹卡给用户，动作有了结果就是他已经点过批准。" if level == "ask" else ""
+    return f"当前对话的审批等级已设为 {level}。{asks}之后派出的子对话会继承这个等级。"
 
 
 @tool
