@@ -1,56 +1,32 @@
-# 租来的机器：E2B 和 Sprites 对齐同一套接口（2026-12-31）
+# 三种机器对齐同一套接口
 
-抽象停在公共服务的接口上：沙箱用 E2B、Sprites，存储用 R2。我们不模拟文件系统，只把几家的接口对齐。
+抽象停在公共服务的接口上（主人 2026-12-31 定）：沙箱用 E2B、Sprites，存储用 R2 加 JuiceFS。我们不模拟文件系统，只把几家的接口对齐。
 
-## 一、先说清楚一件事：两家都不能「传个参数就把桶挂上」
+## 接口
 
-| 服务 | 挂对象存储 | 出处 |
-|---|---|---|
-| E2B | 没有挂载接口。官方文档教的是在沙箱里自己跑 FUSE（s3fs），专门有一节写 R2 | docs.e2b.dev/storage/cloud-buckets |
-| Sprites | 官方文档里没有提到挂桶 | docs.fly.io/sprites |
-| Cloudflare Sandbox | 有，`mountBucket()` | developers.cloudflare.com/sandbox |
+约定写在 `integrations/provider.py`，三家都照它实现。E2B 和 Sprites 共用 `integrations/rented.py`（跑命令、技能、断了怎么说），每家只写怎么连、怎么跑一条、怎么放一个文件。
 
-所以「挂 R2」落在机器里的一条挂载命令上。两家用的是同一条，`tanstack-sandbox-lab` 也是这么做的。
+| | E2B | Sprites | HatchOS VM |
+|---|---|---|---|
+| 代码 | `integrations/e2b/` | `integrations/sprites/` | `integrations/hatchos/` |
+| `~` | R2 上的一块盘 | 它自己的盘 | R2 上的一块盘 |
+| 看和改文件 | 机器里的小程序 `services/runner/hatch_files.py` | 同左 | 同左 |
+| 跑命令 | 机器里的小程序 `services/runner/hatch_run.py`，断线后接着听 | 同左 | 沙箱里的守护进程，先过 sentinel |
+| 留底、退回 | `~` 在盘里另存一份 | 平台的检查点，连软件一起 | `~` 在盘里另存一份 |
+| 换一台 | 有 | 没有：盘拔不下来 | 整台 VM 可以换 |
+| 复制一台 | 没有 | 有，从检查点 | 有，抄一份 `workspace` 和 `skills` |
 
-## 二、接口
+## Sprites 特有的
 
-`integrations/rented.py` 写一遍共用的，每家只接上几个动作：
+- 文件和装过的软件都在它自己的盘上，平台保证睡了醒了都在。机器被整个删掉，文件就没了。
+- 命令的账号能用 sudo，所以不往里放任何 R2 凭证。
 
-| 每家自己写的 | E2B（`integrations/e2b/vm.py`） | Sprites（`integrations/sprites/vm.py`） |
-|---|---|---|
-| 连上主机器，没有就建 | SDK `connect` / `create` | HTTP `GET/POST /sprites` |
-| 用 root 跑一句、放一个小文件 | `commands.run`、`files.write` | `/exec`、`/fs/write` |
-| 跑用户的命令 | `commands.run` | `/exec` |
-| 机器是不是没了 | `is_running` | `GET /sprites/{name}` |
-| 挂之前的准备 | 名字写进 hosts | 第一次装 rclone 和 fuse3，装完收回临时放行的下载源 |
+## 真机检查
 
-共用的：换临时凭证和重新挂、命令前看到外面的改动、跑完等改动传到 R2、没挂上就不跑、机器断了怎么说、脚本型技能、留底和恢复。
-页面和助手看、改文件走文件服务直接调 S3 接口，不经过机器。
+三种机器同一套用例，同时跑，一两分钟：
 
-R2 里：`sandbox-users/main/` 是 E2B 的，`sprites/main/` 是 Sprites 的，各是各的。
+```bash
+agent-backend/.venv/bin/python tools/machine_check.py
+```
 
-## 三、Sprites 多出来的
-
-- **留底是两份**：文件在 R2 留一版；软件用平台的检查点，备注里写上文件那一版的编号。恢复时一起退回，再清掉检查点里带着的旧凭证和没传完的缓存。
-- **复制出来的机器不挂 R2**：文件抄一份在它自己盘上，免得和主机器抢着写。
-- 命令的账号能用 sudo（装系统软件要它），所以读得到那份临时凭证。凭证只能碰 `sprites/main/files/`、12 小时作废，历史版本在旁边它够不着；主密钥不进机器。E2B 的账号没有 sudo，读不到。
-
-## 四、实测（2026-12-30 深夜，真机，同一份用例）
-
-| 事情 | E2B | Sprites |
-|---|---|---|
-| 第一条命令，连挂目录 | 2.8 秒（机器已在） | 8.2 秒（机器已在，工具已装） |
-| 睡着时页面写的文件，醒来第一条命令读到 | 1.7 秒 | 4.9 秒 |
-| 写 100 个小文件并等全部传完 | 4.9 秒 | 5.0 秒 |
-| 退回留底 | 3.2 秒 | 6.2 秒（连软件一起） |
-| 杀掉挂载程序后，下一条命令 | 没单独测 | 4.6 秒，自动挂回，文件还在 |
-| 整机冷启动后，下一条命令 | 换一台新的，见 microvm-sandbox.md | 6.7 秒 |
-| 复制一台 | 做不到 | 6.5 秒 |
-
-## 五、剩下哪些是自己写的
-
-| 代码 | 做什么 | 说明 |
-|---|---|---|
-| `services/r2mount/hatch_fs.py`（约 170 行） | 在机器里跑 rclone 挂载，等它传完 | 两家和 HatchOS VM 共用；挂载本身是 rclone |
-| `services/fileserver/r2api.py` 等 | 页面用的增删改查、历史版本、签临时凭证 | 薄薄一层，底下全是 S3 接口 |
-| `services/fileserver/own_disk/` 和 `livedisk/` | 以前自己模拟的那套 | 只给 VPS 部署用，本机不用 |
+退出码和输出、时限、停止、断线接着听、出网、页面和命令互相看得见、技能、睡醒、留底退回、换一台。加一家新的，写好 provider 就能跑。

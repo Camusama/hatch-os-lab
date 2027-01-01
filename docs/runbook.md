@@ -21,7 +21,7 @@ cp .env.example .env   # 若无模板：需要 LAB_PG_DSN、HOME_API_TOKEN、
 docker compose up -d --build
 ```
 
-- 首次构建前先做 fileserver 的底座镜像，见 `services/fileserver/Dockerfile.livedisk` 头注。
+- 沙箱要等后台把家目录挂好才起得来（见 `docs/storage-layer.md`），所以第一次 `up` 时它报「找不到文件夹」是正常的，编排层起来后第一条命令会把它建好。
 - 起完 11 个服务（本地 postgres 在 profile `offline-seed` 里，默认不起）；四个口映射到宿主机 170xx，由平台层（`docs/platform-layer.md`）守着 180xx；authd write 面与
   家目录 API 只绑 127.0.0.1（18081 / 18083）。
 - 口令全部在根 `.env`，缺一个 compose 就拒绝启动：`tools/gen_secrets.sh` 补缺，`--rotate 名字` 换新。

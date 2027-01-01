@@ -1,5 +1,7 @@
 # VM 不启动时：编排层直读家目录（skill / memory 加载）与无 VM 模式
 
+> 2026-12-31 补：下文讲的自制文件服务（Ganesha、活盘 livedisk、本地卷）都已去掉，文件现在怎么存见 [storage-layer.md](storage-layer.md)。留作研究记录。
+
 > 2026-12-30 补：`read_home_file` / `write_home_file` 已换成 `read_file` / `write_file` / `edit_file` / `list_files` / `delete_file`，下文的旧名字是当时的记录。写入立刻落盘，只有存文件的盘没挂上时才排队。
 
 > 这一块的关键判断：**「读家目录」和「启动 VM」是两件独立的事。**

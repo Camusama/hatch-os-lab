@@ -7,7 +7,6 @@
 | docker.sock | `~/.colima-hatch/default/docker.sock` |
 | 规格 | 2 核 / 4 GiB / 30 GB（宿主机 16 GB；VM-A 的 2 GiB 曾把 sandbox/peer/runtime 压出 137） |
 | 类型 | vz + virtiofs + ssh 端口转发；`autoActivate: false`、`sshConfig: false`（不改 docker context、不写 ~/.ssh） |
-| 开机准备 | provision 里 `modprobe nbd`（fileserver 的 R2 活盘需要 NBD） |
 | 配置文件 | `~/.colima-hatch/default/colima.yaml` |
 
 `~/.colima-hatch` 里还有一台 profile `fs`（存储 VM），2026-12-30 起停用，等主人同意再删。
@@ -24,7 +23,7 @@
 |---|---|---|
 | 18088 | 127.0.0.1 | 平台层 → 17088 → hatch-edge:8006（命令入口） |
 | 5002 | 127.0.0.1 | 平台层 → 17002 → dockge-hatch:5001（只看状态和启停，见 `deploy/dockge/README.md`） |
-| 18083、18084、18085、18086 | 127.0.0.1 | Mac 上的文件服务进程，直接读写 R2，不进 VM（见 `docs/storage-layer.md`） |
+| 18083、18085、18086 | 127.0.0.1 | Mac 上的文件服务进程，直接读写 R2，不进 VM（见 `docs/storage-layer.md`） |
 | 18082 | 127.0.0.1 | 平台层 → 17082 → hatch-loginagent:8008 |
 | 18081 | 127.0.0.1 | 平台层 → 17081 → hatch-authd:8007 |
 | 19188、19181 | 127.0.0.1 | 平台层的观察口：edge、authd。只看，不叫醒 VM |
@@ -47,10 +46,10 @@ COLIMA_HOME=$HOME/.colima-hatch colima status                        # colima �
 - 不要把 `~/.colima-hatch` 的 context 设成全局默认，也不要 `docker context use`（会影响 homelab 脚本）。
 - 不要对 hatch 栈在 VM-A / VM-B 上执行 `up` / `start`（两边的 hatch 容器仅作回滚备份）。
 - **后端落点约定（2026-12-27 已落实）**：`agent-backend/src/integrations/hatchos/docker_cli.py` 的所有 docker / docker compose 子进程经唯一配置点 `env()` 显式带 `DOCKER_HOST`（读环境变量，无则默认 `unix://~/.colima-hatch/default/docker.sock`）；启动路径 `agent-backend/cluster/run-cluster.sh` 与 `agent-backend/.env`（gitignored，本机）同样导出该值，双保险。证据见 `tools/evidence/vmprovider-pin-20261227/REPORT.md`。
-- **前端与脚本落点约定（2026-12-28 已落实）**：`agent-chat-ui/src/app/api/system/route.ts` 的 docker 子进程一律带 `DOCKER_ENV`，根目录的 demo / drill 脚本和 `tools/` 下的演练工具在开头导出 `DOCKER_HOST`，默认值同上。`livedisk/` 下的脚本仍是裸调用，手动跑之前必须先导出 `DOCKER_HOST`（用到 `colima ssh` 的还要导出 `COLIMA_HOME`）。证据见 `tools/evidence/battery-v5-20261228/REPORT.md` 第八节。
+- **前端与脚本落点约定（2026-12-28 已落实）**：`agent-chat-ui/src/app/api/system/route.ts` 的 docker 子进程一律带 `DOCKER_ENV`，根目录的 demo / drill 脚本和 `tools/` 下的演练工具在开头导出 `DOCKER_HOST`，默认值同上。证据见 `tools/evidence/battery-v5-20261228/REPORT.md` 第八节。
 
 ## 回滚
-停新 VM 里的 hatch 容器（`docker stop`，别删），再在 VM-A / VM-B 按 `tools/evidence/vm-consolidation-20261227/running-before-{A,B}.txt` 的清单 `docker start`。fileserver 的 R2 活盘租约 90 秒内不能双挂：先停一边，等租约过期再起另一边。
+停新 VM 里的 hatch 容器（`docker stop`，别删），再在 VM-A / VM-B 按 `tools/evidence/vm-consolidation-20261227/running-before-{A,B}.txt` 的清单 `docker start`。家目录的盘同时只能归一边：先停一边，再起另一边。
 
 ## 迁入的数据（来源）
 VM-A：home_checkpoints、home_staged、checkpoints_data、state_data；VM-B：authd_secrets、sandbox_skills、sandbox_ws、alice_mail。postgres 为空库（后端用 Supabase）。详见 `tools/evidence/vm-consolidation-20261227/REPORT.md`。

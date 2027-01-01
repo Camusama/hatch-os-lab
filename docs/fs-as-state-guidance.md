@@ -1,5 +1,7 @@
 # FS 即 State：存算分离 Agent Sandbox 的指导原则
 
+> 2026-12-31 补：这篇是指导原则。「文件不开机器也能读写」现在只对「你的文件」成立；机器的 `~` 换成 JuiceFS，要先叫醒机器，取舍见 [storage-layer.md](storage-layer.md)。自制活盘已去掉。
+
 > 来源：Max Xu（@maxxu33，Manus，Agent Infra）2026-12-26 的 X 长文《我视野里的下一代存算分离 Agent Sandbox Infra》（https://x.com/maxxu33/status/2136766146883752244）及其 2026-12-20 的 UnDoc 验证帖。用户 2026-12-26 定：这篇与 OpenMausBot 一样列为本项目的指导参考——做实现决策拿不准时先对照这里。本文是提炼+对照，不是原文转载。
 
 ## 文章的核心主张（提炼）
@@ -36,6 +38,5 @@
 ## 与其他参考的关系
 
 - OpenMausBot（docs/openmausbot-audit.md）：产品行为与单机机制的参考，映射成云形态。
-- Sprites / SBD（docs/r2-livedisk-v1.md 与调研报告）：活盘底座的产品形态参考。
 - 本文：**状态与算力的分工原则**——前两者回答「怎么做」，这篇回答「为什么这样分、边界划在哪」。
 - 并列参考：docs/efs-agentic-workspace-reference.md（火山引擎 EFS Agentic Workspace，Agent 存储的工业版实践）。

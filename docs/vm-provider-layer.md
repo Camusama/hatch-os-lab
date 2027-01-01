@@ -18,19 +18,19 @@ agent/tools/sandbox.py        助手要跑命令
 
 - 机器名、复制出来的句柄、检查点编号都不解释，只存、只传回去；格式由各家自己认。
 - `exec` 到时限必须真停掉命令，两路输出分开给。
-- 差别用方法说明，不判断名字：`files_apart`（文件在 R2，看和改不用开机器）、`local_resources`（占本机内存，受数量上限约束）。
+- 差别用方法说明，不判断名字：`files_apart`（文件在 R2，机器没了还在）、`local_resources`（占本机内存，受数量上限约束）。
 
 ## 各家怎么接
 
 | | E2B | Sprites | HatchOS VM |
 |---|---|---|---|
 | 怎么调 | 官方 Python SDK | 官方 HTTP 接口 | edge → sentinel → 沙箱守护进程；开停用 docker compose |
-| 文件 | R2，机器里挂成 `/workspace` | 同左 | R2，由旁边的 `hatch-files` 容器挂好 |
+| 文件 | 整个 `~` 是 R2 上的一块盘 | 它自己的盘 | 整个 `~` 是 R2 上的一块盘，由旁边的 `hatch-home` 容器挂好 |
 | 睡与醒 | 闲两分钟停，下一条命令叫醒 | 平台自己管 | 后台值守管（`cells.py`、`machine.py`） |
-| 装的软件 | 跟机器走 | 在它自己的盘上，和文件一起留底 | 从软件清单重装 |
+| 装的软件 | 装在 `~` 里的留得住，apt 装的跟机器走 | 在它自己的盘上，和文件一起留底 | 从软件清单重装 |
 | 复制一台 | 不支持 | 平台的检查点 | 照 compose 定义另起一个容器 |
 
-E2B 和 Sprites 共用 `rented.py`：挂 R2、命令跑完等改动存好才算完、留底。命令再过一次 sentinel 是 HatchOS VM 自己多的一道，云端不经过它，所以授权和审计放在前面的 `vmops.py`。
+E2B 和 Sprites 共用 `rented.py`：跑命令、断线接着听、技能。命令再过一次 sentinel 是 HatchOS VM 自己多的一道，云端不经过它，所以授权和审计放在前面的 `vmops.py`。
 
 ## 加一家新的
 

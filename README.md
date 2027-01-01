@@ -175,8 +175,8 @@ hatch-os-lab/
 │  │  ├─ sandbox_zone.py     认出沙箱区来的请求、env 对应哪台沙箱
 │  │  └─ forward.py          放行之后怎么转发
 │  ├─ sandbox/               Sandbox cell：app.py 路由，runner.py 跑命令，software.py 装过的软件
-│  ├─ fileserver/            文件服务：r2api.py 直接读写 R2；own_disk/ 只给 VPS 用，文件在它自己的盘上
-│  ├─ r2mount/               把 R2 挂成沙箱里的普通文件夹
+│  ├─ fileserver/            文件服务：r2api.py 直接读写 R2，并登记每块盘归哪台机器用
+│  ├─ homedisk/              用 JuiceFS 把 R2 上的盘挂成机器的家目录 ~（E2B 和 HatchOS VM 共用）
 │  ├─ egressgate/            出口门：沙箱出网的白名单代理
 │  ├─ runtime/               Runtime cell：主 agent 本地端 + reviewer + mailbox
 │  ├─ peer/                  Peer cell：对外会话 worker（Bob、Alice 同一份代码）

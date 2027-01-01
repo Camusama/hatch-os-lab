@@ -1,6 +1,6 @@
 # 持久化与换机恢复：Muse 路线在本仓库的实现
 
-> 2026-12-30 补：家目录和沙箱文件的现状以 [storage-layer.md](storage-layer.md) 为准，下文讲卷 `home_data`、`home_staged`、`sandbox_ws` 的地方是旧布局。长任务中途机器断了，现在怎么接着做，见 [interrupted-tasks.md](interrupted-tasks.md)。
+> 2026-12-31 补：家目录和沙箱文件的现状以 [storage-layer.md](storage-layer.md) 为准，下文讲卷 `home_data`、`home_staged`、`sandbox_ws` 的地方是旧布局。长任务中途机器断了，现在怎么接着做，见 [interrupted-tasks.md](interrupted-tasks.md)。
 
 > 回答四个问题：家目录和 postgres 怎么持久化、新 VM 怎么起来、长任务中途
 > VM 没了怎么恢复、文件都在哪。每个答案先给机制，再给本仓库的对应物；
@@ -166,7 +166,7 @@ state_data（审计日志与批文登记）、家目录卷里预置的技能与�
 | 审批 approvals（含 `approval_levels`、`approved_commands`） | Supabase 同名表 | sentinel `/state/approvals.json` 是旧登记，只供一次性导入，已导完 |
 | 子对话与例行任务（`subconversations` / `teammates` / `routines` / `routine_state` / `forks` / `cell_activity`） | Supabase 同名表 | 无 |
 | 家目录文件 | R2 `home/main/files/`，历史版本在 `home/main/versions/`（2026-12-30 起，见 [storage-layer.md](storage-layer.md)） | 旧活盘 `vol/home-prod/`、`snapshots/` 的 tar、本地卷 `home_checkpoints` 是搬家前的存档，之后不再更新 |
-| 家目录写暂存队列 | 卷 `home_staged`（`/export/.staged`） | 无。已回 202、还没落盘的写只在这里 |
+| 机器的 `~` | R2 `hatch-e2b-home/`、`hatch-vm-home/`（JuiceFS，2026-12-31 起）；Sprites 在它自己的盘上 | 机器上的本地缓存，丢了从 R2 取 |
 | 安全盒条目 | 卷 `authd_secrets`（只有 authd 挂） | 无，**也没有离机备份** |
 | sentinel 策略缓存 `/state/policy-cache.json` | 不是权威，是**可重建缓存** | 权威是 Supabase；丢了不用恢复 |
 | 本地 PG（`hatch-postgres`） | 不是任何状态的权威 | 离线播种与 m7 演练的夹具，在 profile `offline-seed` 里，默认不启动 |
@@ -175,8 +175,8 @@ state_data（审计日志与批文登记）、家目录卷里预置的技能与�
 之后每 5 秒从 PG 刷新并覆写缓存。除 sentinel 外没有代码读这个文件。
 不要手改它，也不要从它往 PG 回填。
 
-**已知边界**：livedisk 与 tar 快照在同一个 R2 桶、用同一套凭据，
-所以快照能防误删、误改和卷损坏，防不了整个桶丢失或凭据失窃。
+**已知边界**：历史版本和留底都在同一个 R2 桶里，
+能防误删、误改，防不了整个桶丢失或凭据失窃。
 
 ### 证据：两边早已不是同一份数据
 

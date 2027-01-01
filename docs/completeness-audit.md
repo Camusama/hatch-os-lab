@@ -1,5 +1,7 @@
 # 完整性审计：还差哪些东西（2026-12-26）
 
+> 2026-12-31 补：下文讲的自制文件服务（Ganesha、活盘 livedisk、本地卷）都已去掉，文件现在怎么存见 [storage-layer.md](storage-layer.md)。留作研究记录。
+
 方法（借 pstack 的几条原则）：**attack-the-premise**——不预设
 「已经齐了」，专找反例；**prove-it-works**——每条结论给
 文件/命令证据，不给印象；**show-me-your-work**——查过的、

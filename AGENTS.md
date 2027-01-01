@@ -74,9 +74,9 @@
 
 - 后端编排：LangGraph 4 个副本，前面挂 Caddy 做负载（lb_policy first），对外 :2024。副本逐个间隔启动，不许一拥而上。
 - 前端：主实例 :3080（仍是开发模式跑的）、验证副本 :3081（脚手架，可删，代码改动先落主仓库再同步过去）。
-- 容器：都在 ~/.colima-hatch 的计算 VM（default）里：edge、sentinel、authd、egress-gate、hatch-files（把 R2 挂给沙箱）、hatch-memory 和 hatch-postgres（记忆索引，可照文件重建）等，和 Muse 逐块的对照见 docs/muse-in-hatchos.md。宿主机的 18088/18082/18081 由平台层守着，转到容器映射的 170xx。存储 VM（profile fs）2026-12-30 起停用，没删，主人同意之前不许删。
+- 容器：都在 ~/.colima-hatch 的计算 VM（default）里：edge、sentinel、authd、egress-gate、hatch-home（把 R2 上那块盘挂成沙箱的 ~）、hatch-memory 和 hatch-postgres（记忆索引，可照文件重建）等，和 Muse 逐块的对照见 docs/muse-in-hatchos.md。宿主机的 18088/18082/18081 由平台层守着，转到容器映射的 170xx。存储 VM（profile fs）2026-12-30 起停用，没删，主人同意之前不许删。
 - 容器面板 Dockge：:5002 是本项目这摊（:5001 是 homelab 的，不许碰）。5002 由平台层守着，计算 VM 睡着时打开它会自动叫醒。**坑：Dockge 里存的 compose 副本不会自动同步——在 Dockge 里点「启动」会拿旧配置重建线上容器。改完仓库里的 compose 配置，必须跑一次同步脚本再说。**
-- 文件服务：Mac 上的一个进程（services/fileserver/r2api.py，平台层拉起来），直接读写 R2 桶 hatch-home-snapshots：家目录走 18083，HatchOS VM 的文件走 18084，E2B 的走 18085，都不叫醒 VM。沙箱的 /workspace 和 /skills 由 hatch-files 容器用临时凭证从 R2 挂上，主密钥不进沙箱。见 docs/storage-layer.md。
+- 文件服务：Mac 上的一个进程（services/fileserver/r2api.py，平台层拉起来），直接读写 R2 桶 hatch-home-snapshots：你的文件走 18083，不叫醒 VM；18085、18086 登记 E2B、HatchOS VM 的 ~ 那两块盘归哪台机器用。机器里的文件都要先叫醒机器才看得到。主密钥不进机器。见 docs/storage-layer.md。
 - 模型调用：后端经本机 magpie 网关调模型，不要另配官方 API 直连。
 
 ### 启动与生效
@@ -91,7 +91,7 @@
 - 隧道：命名隧道 muse-replica，用户级 LaunchAgent（com.cloudflare.cloudflared.replica）托管，配置在 ~/.cloudflared/config.yml。现在只有一条映射：replica.896324.xyz → localhost:3080。**app.896324.xyz、api.896324.xyz 都已删除，公网只留 replica，不要擅自恢复**（api 的删除记录见 tools/evidence/api-removal-20261229/REPORT.md）。
 - ~/.cloudflared/cert.pem 只授权 896324.xyz 区，marquez.cc 不在内；要绑 marquez.cc 必须主人本人重跑 cloudflared tunnel login，Agent 办不了。
 - Workers（cf-fs 部署在这）：工具链已装在 nvm 下（node v24.22.2，npm、wrangler 同目录）。**注意非交互 shell 不自动加载 nvm，调 node/wrangler 前先把 ~/.nvm/versions/node/*/bin 加进 PATH。** wrangler 已登录（2026-12-29 实测 `wrangler whoami`）：OAuth 登录态，账户与 .env 的 R2_ACCOUNT_ID 是同一个，权限含 workers、workers_scripts、workers_routes、workers_kv、d1、pages 的写，zone 只读，列表里没有 R2 一项。.env 里现有的 token 只有 R2 的 S3 权限，动不了 Workers。用本机 wrangler 部署 cf-fs 尚未实测。
-- R2：桶 hatch-home-snapshots，livedisk 的块/manifest/head 与 cf-fs 的块都在里面；访问走 S3 兼容凭据，在 .env 里，不进仓库。
+- R2：桶 hatch-home-snapshots，你的文件、两块 JuiceFS 盘，和几处搬家前的老文件都在里面；访问走 S3 兼容凭据，在 .env 里，不进仓库。
 
 ### Supabase
 
@@ -102,6 +102,6 @@
 
 ### 存储运维
 
-- livedisk 卷操作用 ldctl（gc 的活集 = head ∪ 检查点）；回滚流程见 docs/r2-livedisk-v1.md。整机断电、真实断网、跨机恢复这三项**至今未验**，不要对主人声称验过。
-- cf-fs（DO+R2 的 API 层文件服务）：https://hatch-fs.marquezyang.workers.dev，Bearer 密钥在 Mac 的 .env（CFFS_API_KEY），不进仓库；部署现状见上面 Cloudflare 一节。
+- ~ 的盘用 JuiceFS，一块盘同一时刻只许归一台机器写，别绕过登记自己去挂。老地方的文件和卷还留着，删之前再问主人，清单在 docs/storage-layer.md 第六节。整机断电、真实断网、跨机恢复这三项**至今未验**，不要对主人声称验过。
+- Cloudflare 上还开着早先的试验 Worker `hatch-fs`，仓库里已经没有它的代码，没人用。
 - 电话子 Agent（agent-backend/voice/）的公网域名已在安全加固时删除，日后接 Twilio 须先加回并带签名校验。
