@@ -16,6 +16,7 @@
 5. docs/meta-muse-internals-reference.md——Ensky Lin 整理的 Meta Muse 实测笔记，给 Meta 原文补上黑盒实测数字。
 6. docs/interrupted-tasks.md——长任务中途机器断了怎么接着做，哪一端能、哪一端不能，怎么真的断一次来验。
 7. docs/cloudflare-computer-reference.md——Cloudflare 开源的 @cloudflare/computer，平台方的成本答案：算力分级、文件放 Durable Object；重点看 npm install 之后的回写坑。
+8. docs/blobgres-reference.md——个人开源项目 blobgres，把 Postgres 跑进 Durable Object，每个 Agent 一个可分叉的库；与上一条是一对（文件一半、DB 一半），重点看「未答的问题」。
 
 ## 架构口径（定稿，旧讲法全作废）
 

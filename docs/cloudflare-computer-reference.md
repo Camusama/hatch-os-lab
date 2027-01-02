@@ -121,3 +121,4 @@ livedisk 已于 2026-12-31 去掉，机器的 `~` 现在用 JuiceFS 或 Sprites 
 - [fs-as-state-guidance.md](fs-as-state-guidance.md)：同样主张文件常驻、算力按需；本文是平台厂商把它做成开源库的样子。
 - [efs-agentic-workspace-reference.md](efs-agentic-workspace-reference.md)：同是平台方答案，EFS 给完整 POSIX 的共享目录，这里给 DO 里的虚拟文件系统。
 - [meta-muse-internals-reference.md](meta-muse-internals-reference.md)：Meta 给每个用户一台 VM 加一块盘，正是本文想避开的成本结构。
+- [blobgres-reference.md](blobgres-reference.md)：与本文是一对，本文讲状态层的文件那一半，它讲数据库那一半（Postgres 跑进 Durable Object）。
