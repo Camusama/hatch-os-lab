@@ -17,6 +17,7 @@
 6. docs/interrupted-tasks.md——长任务中途机器断了怎么接着做，哪一端能、哪一端不能，怎么真的断一次来验。
 7. docs/cloudflare-computer-reference.md——Cloudflare 开源的 @cloudflare/computer，平台方的成本答案：算力分级、文件放 Durable Object；重点看 npm install 之后的回写坑。
 8. docs/blobgres-reference.md——个人开源项目 blobgres，把 Postgres 跑进 Durable Object，每个 Agent 一个可分叉的库；与上一条是一对（文件一半、DB 一半），重点看「未答的问题」。
+9. docs/layerfs-bench-reference.md——LayerFS 作者自测的多 Agent 工作区基准（对手是本地跑的 Cloudflare Computer），与第 7 条正反成对；重点看「都说成功却没留全」和只读共享状态的验收标准，引用倍数必须带测试前提。
 
 ## 架构口径（定稿，旧讲法全作废）
 

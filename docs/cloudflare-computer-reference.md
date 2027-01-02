@@ -122,3 +122,4 @@ livedisk 已于 2026-12-31 去掉，机器的 `~` 现在用 JuiceFS 或 Sprites 
 - [efs-agentic-workspace-reference.md](efs-agentic-workspace-reference.md)：同是平台方答案，EFS 给完整 POSIX 的共享目录，这里给 DO 里的虚拟文件系统。
 - [meta-muse-internals-reference.md](meta-muse-internals-reference.md)：Meta 给每个用户一台 VM 加一块盘，正是本文想避开的成本结构。
 - [blobgres-reference.md](blobgres-reference.md)：与本文是一对，本文讲状态层的文件那一半，它讲数据库那一半（Postgres 跑进 Durable Object）。
+- [layerfs-bench-reference.md](layerfs-bench-reference.md)：与本文正反成对，本文是官方自述，它是竞品 LayerFS 作者的实测（本地环境，非 Cloudflare 线上），重点看多 Agent 并行写回时的静默覆盖。
