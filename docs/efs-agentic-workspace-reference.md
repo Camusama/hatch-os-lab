@@ -32,3 +32,4 @@
 ## 与其他参考的关系
 
 - 并列参考：docs/meta-muse-internals-reference.md（Ensky Lin《Meta Muse architecture notes》，Meta Muse 的黑盒实测数字）。
+- 并列参考：docs/cloudflare-computer-reference.md（Cloudflare 开源的 @cloudflare/computer，DO + SQLite 的工作区加分级算力；原 cf-fs 试验的对照也在那里）。
